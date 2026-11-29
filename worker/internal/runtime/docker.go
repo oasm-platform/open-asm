@@ -769,10 +769,15 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		// download from a stalled one. Consuming the stream is also required —
 		// the pull completes only while the reader is drained.
 		d.logInfo("docker: pulling image: %s", spec.Image)
-		d.consumePull(ctx, pullReader, spec)
+		pullErr := d.consumePull(ctx, pullReader, spec)
 		pullReader.Close()
+		inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
+		// A frame error can come from one layer of a pull that still landed,
+		// so it is fatal only when the image is really missing afterwards.
+		if pullErr != nil && inspectErr != nil {
+			return Handle{}, fmt.Errorf("image pull %s: %w", spec.Image, pullErr)
+		}
 		d.logInfo("docker: image pull done: %s", spec.Image)
-		inspect, _ = d.cli.ImageInspect(ctx, spec.Image)
 	} else {
 		d.logInfo("docker: image pull skipped (cached): %s", spec.Image)
 	}

@@ -675,6 +675,7 @@ type fakeDockerEngine struct {
 	labels         map[string]string   // Config.Labels of the created container
 	exists         bool                // a container currently exists in the engine (inspect/list 404 when false)
 	imageLabels    map[string]string   // Config.Labels returned by ImageInspect; nil = 404 (image absent)
+	pullStream     string              // body of the pull response; "" = a single "pull complete" frame
 	list           []container.Summary // seeded GET /containers/json response (orphan reconcile)
 	listCalls      int                 // ContainerList requests served
 	listFilters    string              // filters query param of the last list request
@@ -699,9 +700,13 @@ func (f *fakeDockerEngine) handler() http.HandlerFunc {
 		case r.Method == http.MethodPost && strings.HasPrefix(path, "/images/create"):
 			f.mu.Lock()
 			f.pulled++
+			body := f.pullStream
 			f.mu.Unlock()
+			if body == "" {
+				body = `{"status":"pull complete"}`
+			}
 			w.WriteHeader(http.StatusOK)
-			fmt.Fprint(w, `{"status":"pull complete"}`)
+			fmt.Fprint(w, body)
 		case r.Method == http.MethodPost && path == "/containers/create":
 			body, _ := io.ReadAll(r.Body)
 			f.mu.Lock()

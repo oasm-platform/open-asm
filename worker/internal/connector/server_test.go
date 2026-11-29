@@ -718,6 +718,23 @@ func TestServerTokenFromAnotherExecRejected(t *testing.T) {
 	}
 }
 
+// An empty minted token is a broken execution, not an open door: the connector
+// must not authenticate by also sending an empty token.
+func TestServerEmptyPerExecTokenRejected(t *testing.T) {
+	srv, _ := startTestServerWithLookup(t, "", &fakeTokenLookup{
+		tokens: map[string]string{"exec-empty": ""},
+	})
+	conn := dialTestServer(t, srv)
+
+	stream, ack := connectAndRegisterWithExecID(t, conn, "", "exec-empty")
+	if ack.GetAccepted() {
+		t.Fatal("expected accepted=false when the per-execution token is empty")
+	}
+	if _, err := stream.Recv(); err != io.EOF {
+		t.Fatalf("expected EOF after rejected ack, got %v", err)
+	}
+}
+
 // With per-execution tokens wired, a Register for an execution the worker never
 // minted a token for is rejected even without a shared secret: only the worker
 // starts executions, so an unknown one is a stray or forged connector.
