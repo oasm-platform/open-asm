@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"crypto/subtle"
 	"io"
 	"net"
 	"sync"
@@ -39,6 +40,15 @@ type Server struct {
 	logger     Logger
 	mu         sync.Mutex
 	running    bool
+}
+
+// tokenEqual compares credentials in constant time so response timing cannot
+// leak a token prefix; an empty token never matches.
+func tokenEqual(got, want string) bool {
+	if got == "" || want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // SetTokenLookup wires the per-execution single-use token resolver (called at
@@ -238,12 +248,12 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 		// The worker mints a token for every execution it starts, so an
 		// execution without one is accepted only with the shared secret.
 		if tok, ok := lookup.ExecToken(reg.ExecutionId); ok {
-			tokenOK = reg.Token == tok
+			tokenOK = tokenEqual(reg.Token, tok)
 		} else if s.token != "" {
-			tokenOK = reg.Token == s.token
+			tokenOK = tokenEqual(reg.Token, s.token)
 		}
 	} else if s.token != "" {
-		tokenOK = reg.Token == s.token
+		tokenOK = tokenEqual(reg.Token, s.token)
 	} else {
 		tokenOK = true
 	}
