@@ -203,6 +203,31 @@ func TestCreateNoBindsWithoutPersistLabel(t *testing.T) {
 	}
 }
 
+// A pull whose stream reports an error and leaves no image behind must fail
+// Create with the engine's reason, not fall through to a create that fails
+// with a misleading "No such image".
+func TestCreateFailsWithPullErrorWhenImageMissing(t *testing.T) {
+	engine := newFakeDockerEngine() // no imageLabels → image stays absent
+	engine.pullStream = `{"error":"manifest unknown: manifest unknown"}`
+	log := &captureLogger{}
+	r := newFakeDockerRuntime(t, engine, log)
+
+	_, err := r.Create(context.Background(), JobSpec{
+		Tool:  "scanner",
+		Image: "ghcr.io/test/missing:1.0",
+		JobID: "job-1",
+	}, RuntimeOpts{})
+	if err == nil {
+		t.Fatal("Create must fail when the pull reported an error and the image is absent")
+	}
+	if !strings.Contains(err.Error(), "manifest unknown") {
+		t.Fatalf("error must carry the pull reason, got: %v", err)
+	}
+	if engine.created != 0 {
+		t.Fatalf("no container may be created after a failed pull, got %d", engine.created)
+	}
+}
+
 // --- periodic partial-line flush ---
 
 // A partial line (no trailing \n) must be delivered by the 500ms flush
