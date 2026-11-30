@@ -744,5 +744,6 @@
   "ai.tests.failed": "Не пройдено: {count}",
   "ai.tests.skipped": "Пропущено: {count}",
   "ai.tests.summary": "Пройдено тестов: {passed}/{total}",
-  "ai.envVars": "Переменные окружения"
+  "ai.envVars": "Переменные окружения",
+  "network.decrypted": "Расшифровано"
 }

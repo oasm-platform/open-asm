@@ -669,6 +669,16 @@ export type UpdateWorkspaceConfigsDto = {
   isAutoEnableAssetAfterDiscovered: boolean;
 };
 
+export type WorkspaceAgentSettingsDto = {
+  /** Decrypt HTTPS made by agent shell commands in the worker egress proxy so the HTTP request log shows requests and responses instead of CONNECT rows */
+  httpLogTlsIntercept: boolean;
+};
+
+export type UpdateWorkspaceAgentSettingsDto = {
+  /** Decrypt HTTPS made by agent shell commands in the worker egress proxy so the HTTP request log shows requests and responses instead of CONNECT rows */
+  httpLogTlsIntercept?: boolean;
+};
+
 /**
  * Workspace description
  * @nullable
@@ -15242,6 +15252,257 @@ export const useWorkspacesControllerUpdateWorkspaceConfigs = <
 > => {
   return useMutation(
     getWorkspacesControllerUpdateWorkspaceConfigsMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Retrieves the AI agent settings of the workspace.
+ * @summary Get workspace agent settings
+ */
+export const workspacesControllerGetAgentSettings = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspaceAgentSettingsDto>(
+    { url: `/api/workspaces/settings/agents`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getWorkspacesControllerGetAgentSettingsQueryKey = () => {
+  return [`/api/workspaces/settings/agents`] as const;
+};
+
+export const getWorkspacesControllerGetAgentSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getWorkspacesControllerGetAgentSettingsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>
+  > = ({ signal }) =>
+    workspacesControllerGetAgentSettings(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspacesControllerGetAgentSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>
+>;
+export type WorkspacesControllerGetAgentSettingsQueryError = unknown;
+
+export function useWorkspacesControllerGetAgentSettings<
+  TData = Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+          TError,
+          Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspacesControllerGetAgentSettings<
+  TData = Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+          TError,
+          Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspacesControllerGetAgentSettings<
+  TData = Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get workspace agent settings
+ */
+
+export function useWorkspacesControllerGetAgentSettings<
+  TData = Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspacesControllerGetAgentSettings>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getWorkspacesControllerGetAgentSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Updates the AI agent settings of the workspace. Omitted fields keep their value.
+ * @summary Update workspace agent settings
+ */
+export const workspacesControllerUpdateAgentSettings = (
+  updateWorkspaceAgentSettingsDto: UpdateWorkspaceAgentSettingsDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    {
+      url: `/api/workspaces/settings/agents`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateWorkspaceAgentSettingsDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getWorkspacesControllerUpdateAgentSettingsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspacesControllerUpdateAgentSettings>>,
+    TError,
+    { data: UpdateWorkspaceAgentSettingsDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspacesControllerUpdateAgentSettings>>,
+  TError,
+  { data: UpdateWorkspaceAgentSettingsDto },
+  TContext
+> => {
+  const mutationKey = ['workspacesControllerUpdateAgentSettings'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspacesControllerUpdateAgentSettings>>,
+    { data: UpdateWorkspaceAgentSettingsDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return workspacesControllerUpdateAgentSettings(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspacesControllerUpdateAgentSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspacesControllerUpdateAgentSettings>>
+>;
+export type WorkspacesControllerUpdateAgentSettingsMutationBody =
+  UpdateWorkspaceAgentSettingsDto;
+export type WorkspacesControllerUpdateAgentSettingsMutationError = unknown;
+
+/**
+ * @summary Update workspace agent settings
+ */
+export const useWorkspacesControllerUpdateAgentSettings = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspacesControllerUpdateAgentSettings>>,
+      TError,
+      { data: UpdateWorkspaceAgentSettingsDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspacesControllerUpdateAgentSettings>>,
+  TError,
+  { data: UpdateWorkspaceAgentSettingsDto },
+  TContext
+> => {
+  return useMutation(
+    getWorkspacesControllerUpdateAgentSettingsMutationOptions(options),
     queryClient,
   );
 };

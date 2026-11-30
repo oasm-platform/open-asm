@@ -206,14 +206,23 @@ export function NetworkRequestDetail({
 
   return (
     <div className="border-t border-border/60 bg-muted/20">
-      {data?.command && (
+      {(data?.command || request.tlsIntercepted) && (
         <div className="flex items-center gap-2 border-b border-border/60 px-3 py-1.5">
+          {request.tlsIntercepted && (
+            <Badge variant="outline" className="shrink-0">
+              {t('agents.network.decrypted')}
+            </Badge>
+          )}
           <code
             className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={data.command}
+            title={data?.command}
           >
-            <span className="text-emerald-600 dark:text-emerald-400">$ </span>
-            {data.command}
+            {data?.command && (
+              <>
+                <span className="text-emerald-600 dark:text-emerald-400">$ </span>
+                {data.command}
+              </>
+            )}
           </code>
           {onShowInChat && request.toolCallId && (
             <Button

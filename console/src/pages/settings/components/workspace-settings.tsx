@@ -24,6 +24,7 @@ import {
 } from '@/services/apis/gen/queries';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
+import { AgentNetworkSettings } from './agent-network-settings';
 import { WorkspaceConfigs } from './workspace-configs';
 import { Trash2 } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
@@ -206,6 +207,17 @@ export default function WorkspaceSettings() {
           </CardHeader>
           <CardContent>
             <WorkspaceConfigs />
+          </CardContent>
+        </Card>
+      )}
+
+      {hasPermission('workspace.config') && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('settings.agentNetwork.title')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <AgentNetworkSettings />
           </CardContent>
         </Card>
       )}

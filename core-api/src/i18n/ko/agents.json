@@ -726,5 +726,6 @@
   "ai.tests.failed": "{count}개 실패",
   "ai.tests.skipped": "{count}개 건너뜀",
   "ai.tests.summary": "{passed}/{total}개 테스트 통과",
-  "ai.envVars": "환경 변수"
+  "ai.envVars": "환경 변수",
+  "network.decrypted": "복호화됨"
 }

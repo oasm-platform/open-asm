@@ -271,5 +271,8 @@
   "profile.updated": "Đã cập nhật tên",
   "profile.updateFailed": "Không cập nhật được tên",
   "profile.title": "Hồ sơ",
-  "profile.namePlaceholder": "Nhập tên của bạn"
+  "profile.namePlaceholder": "Nhập tên của bạn",
+  "agentNetwork.title": "Giải mã HTTPS",
+  "agentNetwork.tlsIntercept.label": "Giải mã HTTPS từ lệnh của agent",
+  "agentNetwork.tlsIntercept.description": "Worker xuất trình CA riêng của mình cho các yêu cầu HTTPS từ lệnh của agent, nhờ đó ghi lại phương thức, đường dẫn, header và nội dung. Công cụ không tin CA của worker (bỏ qua SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) sẽ lỗi ở kết nối HTTPS đầu tiên tới một host; các kết nối sau tới host:port đó đi qua đường hầm thường trong 1 giờ. Nội dung yêu cầu, gồm cả thông tin xác thực, sẽ được lưu (giá trị nhạy cảm được che). Chứng chỉ và chi tiết TLS mà lệnh bị giải mã nhìn thấy đến từ proxy, không phải từ máy đích. Người vận hành worker có thể tắt bằng WORKER_EGRESS_TLS_INTERCEPT=off."
 }

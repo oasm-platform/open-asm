@@ -279,5 +279,8 @@
   "profile.updated": "Nombre actualizado correctamente",
   "profile.updateFailed": "No se pudo actualizar el nombre",
   "profile.title": "Perfil",
-  "profile.namePlaceholder": "Introduce tu nombre"
+  "profile.namePlaceholder": "Introduce tu nombre",
+  "agentNetwork.title": "Intercepción HTTPS",
+  "agentNetwork.tlsIntercept.label": "Descifrar HTTPS de los comandos del agente",
+  "agentNetwork.tlsIntercept.description": "El worker presenta su propia CA en las solicitudes HTTPS de los comandos del agente, de modo que se registran su método, ruta, cabeceras y cuerpos. Las herramientas que no confían en la CA del worker (ignoran SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) fallan en su primera conexión HTTPS a un host; las conexiones posteriores a ese host:puerto usan el túnel simple durante 1 h. Los cuerpos de las solicitudes, incluidas las credenciales, se almacenan (los valores sensibles se enmascaran). El certificado y los detalles TLS que ven los comandos interceptados provienen del proxy, no del destino. El operador del worker puede desactivarlo con WORKER_EGRESS_TLS_INTERCEPT=off."
 }

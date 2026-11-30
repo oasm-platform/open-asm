@@ -726,5 +726,6 @@
   "ai.tests.failed": "{count} lỗi",
   "ai.tests.skipped": "{count} bỏ qua",
   "ai.tests.summary": "{passed}/{total} bài kiểm thử đạt",
-  "ai.envVars": "Biến môi trường"
+  "ai.envVars": "Biến môi trường",
+  "network.decrypted": "Đã giải mã"
 }

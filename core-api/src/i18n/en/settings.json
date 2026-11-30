@@ -279,5 +279,8 @@
   "profile.updated": "Name updated successfully",
   "profile.updateFailed": "Failed to update name",
   "profile.title": "Profile",
-  "profile.namePlaceholder": "Enter your name"
+  "profile.namePlaceholder": "Enter your name",
+  "agentNetwork.title": "HTTPS interception",
+  "agentNetwork.tlsIntercept.label": "Decrypt HTTPS from agent commands",
+  "agentNetwork.tlsIntercept.description": "The worker presents its own CA to HTTPS requests from agent commands, so their method, path, headers and bodies are logged. Tools that do not trust the worker CA (they ignore SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) fail their first HTTPS connection to a host; later connections to that host:port use the plain tunnel for 1 h. Request bodies, including credentials, are stored (sensitive values are masked). Certificate and TLS details seen by intercepted commands come from the proxy, not the target. The worker operator can disable this with WORKER_EGRESS_TLS_INTERCEPT=off."
 }

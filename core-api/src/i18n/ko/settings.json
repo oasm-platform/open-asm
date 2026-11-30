@@ -271,5 +271,8 @@
   "profile.updated": "이름을 업데이트했습니다",
   "profile.updateFailed": "이름을 업데이트하지 못했습니다",
   "profile.title": "프로필",
-  "profile.namePlaceholder": "이름 입력"
+  "profile.namePlaceholder": "이름 입력",
+  "agentNetwork.title": "HTTPS 가로채기",
+  "agentNetwork.tlsIntercept.label": "에이전트 명령의 HTTPS 복호화",
+  "agentNetwork.tlsIntercept.description": "워커가 자체 CA를 에이전트 명령의 HTTPS 요청에 제시하여 메서드, 경로, 헤더, 본문이 기록됩니다. 워커 CA를 신뢰하지 않는 도구(SSL_CERT_FILE / NODE_EXTRA_CA_CERTS를 무시하는 도구)는 호스트에 대한 첫 HTTPS 연결에 실패합니다. 해당 host:port에 대한 이후 연결은 1시간 동안 일반 터널을 사용합니다. 자격 증명을 포함한 요청 본문이 저장됩니다(민감한 값은 마스킹됨). 가로챈 명령이 보는 인증서와 TLS 세부 정보는 대상이 아니라 프록시에서 온 것입니다. 워커 운영자는 WORKER_EGRESS_TLS_INTERCEPT=off 로 비활성화할 수 있습니다."
 }
