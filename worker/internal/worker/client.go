@@ -486,17 +486,21 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						log.Error("WORKER_EGRESS_ALLOW ignored, private targets stay blocked: %v", err)
 					}
 					runs := egress.NewRunCredentials()
+					interceptor, sysBundle := loadInterceptionCA(cfg, grpcClient.TokenFile(), log)
 					recorder := newEgressRecorder(grpcClient, log)
-					egressServer, err := egress.NewServer(
-						fmt.Sprintf(":%d", cfg.EgressPort),
-						mgrInit.ProxyAuth,
-						egress.Options{DenyHosts: []string{egressHostOf(dockerRT.ConnectorAddr()), cfg.GrpcHost}, Allow: allow, Logger: log, Runs: runs, Recorder: recorder},
-					)
+					egressOpts := egress.Options{DenyHosts: []string{egressHostOf(dockerRT.ConnectorAddr()), cfg.GrpcHost}, Allow: allow, Logger: log, Runs: runs, Recorder: recorder}
+					if interceptor != nil { // a typed nil would read as "interception on"
+						egressOpts.Interceptor = interceptor
+					}
+					egressServer, err := egress.NewServer(fmt.Sprintf(":%d", cfg.EgressPort), mgrInit.ProxyAuth, egressOpts)
 					if err != nil {
 						log.Error("egress proxy init failed (non-fatal) — containers keep direct egress: %v", err)
 					} else {
 						dockerRT.ConfigureEgress(runtime.WithEgressPort(dockerRT.ConnectorAddr(), egressServer.Port()), cfg.GrpcHost, true)
-						agentEgress = &agentProxy{runs: runs, port: egressServer.Port(), grpcHost: cfg.GrpcHost, recorder: recorder}
+						agentEgress = &agentProxy{runs: runs, port: egressServer.Port(), grpcHost: cfg.GrpcHost, recorder: recorder, systemBundle: sysBundle}
+						if interceptor != nil {
+							agentEgress.ca = interceptor
+						}
 						go recorder.Run(workerCtx)
 						go func() {
 							log.Success("egress proxy listening on %s", egressServer.Addr())

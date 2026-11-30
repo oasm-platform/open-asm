@@ -65,3 +65,34 @@ func TestLoadConfigEgressZeroDoesNotDisable(t *testing.T) {
 		t.Fatal("WORKER_EGRESS_PROXY=0 must keep egress enabled (only literal off disables)")
 	}
 }
+
+func TestEgressTLSInterceptDefaultOn(t *testing.T) {
+	viper.Reset()
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.EgressTLSIntercept != "on" || !EgressTLSInterceptEnabled(*cfg) {
+		t.Fatalf("egress_tls_intercept must default to on, got %q", cfg.EgressTLSIntercept)
+	}
+}
+
+func TestEgressTLSInterceptOffDisables(t *testing.T) {
+	for _, v := range []string{"off", " OFF ", "Off"} {
+		viper.Reset()
+		t.Setenv("WORKER_EGRESS_TLS_INTERCEPT", v)
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("LoadConfig: %v", err)
+		}
+		if EgressTLSInterceptEnabled(*cfg) {
+			t.Fatalf("WORKER_EGRESS_TLS_INTERCEPT=%q must disable interception", v)
+		}
+	}
+	viper.Reset()
+	t.Setenv("WORKER_EGRESS_TLS_INTERCEPT", "0")
+	cfg, _ := LoadConfig()
+	if !EgressTLSInterceptEnabled(*cfg) {
+		t.Fatal("only the literal off disables")
+	}
+}

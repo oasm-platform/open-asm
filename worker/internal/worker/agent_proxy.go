@@ -13,8 +13,10 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"oasm-worker/internal/config"
 	"oasm-worker/internal/egress"
 	workers "oasm-worker/internal/gen/workers"
+	"oasm-worker/internal/security"
 )
 
 // agentProxy routes agent host shell commands through the worker egress
@@ -26,6 +28,16 @@ type agentProxy struct {
 	port     int
 	grpcHost string
 	recorder *egress.Recorder
+	// ca is the interception CA; nil = interception unavailable. systemBundle
+	// is the host's trusted roots, which the per-command bundle must keep.
+	ca           interceptionCA
+	systemBundle []byte
+}
+
+// interceptionCA is the part of security.InterceptionCA a command's trust env
+// needs. CertPEM is read per command so a rotated CA is picked up.
+type interceptionCA interface {
+	CertPEM() []byte
 }
 
 type egressLogReporter interface {
@@ -109,12 +121,36 @@ func (p *agentProxy) env(token string) []string {
 // writeWgetRC writes a wget2 config with the proxy credentials: wget2
 // ignores userinfo in http_proxy and would get 407 from the egress proxy.
 // It goes in os.TempDir, not the session dir the command can list and keep.
-func writeWgetRC(token string) (string, error) {
+// A non-empty caBundle adds the interception trust, which wget2 only takes
+// from its config or --ca-certificate.
+func writeWgetRC(token, caBundle string) (string, error) {
 	f, err := os.CreateTemp("", "oasm-wget2rc-*")
 	if err != nil {
 		return "", err
 	}
 	_, err = fmt.Fprintf(f, "http-proxy-user = %s\nhttp-proxy-password = %s\n", proxyUser, token)
+	if err == nil && caBundle != "" {
+		_, err = fmt.Fprintf(f, "ca-certificate = %s\n", caBundle)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// writeCABundle writes the system roots plus the interception CA to a 0600
+// temp file. Clients replace, not extend, their trust store from these env
+// vars, so the roots must be in the file for passthrough connections.
+func (p *agentProxy) writeCABundle() (string, error) {
+	f, err := os.CreateTemp("", "oasm-ca-bundle-*")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(append(append(append([]byte{}, p.systemBundle...), '\n'), p.ca.CertPEM()...))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -126,27 +162,76 @@ func writeWgetRC(token string) (string, error) {
 }
 
 // commandEnv builds a host command's env and, with the proxy active, issues
-// its run token; runID keys flush. release revokes the token (closing the
-// connections still open under it) and removes the wget2 config; it must be
-// called once the command has exited and is safe to call again.
-func (p *agentProxy) commandEnv(toolPath, sessionID string, log egress.Logger) (env []string, runID string, release func()) {
+// its run token; runID keys flush. intercept is honoured only when the CA is
+// available and the bundle could be written. release revokes the token
+// (closing the connections still open under it) and removes the temp files;
+// it must be called once the command has exited and is safe to call again.
+func (p *agentProxy) commandEnv(toolPath, sessionID string, intercept bool, log egress.Logger) (env []string, runID string, release func()) {
 	if p == nil {
 		return setupCmdEnv(toolPath, false), "", func() {}
 	}
-	token, revoke := p.runs.Issue(sessionID, false)
+	var bundle string
+	if intercept && p.ca != nil {
+		var err error
+		if bundle, err = p.writeCABundle(); err != nil {
+			// Not worth failing the command: it just runs unintercepted.
+			log.Warning("agent proxy: cannot write CA bundle, running without TLS interception: %v", err)
+			bundle = ""
+		}
+	}
+	token, revoke := p.runs.Issue(sessionID, bundle != "")
 	run, _ := p.runs.Lookup(token)
 	env = append(setupCmdEnv(toolPath, true), p.env(token)...)
-	rc, err := writeWgetRC(token)
+	if bundle != "" {
+		env = append(env,
+			"SSL_CERT_FILE="+bundle,
+			"CURL_CA_BUNDLE="+bundle,
+			"REQUESTS_CA_BUNDLE="+bundle,
+			"GIT_SSL_CAINFO="+bundle,
+			"NODE_EXTRA_CA_CERTS="+bundle,
+			"OASM_TLS_INTERCEPTED=1",
+		)
+	}
+	rc, err := writeWgetRC(token, bundle)
 	if err != nil {
 		// wget2 alone loses the proxy; every other client still works.
 		log.Warning("agent proxy: cannot write wget2 config, wget2 will get 407: %v", err)
-		return env, run.ID, revoke
+	} else {
+		env = append(env, "WGET2RC="+rc)
 	}
 	var once sync.Once
-	return append(env, "WGET2RC="+rc), run.ID, func() {
+	return env, run.ID, func() {
 		once.Do(func() {
 			revoke()
-			_ = os.Remove(rc)
+			if rc != "" {
+				_ = os.Remove(rc)
+			}
+			if bundle != "" {
+				_ = os.Remove(bundle)
+			}
 		})
 	}
+}
+
+// loadInterceptionCA returns the CA (nil = never intercept) and the system
+// bundle its per-command trust files are built on. The CA is only created
+// when interception can work: not vetoed by the operator and a system bundle
+// exists, since without one the replacement trust store would break every
+// passthrough connection.
+func loadInterceptionCA(cfg *config.Config, tokenFile string, log egress.Logger) (*security.InterceptionCA, []byte) {
+	if !config.EgressTLSInterceptEnabled(*cfg) {
+		log.Info("TLS interception disabled (WORKER_EGRESS_TLS_INTERCEPT=off)")
+		return nil, nil
+	}
+	bundle := systemCABundle(os.Getenv, os.ReadFile)
+	if bundle == nil {
+		log.Warning("TLS interception disabled: no system CA bundle found")
+		return nil, nil
+	}
+	ca, err := security.LoadOrCreateInterceptionCA(tokenFile, time.Now, func(format string, args ...any) { log.Warning(format, args...) })
+	if err != nil {
+		log.Warning("TLS interception disabled: cannot load CA: %v", err)
+		return nil, nil
+	}
+	return ca, bundle
 }

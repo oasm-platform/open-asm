@@ -44,6 +44,9 @@ type Config struct {
 	EgressPort  int    `mapstructure:"egress_port"`  // internal listener port, default 26277
 	EgressProxy string `mapstructure:"egress_proxy"` // "on" (default) routes containers via the proxy; "off" is the kill switch restoring direct egress
 	EgressAllow string `mapstructure:"egress_allow"` // comma-separated IPs/CIDRs the proxy may dial despite being non-public (on-prem Nessus/Acunetix)
+	// EgressTLSIntercept is the operator veto for per-workspace HTTPS
+	// interception of agent host commands; only the literal "off" disables.
+	EgressTLSIntercept string `mapstructure:"egress_tls_intercept"`
 
 	// DNSResolvers (WORKER_DNS_RESOLVERS) pins the resolvers built-in naabu uses:
 	// comma-separated IP[:port]. Empty (default) = the nameservers in
@@ -95,6 +98,13 @@ func EgressEnabled(c Config) bool {
 	return !strings.EqualFold(strings.TrimSpace(c.EgressProxy), "off")
 }
 
+// EgressTLSInterceptEnabled reports whether the worker may intercept HTTPS
+// for workspaces that opted in. Same fail-closed-to-default rule as
+// EgressEnabled: only the literal "off" (any case) disables.
+func EgressTLSInterceptEnabled(c Config) bool {
+	return !strings.EqualFold(strings.TrimSpace(c.EgressTLSIntercept), "off")
+}
+
 func LoadConfig() (*Config, error) {
 	_ = godotenv.Load(".env")
 
@@ -119,6 +129,7 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("egress_port", 26277)
 	viper.SetDefault("egress_proxy", "on")
 	viper.SetDefault("egress_allow", "")
+	viper.SetDefault("egress_tls_intercept", "on")
 	viper.SetDefault("dns_resolvers", "")
 	viper.SetDefault("mode", "")
 	viper.SetDefault("pool_enabled", true)

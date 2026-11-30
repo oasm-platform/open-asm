@@ -264,6 +264,10 @@ func (c *Client) WorkerID() string {
 	return c.workerID
 }
 
+// TokenFile is the worker's persisted-state base path; sibling files (HPKE
+// key, interception CA) live next to it.
+func (c *Client) TokenFile() string { return c.tokenFile }
+
 // workersClient returns the WorkersService stub.
 func (c *Client) workersClient() workerPb.WorkersServiceClient { return c.workers }
 
