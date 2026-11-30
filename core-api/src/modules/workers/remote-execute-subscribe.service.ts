@@ -333,6 +333,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     workerId: string,
     sessionId: string,
     command: string,
+    interceptTls = false,
   ): RemoteExecuteCommand | null {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) {
@@ -346,6 +347,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       type: 2, // REMOTE_EXECUTE_SUBSCRIBE_EVENT_COMMAND
       sessionId,
       command,
+      interceptTls,
     };
 
     this.resultWorkerMap.set(sessionId, workerId);
@@ -396,7 +398,9 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     workspaceId: string,
   ): RemoteExecuteCommand | null {
     const workerId = this.getOrAssignWorker(sessionId, workspaceId);
-    return workerId ? this.pushCommand(workerId, sessionId, command) : null;
+    return workerId
+      ? this.pushCommand(workerId, sessionId, command, false)
+      : null;
   }
 
   /**
@@ -410,17 +414,24 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     sessionId: string,
     command: string,
     beforePush?: (workerId: string) => Promise<void>,
+    opts?: { interceptTls?: boolean },
   ): Promise<RemoteExecuteCommand | null> {
+    const interceptTls = opts?.interceptTls ?? false;
     if (!conversationId) {
       const workerId = this.getOrAssignWorker(sessionId, workspaceId);
       if (!workerId) return null;
       await beforePush?.(workerId);
-      return this.pushCommand(workerId, sessionId, command);
+      return this.pushCommand(workerId, sessionId, command, interceptTls);
     }
     const pick = await this.pickConversationWorker(conversationId, workspaceId);
     if (!pick) return null;
     await beforePush?.(pick.workerId);
-    const pushed = this.pushCommand(pick.workerId, sessionId, command);
+    const pushed = this.pushCommand(
+      pick.workerId,
+      sessionId,
+      command,
+      interceptTls,
+    );
     if (pushed && pick.pin) {
       await this.pinConversationWorker(conversationId, pick.workerId);
     }

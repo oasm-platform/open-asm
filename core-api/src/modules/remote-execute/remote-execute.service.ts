@@ -118,6 +118,7 @@ export class RemoteExecuteService {
     abortSignal?: AbortSignal,
     /** Runs with the picked worker id before the command is pushed to it. */
     beforePush?: (workerId: string) => Promise<void>,
+    opts?: { interceptTls?: boolean },
   ): Promise<RemoteCommandResult> {
     return this.collectResults(
       sessionId,
@@ -129,6 +130,7 @@ export class RemoteExecuteService {
           sessionId,
           command,
           beforePush,
+          opts,
         ),
       timeoutMs,
       { onEvent, abortSignal },

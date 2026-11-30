@@ -226,6 +226,38 @@ describe('RemoteExecuteService', () => {
         testSessionId,
         testCommand,
         beforePush,
+        undefined,
+      );
+    });
+
+    it('hands opts to the push', async () => {
+      const { getCallback } = setupCapturedSubscribe();
+      setupPushSuccess();
+
+      const resultPromise = service.waitForResult(
+        testCommand,
+        testSessionId,
+        testConversationId,
+        testWorkspaceId,
+        5000,
+        undefined,
+        undefined,
+        undefined,
+        { interceptTls: true },
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      fireMessage(getCallback(), channel, 'REMOTE_EXECUTE_RESULT_EXIT', '', 0);
+      await resultPromise;
+
+      expect(
+        mockRemoteExecuteSubscribeService.pushCommandWithConversation,
+      ).toHaveBeenCalledWith(
+        testConversationId,
+        testWorkspaceId,
+        testSessionId,
+        testCommand,
+        undefined,
+        { interceptTls: true },
       );
     });
 

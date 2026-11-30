@@ -1,4 +1,5 @@
 import { AgentApprovalMode } from '@/modules/agents/enums/agent.enums';
+import { Logger } from '@nestjs/common';
 import { EventEmitter } from 'node:events';
 import { agentFunctionWith } from '../agents.tools.testing';
 import type { AgentFunctionBuildContext } from './types';
@@ -83,6 +84,83 @@ describe('remoteExecuteTool browser screenshots', () => {
     ]);
     // The picture is for the user only
     expect(result).not.toHaveProperty('image');
+  });
+});
+
+describe('remoteExecuteTool TLS interception flag', () => {
+  const run = async (
+    getAgentSettings: jest.Mock,
+    ctx: Partial<AgentFunctionBuildContext> = {
+      conversationId: 'c1',
+      userId: 'u1',
+    },
+  ) => {
+    const waitForResult = jest.fn().mockResolvedValue({
+      stdout: 'ok',
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+    const tool = agentFunctionWith(
+      RemoteExecuteTools,
+      'execute_remote_command',
+      {
+        approvals: { authorize: jest.fn().mockResolvedValue({ allowed: true }) },
+        guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
+        remoteExecuteService: { waitForResult },
+        redisService: { setex: jest.fn() },
+        workspacesService: { getAgentSettings },
+      },
+      {
+        workspaceId: 'w1',
+        approval: { userId: 'u1', mode: AgentApprovalMode.AUTO },
+        ...ctx,
+      },
+    );
+    const result = (await (
+      tool.execute as (input: unknown, options: unknown) => Promise<unknown>
+    )({ command: 'curl https://example.com' }, { toolCallId: 't1' })) as {
+      exitCode: number | null;
+    };
+    return { result, waitForResult };
+  };
+
+  it('passes interceptTls from workspace settings', async () => {
+    const getAgentSettings = jest
+      .fn()
+      .mockResolvedValue({ httpLogTlsIntercept: true });
+    const { waitForResult } = await run(getAgentSettings);
+    expect(getAgentSettings).toHaveBeenCalledWith('w1');
+    expect(waitForResult.mock.calls[0][8]).toEqual({ interceptTls: true });
+  });
+
+  // Nothing would store the decrypted rows, so the command would only see
+  // proxy certificates for no gain.
+  it('does not intercept without a conversation to log to', async () => {
+    const getAgentSettings = jest
+      .fn()
+      .mockResolvedValue({ httpLogTlsIntercept: true });
+    const { waitForResult } = await run(getAgentSettings, {});
+    expect(getAgentSettings).not.toHaveBeenCalled();
+    expect(waitForResult.mock.calls[0][8]).toEqual({ interceptTls: false });
+  });
+
+  it('defaults to false when settings read fails', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { result, waitForResult } = await run(
+      jest.fn().mockRejectedValue(new Error('db down')),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(waitForResult.mock.calls[0][8]).toEqual({ interceptTls: false });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('db down'));
+    warn.mockRestore();
+  });
+
+  it('tells the model that intercepted TLS details are not the target’s', () => {
+    const tool = agentFunctionWith(RemoteExecuteTools, 'execute_remote_command', {});
+    expect(tool.description).toContain('OASM_TLS_INTERCEPTED=1');
   });
 });
 
