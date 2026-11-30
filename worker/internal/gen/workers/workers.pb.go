@@ -1372,7 +1372,9 @@ type RemoteExecuteSubscribeResponse struct {
 	SessionId string                          `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	Command   string                          `protobuf:"bytes,5,opt,name=command,proto3" json:"command,omitempty"`
 	// Set only for RUN_TOOL.
-	ToolRun       *ToolRun `protobuf:"bytes,6,opt,name=tool_run,json=toolRun,proto3,oneof" json:"tool_run,omitempty"`
+	ToolRun *ToolRun `protobuf:"bytes,6,opt,name=tool_run,json=toolRun,proto3,oneof" json:"tool_run,omitempty"`
+	// COMMAND only; older workers ignore it.
+	InterceptTls  bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1447,6 +1449,13 @@ func (x *RemoteExecuteSubscribeResponse) GetToolRun() *ToolRun {
 		return x.ToolRun
 	}
 	return nil
+}
+
+func (x *RemoteExecuteSubscribeResponse) GetInterceptTls() bool {
+	if x != nil {
+		return x.InterceptTls
+	}
+	return false
 }
 
 type RemoteExecuteResultStream struct {
@@ -2873,6 +2882,7 @@ type EgressHttpLog struct {
 	ResponseBody          []byte                 `protobuf:"bytes,18,opt,name=response_body,json=responseBody,proto3" json:"response_body,omitempty"`          // capped
 	RequestBodyTruncated  bool                   `protobuf:"varint,19,opt,name=request_body_truncated,json=requestBodyTruncated,proto3" json:"request_body_truncated,omitempty"`
 	ResponseBodyTruncated bool                   `protobuf:"varint,20,opt,name=response_body_truncated,json=responseBodyTruncated,proto3" json:"response_body_truncated,omitempty"`
+	TlsIntercepted        bool                   `protobuf:"varint,21,opt,name=tls_intercepted,json=tlsIntercepted,proto3" json:"tls_intercepted,omitempty"` // the worker decrypted this https request
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -3043,6 +3053,13 @@ func (x *EgressHttpLog) GetRequestBodyTruncated() bool {
 func (x *EgressHttpLog) GetResponseBodyTruncated() bool {
 	if x != nil {
 		return x.ResponseBodyTruncated
+	}
+	return false
+}
+
+func (x *EgressHttpLog) GetTlsIntercepted() bool {
+	if x != nil {
+		return x.TlsIntercepted
 	}
 	return false
 }
@@ -3226,7 +3243,7 @@ const file_workers_proto_rawDesc = "" +
 	"\rdirect_egress\x18\b \x01(\bR\fdirectEgressB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"\x83\x02\n" +
+	"\x10_timeout_seconds\"\xa8\x02\n" +
 	"\x1eRemoteExecuteSubscribeResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12<\n" +
@@ -3234,7 +3251,8 @@ const file_workers_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x12\x18\n" +
 	"\acommand\x18\x05 \x01(\tR\acommand\x120\n" +
-	"\btool_run\x18\x06 \x01(\v2\x10.workers.ToolRunH\x00R\atoolRun\x88\x01\x01B\v\n" +
+	"\btool_run\x18\x06 \x01(\v2\x10.workers.ToolRunH\x00R\atoolRun\x88\x01\x01\x12#\n" +
+	"\rintercept_tls\x18\a \x01(\bR\finterceptTlsB\v\n" +
 	"\t_tool_run\"\xb6\x01\n" +
 	"\x19RemoteExecuteResultStream\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -3369,7 +3387,7 @@ const file_workers_proto_rawDesc = "" +
 	"\r_cancelled_by\"Z\n" +
 	"\x12EgressHttpLogBatch\x12*\n" +
 	"\x04logs\x18\x01 \x03(\v2\x16.workers.EgressHttpLogR\x04logs\x12\x18\n" +
-	"\adropped\x18\x02 \x01(\x04R\adropped\"\x8b\x06\n" +
+	"\adropped\x18\x02 \x01(\x04R\adropped\"\xb4\x06\n" +
 	"\rEgressHttpLog\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3393,7 +3411,8 @@ const file_workers_proto_rawDesc = "" +
 	"\frequest_body\x18\x11 \x01(\fR\vrequestBody\x12#\n" +
 	"\rresponse_body\x18\x12 \x01(\fR\fresponseBody\x124\n" +
 	"\x16request_body_truncated\x18\x13 \x01(\bR\x14requestBodyTruncated\x126\n" +
-	"\x17response_body_truncated\x18\x14 \x01(\bR\x15responseBodyTruncated\"6\n" +
+	"\x17response_body_truncated\x18\x14 \x01(\bR\x15responseBodyTruncated\x12'\n" +
+	"\x0ftls_intercepted\x18\x15 \x01(\bR\x0etlsIntercepted\"6\n" +
 	"\n" +
 	"HttpHeader\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +

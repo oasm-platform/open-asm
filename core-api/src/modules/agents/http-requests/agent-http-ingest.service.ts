@@ -45,6 +45,8 @@ export interface EgressHttpLogInput {
   responseBody: Buffer;
   requestBodyTruncated: boolean;
   responseBodyTruncated: boolean;
+  /** Absent from older workers. */
+  tlsIntercepted?: boolean;
 }
 
 export interface IngestResult {
@@ -381,7 +383,7 @@ function mapLog(
       sentAt: new Date(sentMs),
       completedAt: new Date(completedMs),
       durationMs,
-      tlsIntercepted: false,
+      tlsIntercepted: scheme === 'https' && log.tlsIntercepted === true,
     },
     payload: {
       requestId: log.id,

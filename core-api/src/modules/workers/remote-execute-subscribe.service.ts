@@ -21,6 +21,8 @@ export interface RemoteExecuteCommand {
   command: string;
   /** RUN_TOOL only. */
   toolRun?: ToolRunPayload;
+  /** COMMAND only: ask the worker to decrypt the command's HTTPS traffic. */
+  interceptTls?: boolean;
 }
 
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
