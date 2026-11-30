@@ -171,6 +171,7 @@ func requestTarget(r *http.Request) string {
 // recorded, so every method is a no-op for connector traffic.
 type eventRec struct {
 	HTTPEvent
+	reqCapture
 	rec *Recorder
 }
 
@@ -256,22 +257,8 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	host := r.URL.Hostname()
 	ev := p.startEvent(id, "http", r.Method, host, r.URL.Port(), 80)
 	defer ev.done()
-	var reqCap, respCap *bodyCapture
-	var respType string
-	if ev != nil {
-		ev.Path = MaskQuery(r.URL.RequestURI())
-		h := r.Header.Clone()
-		h.Del("Proxy-Authorization")
-		ev.RequestHeaders = MaskHeaders(h)
-		reqCap, respCap = &bodyCapture{}, &bodyCapture{}
-		if r.Body != nil && r.Body != http.NoBody {
-			r.Body = captureReader{ReadCloser: r.Body, c: reqCap}
-		}
-		defer func() {
-			ev.RequestBody, ev.RequestBytes, ev.RequestBodyTruncated = MaskBody(r.Header.Get("Content-Type"), reqCap.buf), reqCap.total, reqCap.truncated()
-			ev.ResponseBody, ev.ResponseBodyTruncated = MaskBody(respType, respCap.buf), respCap.truncated()
-		}()
-	}
+	ev.captureRequest(r)
+	defer ev.finishCapture(r)
 	if denyTarget(host, p.srv.deny, p.srv.allow) {
 		p.srv.logWarning("egress deny exec=%s method=%s target=%s reason=policy", label, r.Method, requestTarget(r))
 		ev.deny()
@@ -331,18 +318,7 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(uresp.StatusCode)
-	var body io.Reader = uresp.Body
-	if ev != nil {
-		ev.StatusCode = uint32(uresp.StatusCode)
-		h := uresp.Header.Clone()
-		// OAuth redirects carry ?code= in Location.
-		if loc := h.Get("Location"); loc != "" {
-			h.Set("Location", MaskQuery(loc))
-		}
-		ev.ResponseHeaders = MaskHeaders(h)
-		respType = uresp.Header.Get("Content-Type")
-		body = io.TeeReader(uresp.Body, respCap)
-	}
+	body := ev.captureResponse(uresp)
 	cw := &errWriter{Writer: w}
 	n, err := io.Copy(cw, body)
 	if ev != nil {
