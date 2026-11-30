@@ -153,7 +153,7 @@ func TestForwardRecordsEvent(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 	srv, runs, sink := startRunEgress(t, Options{})
-	tok, revoke := runs.Issue("sess-fwd")
+	tok, revoke := runs.Issue("sess-fwd", false)
 	defer revoke()
 
 	target := backendURL(t, backend) + "/items?token=abc&q=1"
@@ -220,7 +220,7 @@ func TestForwardBodyCap(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 	srv, runs, sink := startRunEgress(t, Options{})
-	tok, revoke := runs.Issue("sess-cap")
+	tok, revoke := runs.Issue("sess-cap", false)
 	defer revoke()
 
 	for _, tc := range []struct {
@@ -272,7 +272,7 @@ func TestTunnelRecordsEvent(t *testing.T) {
 	}()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	srv, runs, sink := startRunEgress(t, Options{})
-	tok, revoke := runs.Issue("sess-tun")
+	tok, revoke := runs.Issue("sess-tun", false)
 	defer revoke()
 
 	c, err := net.Dial("tcp", srv.Addr().String())
@@ -303,7 +303,7 @@ func TestTunnelRecordsEvent(t *testing.T) {
 
 func TestDeniedRecordsEvent(t *testing.T) {
 	srv, runs, sink := startRunEgress(t, Options{DenyHosts: []string{"blocked.example"}})
-	tok, revoke := runs.Issue("sess-deny")
+	tok, revoke := runs.Issue("sess-deny", false)
 	defer revoke()
 
 	resp, err := proxyClient(srv, tok).Get("http://blocked.example/x")
@@ -341,7 +341,7 @@ func TestUpstreamErrorRecordsEvent(t *testing.T) {
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	ln.Close()
 	srv, runs, sink := startRunEgress(t, Options{})
-	tok, revoke := runs.Issue("sess-err")
+	tok, revoke := runs.Issue("sess-err", false)
 	defer revoke()
 
 	resp, err := proxyClient(srv, tok).Get("http://localhost:" + port + "/")

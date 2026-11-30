@@ -81,7 +81,7 @@ func TestAgentProxyCommandEnvReplacesInherited(t *testing.T) {
 	}
 	token := strings.TrimSuffix(strings.TrimPrefix(v[0], "http://oasm:"), "@127.0.0.1:4000")
 	if s, ok := runs.Lookup(token); !ok || s.SessionID != "sess-x" {
-		t.Fatalf("issued token must resolve to the session, got %q %v", s, ok)
+		t.Fatalf("issued token must resolve to the session, got %+v %v", s, ok)
 	}
 	revoke()
 	if _, ok := runs.Lookup(token); ok {

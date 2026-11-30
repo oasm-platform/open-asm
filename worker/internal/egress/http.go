@@ -172,7 +172,8 @@ func requestTarget(r *http.Request) string {
 type eventRec struct {
 	HTTPEvent
 	reqCapture
-	rec *Recorder
+	rec     *Recorder
+	dropped bool
 }
 
 func (p *httpProxy) startEvent(id identity, scheme, method, host, port string, defaultPort uint32) *eventRec {
@@ -219,8 +220,18 @@ func (ev *eventRec) cancel(err error) {
 	}
 }
 
+// drop withdraws the event: an intercepted tunnel is reported as one row per
+// request instead, and a later done is a no-op.
+func (ev *eventRec) drop() {
+	if ev == nil || ev.dropped {
+		return
+	}
+	ev.dropped = true
+	ev.rec.abandon(ev.RunID)
+}
+
 func (ev *eventRec) done() {
-	if ev == nil {
+	if ev == nil || ev.dropped {
 		return
 	}
 	if ev.Outcome == 0 {
@@ -370,30 +381,40 @@ func (p *httpProxy) tunnel(w *connResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.holdUpstream(id, upstream)()
-	var upBytes, downBytes int64
-	var wg sync.WaitGroup
 	p.srv.logInfo("egress allow exec=%s method=CONNECT target=%s", label, r.Host)
 	// The header is load-bearing: rawhttp peeks 5 bytes after the status line
 	// (duplicate-status-line check) and would block forever on a bare "\r\n",
 	// since the upstream sends nothing until the client speaks. RFC 9110 has
 	// clients ignore Content-Length on a 2xx CONNECT.
 	_, _ = w.conn.Write([]byte("HTTP/1.1 200 Connection established\r\nContent-Length: 0\r\n\r\n"))
+	if id.run != nil && id.run.Intercept && p.srv.interceptor != nil {
+		p.intercept(w, id, ev, r.Host, connectHost, connectPort, upstream)
+		return
+	}
+	p.splice(ev, label, r.Host, w.conn, w.br, upstream, upstream)
+}
+
+// splice copies both ways until either side ends. clientR and upR read the
+// two conns, possibly with bytes already taken off them in front.
+func (p *httpProxy) splice(ev *eventRec, label, target string, client net.Conn, clientR io.Reader, upstream net.Conn, upR io.Reader) {
+	var upBytes, downBytes int64
+	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		upBytes, _ = io.Copy(upstream, w.br)
+		upBytes, _ = io.Copy(upstream, clientR)
 		// Pass the client's EOF on, or the down copy blocks until the server
 		// times out its idle connection (and the event lands after EXIT).
 		if cw, ok := upstream.(interface{ CloseWrite() error }); !ok || cw.CloseWrite() != nil {
 			_ = upstream.Close()
 		}
 	}()
-	downBytes, _ = io.Copy(w.conn, upstream)
-	_ = w.conn.Close()
+	downBytes, _ = io.Copy(client, upR)
+	_ = client.Close()
 	_ = upstream.Close()
 	wg.Wait()
 	if ev != nil {
 		ev.RequestBytes, ev.ResponseBytes = uint64(upBytes), uint64(downBytes)
 	}
-	p.srv.logInfo("egress bytes exec=%s method=CONNECT target=%s up=%d down=%d", label, r.Host, upBytes, downBytes)
+	p.srv.logInfo("egress bytes exec=%s method=CONNECT target=%s up=%d down=%d", label, target, upBytes, downBytes)
 }

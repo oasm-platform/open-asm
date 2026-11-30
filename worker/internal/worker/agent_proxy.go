@@ -133,7 +133,7 @@ func (p *agentProxy) commandEnv(toolPath, sessionID string, log egress.Logger) (
 	if p == nil {
 		return setupCmdEnv(toolPath, false), "", func() {}
 	}
-	token, revoke := p.runs.Issue(sessionID)
+	token, revoke := p.runs.Issue(sessionID, false)
 	run, _ := p.runs.Lookup(token)
 	env = append(setupCmdEnv(toolPath, true), p.env(token)...)
 	rc, err := writeWgetRC(token)

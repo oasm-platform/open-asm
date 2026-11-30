@@ -113,7 +113,7 @@ func TestSocks5RejectsRunToken(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 	go func() { _ = srv.Serve(t.Context()) }()
-	tok, revoke := runs.Issue("sess-socks")
+	tok, revoke := runs.Issue("sess-socks", false)
 	defer revoke()
 	dialer, err := proxy.SOCKS5("tcp", srv.Addr().String(), &proxy.Auth{User: tok}, proxy.Direct)
 	if err != nil {
