@@ -1,0 +1,75 @@
+name: org-stale
+
+# Closes org-wide issues/PRs with no activity for N days.
+# Requires secret ORG_STALE_TOKEN. Prefer a fine-grained PAT: Issues read+write, Pull requests read+write,
+# Metadata read, on the org's repos only. A classic PAT needs `repo` + `read:org` and is org-wide write.
+# GITHUB_TOKEN cannot see other repos.
+#
+# Scheduled runs close. Manual runs are a dry run unless `apply` is checked.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Actually close (leave off for dry run)
+        type: boolean
+        default: false
+      days:
+        description: Inactivity threshold in days
+        type: string
+        default: "30"
+
+permissions: {}
+
+concurrency:
+  group: org-stale
+  cancel-in-progress: false
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.ORG_STALE_TOKEN }}
+          # scheduled runs are the real thing; workflow_dispatch defaults to dry run
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+          DAYS: ${{ inputs.days || '30' }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${DAYS}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::days must be a positive integer, got '${DAYS}'"
+            exit 1
+          fi
+          cutoff=$(date -u -d "-${DAYS} days" +%F)
+          echo "cutoff: $cutoff  apply: ${APPLY:-false}"
+
+          rows=$(gh search issues --owner oasm-platform --include-prs --archived=false \
+            --state open --updated "<$cutoff" --limit 1000 \
+            --json repository,number,isPullRequest,title \
+            --jq '.[] | [.repository.nameWithOwner, .number, .isPullRequest, .title] | @tsv')
+
+          if [ "$(printf '%s\n' "$rows" | wc -l)" -ge 1000 ]; then
+            echo "::warning::hit the 1000-result search cap - some stale items were not processed"
+          fi
+
+          while IFS=$'\t' read -r repo num ispr title; do
+              if [ -z "$repo" ]; then
+                continue
+              fi
+              # titles are attacker-controlled: drop control chars so they cannot fake log lines
+              printf -v safe '%s' "${title//[[:cntrl:]]/}"
+              if [ "${APPLY:-false}" != "true" ]; then
+                echo "DRY  $repo#$num  $safe"
+                continue
+              fi
+              msg="Closing after ${DAYS} days of inactivity. Reopen or comment if still relevant."
+              if [ "$ispr" = "true" ]; then
+                gh pr close "$num" -R "$repo" -c "$msg" || { echo "::warning::failed to close $repo#$num"; continue; }
+              else
+                gh issue close "$num" -R "$repo" -c "$msg" || { echo "::warning::failed to close $repo#$num"; continue; }
+              fi
+              echo "CLOSED $repo#$num"
+            done <<< "$rows"
