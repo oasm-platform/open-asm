@@ -61,7 +61,8 @@ func IsPublicAddr(ip netip.Addr) bool {
 // vets the actual IPs (resolve-then-check) so DNS rebinding cannot smuggle a
 // private target through.
 func denyTarget(host string, denyHosts []string, allow []netip.Prefix) bool {
-	h := strings.ToLower(strings.Trim(host, "[]"))
+	// A trailing dot (absolute FQDN) names the same host.
+	h := strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
 	for _, d := range denyHosts {
 		if strings.EqualFold(h, strings.Trim(d, "[]")) {
 			return true

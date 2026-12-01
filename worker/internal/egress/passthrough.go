@@ -1,6 +1,8 @@
 package egress
 
 import (
+	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,24 +32,39 @@ func newPassthroughSet(now func() time.Time, logf func(format string, args ...an
 	return &passthroughSet{now: now, logf: logf, until: make(map[string]time.Time)}
 }
 
-func passthroughKey(session, hostport string) string {
-	return session + "|" + strings.ToLower(hostport)
+// passthroughKey normalizes the CONNECT target: the raw text is unbounded
+// and has many spellings of one target (case, a trailing dot, a zero-padded
+// port). ok is false for a host no DNS name or IP literal can match.
+func passthroughKey(session, host, port string) (key, hostport string, ok bool) {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || len(host) > 253 {
+		return "", "", false
+	}
+	hostport = net.JoinHostPort(host, strconv.FormatUint(n, 10))
+	return session + "|" + hostport, hostport, true
 }
 
-func (s *passthroughSet) add(session, hostport string) {
-	hostport = strings.ToLower(hostport)
+func (s *passthroughSet) add(session, host, port string) {
+	key, hostport, ok := passthroughKey(session, host, port)
+	if !ok {
+		return
+	}
 	s.mu.Lock()
 	if len(s.until) >= passthroughMax {
 		clear(s.until)
 	}
-	s.until[passthroughKey(session, hostport)] = s.now().Add(passthroughTTL)
+	s.until[key] = s.now().Add(passthroughTTL)
 	s.mu.Unlock()
 	// Operators must be able to see why a host stopped being decrypted.
 	s.logf("egress tls passthrough host=%s reason=client-rejected ttl=1h", hostport)
 }
 
-func (s *passthroughSet) has(session, hostport string) bool {
-	key := passthroughKey(session, hostport)
+func (s *passthroughSet) has(session, host, port string) bool {
+	key, _, ok := passthroughKey(session, host, port)
+	if !ok {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	until, ok := s.until[key]

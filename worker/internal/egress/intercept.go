@@ -6,10 +6,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -130,14 +132,21 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 	hello, raw, err := readClientHello(w.br)
 	_ = w.conn.SetReadDeadline(time.Time{})
 	clientR := io.MultiReader(bytes.NewReader(raw), w.br)
-	if err == nil && hello.ServerName != "" && denyTarget(hello.ServerName, p.srv.deny, p.srv.allow) {
+	if err != nil {
+		// The SNI cannot be checked against the policy, so the tunnel cannot
+		// be trusted with it (crypto/tls refuses e.g. a trailing-dot SNI).
+		p.srv.logWarning("egress deny exec=%s method=CONNECT target=%s reason=unparsable-client-hello", id.label, target)
+		ev.deny()
+		return
+	}
+	if hello.ServerName != "" && denyTarget(hello.ServerName, p.srv.deny, p.srv.allow) {
 		// The CONNECT host passed the policy; the name the client talks to
 		// must pass it too, or a shared front end reaches a denied host.
 		p.srv.logWarning("egress deny exec=%s method=CONNECT target=%s sni=%s reason=policy", id.label, target, hello.ServerName)
 		ev.deny()
 		return
 	}
-	if err != nil || p.srv.passthrough.has(id.run.SessionID, target) || !interceptable(hello) {
+	if p.srv.passthrough.has(id.run.SessionID, host, port) || !interceptable(hello) {
 		p.splice(ev, id.label, target, w.conn, clientR, upstream, upR)
 		return
 	}
@@ -195,7 +204,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 	err = cl.Handshake()
 	_ = w.conn.SetDeadline(time.Time{})
 	if err != nil {
-		p.clientRejected(ev, id.run.SessionID, target, err)
+		p.clientRejected(ev, id.run.SessionID, host, port, err)
 		return
 	}
 	defer cl.Close()
@@ -204,7 +213,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 	// reset, with no alert: only the missing first request shows it.
 	req, err := http.ReadRequest(clBR)
 	if err != nil {
-		p.clientRejected(ev, id.run.SessionID, target, err)
+		p.clientRejected(ev, id.run.SessionID, host, port, err)
 		return
 	}
 	ev.drop()
@@ -254,14 +263,14 @@ func nextRequest(cl net.Conn, clBR *bufio.Reader, up net.Conn, upBR *bufio.Reade
 // request. Clients report a refused certificate in too many ways (an alert,
 // a plaintext alert crypto/tls sees as a bad MAC, a close, a reset) to tell
 // it apart from other failures, so all of them pass the host through.
-func (p *httpProxy) clientRejected(ev *eventRec, session, target string, err error) {
+func (p *httpProxy) clientRejected(ev *eventRec, session, host, port string, err error) {
 	if errors.Is(err, net.ErrClosed) {
 		// The run was revoked: the client never got to decide.
 		ev.cancel(err)
 		return
 	}
 	ev.cancel(errClientRejected)
-	p.srv.passthrough.add(session, target)
+	p.srv.passthrough.add(session, host, port)
 }
 
 func hostOnly(hostport string) string {
@@ -310,6 +319,9 @@ func (p *httpProxy) exchange(id identity, name, port, target string, cl net.Conn
 		_, _ = io.WriteString(cl, "HTTP/1.1 100 Continue\r\n\r\n")
 	}
 	req.Header.Del("Expect")
+	// Meant for this proxy, never for the target (forward strips them too).
+	req.Header.Del("Proxy-Authorization")
+	req.Header.Del("Proxy-Authenticate")
 	if _, ok := req.Header["User-Agent"]; !ok {
 		// Request.Write adds Go's own User-Agent to a request without one.
 		req.Header.Set("User-Agent", "")
@@ -325,7 +337,7 @@ func (p *httpProxy) exchange(id identity, name, port, target string, cl net.Conn
 	// Interim responses (103 Early Hints) precede the final one; taking one
 	// for the answer would pair every later response with the wrong request.
 	for err == nil && resp.StatusCode < 200 && resp.StatusCode != http.StatusSwitchingProtocols {
-		if err = resp.Write(cl); err == nil {
+		if err = writeHead(cl, resp); err == nil {
 			resp, err = http.ReadResponse(upBR, req)
 		}
 	}
@@ -337,7 +349,11 @@ func (p *httpProxy) exchange(id identity, name, port, target string, cl net.Conn
 	// hung up would keep the download running; the deferred up.Close ends it.
 	resp.Body = io.NopCloser(rev.captureResponse(resp))
 	cw := &errWriter{Writer: cl}
-	err = resp.Write(cw)
+	if bodyAllowed(resp.StatusCode) {
+		err = resp.Write(cw)
+	} else {
+		err = writeHead(cw, resp)
+	}
 	if rev != nil {
 		rev.ResponseBytes = rev.respBody.total
 		switch {
@@ -351,4 +367,23 @@ func (p *httpProxy) exchange(id identity, name, port, target string, cl net.Conn
 		return false, false
 	}
 	return !req.Close && !resp.Close, resp.StatusCode == http.StatusSwitchingProtocols
+}
+
+func bodyAllowed(status int) bool {
+	return status >= 200 && status != http.StatusNoContent && status != http.StatusNotModified
+}
+
+// writeHead writes a response that has no body. Response.Write would add
+// "Content-Length: 0" when the request was a POST, PUT or PATCH, which RFC
+// 9110 forbids on 1xx and 204.
+func writeHead(w io.Writer, resp *http.Response) error {
+	reason := strings.TrimSpace(strings.TrimPrefix(resp.Status, strconv.Itoa(resp.StatusCode)))
+	if _, err := fmt.Fprintf(w, "HTTP/%d.%d %03d %s\r\n", resp.ProtoMajor, resp.ProtoMinor, resp.StatusCode, reason); err != nil {
+		return err
+	}
+	if err := resp.Header.WriteSubset(w, map[string]bool{"Content-Length": true, "Transfer-Encoding": true}); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\r\n")
+	return err
 }

@@ -48,7 +48,7 @@ func startIntercept(t *testing.T, h http.Handler, backendTLS *tls.Config) *inter
 	t.Cleanup(env.backend.Close)
 	_, port, _ := net.SplitHostPort(env.backend.Listener.Addr().String())
 	env.target = "localhost:" + port
-	ca, err := security.LoadOrCreateInterceptionCA(t.TempDir()+"/tok", time.Now, nil)
+	ca, err := security.NewInterceptionCA(time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +110,11 @@ func (env *interceptEnv) wantUpstreamLeaf(t *testing.T, tok string, cfg *tls.Con
 		t.Fatal("client got an interception leaf, want the upstream certificate")
 	}
 	return c
+}
+
+func (env *interceptEnv) inPassthrough() bool {
+	host, port, _ := net.SplitHostPort(env.target)
+	return env.srv.passthrough.has("sess-mitm", host, port)
 }
 
 func (env *interceptEnv) client(tok string) *http.Client {
@@ -318,19 +323,19 @@ func TestPassthroughSetExpires(t *testing.T) {
 	s := newPassthroughSet(func() time.Time { return now }, func(format string, args ...any) {
 		logged = fmt.Sprintf(format, args...)
 	})
-	if s.has("sess", "example.com:443") {
+	if s.has("sess", "example.com", "443") {
 		t.Fatal("empty set must not match")
 	}
-	s.add("sess", "Example.com:443")
+	s.add("sess", "Example.com", "443")
 	if logged != "egress tls passthrough host=example.com:443 reason=client-rejected ttl=1h" {
 		t.Fatalf("add logged %q", logged)
 	}
 	now = now.Add(time.Hour - time.Second)
-	if !s.has("sess", "example.com:443") || s.has("sess", "example.com:8443") {
+	if !s.has("sess", "example.com", "443") || s.has("sess", "example.com", "8443") {
 		t.Fatal("entry must match its own host:port until the TTL")
 	}
 	now = now.Add(time.Second)
-	if s.has("sess", "example.com:443") {
+	if s.has("sess", "example.com", "443") {
 		t.Fatal("entry must be gone after 1 h")
 	}
 }
@@ -394,7 +399,7 @@ func TestTunnelInterceptUnreadableRequestIsLogged(t *testing.T) {
 		t.Fatal("the proxy must close a tunnel carrying an unreadable request")
 	}
 	env.sink.none(t)
-	if env.srv.passthrough.has("sess-mitm", env.target) {
+	if env.inPassthrough() {
 		t.Fatal("a failure after the first request must not add the host to the passthrough set")
 	}
 	env.mu.Lock()
@@ -419,7 +424,7 @@ func TestTunnelClientClosesBeforeRequestAddsPassthrough(t *testing.T) {
 	if e := env.sink.next(t); e.Error != errClientRejected.Error() || e.TLSIntercepted {
 		t.Fatalf("want a tunnel row with the rejection, got %+v", e)
 	}
-	if !env.srv.passthrough.has("sess-mitm", env.target) {
+	if !env.inPassthrough() {
 		t.Fatal("a close before the first request must add the host to the passthrough set")
 	}
 	env.wantUpstreamLeaf(t, tok, &tls.Config{})
@@ -444,7 +449,7 @@ func TestTunnelClientClosesAfterRequestKeepsIntercepting(t *testing.T) {
 		t.Fatalf("want the request row, got %+v", e)
 	}
 	env.sink.none(t)
-	if env.srv.passthrough.has("sess-mitm", env.target) {
+	if env.inPassthrough() {
 		t.Fatal("a close after a complete request must not add the host to the passthrough set")
 	}
 }
@@ -463,7 +468,7 @@ func TestTunnelRevokedBeforeRequestKeepsIntercepting(t *testing.T) {
 	if e := env.sink.next(t); e.Error == "" || e.Error == errClientRejected.Error() {
 		t.Fatalf("want a tunnel row with the close error, got %+v", e)
 	}
-	if env.srv.passthrough.has("sess-mitm", env.target) {
+	if env.inPassthrough() {
 		t.Fatal("a revoked run must not add the host to the passthrough set")
 	}
 }
@@ -614,19 +619,128 @@ func TestTunnelInterceptDeniesHostHeader(t *testing.T) {
 	var hits atomic.Int32
 	env := startIntercept(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }), nil)
 	env.srv.deny = []string{"blocked.test"}
+	for _, host := range []string{"blocked.test", "blocked.test.", "BLOCKED.test.:443"} {
+		c, err := env.handshake(t, env.token(t, true), &tls.Config{RootCAs: env.caPool})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: %s\r\n\r\n", host)
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil || resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("Host %q: want 403, got %v %v", host, resp, err)
+		}
+		if e := env.sink.next(t); e.Outcome != OutcomeDenied || !e.TLSIntercepted {
+			t.Fatalf("Host %q: want a denied intercepted row, got %+v", host, e)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatal("a denied request must not reach the upstream")
+	}
+}
+
+// rawClientHello returns the ClientHello record a Go client sends for
+// serverName, with every occurrence of from replaced by to (same length):
+// Go strips a trailing dot from SNI itself, other clients may not.
+func rawClientHello(t *testing.T, serverName, from, to string) []byte {
+	t.Helper()
+	cl, sv := net.Pipe()
+	defer sv.Close()
+	go func() {
+		_ = tls.Client(cl, &tls.Config{ServerName: serverName, InsecureSkipVerify: true}).Handshake()
+		cl.Close()
+	}()
+	head := make([]byte, 5)
+	if _, err := io.ReadFull(sv, head); err != nil {
+		t.Fatal(err)
+	}
+	body := make([]byte, int(head[3])<<8|int(head[4]))
+	if _, err := io.ReadFull(sv, body); err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Replace(append(head, body...), []byte(from), []byte(to), -1)
+}
+
+// crypto/tls rejects an SNI with a trailing dot, so the SNI check cannot
+// run on that hello; splicing it would let the name past the policy.
+func TestTunnelInterceptDeniesUnparsableHello(t *testing.T) {
+	env := startIntercept(t, http.HandlerFunc(echoHandler), nil)
+	env.srv.deny = []string{"blocked.test"}
+	c := connectTunnel(t, env.srv, env.token(t, true), env.target)
+	if _, err := c.Write(rawClientHello(t, "blocked.testx", "blocked.testx", "blocked.test.")); err != nil {
+		t.Fatal(err)
+	}
+	if e := env.sink.next(t); e.Outcome != OutcomeDenied {
+		t.Fatalf("want a denied row, got %+v", e)
+	}
+}
+
+// The passthrough key is the normalized host and port: the raw CONNECT text
+// is unbounded (a zero-padded port dials the same target), so one session
+// could fill memory with keys of any size.
+func TestPassthroughKeyNormalized(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := newPassthroughSet(func() time.Time { return now }, func(string, ...any) {})
+	s.add("sess", "Example.com.", strings.Repeat("0", 200_000)+"443")
+	if !s.has("sess", "example.com", "443") {
+		t.Fatal("padded port and trailing dot must map to example.com:443")
+	}
+	for k := range s.until {
+		if len(k) > 300 {
+			t.Fatalf("key of %d bytes stored", len(k))
+		}
+	}
+	s.add("sess", strings.Repeat("a", 300)+".test", "443")
+	if len(s.until) != 1 {
+		t.Fatal("a host longer than a DNS name must not be stored")
+	}
+}
+
+// forward strips the proxy credentials before the request leaves; the
+// decrypted path must too, or the run token reaches the target.
+func TestTunnelInterceptStripsProxyAuthorization(t *testing.T) {
+	got := make(chan http.Header, 1)
+	env := startIntercept(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got <- r.Header.Clone() }), nil)
 	c, err := env.handshake(t, env.token(t, true), &tls.Config{RootCAs: env.caPool})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: blocked.test\r\n\r\n")
-	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
-	if err != nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("want 403, got %v %v", resp, err)
+	fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Basic c2VjcmV0\r\nProxy-Authenticate: x\r\n\r\n", backendName)
+	if _, err := http.ReadResponse(bufio.NewReader(c), nil); err != nil {
+		t.Fatal(err)
 	}
-	if e := env.sink.next(t); e.Outcome != OutcomeDenied || !e.TLSIntercepted {
-		t.Fatalf("want a denied intercepted row, got %+v", e)
+	h := <-got
+	if h.Get("Proxy-Authorization") != "" || h.Get("Proxy-Authenticate") != "" {
+		t.Fatalf("upstream got proxy credentials: %v", h)
 	}
-	if hits.Load() != 0 {
-		t.Fatal("a denied request must not reach the upstream")
+}
+
+// RFC 9110 forbids Content-Length on 1xx and 204; Response.Write adds
+// "Content-Length: 0" to them when the request was a POST.
+func TestTunnelInterceptNoContentLengthWithoutBody(t *testing.T) {
+	env := startIntercept(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}), nil)
+	c, err := env.handshake(t, env.token(t, true), &tls.Config{RootCAs: env.caPool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(c, "POST / HTTP/1.1\r\nHost: %s\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\nhi", backendName)
+	br := bufio.NewReader(c)
+	var head strings.Builder
+	for blank := 0; blank < 2; {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read: %v (so far %q)", err, head.String())
+		}
+		head.WriteString(line)
+		if line == "\r\n" {
+			blank++
+		}
+	}
+	if !strings.HasPrefix(head.String(), "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\n") {
+		t.Fatalf("unexpected responses %q", head.String())
+	}
+	if strings.Contains(strings.ToLower(head.String()), "content-length") {
+		t.Fatalf("Content-Length on a bodiless response: %q", head.String())
 	}
 }
