@@ -5,7 +5,7 @@ description: "Assesses the exposed non-web services of one host or range: TLS po
 mode: subagent
 temperature: 0.2
 maxSteps: 60
-tools: [query_attack_surface, describe_attack_surface, display_available_tools, execute_remote_command, run_tool_connector, read_tool_output, retrieve_web_page, stm_read, stm_write]
+tools: [query_attack_surface, describe_attack_surface, display_available_tools, execute_remote_command, list_http_requests, get_http_request, run_tool_connector, read_tool_output, retrieve_web_page, stm_read, stm_write]
 skills: [attack-surface-query, network-service-testing, command-execution]
 ---
 

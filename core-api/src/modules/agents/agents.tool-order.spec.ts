@@ -60,6 +60,9 @@ const LEGACY_AGENT_ONLY = [
   'execute_remote_command',
   'read_tool_output',
   'run_tool_connector',
+  // Added after the move (HttpRequestLogTools): the conversation's HTTP log.
+  'list_http_requests',
+  'get_http_request',
 ];
 const LEGACY_MCP_TOOLS = [
   'gather_statistics',
@@ -84,6 +87,8 @@ const LEGACY_READ_ONLY_TOOLS = [
   'list_tool_config_profiles',
   'inspect_pipeline_tool',
   'read_tool_output',
+  'list_http_requests',
+  'get_http_request',
 ];
 const LEGACY_TOOL_PERMISSIONS: Record<string, string[]> = {
   // Membership only: the query engine checks asset.read, vulnerability.read
@@ -123,6 +128,9 @@ const LEGACY_TOOL_PERMISSIONS: Record<string, string[]> = {
   propose_vulnerability: ['vulnerability.write'],
   execute_remote_command: ['worker.write'],
   run_tool_connector: ['job.write'],
+  // Same key as GET agents/http-requests[/:id]
+  list_http_requests: ['agent.read'],
+  get_http_request: ['agent.read'],
 };
 
 const sorted = (names: Iterable<string>) => [...names].sort();
@@ -231,6 +239,8 @@ describe('built-in tools declared with @AgentFunction', () => {
       'update_project_instruction',
       'propose_vulnerability',
       'execute_remote_command',
+      'list_http_requests',
+      'get_http_request',
     ]);
   });
 });

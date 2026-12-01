@@ -5,7 +5,7 @@ description: Claim and execute one intent — run the named tools against the na
 mode: subagent
 maxSteps: 60
 temperature: 0.2
-tools: [display_available_tools, run_tool_connector, read_tool_output, execute_remote_command, retrieve_web_page, query_attack_surface, describe_attack_surface, investigate_vulnerability, list_active_workers, stm_write, stm_read]
+tools: [display_available_tools, run_tool_connector, read_tool_output, execute_remote_command, list_http_requests, get_http_request, retrieve_web_page, query_attack_surface, describe_attack_surface, investigate_vulnerability, list_active_workers, stm_write, stm_read]
 skills: [attack-surface-query, command-execution, browser]
 ---
 

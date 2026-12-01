@@ -71,6 +71,10 @@ Write the script to a file and run it (`python3 spray.py`, `bash spray.sh`); do 
 
 The model gets the first 8KB of stdout. When `truncated` is true, the full output is kept for an hour under its `runId`: use `read_tool_output` with a `pattern` and, for JSON lines, `fields` to keep only the keys you need. Extract the facts and store them; never paste the dump into a plan step, an answer or a subagent brief.
 
+## Reading the HTTP log
+
+HTTP requests that `execute_remote_command` sends through the worker's egress proxy are logged per conversation. Instead of re-running a command with `-v`, call `list_http_requests` (filter by `runId` of the command, `host`, `path`, `statusCodes`, `outcome`, `errorsOnly`) to see what was really sent, what the proxy refused (`denied`) and what failed upstream (`upstream_error`), then `get_http_request(id)` for the headers and body that confirm or reject a finding. A missing row is not proof a request was not sent: tools that ignore `HTTP(S)_PROXY`, sandboxed commands and `run_tool_connector` are not logged, HTTPS rows without `tlsIntercepted` carry the CONNECT only, and the last rows of a command arrive with a short delay.
+
 ## Approvals
 
 A command or tool call may wait for the user's approval. If it is rejected, do not retry it — follow what the user said, or ask how to proceed.
