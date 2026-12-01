@@ -43,6 +43,7 @@ import {
 } from './mcp-config.dto';
 import { CreateSkillDto, SkillResponseDto, ToggleSkillDto, UpdateSkillDto } from './skill.dto';
 import { WorkspaceMemoryResponseDto } from './workspace-memory.dto';
+import { GetAgentHttpRequestsQueryDto } from '../http-requests/dto/agent-http-request.dto';
 import {
   LLMProvider,
   ReasoningEffort,
@@ -303,4 +304,34 @@ describe('Agent DTO validation metadata', () => {
       }
     },
   );
+});
+
+describe('GetAgentHttpRequestsQueryDto', () => {
+  const parse = async (query: Record<string, unknown>) => {
+    const dto = plainToInstance(GetAgentHttpRequestsQueryDto, query);
+    return { dto, errors: await validate(dto) };
+  };
+
+  it('reads statusCode as a comma list or a repeated key', async () => {
+    const comma = await parse({ statusCode: '401, 403' });
+    expect(comma.errors).toEqual([]);
+    expect(comma.dto.statusCode).toEqual([401, 403]);
+    const repeated = await parse({ statusCode: ['500', '502'] });
+    expect(repeated.errors).toEqual([]);
+    expect(repeated.dto.statusCode).toEqual([500, 502]);
+  });
+
+  it.each([['abc'], ['99'], ['600'], ['200,x'], [Array.from({ length: 21 }, () => '200').join(',')]])(
+    'rejects statusCode %s',
+    async (statusCode) => {
+      const { errors } = await parse({ statusCode });
+      expect(errors.map((e) => e.property)).toEqual(['statusCode']);
+    },
+  );
+
+  it('trims path and caps its length', async () => {
+    expect((await parse({ path: '  /admin ' })).dto.path).toBe('/admin');
+    const { errors } = await parse({ path: `/${'a'.repeat(2048)}` });
+    expect(errors.map((e) => e.property)).toEqual(['path']);
+  });
 });

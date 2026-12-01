@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -26,9 +29,29 @@ export const AGENT_HTTP_STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx'] as const;
 export type AgentHttpStatusClass = (typeof AGENT_HTTP_STATUS_CLASSES)[number];
 
 export const AGENT_HTTP_LIST_MAX_LIMIT = 100;
+export const AGENT_HTTP_STATUS_CODES_MAX = 20;
+export const AGENT_HTTP_PATH_FILTER_MAX = 2048;
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
+
+/**
+ * `?statusCode=200,404` or `?statusCode=200&statusCode=404` as numbers; a
+ * part that is not an integer becomes NaN so the validators refuse it.
+ */
+function toStatusCodes(value: unknown): unknown {
+  if (value === undefined) return undefined;
+  const parts = (Array.isArray(value) ? value : [value]).flatMap((v: unknown) =>
+    typeof v === 'string' ? v.split(',') : [v],
+  );
+  return parts.map((v: unknown) =>
+    typeof v === 'number'
+      ? v
+      : typeof v === 'string' && /^\s*\d+\s*$/.test(v)
+        ? Number(v)
+        : Number.NaN,
+  );
+}
 
 /** Keyset-paginated, newest first: the table only grows, so no total. */
 export class GetAgentHttpRequestsQueryDto {
@@ -54,6 +77,12 @@ export class GetAgentHttpRequestsQueryDto {
   @IsUUID()
   subagentId?: string;
 
+  @ApiPropertyOptional({ description: 'Tool call that ran the command' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  toolCallId?: string;
+
   @ApiPropertyOptional({ description: 'Host prefix, case-insensitive' })
   @IsOptional()
   @Transform(trim)
@@ -67,10 +96,34 @@ export class GetAgentHttpRequestsQueryDto {
   @Matches(/^[A-Za-z]{1,16}$/)
   method?: string;
 
+  @ApiPropertyOptional({
+    description: 'Path (with query) substring, case-insensitive',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(AGENT_HTTP_PATH_FILTER_MAX)
+  path?: string;
+
   @ApiPropertyOptional({ enum: AGENT_HTTP_STATUS_CLASSES })
   @IsOptional()
   @IsIn(AGENT_HTTP_STATUS_CLASSES)
   statusClass?: AgentHttpStatusClass;
+
+  @ApiPropertyOptional({
+    type: [Number],
+    description:
+      'Exact status codes, any of them (comma-separated or repeated)',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => toStatusCodes(value))
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(AGENT_HTTP_STATUS_CODES_MAX)
+  @IsInt({ each: true })
+  @Min(100, { each: true })
+  @Max(599, { each: true })
+  statusCode?: number[];
 
   @ApiPropertyOptional({ enum: AGENT_HTTP_OUTCOMES })
   @IsOptional()

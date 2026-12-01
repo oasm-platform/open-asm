@@ -9154,11 +9154,23 @@ export type AgentHttpRequestsControllerGetHttpRequestsParams = {
   agentName?: string;
   subagentId?: string;
   /**
+   * Tool call that ran the command
+   */
+  toolCallId?: string;
+  /**
    * Host prefix, case-insensitive
    */
   host?: string;
   method?: string;
+  /**
+   * Path (with query) substring, case-insensitive
+   */
+  path?: string;
   statusClass?: AgentHttpRequestsControllerGetHttpRequestsStatusClass;
+  /**
+   * Exact status codes, any of them (comma-separated or repeated)
+   */
+  statusCode?: number[];
   outcome?: AgentHttpRequestsControllerGetHttpRequestsOutcome;
   /**
    * Only requests that were not allowed or got a status >= 400

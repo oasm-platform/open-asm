@@ -1,7 +1,7 @@
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Repository, SelectQueryBuilder } from 'typeorm';
+import { In, type Repository, type SelectQueryBuilder } from 'typeorm';
 
 import { AgentMessageToolCall } from '../entities/tool-call.entity';
 import { AgentHttpRequestPayload } from './agent-http-request-payload.entity';
@@ -11,6 +11,7 @@ import { OUTCOME_NAMES, toListItem } from './agent-http-request.mapper';
 import {
   AgentHttpOutcomeName,
   AgentHttpRequestDetailDto,
+  AgentHttpRequestListItemDto,
   AgentHttpRequestListResponseDto,
   AgentHttpRequestPayloadDto,
   GetAgentHttpRequestsQueryDto,
@@ -59,9 +60,19 @@ export function decodeAgentHttpCursor(cursor: string): AgentHttpCursor {
   return { sentAt, id };
 }
 
-/** LIKE treats `%`, `_` and `\` as syntax; a host prefix is literal text. */
+/** LIKE treats `%`, `_` and `\` as syntax; a filter value is literal text. */
+function likeEscape(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
 function likePrefix(value: string): string {
-  return `${value.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  return `${likeEscape(value.toLowerCase())}%`;
+}
+
+/** A list page whose rows also carry their headers and bodies. */
+export interface AgentHttpRequestListWithPayloadsDto {
+  data: Array<AgentHttpRequestListItemDto & { payload: AgentHttpRequestPayloadDto | null }>;
+  nextCursor: string | null;
 }
 
 function toPayload(p: AgentHttpRequestPayload): AgentHttpRequestPayloadDto {
@@ -107,8 +118,13 @@ export class AgentHttpRequestsService {
     if (q.runId) qb.andWhere('r.runId = :runId', { runId: q.runId });
     if (q.agentName) qb.andWhere('r.agentName = :agentName', { agentName: q.agentName });
     if (q.subagentId) qb.andWhere('r.subagentId = :subagentId', { subagentId: q.subagentId });
+    if (q.toolCallId) qb.andWhere('r.toolCallId = :toolCallId', { toolCallId: q.toolCallId });
     if (q.host) qb.andWhere("r.host LIKE :host ESCAPE '\\'", { host: likePrefix(q.host) });
     if (q.method) qb.andWhere('r.method = :method', { method: q.method.toUpperCase() });
+    if (q.path) qb.andWhere("r.path ILIKE :path ESCAPE '\\'", { path: `%${likeEscape(q.path)}%` });
+    if (q.statusCode?.length) {
+      qb.andWhere('r.statusCode IN (:...statusCodes)', { statusCodes: q.statusCode });
+    }
     if (q.statusClass) {
       const lo = Number(q.statusClass[0]) * 100;
       qb.andWhere('r.statusCode BETWEEN :statusLo AND :statusHi', {
@@ -141,10 +157,39 @@ export class AgentHttpRequestsService {
     };
   }
 
-  async get(workspaceId: string, userId: string, id: string): Promise<AgentHttpRequestDetailDto> {
-    const row = await this.ownedQuery(workspaceId, userId)
-      .andWhere('r.id = :id', { id })
-      .getOne();
+  /**
+   * `list` plus each row's payload. The payloads are read by the ids of the
+   * caller's own page, so ownership is the list's.
+   */
+  async listWithPayloads(
+    workspaceId: string,
+    userId: string,
+    q: GetAgentHttpRequestsQueryDto,
+  ): Promise<AgentHttpRequestListWithPayloadsDto> {
+    const page = await this.list(workspaceId, userId, q);
+    if (page.data.length === 0) return { data: [], nextCursor: page.nextCursor };
+    const payloads = await this.payloads.find({
+      where: { requestId: In(page.data.map((r) => r.id)) },
+    });
+    const byId = new Map(payloads.map((p) => [p.requestId, toPayload(p)]));
+    return {
+      data: page.data.map((r) => ({ ...r, payload: byId.get(r.id) ?? null })),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /** One of the caller's rows; with `conversationId`, only a row of that conversation. */
+  async get(
+    workspaceId: string,
+    userId: string,
+    id: string,
+    conversationId?: string,
+  ): Promise<AgentHttpRequestDetailDto> {
+    const qb = this.ownedQuery(workspaceId, userId).andWhere('r.id = :id', { id });
+    if (conversationId) {
+      qb.andWhere('r.conversationId = :conversationId', { conversationId });
+    }
+    const row = await qb.getOne();
     if (!row) throw new NotFoundError('HTTP request not found');
 
     const [payload, toolCall] = await Promise.all([
