@@ -159,6 +159,8 @@ export class WorkflowRunnerService {
    * `null`. Scheduled ticks use it to skip instead of stacking a new run on
    * one nobody has finished (#936). A run left open with no live job does not
    * count: the reconciler finishes it, and it must not hold the schedule off.
+   * No workspace filter: pass only ids already resolved inside the caller's
+   * workspace, never a client-supplied one.
    */
   public async findUnfinishedRun(
     query: UnfinishedRunQuery,

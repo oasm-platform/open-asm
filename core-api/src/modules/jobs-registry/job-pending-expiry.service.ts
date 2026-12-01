@@ -70,8 +70,10 @@ export class JobPendingExpiryService {
               WHERE j.status = 'pending'
                 AND j."createdAt" < now() - make_interval(mins => $1)
                 AND NOT EXISTS (
+                  -- The run's jobs, and always the job itself: a job with no
+                  -- run (older rows) is judged on its own activity.
                   SELECT 1 FROM jobs a
-                   WHERE a."jobHistoryId" = j."jobHistoryId"
+                   WHERE (a."jobHistoryId" = j."jobHistoryId" OR a.id = j.id)
                      AND (a.status = 'in_progress'
                           OR COALESCE(a."completedAt", a."updatedAt") > now() - make_interval(mins => $1))
                 )

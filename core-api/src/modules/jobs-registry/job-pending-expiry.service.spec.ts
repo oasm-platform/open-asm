@@ -80,6 +80,8 @@ describe('JobPendingExpiryService', () => {
     const [sql, params] = manager.query.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain(`j.status = 'pending'`);
     expect(sql).toContain('j."createdAt" < now() - make_interval(mins => $1)');
+    // A job outside any run still needs to have been idle itself.
+    expect(sql).toContain('(a."jobHistoryId" = j."jobHistoryId" OR a.id = j.id)');
     expect(sql).toContain(`a.status = 'in_progress'`);
     expect(sql).toContain(
       'COALESCE(a."completedAt", a."updatedAt") > now() - make_interval(mins => $1)',
