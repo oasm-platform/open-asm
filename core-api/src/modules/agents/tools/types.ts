@@ -34,6 +34,7 @@ import type { AgentsMemoriesService } from '../agents.memories';
 import type { SubagentOutput } from '../shared/conversation-metadata';
 import type { AgentConversationTodo } from '../entities/agent-conversation-todo.entity';
 import type { AgentConversation } from '../entities/agent-conversation.entity';
+import type { AgentHttpRequestsService } from '../http-requests/agent-http-requests.service';
 
 export interface ToolCallOptions {
   toolCallId: string;
@@ -127,6 +128,7 @@ export interface ToolServices {
   projectWorkflowsService: ProjectWorkflowsService;
   eventBridge: EventBridgeService;
   templatesService: TemplatesService;
+  agentHttpRequestsService: AgentHttpRequestsService;
 }
 
 export type Deps<K extends keyof ToolServices> = Pick<ToolServices, K>;

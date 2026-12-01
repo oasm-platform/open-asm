@@ -23,6 +23,7 @@ import { ArtifactTools } from './tools/artifact.tools';
 import { AttackSurfaceQueryTools } from './tools/attack-surface-query.tools';
 import { ConnectorTools } from './tools/connector.tools';
 import { deniedMessage, stableStringify } from './tools/helpers';
+import { HttpRequestLogTools } from './tools/http-request-log.tools';
 import { MemoryTools } from './tools/memory.tools';
 import { PlanTools } from './tools/plan.tools';
 import { ProjectBuildTools } from './tools/project-build.tools';
@@ -51,6 +52,7 @@ export const BUILTIN_TOOL_CLASSES: readonly Type[] = [
   ProjectBuildTools,
   VulnerabilityProposalTools,
   RemoteExecuteTools,
+  HttpRequestLogTools,
 ];
 
 /** The tool classes of AgentTool: the built-ins and the per-run families. */
