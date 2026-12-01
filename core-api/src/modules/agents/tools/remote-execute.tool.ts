@@ -142,7 +142,8 @@ export class RemoteExecuteTools {
 
     const httpLogWriter = this.httpLogSessionWriter(ctx, sessionId);
     // Without a log session nothing stores the decrypted rows, and the
-    // command would only see the proxy's certificates.
+    // command would only see the proxy's certificates; a session that fails
+    // to save turns interception off at push time.
     const interceptTls = httpLogWriter
       ? await this.interceptTlsFor(workspaceId)
       : false;
@@ -211,12 +212,13 @@ export class RemoteExecuteTools {
    * Records who the command runs for, so the worker's HTTP logs for this
    * session can be stored under the conversation. Without a conversation or
    * a user there is nobody to show them to. Logging is a side channel: a
-   * Redis failure must never stop the command.
+   * Redis failure must never stop the command. Resolves whether the session
+   * was saved.
    */
   private httpLogSessionWriter(
     ctx: AgentFunctionContext,
     sessionId: string,
-  ): ((workerId: string) => Promise<void>) | undefined {
+  ): ((workerId: string) => Promise<boolean>) | undefined {
     const { conversationId, userId } = ctx;
     if (!conversationId || !userId) return undefined;
     return async (workerId) => {
@@ -230,10 +232,12 @@ export class RemoteExecuteTools {
           agentName: ctx.agentName ?? 'main',
           workerId,
         });
+        return true;
       } catch (err) {
         logger.warn(
           `HTTP log session ${sessionId} not saved: ${err instanceof Error ? err.message : String(err)}`,
         );
+        return false;
       }
     };
   }

@@ -165,7 +165,7 @@ describe('remoteExecuteTool TLS interception flag', () => {
 });
 
 describe('remoteExecuteTool HTTP log session', () => {
-  type BeforePush = ((workerId: string) => Promise<void>) | undefined;
+  type BeforePush = ((workerId: string) => Promise<boolean>) | undefined;
 
   const run = async (
     ctx: Partial<AgentFunctionBuildContext>,
@@ -261,5 +261,17 @@ describe('remoteExecuteTool HTTP log session', () => {
       jest.fn().mockRejectedValue(new Error('redis down')),
     );
     expect(result.exitCode).toBe(0);
+  });
+
+  // Without a stored session nothing keeps the decrypted rows, so the push
+  // must not ask the worker to intercept.
+  it('reports whether the session was saved', async () => {
+    const saved = await run({ conversationId: 'c1', userId: 'u1' });
+    await expect(saved.beforePush?.('w-9')).resolves.toBe(true);
+    const failed = await run(
+      { conversationId: 'c1', userId: 'u1' },
+      jest.fn().mockRejectedValue(new Error('redis down')),
+    );
+    await expect(failed.beforePush?.('w-9')).resolves.toBe(false);
   });
 });

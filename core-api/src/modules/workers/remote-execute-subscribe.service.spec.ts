@@ -160,6 +160,31 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       expect(seen[0].interceptTls).toBe(false);
     });
 
+    it.each([
+      ['no-conversation', ''],
+      ['conversation', 'c1'],
+    ])(
+      'sends interceptTls false when beforePush reports no log session (%s branch)',
+      async (_branch, conversationId) => {
+        const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+        conversationRepo.findOne.mockResolvedValue({
+          id: 'c1',
+          workerId: null,
+        });
+
+        await service.pushCommandWithConversation(
+          conversationId,
+          'ws-1',
+          's1',
+          'id',
+          () => Promise.resolve(false),
+          { interceptTls: true },
+        );
+
+        expect(seen[0].interceptTls).toBe(false);
+      },
+    );
+
     it('pushCommandWithSession sends interceptTls false', () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
 

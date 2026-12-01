@@ -406,31 +406,38 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
   /**
    * `beforePush` runs with the picked worker before the command reaches it,
    * so whatever the worker reports for the session (HTTP logs) can never
-   * arrive before core knows the session.
+   * arrive before core knows the session. It resolves false when the session
+   * could not be recorded: nothing would store intercepted rows, so the
+   * command then runs without TLS interception.
    */
   async pushCommandWithConversation(
     conversationId: string,
     workspaceId: string,
     sessionId: string,
     command: string,
-    beforePush?: (workerId: string) => Promise<void>,
+    beforePush?: (workerId: string) => Promise<boolean>,
     opts?: { interceptTls?: boolean },
   ): Promise<RemoteExecuteCommand | null> {
     const interceptTls = opts?.interceptTls ?? false;
     if (!conversationId) {
       const workerId = this.getOrAssignWorker(sessionId, workspaceId);
       if (!workerId) return null;
-      await beforePush?.(workerId);
-      return this.pushCommand(workerId, sessionId, command, interceptTls);
+      const logged = (await beforePush?.(workerId)) ?? true;
+      return this.pushCommand(
+        workerId,
+        sessionId,
+        command,
+        interceptTls && logged,
+      );
     }
     const pick = await this.pickConversationWorker(conversationId, workspaceId);
     if (!pick) return null;
-    await beforePush?.(pick.workerId);
+    const logged = (await beforePush?.(pick.workerId)) ?? true;
     const pushed = this.pushCommand(
       pick.workerId,
       sessionId,
       command,
-      interceptTls,
+      interceptTls && logged,
     );
     if (pushed && pick.pin) {
       await this.pinConversationWorker(conversationId, pick.workerId);

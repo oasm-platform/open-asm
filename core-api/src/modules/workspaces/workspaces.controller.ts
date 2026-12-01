@@ -200,7 +200,8 @@ export class WorkspacesController {
       const after = (body as UpdateWorkspaceAgentSettingsDto | undefined)
         ?.httpLogTlsIntercept;
       const changes: Record<string, { after?: unknown }> = {};
-      if (after !== undefined) changes.httpLogTlsIntercept = { after };
+      // A rejected PATCH is audited before validation: never echo raw input.
+      if (typeof after === 'boolean') changes.httpLogTlsIntercept = { after };
       return changes;
     },
   })

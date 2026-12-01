@@ -106,6 +106,9 @@ describe('WorkspacesController audit wiring (M4.1 decorator events)', () => {
     [{ httpLogTlsIntercept: true }, { httpLogTlsIntercept: { after: true } }],
     [{ httpLogTlsIntercept: false }, { httpLogTlsIntercept: { after: false } }],
     [{}, {}],
+    // A failed PATCH is audited too, before validation: no raw values.
+    [{ httpLogTlsIntercept: 'yes' }, {}],
+    [{ httpLogTlsIntercept: { x: 'y' } }, {}],
   ])('updateAgentSettings records changes for body %j', (body, expected) => {
     const changes = auditConfig(
       WorkspacesController.prototype.updateAgentSettings,
