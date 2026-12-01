@@ -1,6 +1,7 @@
 package security
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -62,7 +63,7 @@ func NewInterceptionCA(now func() time.Time) (*InterceptionCA, error) {
 func (c *InterceptionCA) CertPEM() []byte {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.pem
+	return bytes.Clone(c.pem)
 }
 
 // Leaf returns a certificate for host (a DNS name or IP literal) signed by

@@ -65,6 +65,15 @@ func TestInterceptionCAPerProcess(t *testing.T) {
 	}
 }
 
+func TestInterceptionCACertPEMIsACopy(t *testing.T) {
+	ca := newTestCA(t, time.Now)
+	before := bytes.Clone(ca.CertPEM())
+	ca.CertPEM()[0] ^= 0xff
+	if !bytes.Equal(ca.CertPEM(), before) {
+		t.Fatal("a caller's write changed the CA PEM")
+	}
+}
+
 // Commands keep the CA PEM they started with, so the CA must not change
 // under a long-running worker while it is valid.
 func TestInterceptionCAStableWhileValid(t *testing.T) {
