@@ -1,5 +1,11 @@
 package worker
 
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
 // linuxCABundlePaths are the distro locations of the system trust store as a
 // single PEM file, in the order Go's crypto/x509 probes them.
 var linuxCABundlePaths = []string{
@@ -50,6 +56,31 @@ func systemCABundle(getenv func(string) string, read func(string) ([]byte, error
 		}
 	}
 	return bundle
+}
+
+// maxCAFileSize is far above any real trust store (a few hundred KiB).
+const maxCAFileSize = 8 << 20
+
+// readCAFile reads a CA file named by the host env. Stat comes before Open
+// because opening a FIFO blocks until a writer appears.
+func readCAFile(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxCAFileSize+1))
+	if err == nil && len(b) > maxCAFileSize {
+		err = fmt.Errorf("%s: larger than %d bytes", path, maxCAFileSize)
+	}
+	return b, err
 }
 
 func withNewline(b []byte) []byte {

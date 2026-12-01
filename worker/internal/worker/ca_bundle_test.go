@@ -2,6 +2,8 @@ package worker
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -48,6 +50,29 @@ func TestSystemCABundleOrder(t *testing.T) {
 	files = map[string]string{}
 	if got := systemCABundle(env(nil), read); got != nil {
 		t.Fatalf("no bundle must give nil, got %q", got)
+	}
+}
+
+// The paths come from the host env and are read inline at startup: a device
+// or an oversized file must be skipped, not read until the worker hangs or
+// runs out of memory.
+func TestReadCAFileRejectsNonRegularAndOversized(t *testing.T) {
+	if _, err := readCAFile("/dev/zero"); err == nil {
+		t.Fatal("/dev/zero must be rejected")
+	}
+	big := filepath.Join(t.TempDir(), "big.pem")
+	if err := os.WriteFile(big, make([]byte, maxCAFileSize+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readCAFile(big); err == nil {
+		t.Fatal("a file over the cap must be rejected")
+	}
+	ok := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ok, []byte("pem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := readCAFile(ok); err != nil || string(b) != "pem" {
+		t.Fatalf("readCAFile = %q, %v", b, err)
 	}
 }
 

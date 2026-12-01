@@ -224,7 +224,7 @@ func loadInterceptionCA(cfg *config.Config, log egress.Logger) (*security.Interc
 		log.Info("TLS interception disabled (WORKER_EGRESS_TLS_INTERCEPT=%q)", cfg.EgressTLSIntercept)
 		return nil, nil
 	}
-	bundle := systemCABundle(os.Getenv, os.ReadFile)
+	bundle := systemCABundle(os.Getenv, readCAFile)
 	if bundle == nil {
 		log.Warning("TLS interception disabled: no system CA bundle found")
 		return nil, nil
