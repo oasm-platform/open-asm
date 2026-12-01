@@ -59,19 +59,20 @@ export function AgentNetworkSettings() {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-4">
-        <Label
-          htmlFor="httpLogTlsIntercept"
-          className="flex cursor-pointer flex-col items-start"
-        >
-          <span className="font-bold">
+        <div className="flex flex-col items-start gap-1">
+          <Label htmlFor="httpLogTlsIntercept" className="cursor-pointer font-bold">
             {t('settings.agentNetwork.tlsIntercept.label')}
-          </span>
-          <span className="text-sm font-normal text-muted-foreground">
+          </Label>
+          <p
+            id="httpLogTlsIntercept-description"
+            className="text-sm text-muted-foreground"
+          >
             {t('settings.agentNetwork.tlsIntercept.description')}
-          </span>
-        </Label>
+          </p>
+        </div>
         <Switch
           id="httpLogTlsIntercept"
+          aria-describedby="httpLogTlsIntercept-description"
           disabled={isPending || unavailable}
           checked={Boolean(data?.httpLogTlsIntercept)}
           onCheckedChange={onChange}

@@ -87,4 +87,21 @@ describe('AgentNetworkSettings', () => {
     expect(text).toMatch(/masked/);
     expect(text).toMatch(/come from the proxy/);
   });
+
+  it('names the switch by its label and describes it with the explanation', async () => {
+    renderWithProviders(<AgentNetworkSettings />);
+    const toggle = await screen.findByRole('switch');
+    expect(toggle).toHaveAccessibleName('Decrypt HTTPS from agent commands');
+    expect(toggle).toHaveAccessibleDescription(/presents its own CA/);
+  });
+
+  // The worker keys the plain-tunnel fallback by session, and every command
+  // is a new session, so promising an hour would overstate it.
+  it('says the plain-tunnel fallback lasts for the same command', async () => {
+    renderWithProviders(<AgentNetworkSettings />);
+    await screen.findByRole('switch');
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/in the same command use the plain tunnel/);
+    expect(text).not.toMatch(/1 h/);
+  });
 });
