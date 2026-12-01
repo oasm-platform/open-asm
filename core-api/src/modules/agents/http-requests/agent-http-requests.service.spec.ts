@@ -88,7 +88,7 @@ function fakeQb(result: { many?: AgentHttpRequest[]; one?: AgentHttpRequest | nu
 function build(result: { many?: AgentHttpRequest[]; one?: AgentHttpRequest | null }) {
   const qb = fakeQb(result);
   const requests = { createQueryBuilder: jest.fn(() => qb) };
-  const payloads = { findOne: jest.fn() };
+  const payloads = { findOne: jest.fn(), find: jest.fn() };
   const toolCalls = { findOne: jest.fn() };
   const service = new AgentHttpRequestsService(
     requests as unknown as Repository<AgentHttpRequest>,
@@ -177,6 +177,28 @@ describe('AgentHttpRequestsService.list', () => {
       statusLo: 400,
       statusHi: 499,
       outcome: AgentHttpOutcome.UPSTREAM_ERROR,
+    });
+  });
+
+  it('filters by tool call, exact status codes and a literal path substring', async () => {
+    const { service, qb } = build({ many: [] });
+    await service.list(
+      'w1',
+      'u1',
+      query({ toolCallId: 'call_9', statusCode: [401, 403], path: '/api/50%_x' }),
+    );
+    const sqls = qb.wheres.map(([s]) => s);
+    expect(sqls).toEqual(
+      expect.arrayContaining([
+        'r.toolCallId = :toolCallId',
+        'r.statusCode IN (:...statusCodes)',
+        "r.path ILIKE :path ESCAPE '\\'",
+      ]),
+    );
+    expect(params(qb.wheres)).toMatchObject({
+      toolCallId: 'call_9',
+      statusCodes: [401, 403],
+      path: '%/api/50\\%\\_x%',
     });
   });
 
@@ -287,5 +309,60 @@ describe('AgentHttpRequestsService.get', () => {
     const detail = await service.get('w1', 'u1', ID);
     expect(toolCalls.findOne).not.toHaveBeenCalled();
     expect(detail).toMatchObject({ payload: null, command: null, messageId: null });
+  });
+
+  it('is a 404 for a row of another conversation when one is given', async () => {
+    const { service, qb } = build({ one: null });
+    await expect(service.get('w1', 'u1', ID, CONV)).rejects.toThrow(NotFoundError);
+    expect(qb.wheres.map(([s]) => s)).toEqual([
+      'r.workspaceId = :workspaceId',
+      'r.createdBy = :userId',
+      'r.id = :id',
+      'r.conversationId = :conversationId',
+    ]);
+    expect(params(qb.wheres)).toMatchObject({ conversationId: CONV });
+  });
+});
+
+describe('AgentHttpRequestsService.listWithPayloads', () => {
+  it('adds the payload of each listed row, and null where none was recorded', async () => {
+    const other = '0192f0a8-7a3b-7c1d-8e2f-000000000009';
+    const { service, qb, payloads } = build({ many: [row(), row({ id: other })] });
+    payloads.find.mockResolvedValue([
+      {
+        requestId: ID,
+        requestHeaders: [['Accept', '*/*']],
+        responseHeaders: [['Set-Cookie', '***']],
+        requestBody: null,
+        responseBody: 'ok',
+        requestBodyEncoding: null,
+        responseBodyEncoding: null,
+        requestBodyTruncated: false,
+        responseBodyTruncated: false,
+        contentType: 'text/plain',
+      },
+    ]);
+
+    const page = await service.listWithPayloads('w1', 'u1', query({ conversationId: CONV }));
+
+    // The ids come from the caller's own page, never from the input.
+    expect(qb.wheres.slice(0, 2).map(([s]) => s)).toEqual([
+      'r.workspaceId = :workspaceId',
+      'r.createdBy = :userId',
+    ]);
+    const [[findArgs]] = payloads.find.mock.calls as [[{ where: { requestId: { value: string[] } } }]];
+    expect(findArgs.where.requestId.value).toEqual([ID, other]);
+    expect(page.data[0].payload).toMatchObject({
+      responseHeaders: [{ name: 'Set-Cookie', value: '***' }],
+      responseBody: 'ok',
+    });
+    expect(page.data[1].payload).toBeNull();
+  });
+
+  it('skips the payload query on an empty page', async () => {
+    const { service, payloads } = build({ many: [] });
+    const page = await service.listWithPayloads('w1', 'u1', query({}));
+    expect(page).toEqual({ data: [], nextCursor: null });
+    expect(payloads.find).not.toHaveBeenCalled();
   });
 });
