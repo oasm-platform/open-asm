@@ -119,7 +119,8 @@ func firstByte(w *connResponseWriter, upstream net.Conn) (fromUp []byte, clientT
 // the client will accept that (not TLS, protocols it does not speak, an
 // upstream certificate that does not verify, a host whose client refused
 // the certificate before) it splices the tunnel untouched, replaying every
-// byte it read meanwhile.
+// byte it read meanwhile. A ClientHello it cannot parse, or one naming a
+// denied host, is denied instead: its SNI would reach the target unchecked.
 func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, target, host, port string, upstream net.Conn) {
 	defer upstream.Close()
 	fromUp, clientTLS := firstByte(w, upstream)
