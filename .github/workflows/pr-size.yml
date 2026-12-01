@@ -34,14 +34,14 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const SOFT_LINES = 400;   // above this: warning comment
-            const HARD_LINES = 1000;  // above this: "too large" comment (fails only if ENFORCE)
-            const HARD_FILES = 40;    // above this: "too large" comment (fails only if ENFORCE)
+            const SOFT_LINES = 1200;  // above this: warning comment
+            const HARD_LINES = 3000;  // above this: "too large" comment (fails only if ENFORCE)
+            const HARD_FILES = 100;   // above this: "too large" comment (fails only if ENFORCE)
             const OVERRIDE_LABEL = 'size/override';
             const MARKER = '<!-- pr-size-check -->';
             const ENFORCE = process.env.ENFORCE === 'true';
 
-            // Generated or mechanical files — not counted (see AGENTS.md "generated code").
+            // Generated or mechanical files and tests — not counted (see AGENTS.md "generated code").
             const IGNORED = [
               /^pnpm-lock\.yaml$/,
               /(^|\/)package-lock\.json$/,
@@ -53,6 +53,9 @@ jobs:
               /^core-api\/resources\/connectors\/manifest\.json$/,
               /^core-api\/src\/database\/migrations\//,
               /\.snap$/,
+              /\.(spec|test)\.[cm]?[jt]sx?$/,
+              /_test\.go$/,
+              /^console\/e2e\//,
             ];
 
             const pr = context.payload.pull_request;
@@ -134,7 +137,7 @@ jobs:
               `| Lines changed | ${fmt(lines)} | ≤ ${fmt(SOFT_LINES)} | ${fmt(HARD_LINES)} |`,
               `| Files changed | ${fmt(counted.length)} | — | ${fmt(HARD_FILES)} |`,
               '',
-              `<sub>Not counted: lockfiles, generated code, migrations, snapshots and deleted files (${fmt(excluded)} files).</sub>`,
+              `<sub>Not counted: lockfiles, generated code, migrations, snapshots, tests and deleted files (${fmt(excluded)} files).</sub>`,
               '',
               '<details><summary>Largest files</summary>',
               '',

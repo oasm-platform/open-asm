@@ -9,6 +9,10 @@ Thanks for considering a contribution. This guide reflects how this repo actuall
 - **Docs and tests** — always welcome, lowest review friction.
 - **Security workflow improvements** — asset discovery, finding triage, scheduling, alerting.
 
+## Contributor License Agreement
+
+By opening a pull request you agree to the [Contributor License Agreement](.github/CLA.md) for everything you submit in it. You keep the copyright to your work; the CLA lets the project owner use and relicense it. If you contribute on behalf of an employer, make sure you are allowed to.
+
 ## Prerequisites
 
 | Tool | Version |
@@ -67,11 +71,11 @@ Small PRs get reviewed faster and more carefully. Past a few hundred lines, revi
 
 | Lines changed | Result |
 |---|---|
-| ≤ 400 | ✅ Ideal |
-| 401 – 1,000 | ⚠️ Bot posts a warning comment |
-| > 1,000, or > 40 files | 🚫 Bot posts a "too large, please split" comment |
+| ≤ 1,200 | ✅ Ideal |
+| 1,201 – 3,000 | ⚠️ Bot posts a warning comment |
+| > 3,000, or > 100 files | 🚫 Bot posts a "too large, please split" comment |
 
-Lockfiles, generated code (`.open-api/`, `console/src/services/apis/gen/`, `routeTree.gen.ts`, `worker/internal/gen/`, connector `manifest.json`), migrations, snapshots and deleted files are not counted.
+Lockfiles, generated code (`.open-api/`, `console/src/services/apis/gen/`, `routeTree.gen.ts`, `worker/internal/gen/`, connector `manifest.json`), migrations, snapshots, tests (`*.spec.*`, `*.test.*`, `*_test.go`, `console/e2e/`) and deleted files are not counted.
 
 **One PR = one logical change.** If you can't describe the PR in one sentence without "and", split it. Ways to split:
 
