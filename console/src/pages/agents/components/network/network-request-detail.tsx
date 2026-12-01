@@ -215,7 +215,7 @@ export function NetworkRequestDetail({
           )}
           <code
             className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-            title={data?.command}
+            title={data?.command ?? undefined}
           >
             {data?.command && (
               <>
