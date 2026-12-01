@@ -1,0 +1,52 @@
+name: org-stale
+
+# Closes org-wide issues/PRs with no activity for N days.
+# Requires secret ORG_STALE_TOKEN: PAT (classic: `repo` + `read:org`; fine-grained: Issues RW + Pull requests RW + Metadata R on all org repos).
+# GITHUB_TOKEN cannot see other repos.
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Actually close (leave off for dry run)
+        type: boolean
+        default: false
+      days:
+        description: Inactivity threshold in days
+        type: string
+        default: "30"
+
+permissions: {}
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.ORG_STALE_TOKEN }}
+          APPLY: ${{ inputs.apply }}
+          DAYS: ${{ inputs.days || '30' }}
+        run: |
+          set -euo pipefail
+          cutoff=$(date -u -d "-${DAYS} days" +%F)
+          echo "cutoff: $cutoff  apply: ${APPLY:-false}"
+
+          gh search issues --owner oasm-platform --include-prs --archived=false \
+            --state open --updated "<$cutoff" --limit 1000 \
+            --json repository,number,isPullRequest,title \
+            --jq '.[] | [.repository.nameWithOwner, .number, .isPullRequest, .title] | @tsv' \
+          | while IFS=$'\t' read -r repo num ispr title; do
+              if [ "${APPLY:-false}" != "true" ]; then
+                echo "DRY  $repo#$num  $title"
+                continue
+              fi
+              msg="Closing after ${DAYS} days of inactivity. Reopen or comment if still relevant."
+              if [ "$ispr" = "true" ]; then
+                gh pr close "$num" -R "$repo" -c "$msg"
+              else
+                gh issue close "$num" -R "$repo" -c "$msg"
+              fi
+              echo "CLOSED $repo#$num"
+            done
