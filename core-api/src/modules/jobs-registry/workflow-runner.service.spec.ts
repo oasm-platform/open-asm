@@ -54,7 +54,11 @@ function workflow(
 }
 
 interface FakeDb {
-  dataSource: { createQueryRunner: jest.Mock; getRepository: jest.Mock };
+  dataSource: {
+    createQueryRunner: jest.Mock;
+    getRepository: jest.Mock;
+    query: jest.Mock;
+  };
   /** What the drain probe sees: whether the job's step still has active jobs. */
   setStepActive: (active: boolean) => void;
   /** The drain probe's query builder, to assert on its filters. */
@@ -214,6 +218,7 @@ function createFakeDb(overrides: Partial<JobHistory> = {}): FakeDb {
     dataSource: {
       createQueryRunner: jest.fn(() => queryRunner),
       getRepository: jest.fn(() => ({ createQueryBuilder: () => probe })),
+      query: jest.fn(() => Promise.resolve([])),
     },
     setStepActive: (active) => {
       stepActive = active;
@@ -503,6 +508,74 @@ describe('WorkflowRunnerService', () => {
         'Scan Subdomain': { status: 'dispatched', jobs: 1 },
         'Port Scan': { status: 'dispatched', jobs: 1 },
       });
+    });
+  });
+
+  describe('findUnfinishedRun', () => {
+    it('finds the unfinished run of the same workflow and target', async () => {
+      await setup(createFakeDb());
+      db.dataSource.query.mockResolvedValue([{ id: 'run-1' }]);
+
+      const result = await service.findUnfinishedRun({
+        workflowId: 'workflow-1',
+        targetId: 'target-1',
+      });
+
+      const [sql, params] = db.dataSource.query.mock.calls[0] as [
+        string,
+        unknown[],
+      ];
+      expect(result).toBe('run-1');
+      expect(sql).toContain('h."isCompleted" = false');
+      expect(sql).toContain('h."workflowId" = $1');
+      expect(sql).toContain(`h.scope -> 'targetIds' @> jsonb_build_array($2::text)`);
+      expect(params).toEqual(['workflow-1', 'target-1']);
+    });
+
+    it('matches a project run by binding and trigger', async () => {
+      await setup(createFakeDb());
+      db.dataSource.query.mockResolvedValue([{ id: 'run-2' }]);
+
+      const result = await service.findUnfinishedRun({
+        projectWorkflowId: 'binding-1',
+        triggerId: 'trigger-1',
+      });
+
+      const [sql, params] = db.dataSource.query.mock.calls[0] as [
+        string,
+        unknown[],
+      ];
+      expect(result).toBe('run-2');
+      expect(sql).toContain('h."projectWorkflowId" = $1');
+      expect(sql).toContain('h."triggerId" = $2');
+      expect(params).toEqual(['binding-1', 'trigger-1']);
+    });
+
+    // A run left open with no live job (a lost advance older than the
+    // reconciler's lookback) must not hold the schedule off forever.
+    it('only counts a run that still has a pending or running job', async () => {
+      await setup(createFakeDb());
+
+      await service.findUnfinishedRun({
+        workflowId: 'workflow-1',
+        targetId: 'target-1',
+      });
+
+      const [sql] = db.dataSource.query.mock.calls[0] as [string];
+      expect(sql).toContain('EXISTS (SELECT 1 FROM jobs j');
+      expect(sql).toContain("j.status IN ('pending', 'in_progress')");
+    });
+
+    it('returns null when nothing of that schedule is still running', async () => {
+      await setup(createFakeDb());
+      db.dataSource.query.mockResolvedValue([]);
+
+      const result = await service.findUnfinishedRun({
+        projectWorkflowId: 'binding-1',
+        triggerId: 'trigger-1',
+      });
+
+      expect(result).toBeNull();
     });
   });
 

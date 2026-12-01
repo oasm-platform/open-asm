@@ -529,6 +529,18 @@ export class ProjectTriggersService
     }
 
     await this.markFired(trigger.id);
+    // Skip, not throw: an overlapping tick is expected, not a failed job, and
+    // the consumer turns a NotFound into removing the scheduler. See #936.
+    const unfinishedRunId = await this.workflows.findUnfinishedRun(
+      binding,
+      trigger.id,
+    );
+    if (unfinishedRunId) {
+      this.logger.warn(
+        `Skipped cron fire of trigger ${trigger.id}: run ${unfinishedRunId} is still unfinished`,
+      );
+      return;
+    }
     await this.workflows.startBindingRun(binding, {
       jobRunType: JobRunType.SCHEDULED,
       triggerId: trigger.id,

@@ -46,6 +46,7 @@ function setup() {
   };
   const runner = {
     startRun: jest.fn().mockResolvedValue({ jobHistory: { id: 'run-1' } }),
+    findUnfinishedRun: jest.fn().mockResolvedValue(null),
   };
   const workflowsService = { updateWorkflow: jest.fn() };
   const service = new ProjectWorkflowsService(
@@ -145,6 +146,21 @@ describe('ProjectWorkflowsService', () => {
       await expect(
         ctx.service.startBindingRun(binding, { jobRunType: JobRunType.MANUAL }),
       ).rejects.toThrow('Tool "nuclei" is not installed');
+    });
+  });
+
+  describe('findUnfinishedRun', () => {
+    it('looks up the unfinished run of the binding started by the trigger', async () => {
+      const ctx = setup();
+      ctx.runner.findUnfinishedRun.mockResolvedValue('run-0');
+
+      const result = await ctx.service.findUnfinishedRun(binding, 't-1');
+
+      expect(ctx.runner.findUnfinishedRun).toHaveBeenCalledWith({
+        projectWorkflowId: 'b-1',
+        triggerId: 't-1',
+      });
+      expect(result).toBe('run-0');
     });
   });
 

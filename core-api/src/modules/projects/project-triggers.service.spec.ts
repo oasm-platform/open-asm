@@ -82,6 +82,7 @@ function setup() {
   const workflows = {
     findBinding: jest.fn(),
     startBindingRun: jest.fn().mockResolvedValue({ jobHistoryId: 'run', assets: 1 }),
+    findUnfinishedRun: jest.fn().mockResolvedValue(null),
   };
 
   const service = new ProjectTriggersService(
@@ -526,6 +527,24 @@ describe('ProjectTriggersService', () => {
         'project-trigger:t-1',
       );
       expect(ctx.workflows.startBindingRun).not.toHaveBeenCalled();
+    });
+
+    it('does not start a run while the previous run of the trigger is unfinished', async () => {
+      const ctx = setup();
+      ctx.triggerRepo.findOne.mockResolvedValue(cronTrigger());
+      const binding = { id: BINDING_ID, projectId: PROJECT_ID, project: {} };
+      ctx.workflows.findBinding.mockResolvedValue(binding);
+      ctx.workflows.findUnfinishedRun.mockResolvedValue('run-0');
+
+      await ctx.service.fireCron({ triggerId: 't-1' }, 'project-trigger:t-1');
+
+      expect(ctx.workflows.findUnfinishedRun).toHaveBeenCalledWith(binding, 't-1');
+      expect(ctx.workflows.startBindingRun).not.toHaveBeenCalled();
+      // The tick still happened: the trigger records it.
+      expect(ctx.triggerRepo.update).toHaveBeenCalledWith(
+        { id: 't-1' },
+        { lastFiredAt: expect.any(Date) as Date },
+      );
     });
 
     it('throws NotFound for an orphaned scheduler', async () => {

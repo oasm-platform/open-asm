@@ -15,9 +15,15 @@ tasks:
     env:
       NODE_ENV: 'production'
   install: pnpm install
-  lint: pnpm run lint
-  # Lint only the given files (same config, no --fix), for when the full run
-  # runs out of memory. Usage: task api:lint:files FILES="src/a.ts src/b.ts"
+  # Type-aware lint of core-api peaks around 5 GB of heap, past Node's default
+  # (~4 GB): give it the same 8 GB as CI (check-lint.yml) so it does not abort.
+  lint:
+    cmds:
+      - pnpm run lint
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+  # Lint only the given files (same config, no --fix).
+  # Usage: task api:lint:files FILES="src/a.ts src/b.ts"
   lint:files:
     requires:
       vars: [FILES]

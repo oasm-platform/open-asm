@@ -1,9 +1,18 @@
-import { WORKER_TIMEOUT } from '@/common/constants/app.constants';
-import { JobStatus, WorkerScope, WorkerType } from '@/common/enums/enum';
+import {
+  JOB_PENDING_EXPIRY_REASON,
+  WORKER_TIMEOUT,
+} from '@/common/constants/app.constants';
+import {
+  JobRunType,
+  JobStatus,
+  WorkerScope,
+  WorkerType,
+} from '@/common/enums/enum';
 import { Asset } from '@/modules/assets/entities/assets.entity';
 import { JobHistory } from '@/modules/jobs-registry/entities/job-history.entity';
 import { Job } from '@/modules/jobs-registry/entities/job.entity';
 import { JobDispatchService } from '@/modules/jobs-registry/job-dispatch.service';
+import { JobPendingExpiryService } from '@/modules/jobs-registry/job-pending-expiry.service';
 import { JobsRegistryService } from '@/modules/jobs-registry/jobs-registry.service';
 import { WorkflowRunnerService } from '@/modules/jobs-registry/workflow-runner.service';
 import {
@@ -674,6 +683,129 @@ describe('Job registry at scale (e2e)', () => {
         await blocker.rollbackTransaction();
         await blocker.release();
       }
+    });
+  });
+
+  describe('runs no worker claims (#936)', () => {
+    const cleanup: { workflowIds: string[]; targetIds: string[] } = {
+      workflowIds: [],
+      targetIds: [],
+    };
+
+    afterAll(async () => {
+      for (const id of cleanup.workflowIds) {
+        // Cascades to its runs and their jobs.
+        await dataSource.getRepository(Workflow).delete({ id });
+      }
+      for (const id of cleanup.targetIds) {
+        await dataSource.getRepository(Target).delete({ id });
+      }
+    });
+
+    /** A scheduled one-step run of a fresh target, its job left pending. */
+    async function startScheduledRun() {
+      const domain = `e2e-unclaimed-${randomUUID()}.example.com`;
+      const target = await dataSource.getRepository(Target).save({
+        value: domain,
+        type: TargetType.DOMAIN,
+        source: TargetSource.MANUAL,
+        workspaceId,
+        lastDiscoveredAt: new Date(),
+        reScanCount: 0,
+      });
+      cleanup.targetIds.push(target.id);
+      await dataSource.getRepository(Asset).save({
+        value: domain,
+        targetId: target.id,
+        isPrimary: true,
+        isEnabled: true,
+      });
+      const workflow = await dataSource.getRepository(Workflow).save({
+        name: 'e2e unclaimed',
+        filePath: `e2e-unclaimed-${randomUUID()}.yaml`,
+        workspace: { id: workspaceId },
+        content: {
+          name: 'e2e unclaimed',
+          on: { target: [] },
+          jobs: { port_scan: { run: 'naabu' } },
+        },
+      } as unknown as Workflow);
+      cleanup.workflowIds.push(workflow.id);
+      const { jobHistory } = await app.app.get(WorkflowRunnerService).startRun({
+        workflow,
+        workspaceId,
+        jobName: 'e2e-unclaimed',
+        jobRunType: JobRunType.SCHEDULED,
+        targetIds: [target.id],
+      });
+      return { runId: jobHistory!.id, targetId: target.id, workflowId: workflow.id };
+    }
+
+    /** Moves every job of the run back in time, as if it had waited a day. */
+    async function ageRun(runId: string): Promise<void> {
+      await dataSource.query(
+        `UPDATE jobs
+            SET "createdAt" = now() - interval '1 day',
+                "updatedAt" = now() - interval '1 day'
+          WHERE "jobHistoryId" = $1`,
+        [runId],
+      );
+    }
+
+    it('finds the unfinished run of the same workflow and target only', async () => {
+      const { runId, targetId: runTargetId, workflowId } =
+        await startScheduledRun();
+      const runner = app.app.get(WorkflowRunnerService);
+
+      await expect(
+        runner.findUnfinishedRun({ workflowId, targetId: runTargetId }),
+      ).resolves.toBe(runId);
+      await expect(
+        runner.findUnfinishedRun({ workflowId, targetId: randomUUID() }),
+      ).resolves.toBeNull();
+    });
+
+    it('cancels the pending jobs of an idle run and completes the run', async () => {
+      const { runId, targetId: runTargetId, workflowId } =
+        await startScheduledRun();
+      await ageRun(runId);
+
+      await app.app.get(JobPendingExpiryService).expirePendingJobs();
+
+      const jobs = await dataSource.getRepository(Job).find({
+        where: { jobHistory: { id: runId } },
+        relations: { errorLogs: true },
+      });
+      expect(jobs.length).toBeGreaterThan(0);
+      for (const job of jobs) {
+        expect(job.status).toBe(JobStatus.CANCELLED);
+        expect(job.errorLogs.map((log) => log.logMessage)).toEqual([
+          JOB_PENDING_EXPIRY_REASON,
+        ]);
+      }
+      const run = await dataSource
+        .getRepository(JobHistory)
+        .findOneByOrFail({ id: runId });
+      expect(run.isCompleted).toBe(true);
+      // The schedule is free again.
+      await expect(
+        app.app
+          .get(WorkflowRunnerService)
+          .findUnfinishedRun({ workflowId, targetId: runTargetId }),
+      ).resolves.toBeNull();
+    });
+
+    it('leaves a pending job younger than the threshold alone', async () => {
+      const { runId } = await startScheduledRun();
+
+      await app.app.get(JobPendingExpiryService).expirePendingJobs();
+
+      const statuses = await dataSource.getRepository(Job).find({
+        where: { jobHistory: { id: runId } },
+      });
+      expect(statuses.map((job) => job.status)).toEqual(
+        statuses.map(() => JobStatus.PENDING),
+      );
     });
   });
 });

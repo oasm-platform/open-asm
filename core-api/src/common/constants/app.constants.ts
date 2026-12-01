@@ -165,6 +165,20 @@ export const JOB_RETENTION_DAYS = 6 * 30;
  */
 export const JOB_RETENTION_DELETE_BATCH = 10_000;
 
+/**
+ * Age at which a pending job of an idle run is given up on (6 hours). Idle
+ * means no job of the run is running or reached a terminal state within the
+ * same window, so a large run that is still draining is never touched. Without
+ * it, jobs no worker can claim stayed pending forever (#936).
+ */
+export const JOB_PENDING_EXPIRY_MINUTES = 6 * 60;
+
+/** Jobs expired per statement by the pending-expiry sweep. */
+export const JOB_PENDING_EXPIRY_BATCH = 1_000;
+
+/** `job_error_log` message of a job the pending-expiry sweep cancelled. */
+export const JOB_PENDING_EXPIRY_REASON = 'No eligible worker claimed this job';
+
 // --- Event bus -------------------------------------------------------------
 
 /** Redis Stream key every event lands on (`EventBridgeService` publishes here). */

@@ -15,6 +15,7 @@ import { JobHistoryQueryService } from './job-history-query.service';
 import { JobsRegistryService } from './jobs-registry.service';
 import { JobResultCleanupService } from './job-result-cleanup.service';
 import { JobConfigSealService } from './job-config-seal.service';
+import { JobPendingExpiryService } from './job-pending-expiry.service';
 import { JobRetentionService } from './job-retention.service';
 import { JobResultProcessor } from './processors/job-result.processor';
 import { WorkflowRunReconcilerService } from './workflow-run-reconciler.service';
@@ -52,6 +53,7 @@ import { DataAdapterModule } from '../data-adapter/data-adapter.module';
     JobResultProcessor,
     JobResultCleanupService,
     JobRetentionService,
+    JobPendingExpiryService,
     JobConfigSealService,
   ],
   exports: [JobsRegistryService, WorkflowRunnerService],
