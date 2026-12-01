@@ -59,7 +59,9 @@ export class JobRetentionService {
     // Delete in batches so a first run on a large table never holds a long
     // lock. Loop until a batch comes back short, which means we are done.
     for (;;) {
-      const rows: { id: string }[] = await this.dataSource.query(
+      // TypeORM answers a DELETE with `[rows, rowCount]`, not the rows: read
+      // as rows, its length was always 2 and the loop stopped after one batch.
+      const [rows]: [{ id: string }[], number] = await this.dataSource.query(
         `WITH doomed AS (
            SELECT id FROM jobs
            WHERE "createdAt" < now() - make_interval(days => $1)
