@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -692,6 +693,20 @@ func TestPassthroughKeyNormalized(t *testing.T) {
 	s.add("sess", strings.Repeat("a", 300)+".test", "443")
 	if len(s.until) != 1 {
 		t.Fatal("a host longer than a DNS name must not be stored")
+	}
+}
+
+// The set is shared by every session on the worker: one run making hosts
+// fail on purpose must not flush the entries of the others.
+func TestPassthroughSessionCannotEvictOthers(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := newPassthroughSet(func() time.Time { return now }, func(string, ...any) {})
+	s.add("good", "example.com", "443")
+	for port := 1; port <= passthroughMax; port++ {
+		s.add("evil", "203.0.113.1", strconv.Itoa(port))
+	}
+	if !s.has("good", "example.com", "443") {
+		t.Fatal("another session's failures evicted this session's entry")
 	}
 }
 

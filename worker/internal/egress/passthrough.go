@@ -13,6 +13,9 @@ const (
 	// Bounds memory against a run that makes many hosts fail on purpose; a
 	// flat reset only costs one more failed handshake per host.
 	passthroughMax = 10000
+	// Keeps one session from filling the set and so flushing every other
+	// session's entries; a real command never meets this many pinned hosts.
+	passthroughPerSession = 256
 )
 
 // passthroughSet remembers, per session, the host:port targets whose clients
@@ -50,11 +53,27 @@ func (s *passthroughSet) add(session, host, port string) {
 	if !ok {
 		return
 	}
+	now := s.now()
 	s.mu.Lock()
-	if len(s.until) >= passthroughMax {
-		clear(s.until)
+	if _, ok := s.until[key]; !ok {
+		// Rare (one per refused certificate), so a scan is cheap enough.
+		own := 0
+		for k, until := range s.until {
+			if !now.Before(until) {
+				delete(s.until, k)
+			} else if strings.HasPrefix(k, session+"|") {
+				own++
+			}
+		}
+		if own >= passthroughPerSession {
+			s.mu.Unlock()
+			return
+		}
+		if len(s.until) >= passthroughMax {
+			clear(s.until)
+		}
 	}
-	s.until[key] = s.now().Add(passthroughTTL)
+	s.until[key] = now.Add(passthroughTTL)
 	s.mu.Unlock()
 	// Operators must be able to see why a host stopped being decrypted.
 	s.logf("egress tls passthrough host=%s reason=client-rejected ttl=1h", hostport)
