@@ -77,22 +77,21 @@ func TestEgressTLSInterceptDefaultOn(t *testing.T) {
 	}
 }
 
-func TestEgressTLSInterceptOffDisables(t *testing.T) {
-	for _, v := range []string{"off", " OFF ", "Off"} {
+// A veto must hold whatever the operator wrote: only an empty value or "on"
+// enables interception, anything else ("false", "0", a typo) disables it.
+func TestEgressTLSInterceptVeto(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": true, "on": true, " ON ": true,
+		"off": false, " OFF ": false, "false": false, "0": false, "no": false, "disabled": false, "onn": false,
+	} {
 		viper.Reset()
 		t.Setenv("WORKER_EGRESS_TLS_INTERCEPT", v)
 		cfg, err := LoadConfig()
 		if err != nil {
 			t.Fatalf("LoadConfig: %v", err)
 		}
-		if EgressTLSInterceptEnabled(*cfg) {
-			t.Fatalf("WORKER_EGRESS_TLS_INTERCEPT=%q must disable interception", v)
+		if got := EgressTLSInterceptEnabled(*cfg); got != want {
+			t.Errorf("WORKER_EGRESS_TLS_INTERCEPT=%q: enabled = %v, want %v", v, got, want)
 		}
-	}
-	viper.Reset()
-	t.Setenv("WORKER_EGRESS_TLS_INTERCEPT", "0")
-	cfg, _ := LoadConfig()
-	if !EgressTLSInterceptEnabled(*cfg) {
-		t.Fatal("only the literal off disables")
 	}
 }

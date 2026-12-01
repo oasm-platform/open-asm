@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,7 +36,7 @@ type agentProxy struct {
 }
 
 // interceptionCA is the part of security.InterceptionCA a command's trust env
-// needs. CertPEM is read per command so a rotated CA is picked up.
+// needs. CertPEM is read per command: the CA is replaced after a clock step.
 type interceptionCA interface {
 	CertPEM() []byte
 }
@@ -218,9 +219,9 @@ func (p *agentProxy) commandEnv(toolPath, sessionID string, intercept bool, log 
 // when interception can work: not vetoed by the operator and a system bundle
 // exists, since without one the replacement trust store would break every
 // passthrough connection.
-func loadInterceptionCA(cfg *config.Config, tokenFile string, log egress.Logger) (*security.InterceptionCA, []byte) {
+func loadInterceptionCA(cfg *config.Config, log egress.Logger) (*security.InterceptionCA, []byte) {
 	if !config.EgressTLSInterceptEnabled(*cfg) {
-		log.Info("TLS interception disabled (WORKER_EGRESS_TLS_INTERCEPT=off)")
+		log.Info("TLS interception disabled (WORKER_EGRESS_TLS_INTERCEPT=%q)", cfg.EgressTLSIntercept)
 		return nil, nil
 	}
 	bundle := systemCABundle(os.Getenv, os.ReadFile)
@@ -228,10 +229,28 @@ func loadInterceptionCA(cfg *config.Config, tokenFile string, log egress.Logger)
 		log.Warning("TLS interception disabled: no system CA bundle found")
 		return nil, nil
 	}
-	ca, err := security.LoadOrCreateInterceptionCA(tokenFile, time.Now, func(format string, args ...any) { log.Warning(format, args...) })
+	ca, err := security.NewInterceptionCA(time.Now)
 	if err != nil {
-		log.Warning("TLS interception disabled: cannot load CA: %v", err)
+		log.Warning("TLS interception disabled: cannot create CA: %v", err)
 		return nil, nil
 	}
 	return ca, bundle
+}
+
+// staleTempAge is far beyond any agent command we have seen; younger files
+// may belong to another worker process on this host.
+const staleTempAge = 24 * time.Hour
+
+// removeStaleTempFiles deletes the per-command temp files (proxy credentials,
+// CA bundles) that a killed worker could not remove on command exit.
+func removeStaleTempFiles(dir string, now time.Time) {
+	for _, pattern := range []string{"oasm-ca-bundle-*", "oasm-wget2rc-*"} {
+		paths, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, path := range paths {
+			info, err := os.Lstat(path)
+			if err == nil && info.Mode().IsRegular() && now.Sub(info.ModTime()) > staleTempAge {
+				_ = os.Remove(path)
+			}
+		}
+	}
 }

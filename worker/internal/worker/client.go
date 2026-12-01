@@ -486,7 +486,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						log.Error("WORKER_EGRESS_ALLOW ignored, private targets stay blocked: %v", err)
 					}
 					runs := egress.NewRunCredentials()
-					interceptor, sysBundle := loadInterceptionCA(cfg, grpcClient.TokenFile(), log)
+					removeStaleTempFiles(os.TempDir(), time.Now())
+					interceptor, sysBundle := loadInterceptionCA(cfg, log)
 					recorder := newEgressRecorder(grpcClient, log)
 					egressOpts := egress.Options{DenyHosts: []string{egressHostOf(dockerRT.ConnectorAddr()), cfg.GrpcHost}, Allow: allow, Logger: log, Runs: runs, Recorder: recorder}
 					if interceptor != nil { // a typed nil would read as "interception on"

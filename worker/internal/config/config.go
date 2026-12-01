@@ -99,10 +99,12 @@ func EgressEnabled(c Config) bool {
 }
 
 // EgressTLSInterceptEnabled reports whether the worker may intercept HTTPS
-// for workspaces that opted in. Same fail-closed-to-default rule as
-// EgressEnabled: only the literal "off" (any case) disables.
+// for workspaces that opted in. Unlike EgressEnabled this is a veto, so it
+// fails towards off: only an empty value or "on" (any case) enables, and an
+// operator writing "false" or "0" gets what they meant.
 func EgressTLSInterceptEnabled(c Config) bool {
-	return !strings.EqualFold(strings.TrimSpace(c.EgressTLSIntercept), "off")
+	v := strings.ToLower(strings.TrimSpace(c.EgressTLSIntercept))
+	return v == "" || v == "on"
 }
 
 func LoadConfig() (*Config, error) {

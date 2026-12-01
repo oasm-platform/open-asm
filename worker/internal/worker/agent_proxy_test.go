@@ -14,6 +14,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"oasm-worker/internal/config"
 	"oasm-worker/internal/egress"
 	workers "oasm-worker/internal/gen/workers"
 )
@@ -508,5 +509,64 @@ func TestCommandEnvBundleFailureRunsWithoutIntercept(t *testing.T) {
 	}
 	if len(log.warns) == 0 {
 		t.Fatal("a warning is expected")
+	}
+}
+
+// The COMMAND event's intercept flag must reach the command's env.
+func TestExecuteRemoteCommandInterceptReachesEnv(t *testing.T) {
+	clearTrustEnv(t)
+	for _, intercept := range []bool{true, false} {
+		sb, err := newSessionSandbox(t.TempDir(), "sess-i", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := &recordingSender{}
+		executeRemoteCommand(context.Background(), rec, "sess-i", `printf '%s' "$OASM_TLS_INTERCEPTED"`, sb, nil, "/tools", interceptProxy(egress.NewRunCredentials()), intercept)
+		want := map[bool]string{true: "1", false: ""}[intercept]
+		if got := strings.Join(rec.stdout, ""); got != want {
+			t.Fatalf("intercept=%v: OASM_TLS_INTERCEPTED = %q, want %q", intercept, got, want)
+		}
+	}
+}
+
+// The operator veto means no CA at all, not just an unused one.
+func TestLoadInterceptionCAVetoed(t *testing.T) {
+	for _, v := range []string{"off", "false"} {
+		ca, bundle := loadInterceptionCA(&config.Config{EgressTLSIntercept: v}, &testLogger{})
+		if ca != nil || bundle != nil {
+			t.Fatalf("WORKER_EGRESS_TLS_INTERCEPT=%q: CA created", v)
+		}
+	}
+}
+
+// A killed worker leaves its command temp files behind; only old ones go,
+// since another worker on the host may be using its own right now.
+func TestRemoveStaleTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	write := func(name string, age time.Duration) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	stale := []string{write("oasm-ca-bundle-1", 25*time.Hour), write("oasm-wget2rc-1", 25*time.Hour)}
+	kept := []string{write("oasm-ca-bundle-2", time.Hour), write("oasm-wget2rc-2", time.Hour), write("other-file", 48*time.Hour)}
+
+	removeStaleTempFiles(dir, now)
+
+	for _, p := range stale {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s must be removed", p)
+		}
+	}
+	for _, p := range kept {
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("%s must be kept: %v", p, err)
+		}
 	}
 }
