@@ -344,6 +344,17 @@ export class ProjectWorkflowsService {
     return binding;
   }
 
+  /** The binding's run started by `triggerId` that is still unfinished, or `null`. */
+  findUnfinishedRun(
+    binding: ProjectWorkflow,
+    triggerId: string,
+  ): Promise<string | null> {
+    return this.workflowRunnerService.findUnfinishedRun({
+      projectWorkflowId: binding.id,
+      triggerId,
+    });
+  }
+
   /**
    * Starts a run of a binding on the project's assets, recording the project,
    * the binding and the trigger on the run.

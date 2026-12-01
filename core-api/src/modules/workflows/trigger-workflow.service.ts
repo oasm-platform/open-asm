@@ -81,6 +81,22 @@ export class TriggerWorkflowService implements OnModuleInit {
         return { workflowId: workflow.id, success: false, error };
       }
 
+      // A schedule tick must not stack a run on one nobody finished (#936):
+      // with no worker claiming its jobs, every tick used to add a full run.
+      if (jobRunType === JobRunType.SCHEDULED) {
+        const unfinishedRunId =
+          await this.workflowRunnerService.findUnfinishedRun({
+            workflowId: workflow.id,
+            targetId: payload.id,
+          });
+        if (unfinishedRunId) {
+          this.logger.warn(
+            `Skipped scheduled run of workflow ${workflow.id} for target ${payload.id}: run ${unfinishedRunId} is still unfinished`,
+          );
+          return { workflowId: workflow.id, success: true };
+        }
+      }
+
       const { jobHistory } = await this.workflowRunnerService.startRun({
         workflow,
         workspaceId: workflow.workspace.id,

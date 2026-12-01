@@ -15,6 +15,7 @@ describe('TriggerWorkflowService', () => {
 
   const mockWorkflowRunner = {
     startRun: jest.fn(),
+    findUnfinishedRun: jest.fn(),
   };
 
   const mockEventEmitter = {
@@ -85,6 +86,7 @@ describe('TriggerWorkflowService', () => {
       jobHistory: { id: 'history-1' },
       dispatched: 1,
     });
+    mockWorkflowRunner.findUnfinishedRun.mockResolvedValue(null);
   });
 
   /** Helper: invoke handler and flush microtasks so the void promise chain completes */
@@ -233,6 +235,47 @@ describe('TriggerWorkflowService', () => {
       expect(result.success).toBe(false);
       expect(result.workflowId).toBe('workflow-uuid');
       expect(result.error).toContain('orphan-profile-id');
+    });
+  });
+
+  describe('scheduled overlap', () => {
+    it('skips a scheduled run while the same target still has an unfinished run', async () => {
+      mockWorkflowRunner.findUnfinishedRun.mockResolvedValue('history-0');
+
+      const result = await service.trigger(
+        'target.domain.re-scan',
+        mockTarget,
+        JobRunType.SCHEDULED,
+      );
+
+      expect(mockWorkflowRunner.findUnfinishedRun).toHaveBeenCalledWith({
+        workflowId: 'workflow-uuid',
+        targetId: 'target-uuid',
+      });
+      expect(mockWorkflowRunner.startRun).not.toHaveBeenCalled();
+      expect(result).toEqual({ workflowId: 'workflow-uuid', success: true });
+    });
+
+    it('starts a scheduled run once the previous one has finished', async () => {
+      const result = await service.trigger(
+        'target.domain.re-scan',
+        mockTarget,
+        JobRunType.SCHEDULED,
+      );
+
+      expect(mockWorkflowRunner.startRun).toHaveBeenCalledWith(
+        expect.objectContaining({ jobRunType: JobRunType.SCHEDULED }),
+      );
+      expect(result).toEqual({ workflowId: 'workflow-uuid', success: true });
+    });
+
+    it('never holds back a manual run', async () => {
+      mockWorkflowRunner.findUnfinishedRun.mockResolvedValue('history-0');
+
+      await service.trigger('target.domain.re-scan', mockTarget);
+
+      expect(mockWorkflowRunner.findUnfinishedRun).not.toHaveBeenCalled();
+      expect(mockWorkflowRunner.startRun).toHaveBeenCalled();
     });
   });
 });

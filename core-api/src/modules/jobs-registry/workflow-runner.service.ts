@@ -50,6 +50,14 @@ export interface StartRunInput {
   chainDepth?: number;
 }
 
+/**
+ * The schedule a run belongs to: a target's scan schedule (workflow + target)
+ * or a project cron trigger (binding + trigger).
+ */
+export type UnfinishedRunQuery =
+  | { workflowId: string; targetId: string }
+  | { projectWorkflowId: string; triggerId: string };
+
 export interface StartRunResult {
   /** `null` when the workflow had nothing runnable (all steps skipped). */
   jobHistory: JobHistory | null;
@@ -144,6 +152,41 @@ export class WorkflowRunnerService {
       this.advance(jobHistory.id, context),
     );
     return { jobHistory, dispatched };
+  }
+
+  /**
+   * The newest run of a schedule that still has a pending or running job, or
+   * `null`. Scheduled ticks use it to skip instead of stacking a new run on
+   * one nobody has finished (#936). A run left open with no live job does not
+   * count: the reconciler finishes it, and it must not hold the schedule off.
+   */
+  public async findUnfinishedRun(
+    query: UnfinishedRunQuery,
+  ): Promise<string | null> {
+    const [match, params] =
+      'workflowId' in query
+        ? [
+            `h."workflowId" = $1
+              AND h.scope -> 'targetIds' @> jsonb_build_array($2::text)`,
+            [query.workflowId, query.targetId],
+          ]
+        : [
+            `h."projectWorkflowId" = $1 AND h."triggerId" = $2`,
+            [query.projectWorkflowId, query.triggerId],
+          ];
+    const rows: { id: string }[] = await this.dataSource.query(
+      `SELECT h.id
+         FROM job_histories h
+        WHERE h."isCompleted" = false
+          AND ${match}
+          AND EXISTS (SELECT 1 FROM jobs j
+                       WHERE j."jobHistoryId" = h.id
+                         AND j.status IN ('pending', 'in_progress'))
+        ORDER BY h."createdAt" DESC
+        LIMIT 1`,
+      params,
+    );
+    return rows[0]?.id ?? null;
   }
 
   /**
