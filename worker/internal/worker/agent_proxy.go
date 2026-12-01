@@ -229,6 +229,10 @@ func loadInterceptionCA(cfg *config.Config, log egress.Logger) (*security.Interc
 		log.Warning("TLS interception disabled: no system CA bundle found")
 		return nil, nil
 	}
+	if err := security.ProtectProcessMemory(); err != nil {
+		log.Warning("TLS interception disabled: cannot protect the CA key in memory: %v", err)
+		return nil, nil
+	}
 	ca, err := security.NewInterceptionCA(time.Now)
 	if err != nil {
 		log.Warning("TLS interception disabled: cannot create CA: %v", err)
