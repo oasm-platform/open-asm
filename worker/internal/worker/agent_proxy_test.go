@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -417,6 +418,9 @@ func tokenOf(env []string) string {
 }
 
 func TestCommandEnvInterceptSetsTrust(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks the bundle's Unix file mode")
+	}
 	clearTrustEnv(t)
 	runs := egress.NewRunCredentials()
 	p := interceptProxy(runs)
@@ -494,6 +498,9 @@ func TestCommandEnvNoBundleNoIntercept(t *testing.T) {
 // A bundle that cannot be written downgrades to a plain proxied command:
 // failing the command over a TLS convenience would be worse than not logging.
 func TestCommandEnvBundleFailureRunsWithoutIntercept(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("breaks the bundle write through TMPDIR, which Windows ignores")
+	}
 	clearTrustEnv(t)
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	runs := egress.NewRunCredentials()
