@@ -147,7 +147,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 		ev.deny()
 		return
 	}
-	if p.srv.passthrough.has(id.run.SessionID, host, port) || !interceptable(hello) {
+	if p.srv.passthrough.has(host, port) || !interceptable(hello) {
 		p.splice(ev, id.label, target, w.conn, clientR, upstream, upR)
 		return
 	}
@@ -205,7 +205,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 	err = cl.Handshake()
 	_ = w.conn.SetDeadline(time.Time{})
 	if err != nil {
-		p.clientRejected(ev, id.run.SessionID, host, port, err)
+		p.clientRejected(ev, host, port, err)
 		return
 	}
 	defer cl.Close()
@@ -214,7 +214,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 	// reset, with no alert: only the missing first request shows it.
 	req, err := http.ReadRequest(clBR)
 	if err != nil {
-		p.clientRejected(ev, id.run.SessionID, host, port, err)
+		p.clientRejected(ev, host, port, err)
 		return
 	}
 	ev.drop()
@@ -263,15 +263,16 @@ func nextRequest(cl net.Conn, clBR *bufio.Reader, up net.Conn, upBR *bufio.Reade
 // clientRejected handles a client that failed before its first complete
 // request. Clients report a refused certificate in too many ways (an alert,
 // a plaintext alert crypto/tls sees as a bad MAC, a close, a reset) to tell
-// it apart from other failures, so all of them pass the host through.
-func (p *httpProxy) clientRejected(ev *eventRec, session, host, port string, err error) {
+// it apart from other failures, so all of them pass the host through. A TLS
+// probe (handshake, then close without a request) counts as a refusal too.
+func (p *httpProxy) clientRejected(ev *eventRec, host, port string, err error) {
 	if errors.Is(err, net.ErrClosed) {
 		// The run was revoked: the client never got to decide.
 		ev.cancel(err)
 		return
 	}
 	ev.cancel(errClientRejected)
-	p.srv.passthrough.add(session, host, port)
+	p.srv.passthrough.add(host, port)
 }
 
 func hostOnly(hostport string) string {

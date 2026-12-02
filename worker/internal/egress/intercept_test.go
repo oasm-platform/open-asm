@@ -115,7 +115,7 @@ func (env *interceptEnv) wantUpstreamLeaf(t *testing.T, tok string, cfg *tls.Con
 
 func (env *interceptEnv) inPassthrough() bool {
 	host, port, _ := net.SplitHostPort(env.target)
-	return env.srv.passthrough.has("sess-mitm", host, port)
+	return env.srv.passthrough.has(host, port)
 }
 
 func (env *interceptEnv) client(tok string) *http.Client {
@@ -324,19 +324,19 @@ func TestPassthroughSetExpires(t *testing.T) {
 	s := newPassthroughSet(func() time.Time { return now }, func(format string, args ...any) {
 		logged = fmt.Sprintf(format, args...)
 	})
-	if s.has("sess", "example.com", "443") {
+	if s.has("example.com", "443") {
 		t.Fatal("empty set must not match")
 	}
-	s.add("sess", "Example.com", "443")
+	s.add("Example.com", "443")
 	if logged != "egress tls passthrough host=example.com:443 reason=client-rejected ttl=1h" {
 		t.Fatalf("add logged %q", logged)
 	}
 	now = now.Add(time.Hour - time.Second)
-	if !s.has("sess", "example.com", "443") || s.has("sess", "example.com", "8443") {
+	if !s.has("example.com", "443") || s.has("example.com", "8443") {
 		t.Fatal("entry must match its own host:port until the TTL")
 	}
 	now = now.Add(time.Second)
-	if s.has("sess", "example.com", "443") {
+	if s.has("example.com", "443") {
 		t.Fatal("entry must be gone after 1 h")
 	}
 }
@@ -581,9 +581,9 @@ func TestTunnelInterceptClientHangupStopsDownload(t *testing.T) {
 	}
 }
 
-// One session's client refusing the leaf must not stop decryption of that
-// host for the other sessions on the worker.
-func TestTunnelPassthroughIsPerSession(t *testing.T) {
+// core-api opens a session per command, so the passthrough entry must hold
+// for the next session too, or the tool fails on every command.
+func TestTunnelPassthroughIsWorkerWide(t *testing.T) {
 	env := startIntercept(t, http.HandlerFunc(echoHandler), nil)
 	c, err := env.handshake(t, env.token(t, true), &tls.Config{RootCAs: env.caPool})
 	if err != nil {
@@ -595,11 +595,7 @@ func TestTunnelPassthroughIsPerSession(t *testing.T) {
 
 	other, revoke := env.runs.Issue("sess-other", true)
 	t.Cleanup(revoke)
-	c, err = env.handshake(t, other, &tls.Config{RootCAs: env.caPool})
-	if err != nil {
-		t.Fatalf("another session must still be intercepted: %v", err)
-	}
-	c.Close()
+	env.wantUpstreamLeaf(t, other, &tls.Config{}).Close()
 }
 
 // The policy holds for the name the client actually talks to, not only the
@@ -681,8 +677,8 @@ func TestTunnelInterceptDeniesUnparsableHello(t *testing.T) {
 func TestPassthroughKeyNormalized(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s := newPassthroughSet(func() time.Time { return now }, func(string, ...any) {})
-	s.add("sess", "Example.com.", strings.Repeat("0", 200_000)+"443")
-	if !s.has("sess", "example.com", "443") {
+	s.add("Example.com.", strings.Repeat("0", 200_000)+"443")
+	if !s.has("example.com", "443") {
 		t.Fatal("padded port and trailing dot must map to example.com:443")
 	}
 	for k := range s.until {
@@ -690,23 +686,30 @@ func TestPassthroughKeyNormalized(t *testing.T) {
 			t.Fatalf("key of %d bytes stored", len(k))
 		}
 	}
-	s.add("sess", strings.Repeat("a", 300)+".test", "443")
+	s.add(strings.Repeat("a", 300)+".test", "443")
 	if len(s.until) != 1 {
 		t.Fatal("a host longer than a DNS name must not be stored")
 	}
 }
 
-// The set is shared by every session on the worker: one run making hosts
-// fail on purpose must not flush the entries of the others.
-func TestPassthroughSessionCannotEvictOthers(t *testing.T) {
+// A run making many hosts fail on purpose must not grow the set without
+// bound; expired entries go first, so live ones survive while there is room.
+func TestPassthroughSetBounded(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s := newPassthroughSet(func() time.Time { return now }, func(string, ...any) {})
-	s.add("good", "example.com", "443")
-	for port := 1; port <= passthroughMax; port++ {
-		s.add("evil", "203.0.113.1", strconv.Itoa(port))
+	s.add("example.com", "443")
+	now = now.Add(passthroughTTL)
+	s.add("live.example", "443")
+	for port := 1; len(s.until) < passthroughMax; port++ {
+		s.add("203.0.113.1", strconv.Itoa(port))
 	}
-	if !s.has("good", "example.com", "443") {
-		t.Fatal("another session's failures evicted this session's entry")
+	s.add("203.0.113.2", "443")
+	if len(s.until) != passthroughMax || !s.has("live.example", "443") || s.has("example.com", "443") {
+		t.Fatalf("len=%d: the full set must drop expired entries before live ones", len(s.until))
+	}
+	s.add("203.0.113.3", "443")
+	if len(s.until) > passthroughMax {
+		t.Fatalf("set grew to %d entries", len(s.until))
 	}
 }
 

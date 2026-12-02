@@ -13,16 +13,15 @@ const (
 	// Bounds memory against a run that makes many hosts fail on purpose; a
 	// flat reset only costs one more failed handshake per host.
 	passthroughMax = 10000
-	// Keeps one session from filling the set and so flushing every other
-	// session's entries; a real command never meets this many pinned hosts.
-	passthroughPerSession = 256
 )
 
-// passthroughSet remembers, per session, the host:port targets whose clients
-// refused the interception certificate (pinning, own trust store), so the
-// next connection is tunnelled untouched instead of failing again. Keying by
-// session keeps one run from turning decryption off for every other session
-// on the worker.
+// passthroughSet remembers, for the whole worker, the host:port targets whose
+// clients refused the interception certificate (pinning, own trust store), so
+// later connections are tunnelled untouched instead of failing again. It is
+// not keyed by session: core-api opens a session per command, so a per-session
+// entry would make such a tool fail its first connection on every command.
+// Proxied commands only run on a workspace worker, so the set never spans
+// workspaces, and an entry only falls back to the plain tunnel.
 type passthroughSet struct {
 	now  func() time.Time
 	logf func(format string, args ...any)
@@ -38,36 +37,28 @@ func newPassthroughSet(now func() time.Time, logf func(format string, args ...an
 // passthroughKey normalizes the CONNECT target: the raw text is unbounded
 // and has many spellings of one target (case, a trailing dot, a zero-padded
 // port). ok is false for a host no DNS name or IP literal can match.
-func passthroughKey(session, host, port string) (key, hostport string, ok bool) {
+func passthroughKey(host, port string) (string, bool) {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || len(host) > 253 {
-		return "", "", false
+		return "", false
 	}
-	hostport = net.JoinHostPort(host, strconv.FormatUint(n, 10))
-	return session + "|" + hostport, hostport, true
+	return net.JoinHostPort(host, strconv.FormatUint(n, 10)), true
 }
 
-func (s *passthroughSet) add(session, host, port string) {
-	key, hostport, ok := passthroughKey(session, host, port)
+func (s *passthroughSet) add(host, port string) {
+	key, ok := passthroughKey(host, port)
 	if !ok {
 		return
 	}
 	now := s.now()
 	s.mu.Lock()
-	if _, ok := s.until[key]; !ok {
+	if _, ok := s.until[key]; !ok && len(s.until) >= passthroughMax {
 		// Rare (one per refused certificate), so a scan is cheap enough.
-		own := 0
 		for k, until := range s.until {
 			if !now.Before(until) {
 				delete(s.until, k)
-			} else if strings.HasPrefix(k, session+"|") {
-				own++
 			}
-		}
-		if own >= passthroughPerSession {
-			s.mu.Unlock()
-			return
 		}
 		if len(s.until) >= passthroughMax {
 			clear(s.until)
@@ -76,11 +67,11 @@ func (s *passthroughSet) add(session, host, port string) {
 	s.until[key] = now.Add(passthroughTTL)
 	s.mu.Unlock()
 	// Operators must be able to see why a host stopped being decrypted.
-	s.logf("egress tls passthrough host=%s reason=client-rejected ttl=1h", hostport)
+	s.logf("egress tls passthrough host=%s reason=client-rejected ttl=1h", key)
 }
 
-func (s *passthroughSet) has(session, host, port string) bool {
-	key, _, ok := passthroughKey(session, host, port)
+func (s *passthroughSet) has(host, port string) bool {
+	key, ok := passthroughKey(host, port)
 	if !ok {
 		return false
 	}
