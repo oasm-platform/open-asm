@@ -80,7 +80,7 @@ export function AgentNetworkSettings() {
       </div>
       {unavailable && (
         <p className="text-sm text-destructive">
-          {t('settings.vuln.loadFailed')}
+          {t('settings.agentNetwork.loadFailed')}
         </p>
       )}
     </div>

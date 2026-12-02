@@ -48,7 +48,7 @@ describe('AgentNetworkSettings', () => {
     renderWithProviders(<AgentNetworkSettings />);
     expect(await screen.findByTestId('agent-network-skeleton')).toBeInTheDocument();
     expect(queryOptions?.query?.enabled).toBe(false);
-    expect(screen.queryByText('Could not load the settings.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Could not load the HTTPS interception setting.')).not.toBeInTheDocument();
   });
 
   it('scopes the query to the selected workspace', async () => {
@@ -62,7 +62,7 @@ describe('AgentNetworkSettings', () => {
     query = { isLoading: false, isError: true };
     renderWithProviders(<AgentNetworkSettings />);
     expect(await screen.findByRole('switch')).toBeDisabled();
-    expect(screen.getByText('Could not load the settings.')).toBeInTheDocument();
+    expect(screen.getByText('Could not load the HTTPS interception setting.')).toBeInTheDocument();
   });
 
   it('turns interception on through the PATCH mutation', async () => {
@@ -95,13 +95,14 @@ describe('AgentNetworkSettings', () => {
     expect(toggle).toHaveAccessibleDescription(/presents its own CA/);
   });
 
-  // The worker keys the plain-tunnel fallback by session, and every command
-  // is a new session, so promising an hour would overstate it.
-  it('says the plain-tunnel fallback lasts for the same command', async () => {
+  // The worker's passthrough set is worker-wide with a 1 h TTL, so the
+  // fallback outlives the command that hit it.
+  it('says the plain-tunnel fallback lasts about an hour for every command', async () => {
     renderWithProviders(<AgentNetworkSettings />);
     await screen.findByRole('switch');
     const text = document.body.textContent ?? '';
-    expect(text).toMatch(/in the same command use the plain tunnel/);
-    expect(text).not.toMatch(/1 h/);
+    expect(text).toMatch(/for about an hour after that/);
+    expect(text).toMatch(/from any agent command on that worker use the plain tunnel/);
+    expect(text).not.toMatch(/same command/);
   });
 });
