@@ -112,7 +112,7 @@ export function ListAssets({
         <TriggerList tabTriggerList={tabList} />
         {!isExtraTab && (
           <div className="flex justify-between items-center gap-2">
-            <AssetFilterBar />
+            <AssetFilterBar tab={tab} />
             {/* <ExportDataButton api="api/assets/services/export" prefix="assets" /> */}
             {tab === 'urls' && urlsActions}
           </div>

@@ -17,7 +17,7 @@ import { freshRunSql } from './fresh-runs';
 export { parseFilterParam } from '@/common/utils/filter-tree';
 
 export type AssetFilterField =
-  | 'host' | 'port' | 'ip' | 'tech' | 'url' | 'statusCode' | 'tlsHost' | 'tag' | 'project' | 'isNew';
+  | 'host' | 'port' | 'ip' | 'tech' | 'url' | 'statusCode' | 'tlsHost' | 'tag' | 'project' | 'isNew' | 'hasServices';
 export type AssetFilterOp = FilterOp;
 export type AssetFilterLogic = FilterLogic;
 export type AssetFilterCondition = FilterCondition<AssetFilterField>;
@@ -42,6 +42,7 @@ const OPS: Record<AssetFilterField, readonly FilterOp[]> = {
   tag: ['eq', 'neq', 'contains', 'in', 'notIn'],
   project: ['eq', 'neq', 'in', 'notIn'],
   isNew: ['eq'],
+  hasServices: ['eq'],
 };
 
 const CHECKS: Partial<Record<AssetFilterField, FilterFieldSpec['check']>> = {
@@ -50,6 +51,7 @@ const CHECKS: Partial<Record<AssetFilterField, FilterFieldSpec['check']>> = {
   statusCode: (v) => /^\d{3}$/.test(v),
   project: (v) => isUUID(v),
   isNew: (v) => v === 'true' || v === 'false',
+  hasServices: (v) => v === 'true' || v === 'false',
 };
 
 /**
@@ -103,6 +105,10 @@ const FIELD_SQL: Record<Exclude<AssetFilterField, 'isNew'>, Pick<FilterFieldSpec
   },
   project: {
     any: (p) => `EXISTS (SELECT 1 FROM project_assets pa WHERE pa."assetId" = asset.id AND pa."projectId" = ANY(CAST(${p} AS uuid[])))`,
+  },
+  // `true` keeps hosts with at least one service, `false` the hosts without.
+  hasServices: {
+    any: (p) => `EXISTS (SELECT 1 FROM asset_services hs WHERE hs."assetId" = asset.id) = ('true' = ANY(${p}))`,
   },
 };
 

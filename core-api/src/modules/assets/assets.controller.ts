@@ -92,7 +92,8 @@ export class AssetsController {
 
   @Doc({
     summary: 'Get host asset',
-    description: 'Retrieves a list of host with number of assets.',
+    description:
+      'Retrieves every discovered host with its number of services, hosts without services included (0). GIT_ORG repository assets are not hosts.',
     response: {
       serialization: GetManyResponseDto(GetHostAssetsDTO),
     },

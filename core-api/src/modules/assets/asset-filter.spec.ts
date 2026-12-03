@@ -22,6 +22,8 @@ describe('validateAssetFilter', () => {
     ['project in', root(cond('project', 'in', ['3f1c2a8e-6c1b-4d5e-9f00-0a1b2c3d4e5f']))],
     ['isNew true', root(cond('isNew', 'eq', 'true'))],
     ['isNew false', root(cond('isNew', 'eq', 'false'))],
+    ['hasServices true', root(cond('hasServices', 'eq', 'true'))],
+    ['hasServices false', root(cond('hasServices', 'eq', 'false'))],
     ['or group', root(cond('host', 'eq', 'a'), { logic: 'or', conditions: [cond('tech', 'eq', 'nginx'), cond('tag', 'contains', 'prod')] })],
   ])('accepts %s', (_, input) => {
     expect(validateAssetFilter(input)).toBeNull();
@@ -41,6 +43,8 @@ describe('validateAssetFilter', () => {
     ['bad ip', root(cond('ip', 'eq', '999.1.1.1'))],
     ['isNew not a boolean', root(cond('isNew', 'eq', 'yes'))],
     ['isNew with a list op', root(cond('isNew', 'in', ['true']))],
+    ['hasServices not a boolean', root(cond('hasServices', 'eq', 'yes'))],
+    ['hasServices with a list op', root(cond('hasServices', 'in', ['true']))],
     ['bad cidr prefix', root(cond('ip', 'inSubnet', ['10.0.0.0/33']))],
     ['cidr without prefix', root(cond('ip', 'inSubnet', ['10.0.0.0']))],
     ['ipv6 zone id', root(cond('ip', 'eq', 'fe80::1%eth0'))],
@@ -130,6 +134,14 @@ describe('compileAssetFilter', () => {
     expect(compileAssetFilter(isNew, 'af', 'url')?.sql).toContain('run.id = du."jobHistoryId"');
     // true keeps the fresh rows, false the others.
     expect(compileAssetFilter(isNew, 'af')?.sql).toContain("= ('true' = ANY(:af0))");
+  });
+
+  it('hasServices checks whether the host has any service row', () => {
+    const r = compile(cond('hasServices', 'eq', 'false'));
+    expect(r?.sql).toBe(
+      `((EXISTS (SELECT 1 FROM asset_services hs WHERE hs."assetId" = asset.id) = ('true' = ANY(:af0))))`,
+    );
+    expect(r?.params).toEqual({ af0: ['false'] });
   });
 
   it('never puts values into the SQL text', () => {

@@ -1,4 +1,5 @@
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
+import { TargetType } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
@@ -25,6 +26,7 @@ import { GetTagAssetsDTO } from './dto/get-tag-assets.dto';
 import { GetTechnologyAssetsDTO } from './dto/get-technology-assets.dto';
 import { GetUrlAssetsDTO } from './dto/get-url-assets.dto';
 import { AssetService } from './entities/asset-services.entity';
+import { Asset } from './entities/assets.entity';
 import { AssetTag } from './entities/asset-tags.entity';
 import { HttpResponseTechnology } from './entities/http-response-technology.entity';
 import {
@@ -77,6 +79,8 @@ export class AssetQueryService {
   constructor(
     @InjectRepository(AssetService)
     private readonly assetServiceRepo: Repository<AssetService>,
+    @InjectRepository(Asset)
+    private readonly assetRepo: Repository<Asset>,
     @InjectRepository(TlsCertificate)
     private readonly tlsCertificateRepo: Repository<TlsCertificate>,
     @InjectRepository(HttpResponseTechnology)
@@ -484,10 +488,10 @@ export class AssetQueryService {
   }
 
   /**
-   * Retrieves a list of IP with number of asset
-   *
-   * @returns A promise that resolves to the list of ip.
-   *
+   * The Hosts tab: every discovered host with its number of services, hosts
+   * without services included (count 0). Same population as the dashboard's
+   * host count (`StatisticService.getAssetCounts`): GIT_ORG repository
+   * assets are not hosts.
    */
   public async getHostAssets(
     query: GetAssetsQueryDto,
@@ -504,9 +508,7 @@ export class AssetQueryService {
     };
     query.sortBy = sortColumnMap[query.sortBy] ?? '"assetCount"';
 
-    // New hosts, not hosts with a new port: the run-completed notification
-    // counts hosts the same way.
-    const queryBuilder = this.buildBaseQuery(query, workspaceId, 'asset')
+    const queryBuilder = this.buildHostQuery(query, workspaceId)
       .select([
         'asset.id',
         'asset.value',
@@ -516,12 +518,11 @@ export class AssetQueryService {
         'asset.jobHistoryId',
         'COUNT(DISTINCT asset_service.id) as "assetCount"',
       ])
-      .andWhere('asset.value IS NOT NULL')
       .groupBy('asset.id');
 
     if (query.value) {
       queryBuilder.andWhere('asset.value::text ILIKE :value', {
-        value: `%${query.value}%`,
+        value: containsLikePattern(query.value),
       });
     }
 
@@ -547,7 +548,7 @@ export class AssetQueryService {
       asset_isEnabled: boolean;
       asset_createdAt: string;
       asset_jobHistoryId: string | null;
-      assetCount: number;
+      assetCount: number | string;
     };
     const fresh = await findFreshRuns(
       this.dataSource,
@@ -563,7 +564,7 @@ export class AssetQueryService {
       obj.host = item.asset_value;
       obj.targetId = item.asset_targetId;
       obj.isEnabled = item.asset_isEnabled;
-      obj.assetCount = item.assetCount;
+      obj.assetCount = Number(item.assetCount);
       obj.createdAt = new Date(item.asset_createdAt);
       obj.isNew = isFresh(fresh, {
         jobHistoryId: item.asset_jobHistoryId,
@@ -575,6 +576,56 @@ export class AssetQueryService {
     return getManyResponse({ query, data, total });
   }
 
+  /**
+   * The host-rooted counterpart of `buildBaseQuery` for the Hosts tab: starts
+   * from `assets` and LEFT JOINs the services, so a host without services
+   * still yields a row. It keeps the aliases the filter tree compiles against
+   * (`asset`, `asset_service`, `latest_http_response`, `targets`), so a
+   * service condition (port, tech, url, …) only matches hosts that have a
+   * matching service. `isNew` and the date range are about the host itself.
+   */
+  private buildHostQuery(query: GetAssetsQueryDto, workspaceId: string) {
+    const queryBuilder = this.assetRepo
+      .createQueryBuilder('asset')
+      .leftJoin('asset.target', 'targets')
+      .leftJoin('asset.assetServices', 'asset_service')
+      .leftJoin(
+        'asset_service.httpResponses',
+        'latest_http_response',
+        'latest_http_response.id = (SELECT hr.id FROM http_responses hr WHERE hr."assetServiceId" = asset_service.id ORDER BY hr."createdAt" DESC LIMIT 1)',
+      )
+      .where('targets.workspaceId = :workspaceId', { workspaceId })
+      .andWhere('targets.type != :gitOrg', { gitOrg: TargetType.GIT_ORG })
+      .andWhere('asset.value IS NOT NULL');
+
+    if (query.targetIds?.length) {
+      queryBuilder.andWhere('"asset"."targetId" = ANY(:targetIds)', {
+        targetIds: query.targetIds,
+      });
+    }
+
+    for (const [filter, prefix] of [
+      [legacyParamsToFilter(query), 'lf'],
+      [query.filter, 'af'],
+    ] as const) {
+      const compiled = filter && compileAssetFilter(filter, prefix, 'asset');
+      if (compiled) queryBuilder.andWhere(compiled.sql, compiled.params);
+    }
+
+    if (query.startDate) {
+      queryBuilder.andWhere('asset."createdAt" >= :startDate', {
+        startDate: query.startDate,
+      });
+    }
+
+    if (query.endDate) {
+      queryBuilder.andWhere('asset."createdAt" <= :endDate', {
+        endDate: `${query.endDate} 23:59:59.999`,
+      });
+    }
+
+    return queryBuilder;
+  }
   /**
    * Retrieves distinct service tags in the workspace with the number of assets carrying each tag.
    */

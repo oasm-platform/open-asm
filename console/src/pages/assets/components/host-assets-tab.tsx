@@ -24,6 +24,22 @@ export default function HostAssetsTab() {
     },
   });
 
+  // A search, filter or date range narrows the inventory; the unfiltered total
+  // then tells the user how much of it they are looking at.
+  const isNarrowed = Boolean(
+    queryParams.value || queryParams.filter || queryParams.startDate || queryParams.endDate,
+  );
+  const { data: inventory } = useAssetsControllerGetHostAssets(
+    { targetIds: queryParams.targetIds, page: 1, limit: 1 },
+    {
+      query: {
+        enabled: isNarrowed,
+        refetchInterval: queryOptions.query.refetchInterval,
+        queryKey: ['hosts', 'inventory', targetId],
+      },
+    },
+  );
+
   const hostAssets = data?.data ?? [];
   const total = data?.total ?? 0;
 
@@ -33,6 +49,11 @@ export default function HostAssetsTab() {
   return (
     <>
       <TabsContent value="host">
+        {isNarrowed && data && inventory && (
+          <p className="mb-2 text-sm text-muted-foreground">
+            {t('assets.hosts.matchingOfTotal', { matching: total, count: Number(inventory.total) })}
+          </p>
+        )}
         <CollapsibleDataTable
           data={hostAssets}
           columns={hostAssetsColumn}
@@ -47,14 +68,20 @@ export default function HostAssetsTab() {
             setParams({ sortBy: col, sortOrder: order });
           }}
           totalItems={total}
-          collapsibleElement={(row) => (
-            <AssetTable
-              filter={{
-                hosts: [row.host],
-                targetIds: targetId ? [targetId] : undefined,
-              }}
-            />
-          )}
+          collapsibleElement={(row) =>
+            row.assetCount === 0 ? (
+              <p className="px-4 py-3 text-sm text-muted-foreground">
+                {t('assets.hosts.noServices')}
+              </p>
+            ) : (
+              <AssetTable
+                filter={{
+                  hosts: [row.host],
+                  targetIds: targetId ? [targetId] : undefined,
+                }}
+              />
+            )
+          }
         />
       </TabsContent>
     </>

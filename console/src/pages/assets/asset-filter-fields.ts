@@ -1,4 +1,4 @@
-import type { FilterFieldConfig, FilterOp, FilterSuggestion } from '@/components/filter-builder/filter-model';
+import type { Filter, FilterFieldConfig, FilterOp, FilterSuggestion } from '@/components/filter-builder/filter-model';
 import {
   type GetManyGetHostAssetsDTODto, type GetManyGetIpAssetsDTODto, type GetManyGetPortAssetsDTODto,
   type GetManyGetStatusCodeAssetsDTODto, type GetManyGetTagAssetsDTODto, type GetManyGetTechnologyAssetsDTODto,
@@ -34,7 +34,7 @@ const toOptions = (values: Array<string | number | undefined | null>): FilterSug
   [...new Set(values.filter((v) => v !== undefined && v !== null && v !== '').map(String))].map((v) => ({ value: v, label: v }));
 
 const wrap = (r: { data?: FilterSuggestion[]; isFetching: boolean }) => ({ options: r.data ?? [], isFetching: r.isFetching });
-const NEW_OPTIONS: FilterSuggestion[] = [
+const BOOLEAN_OPTIONS: FilterSuggestion[] = [
   { value: 'true', label: 'true' },
   { value: 'false', label: 'false' },
 ];
@@ -65,7 +65,11 @@ export const ASSET_FILTER_FIELDS: FilterFieldConfig[] = [
   // What the latest finished scan found; each tab judges its own rows (host,
   // service or URL). `?isNew=true` links (notifications) migrate to this.
   { key: 'isNew', get label() { return t('assets.filter.new'); }, operators: ['eq'],
-    useSuggestions: () => ({ options: NEW_OPTIONS, isFetching: false }),
+    useSuggestions: () => ({ options: BOOLEAN_OPTIONS, isFetching: false }),
+    validate: (v) => (v === 'true' || v === 'false' ? null : t('assets.filter.newInvalid')) },
+  // Hosts with (true) or without (false) a discovered service.
+  { key: 'hasServices', get label() { return t('assets.filter.hasServices'); }, operators: ['eq'],
+    useSuggestions: () => ({ options: BOOLEAN_OPTIONS, isFetching: false }),
     validate: (v) => (v === 'true' || v === 'false' ? null : t('assets.filter.newInvalid')) },
   { key: 'project', get label() { return t('assets.filter.project'); }, operators: ['eq', 'neq', 'in', 'notIn'],
     validate: (v) => (UUID.test(v) ? null : t('assets.filter.projectInvalid')),
@@ -75,3 +79,18 @@ export const ASSET_FILTER_FIELDS: FilterFieldConfig[] = [
         opts(on, (d: GetManyProjectListItemDtoDto) => d.data.map((g) => ({ value: g.id, label: g.name })))));
     } },
 ];
+
+const HOST_ONLY_FIELDS = new Set(['hasServices']);
+
+/**
+ * The fields a tab offers. `hasServices` is about hosts, so only the Hosts tab
+ * offers it, unless the applied filter already carries it (the chip must stay
+ * editable after switching tabs).
+ */
+export function assetFilterFieldsFor(tab: string, applied?: Filter): FilterFieldConfig[] {
+  if (tab === 'host') return ASSET_FILTER_FIELDS;
+  const used = new Set(
+    (applied?.items ?? []).flatMap((item) => ('conditions' in item ? item.conditions : [item])).map((c) => c.field),
+  );
+  return ASSET_FILTER_FIELDS.filter((f) => !HOST_ONLY_FIELDS.has(f.key) || used.has(f.key));
+}
