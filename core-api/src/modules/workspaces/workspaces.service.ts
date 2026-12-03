@@ -24,6 +24,10 @@ import { Target } from '../targets/entities/target.entity';
 import { GetWorkspaceConfigsDto } from './dto/get-workspace-configs.dto';
 import { UpdateWorkspaceConfigsDto } from './dto/update-workspace-configs.dto';
 import {
+  UpdateWorkspaceAgentSettingsDto,
+  WorkspaceAgentSettingsDto,
+} from './dto/workspace-agent-settings.dto';
+import {
   CreateWorkspaceDto,
   GetApiKeyResponseDto,
   GetManyWorkspacesDto,
@@ -485,6 +489,53 @@ export class WorkspacesService implements OnModuleInit {
   ) {
     await this.repo.update({ id: workspaceId }, dto);
     return { message: 'Workspace configs updated successfully' };
+  }
+
+  async getAgentSettings(
+    workspaceId: string,
+  ): Promise<WorkspaceAgentSettingsDto> {
+    const workspace = await this.repo.findOne({
+      where: { id: workspaceId },
+      select: { id: true, settings: true },
+    });
+    if (!workspace) {
+      throw new NotFoundError('Workspace not found');
+    }
+    return {
+      httpLogTlsIntercept: workspace.settings?.agents?.httpLogTlsIntercept === true,
+    };
+  }
+
+  /**
+   * One UPDATE merges the patch into `settings.agents`, so concurrent writes
+   * to other sections or keys are never overwritten by a stale read.
+   */
+  async updateAgentSettings(
+    workspaceId: string,
+    dto: UpdateWorkspaceAgentSettingsDto,
+  ) {
+    const patch: Partial<WorkspaceAgentSettingsDto> = {};
+    if (dto.httpLogTlsIntercept !== undefined) {
+      patch.httpLogTlsIntercept = dto.httpLogTlsIntercept;
+    }
+    if (Object.keys(patch).length === 0) {
+      // Writes nothing, and a success would audit a change that never happened.
+      throw new InvalidInputError('Nothing to update');
+    }
+    const result = await this.repo
+      .createQueryBuilder()
+      .update(Workspace)
+      .set({
+        settings: () =>
+          `coalesce(settings, '{}'::jsonb) || jsonb_build_object('agents', coalesce(settings->'agents', '{}'::jsonb) || CAST(:patch AS jsonb))`,
+      })
+      .where('id = :id')
+      .setParameters({ patch: JSON.stringify(patch), id: workspaceId })
+      .execute();
+    if (!result.affected) {
+      throw new NotFoundError('Workspace not found');
+    }
+    return { message: 'Workspace agent settings updated successfully' };
   }
 
   /**

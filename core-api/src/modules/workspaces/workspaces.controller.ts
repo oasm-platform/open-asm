@@ -33,6 +33,10 @@ import { AuditService } from '../audit/audit.service';
 import { GetWorkspaceConfigsDto } from './dto/get-workspace-configs.dto';
 import { UpdateWorkspaceConfigsDto } from './dto/update-workspace-configs.dto';
 import {
+  UpdateWorkspaceAgentSettingsDto,
+  WorkspaceAgentSettingsDto,
+} from './dto/workspace-agent-settings.dto';
+import {
   CreateInvitationsDto,
   InvitationPreviewDto,
   InvitationTokenDto,
@@ -161,6 +165,53 @@ export class WorkspacesController {
       dto,
       userContext,
     );
+  }
+
+  @Doc({
+    summary: 'Get workspace agent settings',
+    description: 'Retrieves the AI agent settings of the workspace.',
+    response: {
+      serialization: WorkspaceAgentSettingsDto,
+    },
+    request: {
+      getWorkspaceId: true,
+    },
+  })
+  @WorkspaceAccess('workspace.config')
+  @Get('settings/agents')
+  getAgentSettings(@WorkspaceId() workspaceId: string) {
+    return this.workspacesService.getAgentSettings(workspaceId);
+  }
+
+  @Doc({
+    summary: 'Update workspace agent settings',
+    description:
+      'Updates the AI agent settings of the workspace. Omitted fields keep their value.',
+    response: {
+      serialization: DefaultMessageResponseDto,
+    },
+    request: {
+      getWorkspaceId: true,
+    },
+  })
+  @PublishEvent(EVENT_CATALOG.workspace.config.updated, {
+    // Without this the row is indistinguishable from PATCH configs, hiding who enabled decryption.
+    changes: (body) => {
+      const after = (body as UpdateWorkspaceAgentSettingsDto | undefined)
+        ?.httpLogTlsIntercept;
+      const changes: Record<string, { after?: unknown }> = {};
+      // A rejected PATCH is audited before validation: never echo raw input.
+      if (typeof after === 'boolean') changes.httpLogTlsIntercept = { after };
+      return changes;
+    },
+  })
+  @WorkspaceAccess('workspace.config')
+  @Patch('settings/agents')
+  updateAgentSettings(
+    @WorkspaceId() workspaceId: string,
+    @Body() dto: UpdateWorkspaceAgentSettingsDto,
+  ) {
+    return this.workspacesService.updateAgentSettings(workspaceId, dto);
   }
 
   @Doc({

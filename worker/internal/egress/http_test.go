@@ -205,7 +205,7 @@ func TestProxyAcceptsRunToken(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 	go func() { _ = srv.Serve(t.Context()) }()
 
-	tok, revoke := runs.Issue("sess-run")
+	tok, revoke := runs.Issue("sess-run", false)
 	proxyURL := &url.URL{Scheme: "http", User: url.User(tok), Host: srv.Addr().String()}
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), DisableKeepAlives: true}}
 
@@ -234,7 +234,7 @@ func TestAuthenticateRunTokenIdentity(t *testing.T) {
 	runs := NewRunCredentials()
 	srv := &Server{auth: testAuth("exec-tok"), runs: runs}
 	p := newHTTPProxy(srv)
-	tok, revoke := runs.Issue("sess-id")
+	tok, revoke := runs.Issue("sess-id", false)
 	defer revoke()
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)
@@ -259,7 +259,7 @@ func TestAuthenticateRunTokenIdentity(t *testing.T) {
 func TestAuthenticateRunTokenAsPassword(t *testing.T) {
 	runs := NewRunCredentials()
 	p := newHTTPProxy(&Server{auth: testAuth("exec-tok"), runs: runs})
-	tok, revoke := runs.Issue("sess-pw")
+	tok, revoke := runs.Issue("sess-pw", false)
 	defer revoke()
 
 	req := httptest.NewRequest(http.MethodGet, "http://example.com/", nil)

@@ -726,5 +726,6 @@
   "ai.tests.failed": "{count} 失败",
   "ai.tests.skipped": "{count} 跳过",
   "ai.tests.summary": "{passed}/{total} 个测试通过",
-  "ai.envVars": "环境变量"
+  "ai.envVars": "环境变量",
+  "network.decrypted": "已解密"
 }

@@ -4,7 +4,7 @@ import "testing"
 
 func TestRunCredentialsIssueLookupRevoke(t *testing.T) {
 	r := NewRunCredentials()
-	tok, revoke := r.Issue("sess-1")
+	tok, revoke := r.Issue("sess-1", false)
 	if len(tok) != 64 {
 		t.Fatalf("token must be 32 random bytes hex, got len %d", len(tok))
 	}
@@ -12,7 +12,7 @@ func TestRunCredentialsIssueLookupRevoke(t *testing.T) {
 		t.Fatalf("Lookup(issued) = %+v, %v; want sess-1, true", got, ok)
 	}
 
-	tok2, revoke2 := r.Issue("sess-1")
+	tok2, revoke2 := r.Issue("sess-1", false)
 	defer revoke2()
 	if tok2 == tok {
 		t.Fatal("two issues for the same session must give different tokens")

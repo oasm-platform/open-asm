@@ -76,6 +76,7 @@ describe('WorkspacesController audit wiring (M4.1 decorator events)', () => {
     ['createWorkspace', 'workspace.created'],
     ['updateWorkspace', 'workspace.updated'],
     ['updateWorkspaceConfigs', 'workspace.config.updated'],
+    ['updateAgentSettings', 'workspace.config.updated'],
     ['rotateApiKey', 'workspace.api_key.rotated'],
     ['createInvitations', 'member.invited'],
     ['cancelInvitation', 'member.invitation.cancelled'],
@@ -100,6 +101,20 @@ describe('WorkspacesController audit wiring (M4.1 decorator events)', () => {
       expect(changes?.(body, undefined)).toEqual({ isArchived: { after } });
     },
   );
+
+  it.each([
+    [{ httpLogTlsIntercept: true }, { httpLogTlsIntercept: { after: true } }],
+    [{ httpLogTlsIntercept: false }, { httpLogTlsIntercept: { after: false } }],
+    [{}, {}],
+    // A failed PATCH is audited too, before validation: no raw values.
+    [{ httpLogTlsIntercept: 'yes' }, {}],
+    [{ httpLogTlsIntercept: { x: 'y' } }, {}],
+  ])('updateAgentSettings records changes for body %j', (body, expected) => {
+    const changes = auditConfig(
+      WorkspacesController.prototype.updateAgentSettings,
+    )?.changes;
+    expect(changes?.(body, undefined)).toEqual(expected);
+  });
 
   it('explicit events (service-level) are NOT double-decorated on the controller', () => {
     for (const method of [

@@ -61,7 +61,7 @@ func TestForwardMasksBodiesAndLocation(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 	srv, runs, sink := startRunEgress(t, Options{})
-	tok, revoke := runs.Issue("sess-mask")
+	tok, revoke := runs.Issue("sess-mask", false)
 	defer revoke()
 
 	client := proxyClient(srv, tok)
@@ -101,7 +101,7 @@ func TestForwardClientAbortIsCancelled(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 	srv, runs, sink := startRunEgress(t, Options{})
-	tok, revoke := runs.Issue("sess-abort")
+	tok, revoke := runs.Issue("sess-abort", false)
 	defer revoke()
 
 	c, err := net.Dial("tcp", srv.Addr().String())
@@ -156,7 +156,7 @@ func TestFlushRunWaitsForTunnelEvent(t *testing.T) {
 	}))
 	t.Cleanup(backend.Close)
 	srv, runs, rec, sent := startRecordedTunnelEgress(t)
-	tok, revoke := runs.Issue("sess-tls")
+	tok, revoke := runs.Issue("sess-tls", false)
 	defer revoke()
 	run, _ := runs.Lookup(tok)
 
@@ -240,7 +240,7 @@ func openTunnel(t *testing.T, srv *Server, port, tok string) (net.Conn, *bufio.R
 func TestTunnelEndsWhenClientCloses(t *testing.T) {
 	port := silentTarget(t)
 	srv, runs, rec, sent := startRecordedTunnelEgress(t)
-	tok, revoke := runs.Issue("sess-eof")
+	tok, revoke := runs.Issue("sess-eof", false)
 	defer revoke()
 	run, _ := runs.Lookup(tok)
 
@@ -269,7 +269,7 @@ func TestTunnelEndsWhenClientCloses(t *testing.T) {
 func TestRevokeClosesOpenTunnel(t *testing.T) {
 	port := silentTarget(t)
 	srv, runs, rec, sent := startRecordedTunnelEgress(t)
-	tok, revoke := runs.Issue("sess-bg")
+	tok, revoke := runs.Issue("sess-bg", false)
 	run, _ := runs.Lookup(tok)
 
 	c, br := openTunnel(t, srv, port, tok)

@@ -2,6 +2,7 @@ package egress
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,9 @@ type Options struct {
 	// Recorder receives an HTTPEvent per request made with a Runs token.
 	// nil: nothing is recorded.
 	Recorder *Recorder
+	// Interceptor mints the certificates presented to runs that opted into
+	// HTTPS interception. nil: tunnels are never decrypted.
+	Interceptor LeafSource
 }
 
 // Server is the worker-local egress proxy: one listener carrying HTTP
@@ -56,6 +60,12 @@ type Server struct {
 	// field (not a direct dialRaw call) so tests can observe which resolved
 	// addresses dialVetted actually attempts.
 	dialIP func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	interceptor LeafSource
+	passthrough *passthroughSet
+	// upstreamRoots verifies intercepted upstreams; nil (always, outside
+	// tests) means the system roots.
+	upstreamRoots *x509.CertPool
 }
 
 // NewServer creates the egress listener on addr (e.g. ":26277").
@@ -75,6 +85,8 @@ func NewServer(addr string, auth AuthFunc, opts Options) (*Server, error) {
 	s.dial = s.dialVetted
 	s.lookup = net.DefaultResolver.LookupHost
 	s.dialIP = s.dialRaw
+	s.interceptor = opts.Interceptor
+	s.passthrough = newPassthroughSet(time.Now, s.logWarning)
 	s.proxy = newHTTPProxy(s)
 	return s, nil
 }

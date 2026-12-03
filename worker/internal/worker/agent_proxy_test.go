@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"oasm-worker/internal/config"
 	"oasm-worker/internal/egress"
 	workers "oasm-worker/internal/gen/workers"
 )
@@ -56,7 +58,7 @@ func TestAgentProxyEnv(t *testing.T) {
 func TestAgentProxyCommandEnvNilKeepsToday(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://corp-proxy:3128")
 	var p *agentProxy
-	env, _, revoke := p.commandEnv("/opt/tools", "sess", &warnCapture{})
+	env, _, revoke := p.commandEnv("/opt/tools", "sess", false, &warnCapture{})
 	revoke()
 	if !slices.Equal(env, setupCmdEnv("/opt/tools", false)) {
 		t.Fatalf("nil proxy env differs from setupCmdEnv")
@@ -71,7 +73,7 @@ func TestAgentProxyCommandEnvReplacesInherited(t *testing.T) {
 	t.Setenv("all_proxy", "socks5://corp:1080")
 	runs := egress.NewRunCredentials()
 	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
-	env, _, revoke := p.commandEnv("/opt/tools", "sess-x", &warnCapture{})
+	env, _, revoke := p.commandEnv("/opt/tools", "sess-x", false, &warnCapture{})
 	v := envValues(env, "HTTPS_PROXY")
 	if len(v) != 1 || !strings.HasPrefix(v[0], "http://") || !strings.HasSuffix(v[0], "@127.0.0.1:4000") {
 		t.Fatalf("HTTPS_PROXY = %v, want exactly the agent proxy", v)
@@ -81,7 +83,7 @@ func TestAgentProxyCommandEnvReplacesInherited(t *testing.T) {
 	}
 	token := strings.TrimSuffix(strings.TrimPrefix(v[0], "http://oasm:"), "@127.0.0.1:4000")
 	if s, ok := runs.Lookup(token); !ok || s.SessionID != "sess-x" {
-		t.Fatalf("issued token must resolve to the session, got %q %v", s, ok)
+		t.Fatalf("issued token must resolve to the session, got %+v %v", s, ok)
 	}
 	revoke()
 	if _, ok := runs.Lookup(token); ok {
@@ -123,7 +125,7 @@ func TestExecuteRemoteCommandProxiedRevokesAtExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recordingSender{}
-	executeRemoteCommand(context.Background(), rec, "sess-p", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p)
+	executeRemoteCommand(context.Background(), rec, "sess-p", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false)
 
 	out := strings.Join(rec.stdout, "")
 	if !strings.HasPrefix(out, "http://") || !strings.HasSuffix(out, "@127.0.0.1:4000") {
@@ -189,7 +191,7 @@ func TestRemoteCommandFlushesBeforeExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &exitCheckingSender{runs: runs, rec: rec, delivered: &delivered}
-	executeRemoteCommand(context.Background(), s, "sess-f", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p)
+	executeRemoteCommand(context.Background(), s, "sess-f", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false)
 
 	if len(s.exits) != 1 || s.exits[0] != 0 {
 		t.Fatalf("exits = %v, want [0]", s.exits)
@@ -315,7 +317,7 @@ func TestEgressRecorderRetriesTransientCodes(t *testing.T) {
 }
 
 func TestWriteWgetRC(t *testing.T) {
-	path, err := writeWgetRC("tok123")
+	path, err := writeWgetRC("tok123", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +342,7 @@ func TestWriteWgetRC(t *testing.T) {
 func TestAgentProxyCommandEnvWgetRC(t *testing.T) {
 	runs := egress.NewRunCredentials()
 	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
-	env, _, release := p.commandEnv("/opt/tools", "sess-w", &warnCapture{})
+	env, _, release := p.commandEnv("/opt/tools", "sess-w", false, &warnCapture{})
 	rc := envValues(env, "WGET2RC")
 	if len(rc) != 1 {
 		t.Fatalf("WGET2RC = %v, want one", rc)
@@ -364,7 +366,7 @@ func TestExecuteRemoteCommandRemovesWgetRC(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recordingSender{}
-	executeRemoteCommand(context.Background(), rec, "sess-rc", `test -s "$WGET2RC" && printf '%s' "$WGET2RC"`, sb, nil, "/tools", p)
+	executeRemoteCommand(context.Background(), rec, "sess-rc", `test -s "$WGET2RC" && printf '%s' "$WGET2RC"`, sb, nil, "/tools", p, false)
 	path := strings.Join(rec.stdout, "")
 	if path == "" || len(rec.exits) != 1 || rec.exits[0] != 0 {
 		t.Fatalf("command must see a non-empty WGET2RC file, out=%q exits=%v", path, rec.exits)
@@ -379,7 +381,7 @@ func TestAgentProxyCommandEnvWgetRCFailureKeepsProxy(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	p := &agentProxy{runs: egress.NewRunCredentials(), port: 4000, grpcHost: "core"}
 	log := &warnCapture{}
-	env, _, release := p.commandEnv("/opt/tools", "sess-f", log)
+	env, _, release := p.commandEnv("/opt/tools", "sess-f", false, log)
 	defer release()
 	if len(envValues(env, "WGET2RC")) != 0 {
 		t.Fatal("WGET2RC must be unset when the file could not be written")
@@ -389,5 +391,189 @@ func TestAgentProxyCommandEnvWgetRCFailureKeepsProxy(t *testing.T) {
 	}
 	if len(log.warns) != 1 || !strings.Contains(log.warns[0], "wget2") {
 		t.Fatalf("warnings = %v", log.warns)
+	}
+}
+
+type fakeCA struct{ pem []byte }
+
+func (f fakeCA) CertPEM() []byte { return f.pem }
+
+var trustVars = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS", "OASM_TLS_INTERCEPTED"}
+
+// clearTrustEnv keeps a host that exports these (a corporate CA bundle) from
+// leaking into the assertions: setupCmdEnv inherits the process env.
+func clearTrustEnv(t *testing.T) {
+	for _, k := range trustVars {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+}
+
+func interceptProxy(runs *egress.RunCredentials) *agentProxy {
+	return &agentProxy{runs: runs, port: 4000, grpcHost: "core", ca: fakeCA{pem: []byte("CA-PEM\n")}, systemBundle: []byte("SYSTEM-PEM\n")}
+}
+
+func tokenOf(env []string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(envValues(env, "HTTP_PROXY")[0], "http://oasm:"), "@127.0.0.1:4000")
+}
+
+func TestCommandEnvInterceptSetsTrust(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks the bundle's Unix file mode")
+	}
+	clearTrustEnv(t)
+	runs := egress.NewRunCredentials()
+	p := interceptProxy(runs)
+	env, _, release := p.commandEnv("/opt/tools", "sess-i", true, &warnCapture{})
+	for _, k := range trustVars {
+		if len(envValues(env, k)) != 1 {
+			t.Fatalf("%s = %v, want exactly one", k, envValues(env, k))
+		}
+	}
+	bundle := envValues(env, "SSL_CERT_FILE")[0]
+	// NODE_EXTRA_CA_CERTS too: it replaces a host value naming a custom CA,
+	// which only the bundle still carries.
+	for _, k := range []string{"CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"} {
+		if envValues(env, k)[0] != bundle {
+			t.Fatalf("%s must point at the bundle", k)
+		}
+	}
+	if envValues(env, "OASM_TLS_INTERCEPTED")[0] != "1" {
+		t.Fatal("OASM_TLS_INTERCEPTED must be 1")
+	}
+	st, err := os.Stat(bundle)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("bundle stat = %v, %v; want mode 0600", st, err)
+	}
+	b, _ := os.ReadFile(bundle)
+	if !strings.Contains(string(b), "SYSTEM-PEM") || !strings.Contains(string(b), "CA-PEM") {
+		t.Fatalf("bundle = %q, want system bytes and the CA", b)
+	}
+	rc, _ := os.ReadFile(envValues(env, "WGET2RC")[0])
+	if !strings.Contains(string(rc), "ca-certificate = "+bundle+"\n") {
+		t.Fatalf("wget2rc = %q, want ca-certificate", rc)
+	}
+	run, ok := runs.Lookup(tokenOf(env))
+	if !ok || !run.Intercept {
+		t.Fatalf("run = %+v %v, want Intercept=true", run, ok)
+	}
+	release()
+	if _, err := os.Stat(bundle); !os.IsNotExist(err) {
+		t.Fatalf("bundle must be removed on release, stat err = %v", err)
+	}
+}
+
+func TestCommandEnvNoInterceptUnchanged(t *testing.T) {
+	clearTrustEnv(t)
+	runs := egress.NewRunCredentials()
+	p := interceptProxy(runs)
+	env, _, release := p.commandEnv("/opt/tools", "sess-n", false, &warnCapture{})
+	defer release()
+	for _, k := range trustVars {
+		if len(envValues(env, k)) != 0 {
+			t.Fatalf("%s must be unset without interception", k)
+		}
+	}
+	if run, _ := runs.Lookup(tokenOf(env)); run.Intercept {
+		t.Fatal("run must not be intercepted")
+	}
+}
+
+func TestCommandEnvNoBundleNoIntercept(t *testing.T) {
+	clearTrustEnv(t)
+	runs := egress.NewRunCredentials()
+	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
+	env, _, release := p.commandEnv("/opt/tools", "sess-c", true, &warnCapture{})
+	defer release()
+	for _, k := range trustVars {
+		if len(envValues(env, k)) != 0 {
+			t.Fatalf("%s must be unset when interception is unavailable", k)
+		}
+	}
+	if run, _ := runs.Lookup(tokenOf(env)); run.Intercept {
+		t.Fatal("run must not be intercepted when p.ca is nil")
+	}
+}
+
+// A bundle that cannot be written downgrades to a plain proxied command:
+// failing the command over a TLS convenience would be worse than not logging.
+func TestCommandEnvBundleFailureRunsWithoutIntercept(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("breaks the bundle write through TMPDIR, which Windows ignores")
+	}
+	clearTrustEnv(t)
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	runs := egress.NewRunCredentials()
+	p := interceptProxy(runs)
+	log := &warnCapture{}
+	env, _, release := p.commandEnv("/opt/tools", "sess-f", true, log)
+	defer release()
+	if len(envValues(env, "OASM_TLS_INTERCEPTED")) != 0 || len(envValues(env, "SSL_CERT_FILE")) != 0 {
+		t.Fatal("trust env must be unset when the bundle failed")
+	}
+	if run, _ := runs.Lookup(tokenOf(env)); run.Intercept {
+		t.Fatal("token must be issued with intercept=false")
+	}
+	if len(log.warns) == 0 {
+		t.Fatal("a warning is expected")
+	}
+}
+
+// The COMMAND event's intercept flag must reach the command's env.
+func TestExecuteRemoteCommandInterceptReachesEnv(t *testing.T) {
+	clearTrustEnv(t)
+	for _, intercept := range []bool{true, false} {
+		sb, err := newSessionSandbox(t.TempDir(), "sess-i", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := &recordingSender{}
+		executeRemoteCommand(context.Background(), rec, "sess-i", `printf '%s' "$OASM_TLS_INTERCEPTED"`, sb, nil, "/tools", interceptProxy(egress.NewRunCredentials()), intercept)
+		want := map[bool]string{true: "1", false: ""}[intercept]
+		if got := strings.Join(rec.stdout, ""); got != want {
+			t.Fatalf("intercept=%v: OASM_TLS_INTERCEPTED = %q, want %q", intercept, got, want)
+		}
+	}
+}
+
+// The operator veto means no CA at all, not just an unused one.
+func TestLoadInterceptionCAVetoed(t *testing.T) {
+	for _, v := range []string{"off", "false"} {
+		ca, bundle := loadInterceptionCA(&config.Config{EgressTLSIntercept: v}, &testLogger{})
+		if ca != nil || bundle != nil {
+			t.Fatalf("WORKER_EGRESS_TLS_INTERCEPT=%q: CA created", v)
+		}
+	}
+}
+
+// A killed worker leaves its command temp files behind; only old ones go,
+// since another worker on the host may be using its own right now.
+func TestRemoveStaleTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	write := func(name string, age time.Duration) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	stale := []string{write("oasm-ca-bundle-1", 25*time.Hour), write("oasm-wget2rc-1", 25*time.Hour)}
+	kept := []string{write("oasm-ca-bundle-2", time.Hour), write("oasm-wget2rc-2", time.Hour), write("other-file", 48*time.Hour)}
+
+	removeStaleTempFiles(dir, now)
+
+	for _, p := range stale {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s must be removed", p)
+		}
+	}
+	for _, p := range kept {
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("%s must be kept: %v", p, err)
+		}
 	}
 }

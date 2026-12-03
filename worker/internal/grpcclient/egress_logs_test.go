@@ -37,7 +37,7 @@ func TestReportEgressHttpLogsConvertsFields(t *testing.T) {
 		{
 			ID: "0193-b", SessionID: "sess-1", Scheme: "https", Host: "blocked.test", Port: 443,
 			Outcome: egress.OutcomeUpstreamError, Error: "dial failed", SentAt: sent, CompletedAt: done,
-			ResponseBodyTruncated: true,
+			ResponseBodyTruncated: true, TLSIntercepted: true,
 		},
 	}
 
@@ -80,7 +80,7 @@ func TestReportEgressHttpLogsConvertsFields(t *testing.T) {
 				Id: "0193-b", SessionId: "sess-1", Scheme: "https", Host: "blocked.test", Port: 443,
 				Outcome: workers.EgressHttpOutcome_EGRESS_HTTP_OUTCOME_UPSTREAM_ERROR, Error: "dial failed",
 				SentAt: timestamppb.New(sent), CompletedAt: timestamppb.New(done),
-				ResponseBodyTruncated: true,
+				ResponseBodyTruncated: true, TlsIntercepted: true,
 			},
 		},
 	}

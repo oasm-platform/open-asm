@@ -732,5 +732,6 @@
   "ai.tests.failed": "{count} non superati",
   "ai.tests.skipped": "{count} saltati",
   "ai.tests.summary": "{passed}/{total} test superati",
-  "ai.envVars": "Variabili d'ambiente"
+  "ai.envVars": "Variabili d'ambiente",
+  "network.decrypted": "Decifrato"
 }

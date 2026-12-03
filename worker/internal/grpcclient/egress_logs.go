@@ -47,6 +47,7 @@ func egressLogToPb(e egress.HTTPEvent) *workers.EgressHttpLog {
 		ResponseBody:          e.ResponseBody,
 		RequestBodyTruncated:  e.RequestBodyTruncated,
 		ResponseBodyTruncated: e.ResponseBodyTruncated,
+		TlsIntercepted:        e.TLSIntercepted,
 	}
 }
 

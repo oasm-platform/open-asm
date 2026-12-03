@@ -726,5 +726,6 @@
   "ai.tests.failed": "{count} 件失敗",
   "ai.tests.skipped": "{count} 件スキップ",
   "ai.tests.summary": "{passed}/{total} 件のテストに合格",
-  "ai.envVars": "環境変数"
+  "ai.envVars": "環境変数",
+  "network.decrypted": "復号済み"
 }
