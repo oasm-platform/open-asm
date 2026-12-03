@@ -3750,6 +3750,9 @@ export type I18nTranslations = {
         "toast.notModified": string;
         "toast.sessionExpired": string;
         "toast.serverError": string;
+        "sessionUnavailable.title": string;
+        "sessionUnavailable.description": string;
+        "sessionUnavailable.retry": string;
         "search.noResult": string;
         "search.historyEmpty": string;
         "search.historyHint": string;
