@@ -271,5 +271,9 @@
   "profile.updated": "名前を更新しました",
   "profile.updateFailed": "名前を更新できませんでした",
   "profile.title": "プロフィール",
-  "profile.namePlaceholder": "名前を入力"
+  "profile.namePlaceholder": "名前を入力",
+  "agentNetwork.title": "HTTPS インターセプト",
+  "agentNetwork.tlsIntercept.label": "エージェントコマンドの HTTPS を復号",
+  "agentNetwork.tlsIntercept.description": "ワーカーは独自の CA をエージェントコマンドの HTTPS リクエストに提示し、メソッド、パス、ヘッダー、ボディを記録します。ワーカーの CA を信頼しないツール(SSL_CERT_FILE / NODE_EXTRA_CA_CERTS を無視するもの)は、ホストへの最初の HTTPS 接続に失敗します。その後約 1 時間、そのワーカー上のどのエージェントコマンドからでも、その host:port への接続は通常のトンネルを使います。認証情報を含むリクエストボディが保存されます(機密値はマスクされます)。インターセプトされたコマンドが見る証明書や TLS の詳細は、接続先ではなくプロキシのものです。ワーカーの運用者は WORKER_EGRESS_TLS_INTERCEPT=off で無効化できます。",
+  "agentNetwork.loadFailed": "HTTPS インターセプトの設定を読み込めませんでした。"
 }

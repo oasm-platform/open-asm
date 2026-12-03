@@ -171,7 +171,9 @@ func requestTarget(r *http.Request) string {
 // recorded, so every method is a no-op for connector traffic.
 type eventRec struct {
 	HTTPEvent
-	rec *Recorder
+	reqCapture
+	rec     *Recorder
+	dropped bool
 }
 
 func (p *httpProxy) startEvent(id identity, scheme, method, host, port string, defaultPort uint32) *eventRec {
@@ -218,8 +220,18 @@ func (ev *eventRec) cancel(err error) {
 	}
 }
 
+// drop withdraws the event: an intercepted tunnel is reported as one row per
+// request instead, and a later done is a no-op.
+func (ev *eventRec) drop() {
+	if ev == nil || ev.dropped {
+		return
+	}
+	ev.dropped = true
+	ev.rec.abandon(ev.RunID)
+}
+
 func (ev *eventRec) done() {
-	if ev == nil {
+	if ev == nil || ev.dropped {
 		return
 	}
 	if ev.Outcome == 0 {
@@ -256,22 +268,8 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	host := r.URL.Hostname()
 	ev := p.startEvent(id, "http", r.Method, host, r.URL.Port(), 80)
 	defer ev.done()
-	var reqCap, respCap *bodyCapture
-	var respType string
-	if ev != nil {
-		ev.Path = MaskQuery(r.URL.RequestURI())
-		h := r.Header.Clone()
-		h.Del("Proxy-Authorization")
-		ev.RequestHeaders = MaskHeaders(h)
-		reqCap, respCap = &bodyCapture{}, &bodyCapture{}
-		if r.Body != nil && r.Body != http.NoBody {
-			r.Body = captureReader{ReadCloser: r.Body, c: reqCap}
-		}
-		defer func() {
-			ev.RequestBody, ev.RequestBytes, ev.RequestBodyTruncated = MaskBody(r.Header.Get("Content-Type"), reqCap.buf), reqCap.total, reqCap.truncated()
-			ev.ResponseBody, ev.ResponseBodyTruncated = MaskBody(respType, respCap.buf), respCap.truncated()
-		}()
-	}
+	ev.captureRequest(r)
+	defer ev.finishCapture(r)
 	if denyTarget(host, p.srv.deny, p.srv.allow) {
 		p.srv.logWarning("egress deny exec=%s method=%s target=%s reason=policy", label, r.Method, requestTarget(r))
 		ev.deny()
@@ -331,18 +329,7 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(uresp.StatusCode)
-	var body io.Reader = uresp.Body
-	if ev != nil {
-		ev.StatusCode = uint32(uresp.StatusCode)
-		h := uresp.Header.Clone()
-		// OAuth redirects carry ?code= in Location.
-		if loc := h.Get("Location"); loc != "" {
-			h.Set("Location", MaskQuery(loc))
-		}
-		ev.ResponseHeaders = MaskHeaders(h)
-		respType = uresp.Header.Get("Content-Type")
-		body = io.TeeReader(uresp.Body, respCap)
-	}
+	body := ev.captureResponse(uresp)
 	cw := &errWriter{Writer: w}
 	n, err := io.Copy(cw, body)
 	if ev != nil {
@@ -394,30 +381,40 @@ func (p *httpProxy) tunnel(w *connResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.holdUpstream(id, upstream)()
-	var upBytes, downBytes int64
-	var wg sync.WaitGroup
 	p.srv.logInfo("egress allow exec=%s method=CONNECT target=%s", label, r.Host)
 	// The header is load-bearing: rawhttp peeks 5 bytes after the status line
 	// (duplicate-status-line check) and would block forever on a bare "\r\n",
 	// since the upstream sends nothing until the client speaks. RFC 9110 has
 	// clients ignore Content-Length on a 2xx CONNECT.
 	_, _ = w.conn.Write([]byte("HTTP/1.1 200 Connection established\r\nContent-Length: 0\r\n\r\n"))
+	if id.run != nil && id.run.Intercept && p.srv.interceptor != nil {
+		p.intercept(w, id, ev, r.Host, connectHost, connectPort, upstream)
+		return
+	}
+	p.splice(ev, label, r.Host, w.conn, w.br, upstream, upstream)
+}
+
+// splice copies both ways until either side ends. clientR and upR read the
+// two conns, possibly with bytes already taken off them in front.
+func (p *httpProxy) splice(ev *eventRec, label, target string, client net.Conn, clientR io.Reader, upstream net.Conn, upR io.Reader) {
+	var upBytes, downBytes int64
+	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		upBytes, _ = io.Copy(upstream, w.br)
+		upBytes, _ = io.Copy(upstream, clientR)
 		// Pass the client's EOF on, or the down copy blocks until the server
 		// times out its idle connection (and the event lands after EXIT).
 		if cw, ok := upstream.(interface{ CloseWrite() error }); !ok || cw.CloseWrite() != nil {
 			_ = upstream.Close()
 		}
 	}()
-	downBytes, _ = io.Copy(w.conn, upstream)
-	_ = w.conn.Close()
+	downBytes, _ = io.Copy(client, upR)
+	_ = client.Close()
 	_ = upstream.Close()
 	wg.Wait()
 	if ev != nil {
 		ev.RequestBytes, ev.ResponseBytes = uint64(upBytes), uint64(downBytes)
 	}
-	p.srv.logInfo("egress bytes exec=%s method=CONNECT target=%s up=%d down=%d", label, r.Host, upBytes, downBytes)
+	p.srv.logInfo("egress bytes exec=%s method=CONNECT target=%s up=%d down=%d", label, target, upBytes, downBytes)
 }

@@ -65,3 +65,33 @@ func TestLoadConfigEgressZeroDoesNotDisable(t *testing.T) {
 		t.Fatal("WORKER_EGRESS_PROXY=0 must keep egress enabled (only literal off disables)")
 	}
 }
+
+func TestEgressTLSInterceptDefaultOn(t *testing.T) {
+	viper.Reset()
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.EgressTLSIntercept != "on" || !EgressTLSInterceptEnabled(*cfg) {
+		t.Fatalf("egress_tls_intercept must default to on, got %q", cfg.EgressTLSIntercept)
+	}
+}
+
+// A veto must hold whatever the operator wrote: only an empty value or "on"
+// enables interception, anything else ("false", "0", a typo) disables it.
+func TestEgressTLSInterceptVeto(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": true, "on": true, " ON ": true,
+		"off": false, " OFF ": false, "false": false, "0": false, "no": false, "disabled": false, "onn": false,
+	} {
+		viper.Reset()
+		t.Setenv("WORKER_EGRESS_TLS_INTERCEPT", v)
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("LoadConfig: %v", err)
+		}
+		if got := EgressTLSInterceptEnabled(*cfg); got != want {
+			t.Errorf("WORKER_EGRESS_TLS_INTERCEPT=%q: enabled = %v, want %v", v, got, want)
+		}
+	}
+}

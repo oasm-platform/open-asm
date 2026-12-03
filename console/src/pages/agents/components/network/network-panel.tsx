@@ -5,6 +5,7 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import type { AgentHttpRequestListItemDto } from '@/services/apis/gen/queries';
@@ -130,6 +131,7 @@ function RequestRow({
   onKeyDown,
   onShowInChat,
 }: RequestRowProps) {
+  const t = useT();
   const error = isErrorRequest(request);
   const tunnel = isTunnel(request);
   return (
@@ -165,6 +167,11 @@ function RequestRow({
                   <Lock className="size-3.5 shrink-0 opacity-60" aria-hidden />
                 )}
                 <span className="truncate font-medium">{requestName(request)}</span>
+                {request.tlsIntercepted && (
+                  <Badge variant="outline" className="shrink-0">
+                    {t('agents.network.decrypted')}
+                  </Badge>
+                )}
               </span>
               <span
                 className={cn(

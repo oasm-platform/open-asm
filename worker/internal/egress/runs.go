@@ -8,9 +8,11 @@ import (
 )
 
 // Run is one agent remote command: its own id (log flushes wait per command,
-// not per session) and the agent session it belongs to.
+// not per session) and the agent session it belongs to. Intercept opts the
+// command's HTTPS into decryption by the proxy.
 type Run struct {
 	ID, SessionID string
+	Intercept     bool
 }
 
 type runEntry struct {
@@ -35,11 +37,11 @@ func NewRunCredentials() *RunCredentials {
 // Issue mints a token for one command of sessionID. revoke is idempotent and
 // closes the connections still proxied under the token: a backgrounded
 // child must not keep an open tunnel after the command exits.
-func (r *RunCredentials) Issue(sessionID string) (token string, revoke func()) {
+func (r *RunCredentials) Issue(sessionID string, intercept bool) (token string, revoke func()) {
 	var b [32]byte
 	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails (Go 1.24+)
 	token = hex.EncodeToString(b[:])
-	e := &runEntry{Run: Run{ID: NewEventID(), SessionID: sessionID}, conns: make(map[io.Closer]struct{})}
+	e := &runEntry{Run: Run{ID: NewEventID(), SessionID: sessionID, Intercept: intercept}, conns: make(map[io.Closer]struct{})}
 	r.mu.Lock()
 	r.tokens[token] = e
 	r.mu.Unlock()

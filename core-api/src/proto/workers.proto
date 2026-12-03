@@ -128,6 +128,8 @@ message RemoteExecuteSubscribeResponse {
   string command                          = 5;
   // Set only for RUN_TOOL.
   optional ToolRun tool_run               = 6;
+  // COMMAND only; older workers ignore it.
+  bool intercept_tls                      = 7;
 }
 
 message RemoteExecuteResultStream {
@@ -355,6 +357,7 @@ message EgressHttpLog {
   bytes response_body = 18; // capped
   bool request_body_truncated = 19;
   bool response_body_truncated = 20;
+  bool tls_intercepted = 21; // the worker decrypted this https request
 }
 
 message HttpHeader { string name = 1; string value = 2; }

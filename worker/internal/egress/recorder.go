@@ -121,12 +121,16 @@ func (r *Recorder) Record(e HTTPEvent) {
 
 // begin counts an event of run from the moment its request starts, so
 // FlushRun also waits for requests still being proxied. Each begin must be
-// matched by exactly one commit.
+// matched by exactly one commit or abandon.
 func (r *Recorder) begin(run string) {
 	r.mu.Lock()
 	r.pending[run]++
 	r.mu.Unlock()
 }
+
+// abandon balances a begin whose event is not reported at all: nothing is
+// queued and nothing counts as dropped.
+func (r *Recorder) abandon(run string) { r.settle(run, 1, 0) }
 
 func (r *Recorder) commit(e HTTPEvent) {
 	if r.paused() {

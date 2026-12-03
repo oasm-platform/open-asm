@@ -207,6 +207,32 @@ describe('AgentHttpIngestService', () => {
     ]);
   });
 
+  it('stores tlsIntercepted for an https row', async () => {
+    const h = setup();
+    await h.service.ingest(
+      WORKER,
+      [log({ scheme: 'https', method: 'GET', tlsIntercepted: true })],
+      0,
+    );
+    expect(rowsOf(h, AgentHttpRequest)[0].tlsIntercepted).toBe(true);
+  });
+
+  it('ignores tlsIntercepted on an http row', async () => {
+    const h = setup();
+    await h.service.ingest(
+      WORKER,
+      [log({ scheme: 'http', port: 80, tlsIntercepted: true })],
+      0,
+    );
+    expect(rowsOf(h, AgentHttpRequest)[0].tlsIntercepted).toBe(false);
+  });
+
+  it('treats a missing tlsIntercepted as false', async () => {
+    const h = setup();
+    await h.service.ingest(WORKER, [log({ scheme: 'https' })], 0);
+    expect(rowsOf(h, AgentHttpRequest)[0].tlsIntercepted).toBe(false);
+  });
+
   it('maps a CONNECT tunnel with no status to null method, path and status', async () => {
     const h = setup();
     await h.service.ingest(

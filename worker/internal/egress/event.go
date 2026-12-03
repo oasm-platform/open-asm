@@ -70,6 +70,8 @@ type HTTPEvent struct {
 	RequestBody, ResponseBody       []byte
 	RequestBodyTruncated            bool
 	ResponseBodyTruncated           bool
+	// TLSIntercepted marks a request read out of a decrypted CONNECT tunnel.
+	TLSIntercepted bool
 }
 
 // NewEventID returns a UUIDv7 so ids sort by creation time in the database.

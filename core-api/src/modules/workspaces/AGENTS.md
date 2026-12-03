@@ -34,6 +34,7 @@ Tenants: workspaces, their members, permission groups and invitations. It also o
 | `GET /workspaces/current-permission` | `@WorkspaceAccess()` |
 | `GET api-key`, `POST :id/api-key/rotate` | `workspace.apikey` |
 | `GET/PATCH configs` | `workspace.config` |
+| `GET/PATCH settings/agents` (`WorkspaceAgentSettingsDto`: `{ httpLogTlsIntercept }`) | `workspace.config`; PATCH publishes `workspace.config.updated` (same audit action as `PATCH configs`, the audit catalog has one entry per action) with `changes: { httpLogTlsIntercept: { after } }` so the toggle is attributable. `null` is a validation error and a patch with no setting is `InvalidInputError`, so every success is a real write |
 | `GET members`, `GET permissions`, `GET permissions/catalog`, `GET invitations` | `member.read` (the invitation list also uses `member.read`) |
 | `PATCH/DELETE members/:memberId` | `member.write` |
 | `POST/PATCH/DELETE permissions[/:permissionId]` | `workspace.write` |
@@ -46,13 +47,13 @@ Tenants: workspaces, their members, permission groups and invitations. It also o
 
 Events (via `@PublishEvent`): `workspace.created`, `workspace.updated` (update and archive), `workspace.config.updated`, `workspace.api_key.rotated`, `member.invited`, `member.invitation.cancelled`. Workspace delete, member update/remove and permission group CRUD do not publish. They write audit rows with `AuditService.recordInTx` in the same transaction.
 
-Service methods other modules call: `getMembershipWithPermissions` (guard, events, storage, agent tools), `getWorkspaceByIdAndOwner` (targets, internal-networks, agents skills), `getWorkspaceConfigValue`, `getWorkspacesByIds` (loads `owner`), `getMemberOfWorkspaceByJobId`.
+Service methods other modules call: `getMembershipWithPermissions` (guard, events, storage, agent tools), `getWorkspaceByIdAndOwner` (targets, internal-networks, agents skills), `getWorkspaceConfigValue`, `getAgentSettings` (agents' `execute_remote_command`), `getWorkspacesByIds` (loads `owner`), `getMemberOfWorkspaceByJobId`.
 
 ## Data model
 
 - `workspaces`: `owner` FK with `ON DELETE CASCADE` from `users`, so deleting a user wipes their workspaces. That is why user deletion is disabled in `auth.ts`. Has a `deletedAt` column, but `deleteWorkspace` **hard-deletes** (`manager.delete`, with the audit row in the same transaction) after awaiting `WORKSPACE_DELETING_EVENT`, on which the targets module deletes the workspace's targets in its own statement. Artifact objects are removed in the background (`artifactsService.deleteWorkspaceObjects`).
 - `dek` / `dekAt`: a wrapped per-workspace data key, generated at create with `WorkspaceEncryptionService.generateWrappedDEK()` (`src/services/workspace-encryption/`). That service caches unwrapped DEKs and backfills missing ones at boot. Never write `dek` yourself.
-- `settings` (jsonb, keyed by section) exists, but nothing in this module reads or writes it.
+- `settings` (jsonb, keyed by section). Only `settings.agents.httpLogTlsIntercept` (default `false`, a missing key reads as `false`) is used, through `getAgentSettings` / `updateAgentSettings`. The update is a single `UPDATE … SET settings = coalesce(settings,'{}') || jsonb_build_object('agents', … || :patch)`, never a read-modify-write and never `repo.update({id}, dto)`, so other sections and keys survive concurrent writes. Both answer `NotFoundError('Workspace not found')` for an unknown id.
 - `Workspace` declares inverse relations only for its own tables (`workspaceMembers`, `permissions`). Workers, tools, statistics, workflows and internal networks point at it one-way.
 - `apiKey` is a one-to-one relation (`apiKeyId`) that is set on rotate. Lookups go through `ApiKeysService.getCurrentApiKey(WORKSPACE, workspaceId)`, not this column. `GET api-key` creates a key on first call.
 - `workspace_members`: the unique `(workspaceId, userId)` index `IDX_wm_workspace_user_unique` exists only in migration `1786002229271`, not on the entity. A generated migration may try to drop it.

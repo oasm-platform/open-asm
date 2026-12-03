@@ -271,5 +271,9 @@
   "profile.updated": "名称更新成功",
   "profile.updateFailed": "更新名称失败",
   "profile.title": "个人资料",
-  "profile.namePlaceholder": "输入你的名称"
+  "profile.namePlaceholder": "输入你的名称",
+  "agentNetwork.title": "HTTPS 拦截",
+  "agentNetwork.tlsIntercept.label": "解密智能体命令的 HTTPS",
+  "agentNetwork.tlsIntercept.description": "Worker 会向智能体命令的 HTTPS 请求出示自己的 CA，从而记录其方法、路径、请求头和请求体。不信任 Worker CA 的工具（忽略 SSL_CERT_FILE / NODE_EXTRA_CA_CERTS）对某主机的首个 HTTPS 连接会失败；此后约一小时内，该 Worker 上任何智能体命令到该 host:port 的连接都将走普通隧道。请求体（包括凭据）会被存储（敏感值已被遮盖）。被拦截命令看到的证书和 TLS 细节来自代理，而非目标主机。Worker 运维人员可通过 WORKER_EGRESS_TLS_INTERCEPT=off 关闭。",
+  "agentNetwork.loadFailed": "无法加载 HTTPS 拦截设置。"
 }

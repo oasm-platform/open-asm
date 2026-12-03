@@ -171,6 +171,14 @@ describe('NetworkPanel', () => {
     expect(screen.getByText('Errors: 2')).toBeInTheDocument();
   });
 
+  it('shows Decrypted badge for tlsIntercepted rows', async () => {
+    const decrypted = { ...OK_ROW, id: 'r5', toolCallId: 'tc3', tlsIntercepted: true };
+    await setup({}, DETAIL, <NetworkPanel network={network({ requests: [decrypted, NOT_FOUND_ROW] })} />);
+
+    expect(row(/users\?id/)).toHaveTextContent('Decrypted');
+    expect(row(/^GET\s*404/)).not.toHaveTextContent('Decrypted');
+  });
+
   it('tints failed, blocked and >= 400 requests red', async () => {
     await setup();
 

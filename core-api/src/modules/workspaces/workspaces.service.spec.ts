@@ -1,3 +1,4 @@
+import { InvalidInputError } from '@/common/errors/domain.errors';
 import { SortOrder } from '@/common/dtos/get-many-base.dto';
 import { Role } from '@/common/enums/enum';
 
@@ -806,6 +807,95 @@ describe('WorkspacesService', () => {
       await expect(
         service.createWorkspace({ name: 'Too Many' }, testUserContext),
       ).rejects.toThrow('limit');
+    });
+  });
+
+  describe('agent settings', () => {
+    const qb = () => {
+      const q: Record<string, jest.Mock> = {};
+      for (const m of ['update', 'set', 'where', 'setParameters']) {
+        q[m] = jest.fn().mockReturnValue(q);
+      }
+      q.execute = jest.fn().mockResolvedValue({ affected: 1 });
+      return q;
+    };
+
+    it('getAgentSettings returns false when unset', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        settings: {},
+      });
+      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
+        httpLogTlsIntercept: false,
+      });
+    });
+
+    it('getAgentSettings reads the stored flag', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        settings: { agents: { httpLogTlsIntercept: true } },
+      });
+      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
+        httpLogTlsIntercept: true,
+      });
+    });
+
+    it('getAgentSettings throws NotFoundError for unknown workspace', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(null);
+      await expect(service.getAgentSettings(testWorkspaceId)).rejects.toThrow(
+        'Workspace not found',
+      );
+    });
+
+    it('updateAgentSettings merges into existing settings in one UPDATE', async () => {
+      const q = qb();
+      (mockWorkspaceRepository.createQueryBuilder as jest.Mock) = jest
+        .fn()
+        .mockReturnValue(q);
+
+      await service.updateAgentSettings(testWorkspaceId, {
+        httpLogTlsIntercept: true,
+      });
+
+      const set = q.set.mock.calls[0][0] as { settings: () => string };
+      const sql = set.settings();
+      expect(sql).toContain('||');
+      expect(sql).toContain("'agents'");
+      expect(q.setParameters).toHaveBeenCalledWith({
+        patch: JSON.stringify({ httpLogTlsIntercept: true }),
+        id: testWorkspaceId,
+      });
+      expect(q.execute).toHaveBeenCalledTimes(1);
+      expect(mockWorkspaceRepository.update).not.toHaveBeenCalled();
+      expect(mockWorkspaceRepository.save).not.toHaveBeenCalled();
+    });
+
+    // An empty patch writes nothing, so it must not succeed and leave an
+    // audit row for a change that never happened.
+    it('updateAgentSettings rejects a patch without settings', async () => {
+      const q = qb();
+      (mockWorkspaceRepository.createQueryBuilder as jest.Mock) = jest
+        .fn()
+        .mockReturnValue(q);
+
+      await expect(
+        service.updateAgentSettings(testWorkspaceId, {}),
+      ).rejects.toThrow(InvalidInputError);
+      expect(q.execute).not.toHaveBeenCalled();
+    });
+
+    it('updateAgentSettings throws NotFoundError for unknown workspace', async () => {
+      const q = qb();
+      q.execute.mockResolvedValue({ affected: 0 });
+      (mockWorkspaceRepository.createQueryBuilder as jest.Mock) = jest
+        .fn()
+        .mockReturnValue(q);
+
+      await expect(
+        service.updateAgentSettings(testWorkspaceId, {
+          httpLogTlsIntercept: true,
+        }),
+      ).rejects.toThrow('Workspace not found');
     });
   });
 

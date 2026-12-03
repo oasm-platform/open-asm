@@ -47,3 +47,13 @@ func TestDenyTargetMetadata(t *testing.T) {
 		t.Error("denyTarget with explicit DenyHosts entry must deny")
 	}
 }
+
+// A trailing dot names the same host (an absolute FQDN), so it must not
+// slip a denied name past the list.
+func TestDenyTargetTrailingDot(t *testing.T) {
+	for _, h := range []string{"blocked.test.", "Blocked.Test.", "metadata.google.internal."} {
+		if !denyTarget(h, []string{"blocked.test"}, nil) {
+			t.Errorf("denyTarget(%q) = false, want true", h)
+		}
+	}
+}

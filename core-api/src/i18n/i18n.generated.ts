@@ -1054,6 +1054,7 @@ export type I18nTranslations = {
         "ai.tests.skipped": string;
         "ai.tests.summary": string;
         "ai.envVars": string;
+        "network.decrypted": string;
         "network.linkLabel.few": string;
         "network.linkLabel.many": string;
         "network.linkLabelFailed.few": string;
@@ -3611,6 +3612,10 @@ export type I18nTranslations = {
         "profile.updateFailed": string;
         "profile.title": string;
         "profile.namePlaceholder": string;
+        "agentNetwork.title": string;
+        "agentNetwork.tlsIntercept.label": string;
+        "agentNetwork.tlsIntercept.description": string;
+        "agentNetwork.loadFailed": string;
         "audit.time.minutesAgo.few": string;
         "audit.time.minutesAgo.many": string;
         "audit.time.hoursAgo.few": string;
