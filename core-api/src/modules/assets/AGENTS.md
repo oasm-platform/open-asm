@@ -52,7 +52,7 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 - `isNew` and the "new" badges both go through `freshRunSql`: a row is new while the completed run that found it is the latest completed run of that workflow on that target. `freshRunInCteSql` must keep giving the same answer (attack-surface-query e2e compares them).
 - Any new writer of these tables should set `workspaceId` (and `targetId` where present) itself; the trigger is the fallback, the composite FK the guarantee.
 - The Hosts tab (`getHostAssets`) is rooted at `assets` (`buildHostQuery`, LEFT JOIN `asset_services`), so hosts without services are listed with a count of 0. It leaves GIT_ORG repository assets out and must list the same population the dashboard counts (`StatisticService.getAssetCounts`). Its date range and `isNew` are about the host (`asset.createdAt`, `asset.jobHistoryId`). Service conditions (port, tech, url, statusCode, tlsHost, tag) only match hosts with a matching service, `neq`/`notIn` included (SQL NULL). `hasServices` is the explicit with/without-services switch; on service-rooted tabs it is trivially true.
-- List ordering always adds `asset_service.id` as a tie-breaker. Keep it, or offset pages repeat or skip rows.
+- List ordering always adds `asset_service.id` (the Hosts tab: `asset.id`) as a tie-breaker. Keep it, or offset pages repeat or skip rows.
 
 ## Coupling
 

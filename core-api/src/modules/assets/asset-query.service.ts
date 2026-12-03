@@ -533,13 +533,16 @@ export class AssetQueryService {
       .setParameters(queryBuilder.getParameters())
       .getRawOne<{ count: number }>();
 
+    // `asset.id` breaks ties (hosts share counts and flags), or offset pages
+    // repeat or skip rows.
     const list = await queryBuilder
       .orderBy(query.sortBy, query.sortOrder)
+      .addOrderBy('asset.id', 'ASC')
       .limit(query.limit)
       .offset(offset)
       .getRawMany();
 
-    const total = totalInDb?.count ?? 0;
+    const total = Number(totalInDb?.count ?? 0);
 
     type HostRow = {
       asset_id: string;

@@ -602,6 +602,7 @@ describe('AssetQueryService', () => {
         'select',
         'groupBy',
         'orderBy',
+        'addOrderBy',
         'limit',
         'offset',
       ]) {
@@ -725,6 +726,26 @@ describe('AssetQueryService', () => {
       );
 
       expect(hostQuery.orderBy).toHaveBeenCalledWith('"assetCount"', 'ASC');
+    });
+
+    it('breaks sort ties on asset.id so offset pages never repeat or skip hosts', async () => {
+      await service.getHostAssets(
+        { page: 2, limit: 10, sortBy: 'assetCount', sortOrder: 'DESC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(hostQuery.addOrderBy).toHaveBeenCalledWith('asset.id', 'ASC');
+    });
+
+    it('returns the total as a number, not the pg COUNT string', async () => {
+      (mockDataSource as any).getRawOne.mockResolvedValue({ count: '7' });
+
+      const result = await service.getHostAssets(
+        { page: 1, limit: 10, sortBy: 'host', sortOrder: 'ASC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(result.total).toBe(7);
     });
 
     it('maps the raw row into the response DTO with a numeric service count', async () => {
