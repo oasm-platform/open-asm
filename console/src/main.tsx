@@ -11,6 +11,7 @@ import React, { StrictMode, useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ThemeProvider } from './components/ui/theme-provider';
 import { TooltipProvider } from './components/ui/tooltip';
+import SessionUnavailable from './components/common/session-unavailable';
 import { router } from './router';
 import './styles/index.css';
 import { AxiosError } from 'axios';
@@ -26,6 +27,7 @@ import {
   isVoluntaryLogout,
   resetVoluntaryLogout,
 } from './utils/authClient';
+import { isSessionLookupFailed } from './utils/session-status';
 import {
   hashWorkspaceQueryKey,
   setGlobalWorkspaceId,
@@ -110,9 +112,22 @@ persistQueryClient({
 });
 
 function AppRouter() {
-  const { data: session, isPending: sessionPending } = useSession();
+  const {
+    data: session,
+    error: sessionError,
+    isPending: sessionPending,
+  } = useSession();
   const i18nReady = useI18nReady();
   const isPending = sessionPending || !i18nReady;
+  // get-session failed (5xx, network) before any session loaded. Not the same
+  // as signed out: rendering the router now would hand it a null session and
+  // every guard would bounce to /login. Kept through a retry, which puts the
+  // store back in isPending, so the screen doesn't blink away meanwhile.
+  const [sessionLookupFailed, setSessionLookupFailed] = React.useState(false);
+  if (!sessionPending) {
+    const failed = isSessionLookupFailed(session, sessionError);
+    if (failed !== sessionLookupFailed) setSessionLookupFailed(failed);
+  }
   // Init to undefined (not session) so the first effect run is detectable:
   // on first render session is null, which would be indistinguishable from
   // a later null state. The very first run must be skipped (see effect below).
@@ -172,6 +187,8 @@ function AppRouter() {
   // Signed out, nothing cached may survive: not another user's cache restored
   // on boot, not this user's after a logout or an expired session. The authed
   // layouts render nothing without a session, so no query refetches here.
+  // A failed lookup clears too: the retry may come back as another user
+  // (signed in from another tab), who must not see this cache.
   useEffect(() => {
     if (isPending || session) return;
     queryClient.clear();
@@ -207,6 +224,15 @@ function AppRouter() {
       clearTimeout(fallback);
     };
   }, [isPending]);
+
+  if (sessionLookupFailed && i18nReady) {
+    return (
+      <SessionUnavailable
+        retrying={sessionPending}
+        onRetry={() => void refetchSession()}
+      />
+    );
+  }
 
   // Wait for session to load before rendering the router. The HTML
   // #boot-splash covers the screen while we wait — nothing renders
