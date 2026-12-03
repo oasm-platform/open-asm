@@ -476,10 +476,10 @@ export class AssetQueryService {
     const geoIps = ips.length > 0 ? await this.geoIpService.getGeoIp(ips) : [];
     const geoIpMap = new Map(geoIps.map((geoIp) => [geoIp.query, geoIp]));
 
-    const data = list.map((item: { ip: string; assetCount: number }) => {
+    const data = list.map((item: { ip: string; assetCount: string }) => {
       const obj = new GetIpAssetsDTO();
       obj.ip = item.ip;
-      obj.assetCount = item.assetCount;
+      obj.assetCount = Number(item.assetCount);
       obj.geoIp = geoIpMap.get(item.ip) ?? null;
       return obj;
     });
@@ -748,7 +748,7 @@ export class AssetQueryService {
     const data = (list as GetPortAssetsDTO[]).map((item) => {
       const obj = new GetPortAssetsDTO();
       obj.port = item.port;
-      obj.assetCount = item.assetCount;
+      obj.assetCount = Number(item.assetCount);
       obj.newCount = newCountByPort.get(String(item.port)) ?? 0;
       obj.isNew =
         obj.newCount > 0 && obj.newCount === Number(item.assetCount);
@@ -856,7 +856,7 @@ export class AssetQueryService {
     const data = list.map((item: GetUrlAssetsDTO) => {
       const obj = new GetUrlAssetsDTO();
       obj.url = item.url;
-      obj.assetCount = item.assetCount;
+      obj.assetCount = Number(item.assetCount);
       obj.isNew = newUrls.has(item.url);
       return obj;
     });
@@ -922,7 +922,7 @@ export class AssetQueryService {
     // Tech names are stored split (name + version); enrichment needs the
     // bare name only.
     const techNames = list.map(
-      (item: { technology: string; assetCount: number }) =>
+      (item: { technology: string; assetCount: string }) =>
         item.technology.split(':')[0],
     );
 
@@ -930,13 +930,13 @@ export class AssetQueryService {
       await this.technologyForwarderService.enrichTechnologies(techNames);
 
     const data = list.map(
-      (item: { technology: string; assetCount: number }) => {
+      (item: { technology: string; assetCount: string }) => {
         const idx = item.technology.indexOf(':');
         const name = idx < 0 ? item.technology : item.technology.slice(0, idx);
         const version =
           idx < 0 ? undefined : item.technology.slice(idx + 1) || undefined;
         const obj = new GetTechnologyAssetsDTO();
-        obj.assetCount = item.assetCount;
+        obj.assetCount = Number(item.assetCount);
 
         const enrichedTech = enrichedTechs.find((tech) => tech?.name === name);
         if (enrichedTech && enrichedTech.name) {
@@ -1021,7 +1021,7 @@ export class AssetQueryService {
     const data = list.map((item: GetStatusCodeAssetsDTO) => {
       const obj = new GetStatusCodeAssetsDTO();
       obj.statusCode = item.statusCode;
-      obj.assetCount = item.assetCount;
+      obj.assetCount = Number(item.assetCount);
       return obj;
     });
 
