@@ -891,7 +891,8 @@ describe('AssetQueryService', () => {
       expect(result.data).toHaveLength(2);
       expect(result.data[0]).toMatchObject({
         url: 'https://a.com/admin',
-        assetCount: '3',
+        // pg returns COUNT as a string; the DTO is a number.
+        assetCount: 3,
       });
 
       // The single url source is `discovered_urls`; http_responses rows are
