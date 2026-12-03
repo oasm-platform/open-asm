@@ -187,11 +187,13 @@ function AppRouter() {
   // Signed out, nothing cached may survive: not another user's cache restored
   // on boot, not this user's after a logout or an expired session. The authed
   // layouts render nothing without a session, so no query refetches here.
+  // A failed lookup clears too: the retry may come back as another user
+  // (signed in from another tab), who must not see this cache.
   useEffect(() => {
-    if (isPending || session || sessionLookupFailed) return;
+    if (isPending || session) return;
     queryClient.clear();
     setGlobalWorkspaceId(null);
-  }, [isPending, session, sessionLookupFailed]);
+  }, [isPending, session]);
 
   // The HTML #boot-splash covers the screen until the first page is on it,
   // not before the router has loaded the page's code-split chunks and
