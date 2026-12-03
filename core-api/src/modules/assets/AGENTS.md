@@ -7,11 +7,11 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 - `assets.controller.ts`: HTTP routes on `assets`, including the CSV export built in the controller.
 - `assets.service.ts`: `AssetsService`: TLS list, tag replace (`updateAssetById`), toggle, `hasPrimaryAsset`, CSV export.
 - `asset-tagging.service.ts`: `AssetTaggingService`: AI tag suggestions (`generateServiceTags`). The only part of this module that uses the agents' LLM config and prompts. It keeps thin delegates (`getManyAsssetServices`, `getAssetById`, `getPortAssets`, `getTechnologyAssets`) for agents tools and search.
-- `asset-query.service.ts`: `AssetQueryService`: `buildBaseQuery` (tenant scope + filter tree, public: the TLS and export queries use it), the service list with its batch-loaded facets, `getAssetById`, the IP/host/tag/port/URL/technology/status-code tabs, and the per-response tech/TLS lookups.
+- `asset-query.service.ts`: `AssetQueryService`: `buildBaseQuery` (tenant scope + filter tree, public: the TLS and export queries use it), `buildHostQuery` (its host-rooted twin for the Hosts tab), the service list with its batch-loaded facets, `getAssetById`, the IP/host/tag/port/URL/technology/status-code tabs, and the per-response tech/TLS lookups.
 - `asset-graph.service.ts`: `AssetGraphService`: the topology graph (`getAssetGraph`) and the lazy expansion of one asset's services (`getAssetServiceGraph`). Controller only.
 - `repository-assets.service.ts`: `RepositoryAssetsService`: lists a GIT_ORG target's repository assets and applies a repository sync's changes (`RepositoryAssetChanges`) in one transaction, ordered renames → updates → inserts → disables for the `(value, targetId)` unique constraint.
 - `url-discovery.service.ts`: `UrlDiscoveryService`: starts the `url_discovery` workflow and publishes `asset.url.discovered` when a run ends.
-- `asset-filter.ts`: filter-tree schema for the list (`compileAssetFilter`, `legacyParamsToFilter`, fields `host|port|ip|tech|url|statusCode|tlsHost|tag|project|isNew`).
+- `asset-filter.ts`: filter-tree schema for the list (`compileAssetFilter`, `legacyParamsToFilter`, fields `host|port|ip|tech|url|statusCode|tlsHost|tag|project|isNew|hasServices`).
 - `fresh-runs.ts`: the single definition of "new" rows (`findFreshRuns`, `freshRunSql`, `isFresh`, and for set-based queries `latestCoveringRunsCte` + `freshRunInCteSql`, used by attack-surface-query).
 - `http-response-retention.cron.ts`: `HttpResponseRetentionCron`, optional pruning of old `http_responses` (`HTTP_RESPONSE_RETENTION_DAYS`, off by default; never the response a service points at).
 - `entities/`: one file per table (see Data model). `dto/`: query/response DTOs, `graph.dto.ts`, `tls.dto.ts`.
@@ -51,7 +51,8 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 - `PATCH assets/:id` replaces all tags of the service (delete then insert), and returns the parent `Asset`.
 - `isNew` and the "new" badges both go through `freshRunSql`: a row is new while the completed run that found it is the latest completed run of that workflow on that target. `freshRunInCteSql` must keep giving the same answer (attack-surface-query e2e compares them).
 - Any new writer of these tables should set `workspaceId` (and `targetId` where present) itself; the trigger is the fallback, the composite FK the guarantee.
-- List ordering always adds `asset_service.id` as a tie-breaker. Keep it, or offset pages repeat or skip rows.
+- The Hosts tab (`getHostAssets`) is rooted at `assets` (`buildHostQuery`, LEFT JOIN `asset_services`), so hosts without services are listed with a count of 0. It leaves GIT_ORG repository assets out and must list the same population the dashboard counts (`StatisticService.getAssetCounts`). Its date range and `isNew` are about the host (`asset.createdAt`, `asset.jobHistoryId`). Service conditions (port, tech, url, statusCode, tlsHost, tag) only match hosts with a matching service, `neq`/`notIn` included (SQL NULL). `hasServices` is the explicit with/without-services switch; on service-rooted tabs it is trivially true.
+- List ordering always adds `asset_service.id` (the Hosts tab: `asset.id`) as a tie-breaker. Keep it, or offset pages repeat or skip rows.
 
 ## Coupling
 
@@ -63,7 +64,7 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 
 ## Gotchas
 
-- `getManyAsssetServices` matches `value` with `ILIKE` and an escaped pattern (`containsLikePattern`), so `%` and `_` in user input are literal. With no trigram index on `asset_services.value` every miss is a sequential scan.
+- `getManyAsssetServices` and `getHostAssets` match `value` with `ILIKE` and an escaped pattern (`containsLikePattern`), so `%` and `_` in user input are literal. With no trigram index on `asset_services.value` every miss is a sequential scan.
 
 - `AssetTaggingService.generateServiceTags` only **returns** suggestions and stores nothing, although its Swagger text says it replaces tags. It uses the workspace/user default LLM config (`findDefaultLLMConfig`), `generateText`, and the prompt `agents/prompts/GENERATE_SERVICE_TAGS.md`, read through `PromptRegistry` (`common/utils/prompt-registry.util.ts`), which shares one copy of that folder with the agents module.
 - Catalog events `asset.updated` and `asset.enabled_changed` have no publisher. The audit mapping `asset.deleted` → `AssetsController.deleteAsset` points at a method that does not exist.
@@ -72,4 +73,4 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 
 ## Testing
 
-Unit specs: `assets.service.spec.ts`, `asset-query.service.spec.ts`, `asset-graph.service.spec.ts`, `asset-tagging.service.spec.ts`, `assets.controller.spec.ts`, `repository-assets.service.spec.ts`, `url-discovery.service.spec.ts`, `asset-filter.spec.ts`, `fresh-runs.spec.ts`, `dto/assets-filter.dto.spec.ts`, `entities/discovered-url.entity.spec.ts`. E2E (live DB): `core-api/test/assets-facets.e2e-spec.ts`, `assets-filter.e2e-spec.ts`, `assets-url.e2e-spec.ts` (the facets and URL suites call `AssetQueryService` directly).
+Unit specs: `assets.service.spec.ts`, `asset-query.service.spec.ts`, `asset-graph.service.spec.ts`, `asset-tagging.service.spec.ts`, `assets.controller.spec.ts`, `repository-assets.service.spec.ts`, `url-discovery.service.spec.ts`, `asset-filter.spec.ts`, `fresh-runs.spec.ts`, `dto/assets-filter.dto.spec.ts`, `entities/discovered-url.entity.spec.ts`. E2E (live DB): `core-api/test/assets-facets.e2e-spec.ts`, `assets-filter.e2e-spec.ts`, `assets-url.e2e-spec.ts`, `assets-host-inventory.e2e-spec.ts` (Hosts tab vs. dashboard count; these call `AssetQueryService` directly).

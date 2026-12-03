@@ -6,6 +6,7 @@ import { AssetQueryService } from './asset-query.service';
 import type { GetAssetsQueryDto } from './dto/assets.dto';
 import { freshRunSql } from './fresh-runs';
 import type { AssetService } from './entities/asset-services.entity';
+import type { Asset } from './entities/assets.entity';
 import type { HttpResponseTechnology } from './entities/http-response-technology.entity';
 import type { IpObservation } from './entities/ip-observation.entity';
 import type { TlsCertificate } from './entities/tls-certificate.entity';
@@ -13,6 +14,7 @@ import type { TlsCertificate } from './entities/tls-certificate.entity';
 describe('AssetQueryService', () => {
   let service: AssetQueryService;
   let mockAssetServiceRepository: Partial<Repository<AssetService>>;
+  let mockAssetRepository: Partial<Repository<Asset>>;
   let mockTechnologyForwarderService: Partial<TechnologyForwarderService>;
   let mockGeoIpService: Partial<GeoIpService>;
   let mockStorageService: Partial<StorageService>;
@@ -43,6 +45,10 @@ describe('AssetQueryService', () => {
       getRawMany: jest.fn(),
       getRawOne: jest.fn(),
     } as any;
+
+    mockAssetRepository = {
+      createQueryBuilder: jest.fn().mockReturnThis(),
+    };
 
     mockTechnologyForwarderService = {
       enrichTechnologies: jest.fn(),
@@ -91,6 +97,7 @@ describe('AssetQueryService', () => {
 
     service = new AssetQueryService(
       mockAssetServiceRepository as Repository<AssetService>,
+      mockAssetRepository as Repository<Asset>,
       mockTlsCertificateRepository as Repository<TlsCertificate>,
       mockHttpResponseTechnologyRepository as Repository<HttpResponseTechnology>,
       mockIpObservationRepository as Repository<IpObservation>,
@@ -581,29 +588,99 @@ describe('AssetQueryService', () => {
   });
 
   describe('getHostAssets', () => {
+    // The Hosts tab is rooted at `assets`, so it builds on the asset repository.
+    let hostQuery: Record<string, jest.Mock>;
+
     beforeEach(() => {
       jest.clearAllMocks();
-      (mockAssetServiceRepository as any).groupBy = jest
-        .fn()
-        .mockReturnThis();
-      (mockAssetServiceRepository as any).orderBy = jest
-        .fn()
-        .mockReturnThis();
-      (mockAssetServiceRepository as any).limit = jest.fn().mockReturnThis();
-      (mockAssetServiceRepository as any).offset = jest.fn().mockReturnThis();
-      (mockAssetServiceRepository as any).getQuery = jest
-        .fn()
-        .mockReturnValue('SELECT 1');
-      (mockAssetServiceRepository as any).getParameters = jest
-        .fn()
-        .mockReturnValue({});
-      (mockAssetServiceRepository as any).getRawMany = jest
-        .fn()
-        .mockResolvedValue([]);
+      hostQuery = {};
+      for (const method of [
+        'createQueryBuilder',
+        'leftJoin',
+        'where',
+        'andWhere',
+        'select',
+        'groupBy',
+        'orderBy',
+        'addOrderBy',
+        'limit',
+        'offset',
+      ]) {
+        hostQuery[method] = jest.fn().mockReturnValue(hostQuery);
+      }
+      hostQuery.getQuery = jest.fn().mockReturnValue('SELECT 1');
+      hostQuery.getParameters = jest.fn().mockReturnValue({});
+      hostQuery.getRawMany = jest.fn().mockResolvedValue([]);
+      Object.assign(mockAssetRepository, hostQuery);
       (mockDataSource as any).setParameters = jest.fn().mockReturnThis();
       (mockDataSource as any).getRawOne = jest
         .fn()
         .mockResolvedValue({ count: '0' });
+    });
+
+    const predicates = (): string[] =>
+      hostQuery.andWhere.mock.calls.map(([sql]) => String(sql));
+
+    it('starts from assets so hosts without services are listed', async () => {
+      await service.getHostAssets(
+        { page: 1, limit: 10, sortBy: 'host', sortOrder: 'ASC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(hostQuery.createQueryBuilder).toHaveBeenCalledWith('asset');
+      expect(hostQuery.leftJoin).toHaveBeenCalledWith(
+        'asset.assetServices',
+        'asset_service',
+      );
+      expect(
+        (mockAssetServiceRepository as any).createQueryBuilder,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('leaves GIT_ORG repository assets out, like the dashboard count', async () => {
+      await service.getHostAssets(
+        { page: 1, limit: 10, sortBy: 'host', sortOrder: 'ASC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(hostQuery.andWhere).toHaveBeenCalledWith(
+        'targets.type != :gitOrg',
+        { gitOrg: 'GIT_ORG' },
+      );
+    });
+
+    it('searches with an escaped pattern so % and _ match literally', async () => {
+      await service.getHostAssets(
+        { page: 1, limit: 10, sortBy: 'host', sortOrder: 'ASC', value: '50%_' } as any,
+        'workspace-uuid',
+      );
+
+      expect(hostQuery.andWhere).toHaveBeenCalledWith(
+        'asset.value::text ILIKE :value',
+        { value: '%50\\%\\_%' },
+      );
+    });
+
+    it('applies the date range to when the host was discovered', async () => {
+      await service.getHostAssets(
+        {
+          page: 1,
+          limit: 10,
+          sortBy: 'host',
+          sortOrder: 'ASC',
+          startDate: '2026-01-01',
+          endDate: '2026-02-01',
+        } as any,
+        'workspace-uuid',
+      );
+
+      expect(predicates()).toEqual(
+        expect.arrayContaining([
+          'asset."createdAt" >= :startDate',
+          'asset."createdAt" <= :endDate',
+        ]),
+      );
+      expect(predicates().some((sql) => sql.includes('asset_service."createdAt"'))).toBe(false);
     });
 
     it('isNew keeps hosts the latest finished scan found, not old hosts with a new port', async () => {
@@ -612,14 +689,12 @@ describe('AssetQueryService', () => {
         'workspace-uuid',
       );
 
-      const predicates = ((mockAssetServiceRepository as any).andWhere as jest.Mock)
-        .mock.calls.map(([sql]) => String(sql));
       expect(
-        predicates.some((sql) =>
+        predicates().some((sql) =>
           sql.includes(freshRunSql('asset."jobHistoryId"', 'asset."targetId"')),
         ),
       ).toBe(true);
-      expect(predicates.some((sql) => sql.includes('asset_service."jobHistoryId"'))).toBe(false);
+      expect(predicates().some((sql) => sql.includes('asset_service."jobHistoryId"'))).toBe(false);
     });
 
     it('maps sortBy=createdAt to asset.createdAt so hosts sort by discovery time', async () => {
@@ -633,10 +708,8 @@ describe('AssetQueryService', () => {
         'workspace-uuid',
       );
 
-      expect(
-        (mockAssetServiceRepository as any).orderBy,
-      ).toHaveBeenCalledWith('asset.createdAt', 'DESC');
-      expect((mockAssetServiceRepository as any).select).toHaveBeenCalledWith(
+      expect(hostQuery.orderBy).toHaveBeenCalledWith('asset.createdAt', 'DESC');
+      expect(hostQuery.select).toHaveBeenCalledWith(
         expect.arrayContaining(['asset.createdAt']),
       );
     });
@@ -652,20 +725,38 @@ describe('AssetQueryService', () => {
         'workspace-uuid',
       );
 
-      expect(
-        (mockAssetServiceRepository as any).orderBy,
-      ).toHaveBeenCalledWith('"assetCount"', 'ASC');
+      expect(hostQuery.orderBy).toHaveBeenCalledWith('"assetCount"', 'ASC');
     });
 
-    it('maps createdAt from the raw row into the response DTO', async () => {
-      (mockAssetServiceRepository as any).getRawMany.mockResolvedValue([
+    it('breaks sort ties on asset.id so offset pages never repeat or skip hosts', async () => {
+      await service.getHostAssets(
+        { page: 2, limit: 10, sortBy: 'assetCount', sortOrder: 'DESC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(hostQuery.addOrderBy).toHaveBeenCalledWith('asset.id', 'ASC');
+    });
+
+    it('returns the total as a number, not the pg COUNT string', async () => {
+      (mockDataSource as any).getRawOne.mockResolvedValue({ count: '7' });
+
+      const result = await service.getHostAssets(
+        { page: 1, limit: 10, sortBy: 'host', sortOrder: 'ASC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(result.total).toBe(7);
+    });
+
+    it('maps the raw row into the response DTO with a numeric service count', async () => {
+      hostQuery.getRawMany.mockResolvedValue([
         {
           asset_id: 'asset-uuid',
           asset_value: 'api.x.com',
           asset_targetId: 'target-uuid',
           asset_isEnabled: true,
           asset_createdAt: '2026-08-01T00:00:00.000Z',
-          assetCount: '4',
+          assetCount: '0',
         },
       ]);
 
@@ -681,11 +772,11 @@ describe('AssetQueryService', () => {
 
       expect(result.data[0]).toMatchObject({
         host: 'api.x.com',
+        assetCount: 0,
         createdAt: new Date('2026-08-01T00:00:00.000Z'),
       });
     });
   });
-
   describe('getUrlAssets', () => {
     /** SQL handed to `dataSource.createQueryBuilder().from(...)`. */
     const fromSql = (): string =>

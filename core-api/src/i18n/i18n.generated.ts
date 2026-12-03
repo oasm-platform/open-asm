@@ -1191,6 +1191,7 @@ export type I18nTranslations = {
         "favicon": string;
         "filter.cidrInvalid": string;
         "filter.date": string;
+        "filter.hasServices": string;
         "filter.host": string;
         "filter.ip": string;
         "filter.ipInvalid": string;
@@ -1309,6 +1310,9 @@ export type I18nTranslations = {
         "graph.search.typeTarget": string;
         "graph.search.typeTechnology": string;
         "graph.search.typeTls": string;
+        "hosts.matchingOfTotal.one": string;
+        "hosts.matchingOfTotal.other": string;
+        "hosts.noServices": string;
         "ip.noLocation": string;
         "newBadge.count": string;
         "newBadge.partialTitle.one": string;
@@ -1351,6 +1355,8 @@ export type I18nTranslations = {
         "detail.daysAgo.many": string;
         "detail.daysLeft.few": string;
         "detail.daysLeft.many": string;
+        "hosts.matchingOfTotal.few": string;
+        "hosts.matchingOfTotal.many": string;
         "newBadge.partialTitle.few": string;
         "newBadge.partialTitle.many": string;
         "tags.generated.few": string;

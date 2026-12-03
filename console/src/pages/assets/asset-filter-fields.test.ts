@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { conditionError } from '@/components/filter-builder/filter-model';
-import { ASSET_FILTER_FIELDS } from './asset-filter-fields';
+import { ASSET_FILTER_FIELDS, assetFilterFieldsFor } from './asset-filter-fields';
 
 describe('ASSET_FILTER_FIELDS validation', () => {
   const err = (field: string, op: string, value: string | string[]) =>
     conditionError({ field, op: op as never, value }, ASSET_FILTER_FIELDS);
   it('mirrors the server operator matrix', () => {
     expect(ASSET_FILTER_FIELDS.map((f) => f.key)).toEqual(
-      ['host', 'port', 'ip', 'tech', 'url', 'statusCode', 'tlsHost', 'tag', 'isNew', 'project']);
+      ['host', 'port', 'ip', 'tech', 'url', 'statusCode', 'tlsHost', 'tag', 'isNew', 'hasServices', 'project']);
     expect(err('port', 'contains', '80')).toBe('Operator not supported');
   });
   it('validates ip, cidr, port and status code values', () => {
@@ -31,5 +31,27 @@ describe('ASSET_FILTER_FIELDS validation', () => {
     expect(err('isNew', 'eq', 'false')).toBeNull();
     expect(err('isNew', 'eq', 'yes')).toMatch(/true or false/);
     expect(err('isNew', 'in', ['true'])).toBe('Operator not supported');
+  });
+});
+
+describe('assetFilterFieldsFor', () => {
+  const keys = (tab: string, applied?: Parameters<typeof assetFilterFieldsFor>[1]) =>
+    assetFilterFieldsFor(tab, applied).map((f) => f.key);
+  it('offers hasServices on the Hosts tab only', () => {
+    expect(keys('host')).toContain('hasServices');
+    expect(keys('service')).not.toContain('hasServices');
+    expect(keys('port')).toEqual(ASSET_FILTER_FIELDS.map((f) => f.key).filter((k) => k !== 'hasServices'));
+  });
+  it('keeps hasServices on other tabs while the applied filter uses it', () => {
+    const applied = { logic: 'and' as const, items: [{ logic: 'or' as const, conditions: [{ field: 'hasServices', op: 'eq' as const, value: 'true' }] }] };
+    expect(keys('service', applied)).toContain('hasServices');
+  });
+  it('accepts hasServices as a true/false equality only', () => {
+    const err = (op: string, value: string | string[]) =>
+      conditionError({ field: 'hasServices', op: op as never, value }, ASSET_FILTER_FIELDS);
+    expect(err('eq', 'true')).toBeNull();
+    expect(err('eq', 'false')).toBeNull();
+    expect(err('eq', 'yes')).toMatch(/true or false/);
+    expect(err('in', ['true'])).toBe('Operator not supported');
   });
 });
