@@ -21,14 +21,14 @@ func TestBuildContainerEnvEgressEnabled(t *testing.T) {
 	spec := JobSpec{JobID: "j-eg", Tool: "nuclei", TraceID: "t-eg", ConnectorToken: "exec-tok-1"}
 	env := buildContainerEnv(spec, "worker-1:26276", "legacy", "exec-1", EgressConfig{Addr: "worker-1:26277", GrpcHost: "core-api", Enabled: true})
 	m := envMap(env)
-	wantProxy := "http://exec-tok-1@worker-1:26277"
+	wantProxy := "http://oasm:exec-tok-1@worker-1:26277"
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		if m[k] != wantProxy {
 			t.Errorf("%s = %q, want %q", k, m[k], wantProxy)
 		}
 	}
 	for _, k := range []string{"ALL_PROXY", "all_proxy"} {
-		if m[k] != "socks5h://exec-tok-1@worker-1:26277" {
+		if m[k] != "socks5h://oasm:exec-tok-1@worker-1:26277" {
 			t.Errorf("%s = %q", k, m[k])
 		}
 	}
