@@ -18,7 +18,13 @@ import (
 // git (the gitleaks/trivy clone path) must get through the egress proxy with
 // the env buildContainerEnv injects and no terminal prompt (#944). A token in
 // the username slot alone made git ask for the proxy password and abort.
+// https covers the CONNECT tunnel, the path a real GitHub clone takes.
 func TestBuildContainerEnvGitThroughEgress(t *testing.T) {
+	t.Run("http", func(t *testing.T) { testGitThroughEgress(t, false) })
+	t.Run("https", func(t *testing.T) { testGitThroughEgress(t, true) })
+}
+
+func testGitThroughEgress(t *testing.T, useTLS bool) {
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not installed")
@@ -44,7 +50,14 @@ func TestBuildContainerEnvGitThroughEgress(t *testing.T) {
 		t.Skipf("cannot bind 127.0.0.2: %v", err)
 	}
 	backend := &httptest.Server{Listener: lis, Config: &http.Server{Handler: http.FileServer(http.Dir(repo))}}
-	backend.Start()
+	gitEnv := []string{"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_ASKPASS=", "SSH_ASKPASS=", "HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}
+	if useTLS {
+		backend.StartTLS()
+		// Self-signed httptest cert; the proxy only tunnels it.
+		gitEnv = append(gitEnv, "GIT_SSL_NO_VERIFY=1")
+	} else {
+		backend.Start()
+	}
 	defer backend.Close()
 
 	const token = "exec-tok-git"
@@ -67,7 +80,7 @@ func TestBuildContainerEnvGitThroughEgress(t *testing.T) {
 	env := buildContainerEnv(spec, "127.0.0.1:26276", "legacy", "exec-1", EgressConfig{Addr: srv.Addr().String(), Enabled: true})
 
 	cmd := exec.Command(gitBin, "ls-remote", backend.URL)
-	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_ASKPASS=", "SSH_ASKPASS=", "HOME="+t.TempDir(), "PATH="+os.Getenv("PATH"))
+	cmd.Env = append(env, gitEnv...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git ls-remote through egress proxy: %v\n%s", err, out)
