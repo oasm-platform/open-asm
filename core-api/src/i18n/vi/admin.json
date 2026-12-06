@@ -261,6 +261,7 @@
   "workspaceEdit.ban.reason": "Lý do",
   "workspaceEdit.ban.reasonPlaceholder": "VD: Vi phạm chính sách sử dụng",
   "workspaceEdit.ban.reasonRequired": "Cần nhập lý do.",
+  "workspaceEdit.ban.reasonHint": "Thành viên của workspace sẽ thấy nội dung này. Không mô tả cách hoạt động đó bị phát hiện.",
   "workspaces.col.owner": "Chủ sở hữu",
   "workspaces.col.targets": "Mục tiêu",
   "workspaces.col.members": "Thành viên",

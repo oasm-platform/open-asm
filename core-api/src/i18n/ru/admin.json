@@ -267,6 +267,7 @@
   "workspaceEdit.ban.reason": "Причина",
   "workspaceEdit.ban.reasonPlaceholder": "Напр.: нарушение правил использования",
   "workspaceEdit.ban.reasonRequired": "Укажите причину.",
+  "workspaceEdit.ban.reasonHint": "Участники рабочего пространства увидят этот текст. Не описывайте, как была обнаружена активность.",
   "workspaces.col.owner": "Владелец",
   "workspaces.col.targets": "Цели",
   "workspaces.col.members": "Участники",

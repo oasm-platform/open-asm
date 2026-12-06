@@ -261,6 +261,7 @@
   "workspaceEdit.ban.reason": "原因",
   "workspaceEdit.ban.reasonPlaceholder": "例如：违反使用规范",
   "workspaceEdit.ban.reasonRequired": "请填写原因。",
+  "workspaceEdit.ban.reasonHint": "该工作区的成员会看到这段文字。请勿描述该行为是如何被发现的。",
   "workspaces.col.owner": "所有者",
   "workspaces.col.targets": "目标",
   "workspaces.col.members": "成员",

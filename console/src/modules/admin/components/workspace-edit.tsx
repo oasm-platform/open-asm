@@ -465,6 +465,9 @@ function BanSection({ workspace }: { workspace: AdminWorkspaceDto }) {
                     onChange={(e) => setReason(e.target.value)}
                     placeholder={t('admin.workspaceEdit.ban.reasonPlaceholder')}
                   />
+                  <p className="text-xs text-muted-foreground">
+                    {t('admin.workspaceEdit.ban.reasonHint')}
+                  </p>
                   {!reason.trim() && (
                     <p className="text-xs text-muted-foreground">
                       {t('admin.workspaceEdit.ban.reasonRequired')}

@@ -261,6 +261,7 @@
   "workspaceEdit.ban.reason": "理由",
   "workspaceEdit.ban.reasonPlaceholder": "例：利用規約違反",
   "workspaceEdit.ban.reasonRequired": "理由は必須です。",
+  "workspaceEdit.ban.reasonHint": "ワークスペースのメンバーにこの文章が表示されます。不正行為をどのように検知したかは書かないでください。",
   "workspaces.col.owner": "オーナー",
   "workspaces.col.targets": "ターゲット",
   "workspaces.col.members": "メンバー",

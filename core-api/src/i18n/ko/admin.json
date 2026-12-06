@@ -261,6 +261,7 @@
   "workspaceEdit.ban.reason": "사유",
   "workspaceEdit.ban.reasonPlaceholder": "예: 이용 정책 위반",
   "workspaceEdit.ban.reasonRequired": "사유를 입력해야 합니다.",
+  "workspaceEdit.ban.reasonHint": "워크스페이스 멤버에게 이 문구가 표시됩니다. 활동을 어떻게 탐지했는지는 적지 마세요.",
   "workspaces.col.owner": "소유자",
   "workspaces.col.targets": "대상",
   "workspaces.col.members": "멤버",

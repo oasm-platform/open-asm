@@ -263,6 +263,7 @@
   "workspaceEdit.ban.reason": "Reason",
   "workspaceEdit.ban.reasonPlaceholder": "e.g. Violated acceptable use policy",
   "workspaceEdit.ban.reasonRequired": "A reason is required.",
+  "workspaceEdit.ban.reasonHint": "Members of this workspace see this text. Do not describe how the activity was detected.",
   "workspaces.col.owner": "Owner",
   "workspaces.col.targets": "Targets",
   "workspaces.col.members": "Members",

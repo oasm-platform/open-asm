@@ -62,6 +62,13 @@ const queryClient = new QueryClient({
           if (error.response?.status === 304) {
             toast.error(t('shell.toast.notModified'));
           }
+          // A 403 may be a workspace ban this page has not heard of yet: the
+          // list carries the ban, so refetch it and the banner appears.
+          if (error.response?.status === 403) {
+            void queryClient.invalidateQueries({
+              queryKey: getWorkspaceListQueryOptions().queryKey,
+            });
+          }
         }
       },
     },

@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useWorkspaceSelector } from '@/hooks/useWorkspaceSelector';
-import { ChevronsUpDown, Check, Crown, GalleryVerticalEnd, Plus, UserPlus } from 'lucide-react';
+import { Ban, ChevronsUpDown, Check, Crown, GalleryVerticalEnd, Plus, UserPlus } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import { useSession } from '@/utils/authClient';
@@ -55,6 +55,12 @@ export function WorkspaceSwitcher() {
                   {currentWorkspace?.name || t('shell.workspace.select')}
                 </span>
               </div>
+              {currentWorkspace?.isBanned && (
+                <Ban
+                  className="size-4 shrink-0 text-destructive"
+                  aria-label={t('shell.workspace.banned.badge')}
+                />
+              )}
               <ChevronsUpDown className="ms-auto" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
@@ -94,6 +100,14 @@ export function WorkspaceSwitcher() {
                 className="gap-2 p-2"
               >
                 {workspace.name}
+                {workspace.isBanned && (
+                  <>
+                    <Ban className="size-4 shrink-0 text-destructive" aria-hidden />
+                    <span className="sr-only">
+                      {t('shell.workspace.banned.badge')}
+                    </span>
+                  </>
+                )}
                 {workspace.id === selectedWorkspace && (
                   <Check className="ms-auto size-4" />
                 )}

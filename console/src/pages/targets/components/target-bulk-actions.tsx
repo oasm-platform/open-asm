@@ -1,4 +1,5 @@
 import { useT } from '@/lib/i18n-dictionary';
+import { BanLock } from '@/components/common/ban-lock';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
@@ -71,23 +72,25 @@ export function TargetBulkActions({
   return (
     <div className="flex flex-wrap items-center gap-2 normal-case">
       <span className="text-sm font-medium">{t('targets.bulk.selected', { targets: targetCount(targets.length) })}</span>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-7"
-        disabled={busy || idle.length === 0}
-        onClick={() =>
-          void run(
-            'targets.bulk.rediscoveryStarted',
-            idle,
-            (target) => rescan({ id: target.id }),
-            targets.length - idle.length,
-          )
-        }
-      >
-        <RefreshCw className="size-3.5" />
-        {t('targets.bulk.rediscover')}
-      </Button>
+      <BanLock>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          disabled={busy || idle.length === 0}
+          onClick={() =>
+            void run(
+              'targets.bulk.rediscoveryStarted',
+              idle,
+              (target) => rescan({ id: target.id }),
+              targets.length - idle.length,
+            )
+          }
+        >
+          <RefreshCw className="size-3.5" />
+          {t('targets.bulk.rediscover')}
+        </Button>
+      </BanLock>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline" className="h-7" disabled={busy}>

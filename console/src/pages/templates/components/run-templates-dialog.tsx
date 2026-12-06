@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { t as translate, useT } from '@/lib/i18n-dictionary';
 
+import { BanLock } from '@/components/common/ban-lock';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
@@ -91,16 +92,18 @@ export function RunTemplatesDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <Button
-        size="sm"
-        variant={variant}
-        disabled={disabled}
-        title={t('templates.run.buttonTitle')}
-        onClick={() => handleOpenChange(true)}
-      >
-        <Play className="h-4 w-4" />
-        {t('templates.run.run')}
-      </Button>
+      <BanLock>
+        <Button
+          size="sm"
+          variant={variant}
+          disabled={disabled}
+          title={t('templates.run.buttonTitle')}
+          onClick={() => handleOpenChange(true)}
+        >
+          <Play className="h-4 w-4" />
+          {t('templates.run.run')}
+        </Button>
+      </BanLock>
       <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-auto">
         <DialogHeader>
           <DialogTitle>{t('templates.run.title')}</DialogTitle>
@@ -142,12 +145,14 @@ export function RunTemplatesDialog({
             <Button variant="outline" onClick={() => setOpen(false)}>
               {t('common.cancel')}
             </Button>
-            <Button
-              onClick={handleRun}
-              disabled={templateIds.size === 0 || ids.length === 0 || overLimit || run.isPending}
-            >
-              {run.isPending ? t('templates.run.starting') : t('templates.run.run')}
-            </Button>
+            <BanLock>
+              <Button
+                onClick={handleRun}
+                disabled={templateIds.size === 0 || ids.length === 0 || overLimit || run.isPending}
+              >
+                {run.isPending ? t('templates.run.starting') : t('templates.run.run')}
+              </Button>
+            </BanLock>
           </div>
         </DialogFooter>
       </DialogContent>

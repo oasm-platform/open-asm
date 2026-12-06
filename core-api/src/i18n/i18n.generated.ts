@@ -270,6 +270,7 @@ export type I18nTranslations = {
         "workspaceEdit.ban.reason": string;
         "workspaceEdit.ban.reasonPlaceholder": string;
         "workspaceEdit.ban.reasonRequired": string;
+        "workspaceEdit.ban.reasonHint": string;
         "workspaces.col.owner": string;
         "workspaces.col.targets": string;
         "workspaces.col.members": string;
@@ -3785,6 +3786,15 @@ export type I18nTranslations = {
         "workspace.invite": string;
         "workspace.add": string;
         "workspace.all": string;
+        "workspace.banned.title": string;
+        "workspace.banned.reason": string;
+        "workspace.banned.ends": string;
+        "workspace.banned.noEnd": string;
+        "workspace.banned.effect": string;
+        "workspace.banned.contact": string;
+        "workspace.banned.reference": string;
+        "workspace.banned.badge": string;
+        "workspace.banned.runDisabled": string;
         "github.open": string;
         "workspace.members.few": string;
         "workspace.members.many": string;

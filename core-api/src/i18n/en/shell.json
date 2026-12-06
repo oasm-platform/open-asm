@@ -131,5 +131,14 @@
   "workspace.invite": "Invite members",
   "workspace.add": "Add workspace",
   "workspace.all": "All workspaces",
+  "workspace.banned.title": "This workspace is banned",
+  "workspace.banned.reason": "Reason: {reason}",
+  "workspace.banned.ends": "The ban ends {date} ({distance}).",
+  "workspace.banned.noEnd": "The ban has no end date.",
+  "workspace.banned.effect": "Workflows do not run and new scans are refused. Your data is kept.",
+  "workspace.banned.contact": "If you think this is a mistake, contact your platform administrator.",
+  "workspace.banned.reference": "Reference: {id}",
+  "workspace.banned.badge": "Banned",
+  "workspace.banned.runDisabled": "This workspace is banned: {reason}",
   "github.open": "Open GitHub repository"
 }

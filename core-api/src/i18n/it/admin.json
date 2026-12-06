@@ -263,6 +263,7 @@
   "workspaceEdit.ban.reason": "Motivo",
   "workspaceEdit.ban.reasonPlaceholder": "Es.: violazione della policy di utilizzo",
   "workspaceEdit.ban.reasonRequired": "Il motivo è obbligatorio.",
+  "workspaceEdit.ban.reasonHint": "I membri del workspace vedranno questo testo. Non descrivere come è stata rilevata l'attività.",
   "workspaces.col.owner": "Proprietario",
   "workspaces.col.targets": "Target",
   "workspaces.col.members": "Membri",
