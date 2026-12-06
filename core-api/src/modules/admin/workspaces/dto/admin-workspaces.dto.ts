@@ -3,9 +3,12 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 
@@ -61,6 +64,20 @@ export class AdminWorkspaceDto {
   })
   archivedAt?: Date | null;
 
+  @ApiProperty({ type: Boolean, required: false, nullable: true })
+  banned?: boolean | null;
+
+  @ApiProperty({ type: String, required: false, nullable: true })
+  banReason?: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    required: false,
+    nullable: true,
+  })
+  banExpires?: Date | null;
+
   @ApiProperty()
   createdAt: Date;
 
@@ -100,6 +117,42 @@ export class UpdateAdminWorkspaceDto {
   isAutoEnableAssetAfterDiscovered?: boolean;
 }
 
+/**
+ * Ban or unban a workspace. Same shape as better-auth's ban-user for a user
+ * (`banReason`, `banExpiresIn` in seconds), except that a ban needs a reason.
+ */
+export class BanWorkspaceDto {
+  @ApiProperty({
+    example: true,
+    description: 'Whether to ban (true) or unban (false) the workspace',
+  })
+  @IsBoolean()
+  isBanned: boolean;
+
+  @ApiProperty({
+    required: false,
+    maxLength: 500,
+    description: 'Why the workspace is banned. Required when banning',
+  })
+  @ValidateIf((dto: BanWorkspaceDto) => dto.isBanned === true)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  banReason?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Seconds until the ban expires. Omit for a permanent ban',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  banExpiresIn?: number;
+}
+
 /** `search` matches the workspace name or the owner's name/email. */
 export class GetManyAdminWorkspacesDto extends GetManyBaseQueryParams {
   @ApiProperty({
@@ -110,4 +163,13 @@ export class GetManyAdminWorkspacesDto extends GetManyBaseQueryParams {
   @IsOptional()
   @Transform(({ value }) => value === 'true' || value === true)
   isArchived?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description: 'true = banned only, false = not banned only, omit = both',
+  })
+  @IsBoolean()
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  isBanned?: boolean;
 }

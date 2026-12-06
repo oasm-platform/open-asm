@@ -8,10 +8,12 @@ import { Repository } from 'typeorm';
 import {
   AdminWorkspaceDto,
   AdminWorkspaceUserDto,
+  BanWorkspaceDto,
   GetManyAdminWorkspacesDto,
   UpdateAdminWorkspaceDto,
 } from './dto/admin-workspaces.dto';
-import { NotFoundError } from '@/common/errors/domain.errors';
+import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import { isWorkspaceBanned } from '@/modules/workspaces/workspace-ban';
 
 // Injection-safe sort column lookup: sortBy becomes a bare identifier.
 const SORT_COLUMNS: Record<string, string> = {
@@ -59,6 +61,9 @@ function toAdminWorkspaceDto(
     targetCount: counts.targetCount,
     memberCount: counts.memberCount,
     archivedAt: workspace.archivedAt ?? null,
+    banned: workspace.banned ?? null,
+    banReason: workspace.banReason ?? null,
+    banExpires: workspace.banExpires ?? null,
     createdAt: workspace.createdAt,
     updatedAt: workspace.updatedAt,
   };
@@ -73,7 +78,7 @@ export class AdminWorkspacesService {
 
   /** Lists every workspace on the platform, regardless of membership. */
   public async getWorkspaces(query: GetManyAdminWorkspacesDto) {
-    const { page, limit, sortOrder, search, isArchived } = query;
+    const { page, limit, sortOrder, search, isArchived, isBanned } = query;
     const sortBy = SORT_COLUMNS[query.sortBy] ?? 'createdAt';
 
     const queryBuilder = this.workspacesRepository
@@ -97,6 +102,14 @@ export class AdminWorkspacesService {
       queryBuilder.andWhere('workspace.archivedAt IS NOT NULL');
     } else if (isArchived === false) {
       queryBuilder.andWhere('workspace.archivedAt IS NULL');
+    }
+
+    if (isBanned === true) {
+      queryBuilder.andWhere('workspace.banned = true');
+    } else if (isBanned === false) {
+      queryBuilder.andWhere(
+        '(workspace.banned IS NULL OR workspace.banned = false)',
+      );
     }
 
     const [workspaces, total] = await queryBuilder.getManyAndCount();
@@ -168,6 +181,47 @@ export class AdminWorkspacesService {
       await this.workspacesRepository.update(
         { id },
         { archivedAt: isArchived ? new Date() : null },
+      );
+    }
+
+    return this.getWorkspace(id);
+  }
+
+  /**
+   * Bans or unbans a workspace the way a user is banned: three columns,
+   * `banned`, `banReason` and `banExpires` (no expiry = permanent). Unban
+   * clears all three. Banning an already banned workspace keeps the original
+   * ban, as re-archiving keeps the original archivedAt.
+   * @throws InvalidInputError when banning without a reason.
+   */
+  public async setBanned(
+    id: string,
+    dto: Pick<BanWorkspaceDto, 'isBanned' | 'banReason' | 'banExpiresIn'>,
+  ): Promise<AdminWorkspaceDto> {
+    const workspace = await this.findWorkspaceOrFail(id);
+    const currentlyBanned = isWorkspaceBanned(workspace);
+
+    if (dto.isBanned) {
+      const banReason = dto.banReason?.trim();
+      if (!banReason) {
+        throw new InvalidInputError('A ban needs a reason');
+      }
+      if (!currentlyBanned) {
+        await this.workspacesRepository.update(
+          { id },
+          {
+            banned: true,
+            banReason,
+            banExpires: dto.banExpiresIn
+              ? new Date(Date.now() + dto.banExpiresIn * 1000)
+              : null,
+          },
+        );
+      }
+    } else if (currentlyBanned || workspace.banned) {
+      await this.workspacesRepository.update(
+        { id },
+        { banned: false, banReason: null, banExpires: null },
       );
     }
 
