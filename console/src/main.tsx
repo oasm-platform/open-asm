@@ -1,6 +1,7 @@
 import { Toaster } from '@/components/ui/sonner';
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister';
 import {
+  MutationCache,
   QueryCache,
   QueryClient,
   QueryClientProvider,
@@ -17,6 +18,7 @@ import './styles/index.css';
 import { AxiosError } from 'axios';
 import { toast } from 'sonner';
 import { handleServerError } from './lib/handle-server-error';
+import { refreshWorkspacesOnForbidden } from './lib/refresh-workspaces-on-forbidden';
 import { removeBootSplash } from '@/lib/boot-splash';
 import { useI18nReady, t } from '@/lib/i18n-dictionary';
 import { getWorkspaceListQueryOptions } from './hooks/useWorkspaceSelector';
@@ -40,7 +42,8 @@ let isHandling401 = false;
 // navigate to /login before the session is established.
 let sessionLoaded = false;
 
-const queryClient = new QueryClient({
+// Typed: its mutation cache refers back to it.
+const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: (failureCount, error) => {
@@ -62,17 +65,15 @@ const queryClient = new QueryClient({
           if (error.response?.status === 304) {
             toast.error(t('shell.toast.notModified'));
           }
-          // A 403 may be a workspace ban this page has not heard of yet: the
-          // list carries the ban, so refetch it and the banner appears.
-          if (error.response?.status === 403) {
-            void queryClient.invalidateQueries({
-              queryKey: getWorkspaceListQueryOptions().queryKey,
-            });
-          }
         }
       },
     },
   },
+  // Not in defaultOptions.mutations.onError: a mutation that sets its own
+  // onError replaces that one, while this cache callback runs for all of them.
+  mutationCache: new MutationCache({
+    onError: (error) => refreshWorkspacesOnForbidden(error, queryClient),
+  }),
   queryCache: new QueryCache({
     onError: (error) => {
       if (error instanceof AxiosError) {
