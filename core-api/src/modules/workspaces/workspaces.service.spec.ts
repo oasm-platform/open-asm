@@ -1018,6 +1018,17 @@ describe('WorkspacesService', () => {
       await expect(service.assertNotBanned(testWorkspaceId)).resolves.toBeUndefined();
     });
 
+    it('never looks a workspace up without an id (TypeORM drops undefined where keys)', async () => {
+      await expect(
+        service.isBanned(undefined as unknown as string),
+      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(
+        service.assertNotBanned(undefined as unknown as string),
+      ).rejects.toBeInstanceOf(NotFoundError);
+
+      expect(mockWorkspaceRepository.findOne).not.toHaveBeenCalled();
+    });
+
     it('answers NotFoundError for an unknown workspace', async () => {
       (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(null);
 

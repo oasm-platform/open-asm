@@ -65,10 +65,12 @@ export default function WorkspaceDetail() {
                   {t('admin.detail.status.archived')}
                 </Badge>
               ) : (
-                <Badge variant="secondary" className="gap-1">
-                  <CircleCheck />
-                  {t('admin.detail.status.active')}
-                </Badge>
+                !workspace.banned && (
+                  <Badge variant="secondary" className="gap-1">
+                    <CircleCheck />
+                    {t('admin.detail.status.active')}
+                  </Badge>
+                )
               )}
               <Badge variant="secondary" className="gap-1">
                 <Crosshair />

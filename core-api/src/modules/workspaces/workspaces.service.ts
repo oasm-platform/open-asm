@@ -504,6 +504,10 @@ export class WorkspacesService implements OnModuleInit {
   private async readBan(
     workspaceId: string,
   ): Promise<{ banned: boolean; reason?: string | null }> {
+    // TypeORM drops an undefined `where` key, which would read any workspace.
+    if (!workspaceId) {
+      throw new NotFoundError('Workspace not found');
+    }
     const workspace = await this.repo.findOne({
       where: { id: workspaceId },
       select: { id: true, banned: true, banReason: true, banExpires: true },

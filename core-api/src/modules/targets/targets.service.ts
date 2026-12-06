@@ -130,6 +130,7 @@ export class TargetsService implements OnModuleInit {
    *   SCHEDULED, a user re-scan keeps MANUAL.
    * @throws NotFoundError when the target is not in the workspace, or a host
    *   target has lost its primary asset.
+   * @throws ForbiddenError when a user re-scans in a banned workspace.
    */
   public async reScan(
     targetId: string,
@@ -144,6 +145,15 @@ export class TargetsService implements OnModuleInit {
 
     if (!target) {
       throw new NotFoundError('Target not found');
+    }
+
+    // A banned workspace runs nothing. A user is told so (403); a schedule just
+    // skips the tick, neither counts a re-scan that did not happen.
+    // The target's own workspace: the schedule consumer passes no workspaceId.
+    if (jobRunType === JobRunType.MANUAL) {
+      await this.workspacesService.assertNotBanned(target.workspaceId);
+    } else if (await this.workspacesService.isBanned(target.workspaceId)) {
+      return { message: 'Scan skipped: the workspace is banned' };
     }
 
     // A Git organization has no primary host asset: "re-scan" means re-sync
