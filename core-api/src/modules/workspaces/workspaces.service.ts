@@ -206,6 +206,9 @@ export class WorkspacesService implements OnModuleInit {
         w."createdAt",
         w."updatedAt",
         w."archivedAt",
+        w."banned",
+        w."banReason",
+        w."banExpires",
         w."isAssetsDiscovery",
         w."isAutoEnableAssetAfterDiscovered",
         w."ownerId",
@@ -242,20 +245,30 @@ export class WorkspacesService implements OnModuleInit {
     const total = parseInt(rawData[0].total as string, 10);
 
     // Map data — column aliases already match response field names
-    const mappedData = rawData.map((row) => ({
-      id: row.id as string,
-      name: row.name as string,
-      description: row.description as string | null,
-      createdAt: row.createdAt as Date,
-      updatedAt: row.updatedAt as Date,
-      archivedAt: row.archivedAt as Date | null,
-      isAssetsDiscovery: row.isAssetsDiscovery as boolean,
-      isAutoEnableAssetAfterDiscovered:
-        row.isAutoEnableAssetAfterDiscovered as boolean,
-      ownerId: row.ownerId as string,
-      targetCount: row.targetCount as number,
-      memberCount: row.memberCount as number,
-    }));
+    const mappedData = rawData.map((row) => {
+      // One rule decides; the client never reads the date. An expired ban
+      // shows nothing of its reason.
+      const isBanned = isWorkspaceBanned(row);
+      return {
+        id: row.id as string,
+        name: row.name as string,
+        description: row.description as string | null,
+        createdAt: row.createdAt as Date,
+        updatedAt: row.updatedAt as Date,
+        archivedAt: row.archivedAt as Date | null,
+        isBanned,
+        banReason: isBanned ? ((row.banReason as string | null) ?? null) : null,
+        banExpires: isBanned
+          ? ((row.banExpires as string | null) ?? null)
+          : null,
+        isAssetsDiscovery: row.isAssetsDiscovery as boolean,
+        isAutoEnableAssetAfterDiscovered:
+          row.isAutoEnableAssetAfterDiscovered as boolean,
+        ownerId: row.ownerId as string,
+        targetCount: row.targetCount as number,
+        memberCount: row.memberCount as number,
+      };
+    });
 
     const defaultWorkspace = mappedData[0].id;
     const workspaceId = getWorkspaceIdFromRequest(req);

@@ -30,7 +30,7 @@ Tenants: workspaces, their members, permission groups and invitations. It also o
 | Route | Permission |
 |---|---|
 | `POST /workspaces` | session only; max `LIMIT_WORKSPACE_CREATE` (5) owned workspaces |
-| `GET /workspaces` | session only; lists the user's memberships and sets the `wid` cookie |
+| `GET /workspaces` | session only; lists the user's memberships and sets the `wid` cookie. Each row carries `isBanned`, `banReason` and `banExpires`, derived with `isWorkspaceBanned` (`banReason`/`banExpires` are null unless the ban is live), so every member sees the reason; the console reads them for the ban banner, the switcher icon and the locked run buttons |
 | `GET /workspaces/current-permission` | `@WorkspaceAccess()` |
 | `GET api-key`, `POST :id/api-key/rotate` | `workspace.apikey` |
 | `GET/PATCH configs` | `workspace.config` |

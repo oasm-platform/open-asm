@@ -457,6 +457,64 @@ describe('WorkspacesService', () => {
       expect(result.data[0].memberCount).toBe(3);
     });
 
+    describe('ban state of each workspace', () => {
+      const listQuery = {
+        limit: 10,
+        page: 1,
+        sortBy: 'createdAt',
+        sortOrder: SortOrder.DESC,
+      };
+      const listWith = async (ban: Record<string, unknown>) => {
+        (mockWorkspaceRepository.query as jest.Mock).mockResolvedValueOnce([
+          { ...mockOwnerWorkspaceResult[0], ...ban },
+        ]);
+        const result = await service.getWorkspaces(
+          listQuery,
+          testUserContext,
+          { headers: {} } as NodeRequest,
+          { cookie: jest.fn() } as unknown as NodeResponse,
+        );
+        return result.data[0];
+      };
+
+      it('selects the three ban columns', async () => {
+        await listWith({});
+
+        const sql = (mockWorkspaceRepository.query as jest.Mock).mock.calls[0][0] as string;
+        expect(sql).toContain('w."banned"');
+        expect(sql).toContain('w."banReason"');
+        expect(sql).toContain('w."banExpires"');
+      });
+
+      it('reports a permanent ban with its reason', async () => {
+        const row = await listWith({ banned: true, banReason: 'abuse', banExpires: null });
+
+        expect(row).toMatchObject({ isBanned: true, banReason: 'abuse', banExpires: null });
+      });
+
+      it('reports a ban that has not expired yet, with its end date', async () => {
+        const row = await listWith({ banned: true, banReason: 'abuse', banExpires: '2999-01-01' });
+
+        expect(row).toMatchObject({
+          isBanned: true,
+          banReason: 'abuse',
+          banExpires: '2999-01-01',
+        });
+      });
+
+      it('reports an expired ban as not banned and leaks no reason', async () => {
+        const row = await listWith({ banned: true, banReason: 'abuse', banExpires: '2020-01-01' });
+
+        expect(row).toMatchObject({ isBanned: false, banReason: null, banExpires: null });
+      });
+
+      it('reports a workspace that was never banned', async () => {
+        const row = await listWith({ banned: null, banReason: null, banExpires: null });
+
+        expect(row).toMatchObject({ isBanned: false, banReason: null, banExpires: null });
+      });
+    });
+
     // Test case: Kiểm tra sortBy mặc định khi không hợp lệ
     it('should use default sortBy when provided sortBy is invalid', async () => {
       // Arrange

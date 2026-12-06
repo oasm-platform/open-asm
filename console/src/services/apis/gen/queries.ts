@@ -704,6 +704,18 @@ export type WorkspaceResponseDto = {
    * @nullable
    */
   archivedAt?: string | null;
+  /** Whether a platform admin has banned the workspace right now. A banned workspace runs no workflows */
+  isBanned: boolean;
+  /**
+   * Why the workspace is banned; null unless it is banned
+   * @nullable
+   */
+  banReason?: string | null;
+  /**
+   * The date the ban ends (YYYY-MM-DD, UTC midnight); null for a permanent ban or when not banned
+   * @nullable
+   */
+  banExpires?: string | null;
   /** Whether asset discovery is enabled */
   isAssetsDiscovery: boolean;
   /** Whether assets are auto-enabled after discovery */
