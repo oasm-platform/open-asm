@@ -13,7 +13,7 @@ import {
   UpdateAdminWorkspaceDto,
 } from './dto/admin-workspaces.dto';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
-import { isWorkspaceBanned } from '@/modules/workspaces/workspace-ban';
+import { banExpiresOn, isWorkspaceBanned } from '@/modules/workspaces/workspace-ban';
 
 // Injection-safe sort column lookup: sortBy becomes a bare identifier.
 const SORT_COLUMNS: Record<string, string> = {
@@ -212,8 +212,10 @@ export class AdminWorkspacesService {
           {
             banned: true,
             banReason,
+            // A `date` column: written as the UTC date string, which the
+            // driver would otherwise shift by the server's time zone.
             banExpires: dto.banExpiresIn
-              ? new Date(Date.now() + dto.banExpiresIn * 1000)
+              ? banExpiresOn(dto.banExpiresIn)
               : null,
           },
         );

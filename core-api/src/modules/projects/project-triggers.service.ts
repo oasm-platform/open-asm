@@ -722,7 +722,7 @@ export class ProjectTriggersService
       .andWhere('project.archivedAt IS NULL')
       // A banned workspace opens no batches; same rule as isWorkspaceBanned.
       .andWhere(
-        '(workspace.banned IS NOT TRUE OR (workspace.banExpires IS NOT NULL AND workspace.banExpires < now()))',
+        "(workspace.banned IS NOT TRUE OR (workspace.banExpires IS NOT NULL AND CAST(workspace.banExpires AS timestamp) AT TIME ZONE 'UTC' < now()))",
       )
       .andWhere('project."workspaceId" = :workspaceId', {
         workspaceId: fact.workspaceId,

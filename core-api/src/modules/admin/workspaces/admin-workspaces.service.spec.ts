@@ -271,7 +271,7 @@ describe('AdminWorkspacesService', () => {
       );
     });
 
-    it('sets banExpires from banExpiresIn (seconds)', async () => {
+    it('sets banExpires so the ban lasts at least banExpiresIn seconds', async () => {
       const before = Date.now();
 
       await service.setBanned('ws-1', {
@@ -280,12 +280,27 @@ describe('AdminWorkspacesService', () => {
         banExpiresIn: 86_400,
       });
 
+      // A `date` column: a YYYY-MM-DD string, never earlier than asked.
       const changes = workspacesRepository.update.mock.calls[0][1] as {
-        banExpires: Date;
+        banExpires: string;
       };
-      expect(changes.banExpires.getTime()).toBeGreaterThanOrEqual(
+      expect(changes.banExpires).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(new Date(changes.banExpires).getTime()).toBeGreaterThanOrEqual(
         before + 86_400_000,
       );
+    });
+
+    it('does not let a short ban expire the moment it is written', async () => {
+      await service.setBanned('ws-1', {
+        isBanned: true,
+        banReason: 'abuse',
+        banExpiresIn: 60,
+      });
+
+      const changes = workspacesRepository.update.mock.calls[0][1] as {
+        banExpires: string;
+      };
+      expect(new Date(changes.banExpires).getTime()).toBeGreaterThan(Date.now());
     });
 
     it('trims the reason', async () => {

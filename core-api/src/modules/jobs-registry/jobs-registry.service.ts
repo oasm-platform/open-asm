@@ -207,6 +207,10 @@ export class JobsRegistryService {
      */
     manager?: EntityManager;
   } = {}): Promise<Job[]> {
+    // Every job is created here (workflow steps, host and template scans), so a
+    // banned workspace cannot get one whichever route asks.
+    await this.workspaceService.assertNotBanned(workspaceId);
+
     // A workflow's inline config is author-controlled and never schema-checked:
     // template keys there would run templates the author cannot read, or seed
     // a shared connector cache. Only the explicit customTemplateIds may set them.

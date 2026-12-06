@@ -5467,7 +5467,10 @@ export type BanWorkspaceDto = {
    * @maxLength 500
    */
   banReason?: string;
-  /** Seconds until the ban expires. Omit for a permanent ban */
+  /**
+   * Seconds until the ban expires. Omit for a permanent ban
+   * @maximum 315360000
+   */
   banExpiresIn?: number;
 };
 

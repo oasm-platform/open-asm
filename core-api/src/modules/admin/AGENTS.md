@@ -25,7 +25,7 @@ Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `adm
 | `POST logo/presign`, `POST logo/confirm`, `DELETE logo` | direct-to-storage upload into bucket `system`, prefix `logo` |
 | `GET /admin/users[/:id]` | replaces better-auth's disabled `/admin/list-users` and `/admin/get-user`. The list excludes `Role.BOT` and accepts a `workspaceId` filter |
 | `GET /admin/workspaces[/:id]`, `PATCH :id`, `PATCH :id/archived` | all workspaces, including archived. The list takes `isArchived` and `isBanned` filters |
-| `PATCH /admin/workspaces/:id/banned` | `{ isBanned, banReason?, banExpiresIn? }`: same fields and units (seconds) as better-auth's ban-user, but a ban needs a reason (`InvalidInputError`). Re-banning a banned workspace is a no-op; unban clears the three columns. See the `workspaces` module for what a ban stops |
+| `PATCH /admin/workspaces/:id/banned` | `{ isBanned, banReason?, banExpiresIn? }`: same fields and units (seconds, at most ten years) as better-auth's ban-user, but a ban needs a reason (`InvalidInputError`). Re-banning a banned workspace is a no-op; unban clears the three columns. See the `workspaces` module for what a ban stops |
 | `PATCH /admin/workspaces/:id/storage-quota` | `ArtifactQuotaService.setQuota`. `null` resets to the default |
 
 Events: `workspace.updated` (admin update, archive and ban: `changes.isBanned` and `changes.banReason`), `storage.quota.updated`.

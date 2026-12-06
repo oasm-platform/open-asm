@@ -990,8 +990,9 @@ describe('WorkspacesService', () => {
       );
 
       await expect(service.isBanned(testWorkspaceId)).resolves.toBe(false);
+      // Only the ban that was read: a ban an admin sets in between survives.
       expect(mockWorkspaceRepository.update).toHaveBeenCalledWith(
-        { id: testWorkspaceId },
+        { id: testWorkspaceId, banned: true, banExpires: '2020-01-01' },
         { banned: false, banReason: null, banExpires: null },
       );
     });

@@ -101,9 +101,10 @@ export class JobDispatchService {
         .leftJoin('target.workspace', 'jobWorkspace')
         .where('jobs.status = :status', { status: JobStatus.PENDING })
         // A banned workspace's jobs stay pending; same rule as isWorkspaceBanned
-        // (flagged and not past banExpires), written as SQL for the claim.
+        // (flagged and not past banExpires, a date read as UTC midnight), as SQL.
+        // Wrapped in double quotes: the UTC literal needs single quotes.
         .andWhere(
-          '(jobWorkspace.banned IS NOT TRUE OR (jobWorkspace.banExpires IS NOT NULL AND jobWorkspace.banExpires < now()))',
+          "(jobWorkspace.banned IS NOT TRUE OR (jobWorkspace.banExpires IS NOT NULL AND CAST(jobWorkspace.banExpires AS timestamp) AT TIME ZONE 'UTC' < now()))",
         )
         // [OPT-1] Use addOrderBy for compound sort (priority first, then createdAt)
         .orderBy('jobs.priority', 'DESC')

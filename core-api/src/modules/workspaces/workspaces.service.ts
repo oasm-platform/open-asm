@@ -515,8 +515,13 @@ export class WorkspacesService implements OnModuleInit {
       return { banned: true, reason: workspace.banReason };
     }
     if (workspace.banned) {
+      // Conditional on the ban that was read, so a ban set in between is kept.
       await this.repo.update(
-        { id: workspaceId },
+        {
+          id: workspaceId,
+          banned: true,
+          banExpires: workspace.banExpires as Date,
+        },
         { banned: false, banReason: null, banExpires: null },
       );
     }

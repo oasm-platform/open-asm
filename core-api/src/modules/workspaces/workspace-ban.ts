@@ -19,3 +19,16 @@ export function isWorkspaceBanned(
   if (!workspace.banExpires) return true;
   return new Date(workspace.banExpires).getTime() >= now.getTime();
 }
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The `banExpires` date for a ban of `seconds`. The column is a `date`, so
+ * the time of day is lost; storing the day of now + seconds would end a short
+ * ban at once. Instead it is the first UTC midnight at or after now + seconds:
+ * the ban lasts at least as long as asked, and less than a day longer.
+ */
+export function banExpiresOn(seconds: number, now: Date = new Date()): string {
+  const end = now.getTime() + seconds * 1000;
+  return new Date(Math.ceil(end / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
+}

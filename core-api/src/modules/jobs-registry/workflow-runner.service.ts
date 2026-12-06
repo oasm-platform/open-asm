@@ -103,8 +103,8 @@ export class WorkflowRunnerService {
    * step.
    */
   public async startRun(input: StartRunInput): Promise<StartRunResult> {
-    // The one chokepoint every workflow run goes through, so a banned
-    // workspace cannot start work whichever caller asks.
+    // Every workflow run starts here, so a banned workspace cannot open a run
+    // whichever caller asks. createNewJob gates the jobs themselves.
     await this.workspaceService.assertNotBanned(input.workspaceId);
 
     const context = await this.buildRunGraph(input.workflow, input.workspaceId);

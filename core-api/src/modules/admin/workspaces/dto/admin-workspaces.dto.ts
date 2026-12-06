@@ -7,6 +7,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -117,6 +118,9 @@ export class UpdateAdminWorkspaceDto {
   isAutoEnableAssetAfterDiscovered?: boolean;
 }
 
+/** Ten years: far beyond any real ban, and a valid Date for banExpires. */
+const MAX_BAN_SECONDS = 315_360_000;
+
 /**
  * Ban or unban a workspace. Same shape as better-auth's ban-user for a user
  * (`banReason`, `banExpiresIn` in seconds), except that a ban needs a reason.
@@ -145,11 +149,13 @@ export class BanWorkspaceDto {
 
   @ApiProperty({
     required: false,
+    maximum: MAX_BAN_SECONDS,
     description: 'Seconds until the ban expires. Omit for a permanent ban',
   })
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(MAX_BAN_SECONDS)
   banExpiresIn?: number;
 }
 
