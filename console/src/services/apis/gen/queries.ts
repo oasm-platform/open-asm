@@ -704,6 +704,18 @@ export type WorkspaceResponseDto = {
    * @nullable
    */
   archivedAt?: string | null;
+  /** Whether a platform admin has banned the workspace right now. A banned workspace runs no workflows */
+  isBanned: boolean;
+  /**
+   * Why the workspace is banned; null unless it is banned
+   * @nullable
+   */
+  banReason?: string | null;
+  /**
+   * The date the ban ends (YYYY-MM-DD, UTC midnight); null for a permanent ban or when not banned
+   * @nullable
+   */
+  banExpires?: string | null;
   /** Whether asset discovery is enabled */
   isAssetsDiscovery: boolean;
   /** Whether assets are auto-enabled after discovery */
@@ -5432,6 +5444,12 @@ export type AdminWorkspaceDto = {
   memberCount: number;
   /** @nullable */
   archivedAt?: string | null;
+  /** @nullable */
+  banned?: boolean | null;
+  /** @nullable */
+  banReason?: string | null;
+  /** @nullable */
+  banExpires?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -5451,6 +5469,21 @@ export type UpdateAdminWorkspaceDto = {
   description?: string | null;
   isAssetsDiscovery?: boolean;
   isAutoEnableAssetAfterDiscovered?: boolean;
+};
+
+export type BanWorkspaceDto = {
+  /** Whether to ban (true) or unban (false) the workspace */
+  isBanned: boolean;
+  /**
+   * Why the workspace is banned. Required when banning
+   * @maxLength 500
+   */
+  banReason?: string;
+  /**
+   * Seconds until the ban expires. Omit for a permanent ban
+   * @maximum 315360000
+   */
+  banExpiresIn?: number;
 };
 
 export type WorkspaceStorageQuotaDto = {
@@ -9060,6 +9093,10 @@ export type AdminWorkspacesControllerGetWorkspacesParams = {
    * true = archived only, false = active only, omit = both
    */
   isArchived?: boolean;
+  /**
+   * true = banned only, false = not banned only, omit = both
+   */
+  isBanned?: boolean;
 };
 
 export type InternalNetworksControllerGetManyInternalNetworksParams = {
@@ -50216,6 +50253,101 @@ export const useAdminWorkspacesControllerSetArchived = <
 > => {
   return useMutation(
     getAdminWorkspacesControllerSetArchivedMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Bans a workspace with a reason (and an optional expiry, in seconds) or lifts the ban. A banned workspace runs no workflows. Data is kept.
+ * @summary Ban or unban workspace
+ */
+export const adminWorkspacesControllerSetBanned = (
+  id: string,
+  banWorkspaceDto: BanWorkspaceDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<AdminWorkspaceDto>(
+    {
+      url: `/api/admin/workspaces/${id}/banned`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: banWorkspaceDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminWorkspacesControllerSetBannedMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkspacesControllerSetBanned>>,
+    TError,
+    { id: string; data: BanWorkspaceDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkspacesControllerSetBanned>>,
+  TError,
+  { id: string; data: BanWorkspaceDto },
+  TContext
+> => {
+  const mutationKey = ['adminWorkspacesControllerSetBanned'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkspacesControllerSetBanned>>,
+    { id: string; data: BanWorkspaceDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return adminWorkspacesControllerSetBanned(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkspacesControllerSetBannedMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkspacesControllerSetBanned>>
+>;
+export type AdminWorkspacesControllerSetBannedMutationBody = BanWorkspaceDto;
+export type AdminWorkspacesControllerSetBannedMutationError = unknown;
+
+/**
+ * @summary Ban or unban workspace
+ */
+export const useAdminWorkspacesControllerSetBanned = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkspacesControllerSetBanned>>,
+      TError,
+      { id: string; data: BanWorkspaceDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkspacesControllerSetBanned>>,
+  TError,
+  { id: string; data: BanWorkspaceDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkspacesControllerSetBannedMutationOptions(options),
     queryClient,
   );
 };

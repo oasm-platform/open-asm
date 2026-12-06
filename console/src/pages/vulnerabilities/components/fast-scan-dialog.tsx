@@ -1,4 +1,5 @@
 import { useT } from '@/lib/i18n-dictionary';
+import { BanLock } from '@/components/common/ban-lock';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
@@ -94,14 +95,16 @@ export function FastScanDialog({ target, disabled }: FastScanDialogProps) {
             <Button variant="outline" onClick={() => handleOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button
-              onClick={handleRun}
-              disabled={targetIds.length === 0 || isPending}
-            >
-              {isPending
-                ? t('vulnerabilities.fastScan.starting')
-                : t('vulnerabilities.fastScan.run')}
-            </Button>
+            <BanLock>
+              <Button
+                onClick={handleRun}
+                disabled={targetIds.length === 0 || isPending}
+              >
+                {isPending
+                  ? t('vulnerabilities.fastScan.starting')
+                  : t('vulnerabilities.fastScan.run')}
+              </Button>
+            </BanLock>
           </div>
         </DialogFooter>
       </DialogContent>

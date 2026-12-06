@@ -190,6 +190,29 @@ describe('JobDispatchService', () => {
       );
     });
 
+    it('never claims a job of a banned workspace', async () => {
+      // Given: any worker
+      const { qb } = givenWorkerAndQueue(buildWorker(), []);
+
+      // When
+      await service.getNextJobs('worker-uuid', 2);
+
+      // Then: the job's workspace is joined and a live ban filters it out in
+      // the claim itself, so workers never receive it
+      expect(qb.leftJoin).toHaveBeenCalledWith(
+        'target.workspace',
+        'jobWorkspace',
+      );
+      const predicates = qb.andWhere.mock.calls.map((call) => String(call[0]));
+      expect(
+        predicates.some(
+          (sql) =>
+            sql.includes('jobWorkspace.banned') &&
+            sql.includes('jobWorkspace.banExpires'),
+        ),
+      ).toBe(true);
+    });
+
     it('getNextJob delegates to the batched claim', async () => {
       // Given: one claimable job
       const { qb } = givenWorkerAndQueue(buildWorker(), [

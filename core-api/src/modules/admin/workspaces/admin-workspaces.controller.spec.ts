@@ -12,7 +12,7 @@ type PublishEventMetadata = { event: { name: string } } & PublishEventConfig;
 const reflector = new Reflector();
 
 const auditConfig = (
-  method: 'updateWorkspace' | 'setArchived' | 'updateStorageQuota',
+  method: 'updateWorkspace' | 'setArchived' | 'setBanned' | 'updateStorageQuota',
 ) =>
   reflector.get<PublishEventMetadata>(
     PUBLISH_EVENT_KEY,
@@ -26,7 +26,7 @@ describe('AdminWorkspacesController', () => {
     ).toEqual([Role.ADMIN]);
   });
 
-  describe.each(['updateWorkspace', 'setArchived'] as const)(
+  describe.each(['updateWorkspace', 'setArchived', 'setBanned'] as const)(
     '%s audit event',
     (method) => {
       it('is workspace.updated, attributed to the changed workspace', () => {
@@ -68,6 +68,27 @@ describe('AdminWorkspacesController', () => {
     expect(
       auditConfig('setArchived').changes?.({ isArchived: true }, undefined),
     ).toEqual({ isArchived: { after: true } });
+  });
+
+  it('records the ban flag and reason on setBanned', () => {
+    const changes = auditConfig('setBanned').changes?.(
+      { isBanned: true, banReason: 'abuse', banExpiresIn: 3600 },
+      undefined,
+    );
+
+    expect(changes).toEqual({
+      isBanned: { after: true },
+      banReason: { after: 'abuse' },
+    });
+  });
+
+  it('records an unban without a reason', () => {
+    const changes = auditConfig('setBanned').changes?.(
+      { isBanned: false },
+      undefined,
+    );
+
+    expect(changes).toEqual({ isBanned: { after: false } });
   });
 
   it('audits storage.quota.updated against the changed workspace', () => {

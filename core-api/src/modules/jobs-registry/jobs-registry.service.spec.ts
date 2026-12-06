@@ -20,7 +20,7 @@ import { JobHistory } from './entities/job-history.entity';
 import type { UpdateResultDto } from './dto/jobs-registry.dto';
 import { Job } from './entities/job.entity';
 import { JobsRegistryService } from './jobs-registry.service';
-import { NotFoundError } from '@/common/errors/domain.errors';
+import { ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
 
 const HOST = [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR];
 
@@ -98,6 +98,7 @@ describe('JobsRegistryService', () => {
 
   const mockWorkspacesService = {
     getWorkspaceConfigValue: jest.fn(),
+    assertNotBanned: jest.fn().mockResolvedValue(undefined),
   };
 
   const mockConnectorRegistryService = {
@@ -1112,6 +1113,21 @@ describe('JobsRegistryService', () => {
       load = jest
         .spyOn((service as any).stepScope, 'load')
         .mockResolvedValue(loadedScope());
+    });
+
+    it('creates no job for a banned workspace', async () => {
+      mockWorkspacesService.assertNotBanned.mockRejectedValueOnce(
+        new ForbiddenError('Workspace is banned: abuse'),
+      );
+
+      await expect(run({ tool: nikto, targetIds: ['t-1'] })).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
+
+      expect(mockWorkspacesService.assertNotBanned).toHaveBeenCalledWith('ws-1');
+      expect(load).not.toHaveBeenCalled();
+      expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
     });
 
     it("plans the jobs over the scope with the category's inputs", async () => {

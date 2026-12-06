@@ -130,5 +130,14 @@
   "workspace.invite": "Mời thành viên",
   "workspace.add": "Thêm workspace",
   "workspace.all": "Tất cả workspace",
+  "workspace.banned.title": "Workspace này đã bị cấm",
+  "workspace.banned.reason": "Lý do: {reason}",
+  "workspace.banned.ends": "Lệnh cấm kết thúc vào {date} ({distance}).",
+  "workspace.banned.noEnd": "Lệnh cấm không có ngày kết thúc.",
+  "workspace.banned.effect": "Workflow không chạy và các lần quét mới bị từ chối. Dữ liệu của bạn vẫn được giữ lại.",
+  "workspace.banned.contact": "Nếu bạn cho rằng đây là nhầm lẫn, hãy liên hệ quản trị viên nền tảng.",
+  "workspace.banned.reference": "Mã tham chiếu: {id}",
+  "workspace.banned.badge": "Bị cấm",
+  "workspace.banned.runDisabled": "Workspace này đã bị cấm: {reason}",
   "github.open": "Mở kho GitHub"
 }

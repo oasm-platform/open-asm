@@ -8,6 +8,14 @@ import {
 } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   Form,
   FormControl,
   FormField,
@@ -17,12 +25,20 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
   getAdminWorkspacesControllerGetWorkspaceQueryKey,
   getAdminWorkspacesControllerGetWorkspacesQueryKey,
   useAdminWorkspacesControllerSetArchived,
+  useAdminWorkspacesControllerSetBanned,
   useAdminWorkspacesControllerUpdateWorkspace,
   type AdminWorkspaceDto,
   type UpdateAdminWorkspaceDto,
@@ -30,11 +46,11 @@ import {
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { Archive, ArchiveRestore, Loader2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Ban, Loader2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { type TFunction, useT } from '@/lib/i18n-dictionary';
 
 const createGeneralSchema = (t: TFunction) =>
@@ -328,12 +344,186 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
   );
 }
 
+/** Same durations as banning a user; no duration is a permanent ban. */
+const BAN_DURATIONS = [
+  { value: 'permanent', labelKey: 'admin.userEdit.ban.permanent', seconds: undefined },
+  { value: '1d', labelKey: 'admin.userEdit.ban.1d', seconds: 60 * 60 * 24 },
+  { value: '7d', labelKey: 'admin.userEdit.ban.7d', seconds: 60 * 60 * 24 * 7 },
+  { value: '30d', labelKey: 'admin.userEdit.ban.30d', seconds: 60 * 60 * 24 * 30 },
+] as const;
+
+/**
+ * Ban or unban the workspace, like banning a user. A ban needs a reason; while
+ * it lasts the workspace runs no workflows.
+ */
+function BanSection({ workspace }: { workspace: AdminWorkspaceDto }) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const isBanned = !!workspace.banned;
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [duration, setDuration] =
+    useState<(typeof BAN_DURATIONS)[number]['value']>('permanent');
+
+  const { mutate, isPending } = useAdminWorkspacesControllerSetBanned({
+    mutation: {
+      onSuccess: () => {
+        toast.success(
+          isBanned ? t('admin.workspaceEdit.ban.unbanned') : t('admin.workspaceEdit.ban.banned'),
+        );
+        setOpen(false);
+        setReason('');
+        setDuration('permanent');
+        return Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: getAdminWorkspacesControllerGetWorkspaceQueryKey(
+              workspace.id,
+            ),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: getAdminWorkspacesControllerGetWorkspacesQueryKey(),
+          }),
+        ]);
+      },
+      onError: (error) => {
+        toast.error(errorMessage(error, t('admin.workspaceEdit.ban.failed')));
+      },
+    },
+  });
+
+  const confirm = () => {
+    if (isBanned) {
+      mutate({ id: workspace.id, data: { isBanned: false } });
+      return;
+    }
+    mutate({
+      id: workspace.id,
+      data: {
+        isBanned: true,
+        banReason: reason.trim(),
+        banExpiresIn: BAN_DURATIONS.find((d) => d.value === duration)?.seconds,
+      },
+    });
+  };
+  const label = isBanned
+    ? t('admin.workspaceEdit.ban.unbanWorkspace')
+    : t('admin.workspaceEdit.ban.banWorkspace');
+
+  return (
+    <Card className="gap-4 border-destructive/40">
+      <CardHeader>
+        <CardTitle className="text-destructive">{t('admin.workspaceEdit.ban.title')}</CardTitle>
+        <CardDescription>
+          {isBanned
+            ? t('admin.workspaceEdit.ban.bannedDescription')
+            : t('admin.workspaceEdit.ban.description')}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center justify-between gap-4">
+        <div className="text-sm">
+          <p className="font-medium">{label}</p>
+          <p className="text-xs text-muted-foreground">
+            {isBanned
+              ? t('admin.workspaceEdit.ban.unbanHint')
+              : t('admin.workspaceEdit.ban.banHint')}
+          </p>
+        </div>
+        <Button
+          variant={isBanned ? 'outline' : 'destructive'}
+          size="sm"
+          className="gap-1.5"
+          disabled={isPending}
+          onClick={() => setOpen(true)}
+        >
+          {isPending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Ban className="h-3.5 w-3.5" />
+          )}
+          {label}
+        </Button>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{label}</DialogTitle>
+              <DialogDescription>
+                {isBanned
+                  ? t('admin.workspaceEdit.ban.confirmUnban', { name: workspace.name })
+                  : t('admin.workspaceEdit.ban.confirmBan', { name: workspace.name })}
+              </DialogDescription>
+            </DialogHeader>
+            {!isBanned && (
+              <div className="grid gap-4 py-2">
+                <div className="grid gap-2">
+                  <Label htmlFor="workspace-ban-reason">
+                    {t('admin.workspaceEdit.ban.reason')}
+                  </Label>
+                  <Textarea
+                    id="workspace-ban-reason"
+                    value={reason}
+                    maxLength={500}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder={t('admin.workspaceEdit.ban.reasonPlaceholder')}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t('admin.workspaceEdit.ban.reasonHint')}
+                  </p>
+                  {!reason.trim() && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('admin.workspaceEdit.ban.reasonRequired')}
+                    </p>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="workspace-ban-duration">
+                    {t('admin.userEdit.ban.duration')}
+                  </Label>
+                  <Select
+                    value={duration}
+                    onValueChange={(value) => setDuration(value as typeof duration)}
+                  >
+                    <SelectTrigger id="workspace-ban-duration" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {BAN_DURATIONS.map((d) => (
+                        <SelectItem key={d.value} value={d.value}>
+                          {t(d.labelKey)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant={isBanned ? 'default' : 'destructive'}
+                onClick={confirm}
+                disabled={isPending || (!isBanned && !reason.trim())}
+              >
+                {isBanned
+                  ? t('admin.workspaceEdit.ban.unban')
+                  : t('admin.workspaceEdit.ban.ban')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Admin-editable settings of a workspace, one card per concern. */
 export function WorkspaceEdit({ workspace }: { workspace: AdminWorkspaceDto }) {
   return (
     <div className="space-y-4">
       <GeneralForm workspace={workspace} />
       <DiscoverySettings workspace={workspace} />
+      <BanSection workspace={workspace} />
       <ArchiveSection workspace={workspace} />
     </div>
   );

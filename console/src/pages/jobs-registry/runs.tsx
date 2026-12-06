@@ -1,6 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 
+import { BanLock } from '@/components/common/ban-lock';
 import { CodeBlock } from '@/components/common/code-block';
 import Page from '@/components/common/page';
 import { WorkflowFileSheet } from '@/components/common/workflow-file-sheet';
@@ -558,14 +559,16 @@ export default function Runs() {
             />
           )}
           {activeJobsCount === 0 && hasPermission('job.write') && steps.length > 0 && (
-            <Button
-              variant="outline"
-              disabled={isRetryingRun}
-              onClick={() => retryRunMutate({ id: jobHistoryId || '' })}
-            >
-              <RotateCcw className="mr-1 h-4 w-4" aria-hidden />
-              {t('jobsRegistry.run.retryRun')}
-            </Button>
+            <BanLock>
+              <Button
+                variant="outline"
+                disabled={isRetryingRun}
+                onClick={() => retryRunMutate({ id: jobHistoryId || '' })}
+              >
+                <RotateCcw className="mr-1 h-4 w-4" aria-hidden />
+                {t('jobsRegistry.run.retryRun')}
+              </Button>
+            </BanLock>
           )}
         </div>
       }

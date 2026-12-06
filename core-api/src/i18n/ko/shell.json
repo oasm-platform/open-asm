@@ -130,5 +130,14 @@
   "workspace.invite": "멤버 초대",
   "workspace.add": "워크스페이스 추가",
   "workspace.all": "모든 워크스페이스",
+  "workspace.banned.title": "이 워크스페이스는 차단되었습니다",
+  "workspace.banned.reason": "사유: {reason}",
+  "workspace.banned.ends": "차단은 {date}에 종료됩니다({distance}).",
+  "workspace.banned.noEnd": "차단에는 종료일이 없습니다.",
+  "workspace.banned.effect": "워크플로가 실행되지 않고 새 스캔은 거부됩니다. 데이터는 보존됩니다.",
+  "workspace.banned.contact": "착오라고 생각되면 플랫폼 관리자에게 문의하세요.",
+  "workspace.banned.reference": "참조 ID: {id}",
+  "workspace.banned.badge": "차단됨",
+  "workspace.banned.runDisabled": "이 워크스페이스는 차단되었습니다: {reason}",
   "github.open": "GitHub 저장소 열기"
 }

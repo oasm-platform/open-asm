@@ -1,6 +1,6 @@
 import type { UserContextPayload } from '@/common/interfaces/app.interface';
 import { AuditOutcome, IntegrationType, JobRunType } from '@/common/enums/enum';
-import { NotFoundError } from '@/common/errors/domain.errors';
+import { ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
 import { EVENT_LISTENER_METADATA, EventEmitter2 } from '@nestjs/event-emitter';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
@@ -60,6 +60,8 @@ describe('TargetsService', () => {
 
     mockWorkspacesService = {
       getWorkspaceByIdAndOwner: jest.fn(),
+      assertNotBanned: jest.fn().mockResolvedValue(undefined),
+      isBanned: jest.fn().mockResolvedValue(false),
       getWorkspaceConfigValue: jest.fn(),
     };
 
@@ -161,6 +163,55 @@ describe('TargetsService', () => {
         domain,
         { jobRunType: JobRunType.MANUAL },
       );
+    });
+
+    it('refuses a manual re-scan of a banned workspace without counting it', async () => {
+      mockTargetRepository.findOne = jest
+        .fn()
+        .mockResolvedValue(target({ type: TargetType.DOMAIN }));
+      (mockWorkspacesService.assertNotBanned as jest.Mock).mockRejectedValueOnce(
+        new ForbiddenError('Workspace is banned: abuse'),
+      );
+
+      await expect(service.reScan(targetId, 'workspace-uuid')).rejects.toBeInstanceOf(
+        ForbiddenError,
+      );
+
+      expect(mockWorkspacesService.assertNotBanned).toHaveBeenCalledWith('workspace-uuid');
+      expect(mockTargetRepository.update).not.toHaveBeenCalled();
+      expect(mockEventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('skips a scheduled re-scan of a banned workspace without counting it or failing the schedule', async () => {
+      mockTargetRepository.findOne = jest
+        .fn()
+        .mockResolvedValue(target({ type: TargetType.DOMAIN }));
+      (mockWorkspacesService.isBanned as jest.Mock).mockResolvedValueOnce(true);
+
+      const result = await service.reScan(
+        targetId,
+        'workspace-uuid',
+        JobRunType.SCHEDULED,
+      );
+
+      expect(result).toEqual({ message: 'Scan skipped: the workspace is banned' });
+      expect(mockTargetRepository.update).not.toHaveBeenCalled();
+      expect(mockEventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it("gates on the target's own workspace when the schedule passes no workspace id", async () => {
+      // The schedule consumer calls reScan with job.data.workspaceId, which is undefined.
+      mockTargetRepository.findOne = jest
+        .fn()
+        .mockResolvedValue(target({ type: TargetType.DOMAIN }));
+
+      await service.reScan(
+        targetId,
+        undefined as unknown as string,
+        JobRunType.SCHEDULED,
+      );
+
+      expect(mockWorkspacesService.isBanned).toHaveBeenCalledWith('workspace-uuid');
     });
 
     it('emits the re-scan trigger of the target type (IP runs IP discovery, not domain discovery)', async () => {

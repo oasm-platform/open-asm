@@ -131,5 +131,14 @@
   "workspace.invite": "Invita membri",
   "workspace.add": "Aggiungi workspace",
   "workspace.all": "Tutti i workspace",
+  "workspace.banned.title": "Questo workspace è bloccato",
+  "workspace.banned.reason": "Motivo: {reason}",
+  "workspace.banned.ends": "Il blocco termina il {date} ({distance}).",
+  "workspace.banned.noEnd": "Il blocco non ha una data di fine.",
+  "workspace.banned.effect": "I workflow non vengono eseguiti e le nuove scansioni vengono rifiutate. I tuoi dati vengono conservati.",
+  "workspace.banned.contact": "Se pensi che sia un errore, contatta l'amministratore della piattaforma.",
+  "workspace.banned.reference": "Riferimento: {id}",
+  "workspace.banned.badge": "Bloccato",
+  "workspace.banned.runDisabled": "Questo workspace è bloccato: {reason}",
   "github.open": "Apri il repository GitHub"
 }

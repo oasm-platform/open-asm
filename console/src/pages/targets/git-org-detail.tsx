@@ -1,5 +1,6 @@
 import { fromNow } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
+import { BanLock } from '@/components/common/ban-lock';
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -94,16 +95,18 @@ export function GitOrgDetail({
             <p className="hidden text-muted-foreground md:block">
               {t('targets.gitOrg.synced', { time: fromNow(target.lastDiscoveredAt) })}
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-2"
-              disabled={isSyncing || !target.integrationId}
-              onClick={() => syncNow({ id: target.id })}
-            >
-              <RefreshCw className={`size-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              {t('targets.gitOrg.syncNow')}
-            </Button>
+            <BanLock>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                disabled={isSyncing || !target.integrationId}
+                onClick={() => syncNow({ id: target.id })}
+              >
+                <RefreshCw className={`size-4 ${isSyncing ? 'animate-spin' : ''}`} />
+                {t('targets.gitOrg.syncNow')}
+              </Button>
+            </BanLock>
             <SettingTarget target={target} refetch={refetch} />
           </div>
         </div>
