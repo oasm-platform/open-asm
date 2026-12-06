@@ -1,4 +1,8 @@
-import { InvalidInputError } from '@/common/errors/domain.errors';
+import {
+  ForbiddenError,
+  InvalidInputError,
+  NotFoundError,
+} from '@/common/errors/domain.errors';
 import { SortOrder } from '@/common/dtos/get-many-base.dto';
 import { Role } from '@/common/enums/enum';
 
@@ -954,6 +958,71 @@ describe('WorkspacesService', () => {
       const result = await service.getWorkspaceById(testWorkspaceId, testUserContext);
 
       expect(result).toHaveProperty('workspaceMembers');
+    });
+  });
+
+  describe('workspace ban', () => {
+    const banRow = (fields: Record<string, unknown>) => ({
+      id: testWorkspaceId,
+      ...fields,
+    });
+
+    it('isBanned is true for a permanent ban', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(
+        banRow({ banned: true, banReason: 'abuse', banExpires: null }),
+      );
+
+      await expect(service.isBanned(testWorkspaceId)).resolves.toBe(true);
+    });
+
+    it('isBanned is false for a workspace that was never banned', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(
+        banRow({ banned: null, banReason: null, banExpires: null }),
+      );
+
+      await expect(service.isBanned(testWorkspaceId)).resolves.toBe(false);
+      expect(mockWorkspaceRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('clears the three ban columns when the ban has expired', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(
+        banRow({ banned: true, banReason: 'abuse', banExpires: '2020-01-01' }),
+      );
+
+      await expect(service.isBanned(testWorkspaceId)).resolves.toBe(false);
+      expect(mockWorkspaceRepository.update).toHaveBeenCalledWith(
+        { id: testWorkspaceId },
+        { banned: false, banReason: null, banExpires: null },
+      );
+    });
+
+    it('assertNotBanned throws ForbiddenError carrying the reason', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(
+        banRow({ banned: true, banReason: 'abuse', banExpires: null }),
+      );
+
+      const error = await service
+        .assertNotBanned(testWorkspaceId)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ForbiddenError);
+      expect((error as ForbiddenError).message).toContain('abuse');
+    });
+
+    it('assertNotBanned passes for a workspace that is not banned', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(
+        banRow({ banned: false }),
+      );
+
+      await expect(service.assertNotBanned(testWorkspaceId)).resolves.toBeUndefined();
+    });
+
+    it('answers NotFoundError for an unknown workspace', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.isBanned(testWorkspaceId)).rejects.toBeInstanceOf(
+        NotFoundError,
+      );
     });
   });
 });

@@ -35,6 +35,7 @@ import {
 } from './dto/workspaces.dto';
 import { WorkspaceMembers } from './entities/workspace-members.entity';
 import { WorkspaceMembershipService } from './workspace-membership.service';
+import { isWorkspaceBanned } from './workspace-ban';
 import {
   WILDCARD_PERMISSION,
   WorkspacePermissionGroupsService,
@@ -473,6 +474,53 @@ export class WorkspacesService implements OnModuleInit {
     }
 
     return workspace;
+  }
+
+  /**
+   * Whether the workspace is banned right now (see `isWorkspaceBanned`).
+   * @throws NotFoundError if the workspace does not exist.
+   */
+  public async isBanned(workspaceId: string): Promise<boolean> {
+    return (await this.readBan(workspaceId)).banned;
+  }
+
+  /**
+   * Gate for anything that would run work in a workspace.
+   * @throws ForbiddenError (with the ban reason) when the workspace is banned.
+   */
+  public async assertNotBanned(workspaceId: string): Promise<void> {
+    const { banned, reason } = await this.readBan(workspaceId);
+    if (banned) {
+      const banReason = reason || 'No reason';
+      throw new ForbiddenError(`Workspace is banned: ${banReason}`);
+    }
+  }
+
+  /**
+   * Reads the ban columns. Like better-auth does for a user, a ban that has
+   * run out is cleared on the way: the three columns are reset the first time
+   * anything looks at the workspace.
+   */
+  private async readBan(
+    workspaceId: string,
+  ): Promise<{ banned: boolean; reason?: string | null }> {
+    const workspace = await this.repo.findOne({
+      where: { id: workspaceId },
+      select: { id: true, banned: true, banReason: true, banExpires: true },
+    });
+    if (!workspace) {
+      throw new NotFoundError('Workspace not found');
+    }
+    if (isWorkspaceBanned(workspace)) {
+      return { banned: true, reason: workspace.banReason };
+    }
+    if (workspace.banned) {
+      await this.repo.update(
+        { id: workspaceId },
+        { banned: false, banReason: null, banExpires: null },
+      );
+    }
+    return { banned: false };
   }
 
   /**

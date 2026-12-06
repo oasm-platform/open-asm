@@ -63,6 +63,16 @@ export class Workspace extends BaseEntity {
   @Column({ type: 'timestamp', nullable: true })
   archivedAt?: Date | null;
 
+  /** Banned by a platform admin; same three columns as a banned user. */
+  @Column('boolean', { nullable: true })
+  banned?: boolean | null;
+
+  @Column('text', { nullable: true })
+  banReason?: string | null;
+
+  @Column('date', { nullable: true })
+  banExpires?: Date | null;
+
   @OneToOne(() => ApiKey)
   @JoinColumn({ name: 'apiKeyId', referencedColumnName: 'id' })
   apiKey: Relation<ApiKey>;
