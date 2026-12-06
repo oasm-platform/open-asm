@@ -22,6 +22,7 @@ import {
   type WorkflowRunScope,
 } from '../workflows/workflow-graph';
 import { resolveToolCategory } from '../tools/tool-categories';
+import { isWorkspaceBanned } from '../workspaces/workspace-ban';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { JobHistory } from './entities/job-history.entity';
 import { Job } from './entities/job.entity';
@@ -96,11 +97,16 @@ export class WorkflowRunnerService {
   ) {}
 
   /**
-   * Starts a run for a workflow: creates its single `JobHistory`, snapshots the
+   * Starts a run for a workflow (refused with ForbiddenError while the
+   * workspace is banned): creates its single `JobHistory`, snapshots the
    * run scope, emits `WORKFLOW_START` (once per run) and dispatches every root
    * step.
    */
   public async startRun(input: StartRunInput): Promise<StartRunResult> {
+    // The one chokepoint every workflow run goes through, so a banned
+    // workspace cannot start work whichever caller asks.
+    await this.workspaceService.assertNotBanned(input.workspaceId);
+
     const context = await this.buildRunGraph(input.workflow, input.workspaceId);
     if (context.graph.steps.length === 0) {
       this.logger.warn(
@@ -289,10 +295,45 @@ export class WorkflowRunnerService {
     await this.gate.limit(() => this.advance(jobHistoryId));
   }
 
+  /**
+   * Advances a run. When the run's workspace has been banned, it dispatches
+   * nothing and cancels the run instead, so its pending jobs never reach a
+   * worker. The cancel runs after the run lock is released: it takes its own
+   * transaction on the same row.
+   */
   private async advance(
     jobHistoryId: string,
     prebuilt?: RunGraph,
   ): Promise<{ dispatched: number; completed: boolean }> {
+    const { bannedWorkspaceId, ...result } = await this.advanceLocked(
+      jobHistoryId,
+      prebuilt,
+    );
+    if (!bannedWorkspaceId) return result;
+
+    try {
+      await this.jobsRegistryService.cancelJobHistory(
+        bannedWorkspaceId,
+        jobHistoryId,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Run ${jobHistoryId} of banned workspace ${bannedWorkspaceId} was not cancelled: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+    return { dispatched: 0, completed: true };
+  }
+
+  private async advanceLocked(
+    jobHistoryId: string,
+    prebuilt?: RunGraph,
+  ): Promise<{
+    dispatched: number;
+    completed: boolean;
+    bannedWorkspaceId?: string;
+  }> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -329,6 +370,10 @@ export class WorkflowRunnerService {
       const workflow = jobHistory.workflow;
       const workspaceId = workflow.workspace?.id ?? '';
       workspaceIdOfRun = workspaceId;
+      if (isWorkspaceBanned(workflow.workspace)) {
+        await queryRunner.rollbackTransaction();
+        return { dispatched: 0, completed: false, bannedWorkspaceId: workspaceId };
+      }
       const context =
         prebuilt ?? (await this.buildRunGraph(workflow, workflow.workspace?.id));
       const scope: WorkflowRunScope = jobHistory.scope ?? {};

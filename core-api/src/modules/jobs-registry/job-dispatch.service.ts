@@ -98,7 +98,13 @@ export class JobDispatchService {
         .innerJoinAndSelect('jobs.asset', 'asset')
         .innerJoinAndSelect('asset.target', 'target')
         .leftJoinAndSelect('jobs.tool', 'tool')
+        .leftJoin('target.workspace', 'jobWorkspace')
         .where('jobs.status = :status', { status: JobStatus.PENDING })
+        // A banned workspace's jobs stay pending; same rule as isWorkspaceBanned
+        // (flagged and not past banExpires), written as SQL for the claim.
+        .andWhere(
+          '(jobWorkspace.banned IS NOT TRUE OR (jobWorkspace.banExpires IS NOT NULL AND jobWorkspace.banExpires < now()))',
+        )
         // [OPT-1] Use addOrderBy for compound sort (priority first, then createdAt)
         .orderBy('jobs.priority', 'DESC')
         .addOrderBy('jobs.createdAt', 'ASC');

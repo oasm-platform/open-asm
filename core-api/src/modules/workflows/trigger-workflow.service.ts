@@ -1,6 +1,7 @@
 import { JobRunType } from '@/common/enums/enum';
 import { WorkflowRunnerService } from '@/modules/jobs-registry/workflow-runner.service';
 import { Target } from '@/modules/targets/entities/target.entity';
+import { isWorkspaceBanned } from '@/modules/workspaces/workspace-ban';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
@@ -67,6 +68,15 @@ export class TriggerWorkflowService implements OnModuleInit {
     const workflow = await this.getWorkflowByEvent(event, payload);
     if (!workflow) {
       return { workflowId: '', success: true };
+    }
+
+    if (isWorkspaceBanned(workflow.workspace)) {
+      // Not a failure: a banned workspace runs nothing, and scheduled ticks
+      // would otherwise log a failed trigger every time.
+      this.logger.log(
+        `Skipped event "${event}": workspace ${workflow.workspace.id} is banned`,
+      );
+      return { workflowId: workflow.id, success: true };
     }
 
     const jobs = jobEntries(workflow.content.jobs);

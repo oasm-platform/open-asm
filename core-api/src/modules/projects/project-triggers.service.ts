@@ -48,6 +48,7 @@ import {
   type WorkflowOnInput,
 } from './workflow-on';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import { isWorkspaceBanned } from '../workspaces/workspace-ban';
 
 /** Payload of a cron scheduler job: the trigger, or a pre-trigger binding. */
 export interface ProjectScheduleJobData {
@@ -528,6 +529,14 @@ export class ProjectTriggersService
       return;
     }
 
+    if (isWorkspaceBanned(binding.workflow?.workspace)) {
+      // Log and leave the scheduler alone: unbanning then needs no re-register.
+      this.logger.log(
+        `Skipped cron fire of trigger ${trigger.id}: its workspace is banned`,
+      );
+      return;
+    }
+
     await this.markFired(trigger.id);
     // Skip, not throw: an overlapping tick is expected, not a failed job, and
     // the consumer turns a NotFound into removing the scheduler. See #936.
@@ -614,6 +623,12 @@ export class ProjectTriggersService
       trigger.projectWorkflowId,
     );
     if (binding.project.archivedAt || gathered.length === 0) return;
+    if (isWorkspaceBanned(binding.workflow?.workspace)) {
+      this.logger.log(
+        `Dropped the batch of trigger ${trigger.id}: its workspace is banned`,
+      );
+      return;
+    }
 
     const config = normalizeEventConfig(trigger.event, trigger.config);
     const rows: Array<{ assetId: string }> = await this.dataSource.query(
@@ -692,7 +707,7 @@ export class ProjectTriggersService
     );
   }
 
-  /** The enabled triggers of active projects that listen to the event. */
+  /** The enabled triggers of active projects (not archived, workspace not banned) that listen to the event. */
   private listeningTriggers(
     fact: ProjectTriggerFact,
   ): Promise<ProjectWorkflowTrigger[]> {
@@ -700,10 +715,15 @@ export class ProjectTriggersService
       .createQueryBuilder('trigger')
       .innerJoin('trigger.projectWorkflow', 'binding')
       .innerJoin('binding.project', 'project')
+      .innerJoin('project.workspace', 'workspace')
       .where('trigger.type = :type', { type: ProjectTriggerType.EVENT })
       .andWhere('trigger.event = :event', { event: fact.event })
       .andWhere('trigger.enabled = true')
       .andWhere('project.archivedAt IS NULL')
+      // A banned workspace opens no batches; same rule as isWorkspaceBanned.
+      .andWhere(
+        '(workspace.banned IS NOT TRUE OR (workspace.banExpires IS NOT NULL AND workspace.banExpires < now()))',
+      )
       .andWhere('project."workspaceId" = :workspaceId', {
         workspaceId: fact.workspaceId,
       });

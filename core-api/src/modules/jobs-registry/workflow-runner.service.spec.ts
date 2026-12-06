@@ -4,6 +4,7 @@ import {
   JobStatus,
   ToolCategory,
 } from '@/common/enums/enum';
+import { ForbiddenError } from '@/common/errors/domain.errors';
 import { JobsRegistryService } from '@/modules/jobs-registry/jobs-registry.service';
 import { ToolsService } from '@/modules/tools/tools.service';
 import type { Tool } from '@/modules/tools/entities/tools.entity';
@@ -249,6 +250,8 @@ describe('WorkflowRunnerService', () => {
   const notifyJobsAvailable = jest.fn();
   const getToolByNames = jest.fn();
   const getWorkspaceConfigValue = jest.fn();
+  const assertNotBanned = jest.fn();
+  const cancelJobHistory = jest.fn();
   const emit = jest.fn();
 
   async function setup(fake: FakeDb) {
@@ -256,6 +259,8 @@ describe('WorkflowRunnerService', () => {
     jest.clearAllMocks();
     createNewJob.mockImplementation(() => Promise.resolve([{ id: 'job-1' }]));
     getWorkspaceConfigValue.mockResolvedValue({ isAssetsDiscovery: true });
+    assertNotBanned.mockResolvedValue(undefined);
+    cancelJobHistory.mockResolvedValue({ message: 'Cancelled run' });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -263,10 +268,13 @@ describe('WorkflowRunnerService', () => {
         { provide: DataSource, useValue: fake.dataSource },
         {
           provide: JobsRegistryService,
-          useValue: { createNewJob, notifyJobsAvailable },
+          useValue: { createNewJob, notifyJobsAvailable, cancelJobHistory },
         },
         { provide: ToolsService, useValue: { getToolByNames } },
-        { provide: WorkspacesService, useValue: { getWorkspaceConfigValue } },
+        {
+          provide: WorkspacesService,
+          useValue: { getWorkspaceConfigValue, assertNotBanned },
+        },
         { provide: EventEmitter2, useValue: { emit } },
       ],
     }).compile();
@@ -275,6 +283,27 @@ describe('WorkflowRunnerService', () => {
   }
 
   describe('startRun', () => {
+    it('refuses a banned workspace and creates no run', async () => {
+      await setup(createFakeDb());
+      assertNotBanned.mockRejectedValue(
+        new ForbiddenError('Workspace is banned: abuse'),
+      );
+
+      await expect(
+        service.startRun({
+          workflow: workflow([{ name: 'Port Scan', run: 'naabu' }]),
+          workspaceId: 'workspace-1',
+          jobName: 'domain_discovery - example.com',
+          targetIds: ['target-1'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+
+      expect(assertNotBanned).toHaveBeenCalledWith('workspace-1');
+      expect(db.dataSource.createQueryRunner).not.toHaveBeenCalled();
+      expect(createNewJob).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+    });
+
     it('creates one run and dispatches every root in parallel', async () => {
       await setup(createFakeDb());
       getToolByNames.mockResolvedValue([
@@ -580,6 +609,59 @@ describe('WorkflowRunnerService', () => {
   });
 
   describe('advanceRun', () => {
+    it('cancels the run instead of dispatching when the workspace is banned', async () => {
+      await setup(
+        createFakeDb({
+          workflow: workflow(
+            [
+              { name: 'Scan Subdomain', run: 'subfinder' },
+              { name: 'Port Scan', run: 'naabu', needs: ['Scan Subdomain'] },
+            ],
+            {
+              workspace: {
+                id: 'workspace-1',
+                banned: true,
+                banReason: 'abuse',
+                banExpires: null,
+              },
+            } as unknown as Partial<Workflow>,
+          ),
+          steps: { 'Scan Subdomain': { status: 'dispatched', jobs: 1 } },
+        }),
+      );
+
+      await service.advanceRun('history-1');
+
+      expect(createNewJob).not.toHaveBeenCalled();
+      // The run lock is released before the cancel opens its own transaction.
+      expect(db.queryRunner.rollbackTransaction).toHaveBeenCalled();
+      expect(cancelJobHistory).toHaveBeenCalledWith('workspace-1', 'history-1');
+    });
+
+    it('keeps dispatching when the ban has expired', async () => {
+      await setup(
+        createFakeDb({
+          workflow: workflow(
+            [{ name: 'Port Scan', run: 'naabu' }],
+            {
+              workspace: {
+                id: 'workspace-1',
+                banned: true,
+                banReason: 'abuse',
+                banExpires: '2020-01-01',
+              },
+            } as unknown as Partial<Workflow>,
+          ),
+        }),
+      );
+      getToolByNames.mockResolvedValue([tool('naabu', ToolCategory.PORTS_SCANNER)]);
+
+      await service.advanceRun('history-1');
+
+      expect(cancelJobHistory).not.toHaveBeenCalled();
+      expect(createNewJob).toHaveBeenCalledTimes(1);
+    });
+
     it('does nothing for an unrelated run', async () => {
       await setup(createFakeDb({ workflow: undefined }));
 
