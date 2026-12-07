@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -266,6 +267,35 @@ func TestDialThroughRejectsInvalidInputs(t *testing.T) {
 	wantKind(t, err, Target)
 	_, err = DialThrough(ctxT(t), never, good, testProxyIP, netip.MustParseAddrPort("203.0.113.7:0"), nil)
 	wantKind(t, err, Target)
+}
+
+// An id that fails validation must not be echoed into the error (it may be
+// anything, including a log-forging string).
+func TestDialThroughInvalidProxyHasNoID(t *testing.T) {
+	never := func(context.Context, string, string) (net.Conn, error) {
+		t.Fatal("dialIP called for invalid proxy")
+		return nil, nil
+	}
+	for name, p := range map[string]Proxy{
+		"bad id":   {ID: "p1\nforged", Protocol: HTTP, Host: "proxy.example.com", Port: 3128},
+		"bad host": {ID: "p1", Protocol: HTTP, Host: "127.0.0.1", Port: 3128},
+	} {
+		_, err := DialThrough(ctxT(t), never, p, testProxyIP, testTarget, nil)
+		if e := wantKind(t, err, ProxyPolicy); e.ProxyID != "" {
+			t.Errorf("%s: ProxyID = %q, want empty", name, e.ProxyID)
+		}
+	}
+}
+
+// Without a CloseWrite underneath, bufferedConn must say so: a nil would make
+// splice believe the half-close happened and never close the conn.
+func TestBufferedConnCloseWriteUnsupported(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	if err := (&bufferedConn{Conn: a}).CloseWrite(); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("CloseWrite = %v, want ErrUnsupported", err)
+	}
 }
 
 // testCert issues a self-signed certificate for names (DNS or IP SANs).

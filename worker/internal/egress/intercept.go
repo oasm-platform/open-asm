@@ -178,7 +178,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 		_ = upstream.Close()
 		p.srv.logInfo("egress tls passthrough host=%s reason=upstream-handshake err=%v", target, err)
 		ctx, cancel := context.WithTimeout(context.Background(), p.srv.dialTO)
-		fresh, err := p.srv.dial(ctx, "tcp", target)
+		fresh, err := p.srv.dialFor(ctx, id, "tcp", target)
 		cancel()
 		var be *blockedError
 		if errors.As(err, &be) {

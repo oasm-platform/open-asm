@@ -20,7 +20,7 @@ import (
 // policy denials get 403. The credential never travels upstream.
 //
 // Forwarding is manual (request line + headers copied onto an upstream conn
-// opened through srv.dial) instead of httputil.ReverseProxy: the server
+// opened through srv.dialFor) instead of httputil.ReverseProxy: the server
 // speaks raw TCP (single-port sniff), and ReverseProxy expects an
 // http.Server-managed ResponseWriter our conn writer cannot provide.
 type httpProxy struct {
@@ -289,7 +289,7 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	if r.URL.Port() == "" {
 		addr = net.JoinHostPort(host, "80")
 	}
-	upstream, err := p.srv.dial(dialCtx, "tcp", addr)
+	upstream, err := p.srv.dialFor(dialCtx, id, "tcp", addr)
 	if err != nil {
 		var be *blockedError
 		if errors.As(err, &be) {
@@ -372,7 +372,7 @@ func (p *httpProxy) tunnel(w *connResponseWriter, r *http.Request) {
 	}
 	dialCtx, cancel := context.WithTimeout(r.Context(), p.srv.dialTO)
 	defer cancel()
-	upstream, err := p.srv.dial(dialCtx, "tcp", r.Host)
+	upstream, err := p.srv.dialFor(dialCtx, id, "tcp", r.Host)
 	if err != nil {
 		var be *blockedError
 		if errors.As(err, &be) {

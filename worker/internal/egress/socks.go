@@ -48,7 +48,7 @@ func (s *Server) newSocksServer(conn net.Conn) *socks5.Server {
 					}
 				}
 			}
-			c, err := s.dial(ctx, network, addr)
+			c, err := s.dialFor(ctx, identity{label: label}, network, addr)
 			if err != nil {
 				var be *blockedError
 				if errors.As(err, &be) {

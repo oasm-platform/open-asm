@@ -21,8 +21,12 @@ const connectHeaderMax = 16 << 10
 // proxies, and asks the proxy for a tunnel to target (an IP literal: hostnames
 // never reach the upstream, Ruling 6). Every failure is an *Error.
 func DialThrough(ctx context.Context, dialIP func(ctx context.Context, network, addr string) (net.Conn, error), p Proxy, proxyIP netip.Addr, target netip.AddrPort, roots *x509.CertPool) (net.Conn, error) {
+	// An invalid proxy's id is not echoed: it could be anything.
+	if p.Validate() != nil {
+		return nil, &Error{Kind: ProxyPolicy}
+	}
 	fail := func(k Kind, status int) error { return &Error{Kind: k, ProxyID: p.ID, Status: status} }
-	if p.Validate() != nil || !proxyIP.IsValid() || proxyIP.Zone() != "" {
+	if !proxyIP.IsValid() || proxyIP.Zone() != "" {
 		return nil, fail(ProxyPolicy, 0)
 	}
 	target = netip.AddrPortFrom(target.Addr().Unmap(), target.Port())
@@ -157,10 +161,12 @@ func (c *bufferedConn) Read(b []byte) (int, error) {
 	return c.Conn.Read(b)
 }
 
-// CloseWrite keeps half-close working through the tunnel.
+// CloseWrite keeps half-close working through the tunnel (over an HTTPS
+// proxy it is TLS close_notify). ErrUnsupported tells the caller to close
+// instead, as it would for a conn without CloseWrite.
 func (c *bufferedConn) CloseWrite() error {
 	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return cw.CloseWrite()
 	}
-	return nil
+	return errors.ErrUnsupported
 }
