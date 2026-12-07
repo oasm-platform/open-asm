@@ -283,6 +283,7 @@
   "proxies.empty.title": "Chưa có proxy upstream nào",
   "proxies.empty.description": "Các lần quét đi ra từ địa chỉ IP của chính worker cho đến khi bạn thêm và bật một proxy.",
   "proxies.loadFailed": "Không thể tải danh sách proxy upstream.",
+  "proxies.supportFailed": "Không tải được trạng thái định tuyến.",
   "proxies.hasCredentials": "Đã đặt thông tin đăng nhập",
   "proxies.cleartext": "Thông tin đăng nhập và lưu lượng tới proxy này được gửi không mã hoá.",
   "proxies.banner.title": "Các lần quét được định tuyến qua proxy upstream",

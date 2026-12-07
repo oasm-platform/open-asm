@@ -291,6 +291,7 @@
   "proxies.empty.title": "No upstream proxies yet",
   "proxies.empty.description": "Scans leave from the worker's own IP address until you add and enable a proxy.",
   "proxies.loadFailed": "Could not load the upstream proxies.",
+  "proxies.supportFailed": "Could not load the routing status.",
   "proxies.hasCredentials": "Credentials set",
   "proxies.cleartext": "Credentials and traffic to this proxy are sent unencrypted.",
   "proxies.banner.title": "Scans are routed through upstream proxies",

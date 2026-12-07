@@ -291,6 +291,7 @@
   "proxies.empty.title": "Ancora nessun proxy upstream",
   "proxies.empty.description": "Le scansioni escono dall'indirizzo IP del worker finché non aggiungi e abiliti un proxy.",
   "proxies.loadFailed": "Impossibile caricare i proxy upstream.",
+  "proxies.supportFailed": "Impossibile caricare lo stato dell'instradamento.",
   "proxies.hasCredentials": "Credenziali impostate",
   "proxies.cleartext": "Le credenziali e il traffico verso questo proxy sono inviati in chiaro.",
   "proxies.banner.title": "Le scansioni passano attraverso proxy upstream",

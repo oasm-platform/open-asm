@@ -21,7 +21,8 @@ const remove = vi.fn();
 
 let permissions: string[];
 let list: { data?: { data: WorkspaceProxyResponseDto[] }; isLoading: boolean; isError?: boolean };
-let support: { data?: WorkspaceProxySupportDto };
+let support: { data?: WorkspaceProxySupportDto; isError?: boolean };
+let supportOptions: unknown;
 
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({
@@ -35,7 +36,10 @@ vi.mock('@/hooks/usePermission', () => ({
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useWorkspaceProxiesControllerList: () => ({ ...list, refetch: vi.fn() }),
-  useWorkspaceProxiesControllerSupport: () => support,
+  useWorkspaceProxiesControllerSupport: (options: unknown) => {
+    supportOptions = options;
+    return support;
+  },
   useWorkspaceProxiesControllerCreate: () => ({ mutate: create, isPending: false }),
   useWorkspaceProxiesControllerUpdate: () => ({ mutate: update, isPending: false }),
   useWorkspaceProxiesControllerEnable: () => ({ mutate: enable, isPending: false }),
@@ -256,6 +260,19 @@ describe('ProxiesSettings', () => {
     support = { data: { enabledCount: 2, unsupportedTools: [], eligibleWorkerCount: 0 } };
     await renderSettings();
     expect(screen.getByText(NO_WORKER)).toBeInTheDocument();
+  });
+
+  it('says when the routing status cannot be loaded', async () => {
+    support = { isError: true };
+    await renderSettings();
+    expect(screen.getByText('Could not load the routing status.')).toBeInTheDocument();
+  });
+
+  it('refreshes the routing status', async () => {
+    await renderSettings();
+    expect(supportOptions).toMatchObject({
+      query: { refetchInterval: 30_000, refetchOnWindowFocus: true },
+    });
   });
 
   it('hides write actions without proxy.write', async () => {

@@ -26,6 +26,8 @@ import { apiMessage, isCleartextProtocol } from './proxy-utils';
 
 // The server caps a workspace at 50 proxies, so one page holds them all.
 const LIST_PARAMS = { limit: 50 };
+// Workers join and leave, so the eligible-worker count goes stale.
+const SUPPORT_OPTIONS = { query: { refetchInterval: 30_000, refetchOnWindowFocus: true } };
 
 export default function ProxiesSettings() {
   const t = useT();
@@ -35,7 +37,8 @@ export default function ProxiesSettings() {
   const [editing, setEditing] = useState<WorkspaceProxyResponseDto | 'new' | null>(null);
 
   const { data, isLoading, isError } = useWorkspaceProxiesControllerList(LIST_PARAMS);
-  const { data: support } = useWorkspaceProxiesControllerSupport();
+  const { data: support, isError: supportFailed } =
+    useWorkspaceProxiesControllerSupport(SUPPORT_OPTIONS);
 
   const invalidate = () =>
     Promise.all([
@@ -47,7 +50,13 @@ export default function ProxiesSettings() {
 
   return (
     <div className="space-y-4">
-      {support && <SupportBanners support={support} />}
+      {support ? (
+        <SupportBanners support={support} />
+      ) : (
+        supportFailed && (
+          <p className="text-sm text-muted-foreground">{t('settings.proxies.supportFailed')}</p>
+        )
+      )}
 
       {canWrite && (
         <div className="flex justify-end">

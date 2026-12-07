@@ -291,6 +291,7 @@
   "proxies.empty.title": "Aún no hay proxies upstream",
   "proxies.empty.description": "Los escaneos salen desde la dirección IP del propio worker hasta que añadas y habilites un proxy.",
   "proxies.loadFailed": "No se pudieron cargar los proxies upstream.",
+  "proxies.supportFailed": "No se pudo cargar el estado del enrutamiento.",
   "proxies.hasCredentials": "Credenciales configuradas",
   "proxies.cleartext": "Las credenciales y el tráfico hacia este proxy se envían sin cifrar.",
   "proxies.banner.title": "Los escaneos se enrutan a través de proxies upstream",

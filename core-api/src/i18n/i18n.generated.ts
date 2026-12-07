@@ -3656,6 +3656,7 @@ export type I18nTranslations = {
         "proxies.empty.title": string;
         "proxies.empty.description": string;
         "proxies.loadFailed": string;
+        "proxies.supportFailed": string;
         "proxies.hasCredentials": string;
         "proxies.cleartext": string;
         "proxies.banner.title": string;

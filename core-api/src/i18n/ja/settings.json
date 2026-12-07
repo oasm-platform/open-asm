@@ -283,6 +283,7 @@
   "proxies.empty.title": "アップストリームプロキシはまだありません",
   "proxies.empty.description": "プロキシを追加して有効にするまで、スキャンはワーカー自身の IP アドレスから送信されます。",
   "proxies.loadFailed": "アップストリームプロキシを読み込めませんでした。",
+  "proxies.supportFailed": "ルーティングの状態を読み込めませんでした。",
   "proxies.hasCredentials": "認証情報設定済み",
   "proxies.cleartext": "このプロキシへの認証情報と通信は暗号化されずに送信されます。",
   "proxies.banner.title": "スキャンはアップストリームプロキシ経由でルーティングされます",

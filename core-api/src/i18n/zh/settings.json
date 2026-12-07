@@ -283,6 +283,7 @@
   "proxies.empty.title": "还没有上游代理",
   "proxies.empty.description": "在你添加并启用代理之前，扫描从 worker 自身的 IP 地址发出。",
   "proxies.loadFailed": "无法加载上游代理。",
+  "proxies.supportFailed": "无法加载路由状态。",
   "proxies.hasCredentials": "已设置凭据",
   "proxies.cleartext": "发往此代理的凭据和流量以未加密方式发送。",
   "proxies.banner.title": "扫描通过上游代理路由",

@@ -283,6 +283,7 @@
   "proxies.empty.title": "아직 업스트림 프록시가 없습니다",
   "proxies.empty.description": "프록시를 추가하고 활성화하기 전까지 스캔은 워커 자체 IP 주소에서 나갑니다.",
   "proxies.loadFailed": "업스트림 프록시를 불러올 수 없습니다.",
+  "proxies.supportFailed": "라우팅 상태를 불러올 수 없습니다.",
   "proxies.hasCredentials": "자격 증명 설정됨",
   "proxies.cleartext": "이 프록시로 가는 자격 증명과 트래픽은 암호화되지 않고 전송됩니다.",
   "proxies.banner.title": "스캔이 업스트림 프록시를 통해 라우팅됩니다",
