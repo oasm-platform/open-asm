@@ -25,6 +25,7 @@ import { WORKER_NAME_MAX_LENGTH, WorkersService } from './workers.service';
 import { WorkerJoinKeyService } from './worker-join-key.service';
 import { WorkerTelemetryService } from './worker-telemetry.service';
 import { NotFoundError } from '@/common/errors/domain.errors';
+import { GrpcWorkerContext } from '@/common/guards/grpc-worker-context.service';
 
 describe('WorkersService', () => {
   let service: WorkersService;
@@ -41,6 +42,7 @@ describe('WorkersService', () => {
   let mockWorkerTelemetryService: Partial<WorkerTelemetryService>;
   let mockEventBridge: { publishSafely: jest.Mock };
   let mockGeoIpService: { getGeoIp: jest.Mock };
+  let mockGrpcWorkerContext: { forget: jest.Mock };
 
   beforeEach(async () => {
     mockWorkerInstanceRepository = {
@@ -118,6 +120,7 @@ describe('WorkersService', () => {
     mockEventBridge = { publishSafely: jest.fn().mockResolvedValue('1-0') };
 
     mockGeoIpService = { getGeoIp: jest.fn().mockResolvedValue([]) };
+    mockGrpcWorkerContext = { forget: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -174,6 +177,7 @@ describe('WorkersService', () => {
           provide: GeoIpService,
           useValue: mockGeoIpService,
         },
+        { provide: GrpcWorkerContext, useValue: mockGrpcWorkerContext },
       ],
     }).compile();
 
@@ -182,6 +186,21 @@ describe('WorkersService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('findUpstreamRouting', () => {
+    it('reads the routing fields from the database, uncached', async () => {
+      const row = { id: 'w-1', type: WorkerType.BUILT_IN, upstreamProxyCapable: false, encryptionPublicKey: 'k' };
+      (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue(row);
+
+      await expect(service.findUpstreamRouting('w-1')).resolves.toBe(row);
+
+      const [options] = (mockWorkerInstanceRepository.findOne as jest.Mock).mock.calls[0];
+      expect(options).toEqual({
+        where: { id: 'w-1' },
+        select: ['id', 'type', 'upstreamProxyCapable', 'encryptionPublicKey'],
+      });
+    });
   });
 
   describe('countUpstreamEligible', () => {
@@ -913,6 +932,22 @@ describe('WorkersService', () => {
         expect(updatedFields()).toContainEqual(
           expect.objectContaining({ upstreamProxyCapable: false }),
         );
+      });
+
+      it('rejoin true to false evicts the cached worker entity', async () => {
+        rejoinAs(true);
+
+        await service.join({ apiKey: 'x', token: 'tok-1' });
+
+        expect(mockGrpcWorkerContext.forget).toHaveBeenCalledWith('tok-1');
+      });
+
+      it('keeps the cache when the capability does not drop', async () => {
+        rejoinAs(false);
+
+        await service.join({ apiKey: 'x', token: 'tok-1', upstreamProxy: true });
+
+        expect(mockGrpcWorkerContext.forget).not.toHaveBeenCalled();
       });
 
       it('rejoin records a newly reported capability', async () => {

@@ -11,6 +11,7 @@ import {
   WorkerType,
 } from '@/common/enums/enum';
 import { isPublicIp, unmapIpv4 } from '@/common/utils/ip-range.util';
+import { GrpcWorkerContext } from '@/common/guards/grpc-worker-context.service';
 import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import { RedisService } from '@/services/redis/redis.service';
 import { generateToken } from '@/common/utils/gen-token.util';
@@ -135,6 +136,8 @@ export class WorkersService {
     private readonly eventBridge: EventBridgeService,
 
     private readonly geoIpService: GeoIpService,
+
+    private readonly grpcWorkerContext: GrpcWorkerContext,
   ) {}
 
   /**
@@ -339,6 +342,23 @@ export class WorkersService {
     if (lower === 'worker_run_mode_cli') return 'cli';
     if (lower === 'worker_run_mode_node') return 'node';
     return null;
+  }
+
+  /**
+   * The worker's upstream routing fields read from the database, never from a
+   * cache: dispatch decides on them, and a downgraded worker that just
+   * rejoined must not be trusted on its cached entity. Null when it is gone.
+   */
+  public findUpstreamRouting(
+    workerId: string,
+  ): Promise<Pick<
+    WorkerInstance,
+    'id' | 'type' | 'upstreamProxyCapable' | 'encryptionPublicKey'
+  > | null> {
+    return this.repo.findOne({
+      where: { id: workerId },
+      select: ['id', 'type', 'upstreamProxyCapable', 'encryptionPublicKey'],
+    });
   }
 
   /**
@@ -969,6 +989,8 @@ export class WorkersService {
     if (upstreamProxyCapable !== existingWorker.upstreamProxyCapable) {
       updates.upstreamProxyCapable = upstreamProxyCapable;
     }
+    const lostUpstream =
+      existingWorker.upstreamProxyCapable === true && !upstreamProxyCapable;
     // The worker reports WORKER_NAME (or its hostname) on every join, so a
     // renamed worker keeps its identity and only its name changes.
     if (name && name !== existingWorker.name) {
@@ -980,6 +1002,11 @@ export class WorkersService {
     }
     if (Object.keys(updates).length > 0) {
       await this.repo.update({ id: existingWorker.id }, updates);
+    }
+    if (lostUpstream) {
+      // Dispatch re-reads the capability anyway; this also stops other gRPC
+      // calls on this instance from serving the cached capable entity.
+      this.grpcWorkerContext.forget(existingWorker.token);
     }
     await this.publishWorkerEvent(
       EVENT_CATALOG.worker.rejoined,

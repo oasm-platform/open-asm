@@ -133,7 +133,8 @@ export class WorkersController {
   @Public()
   @Post('join')
   join(@Body() dto: WorkerJoinDto) {
-    return this.workersService.join(dto);
+    // gRPC-only: an HTTP worker never routes through upstream proxies
+    return this.workersService.join({ ...dto, upstreamProxy: undefined });
   }
 
   @Doc({

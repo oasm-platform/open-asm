@@ -43,6 +43,14 @@ export class GrpcWorkerContext {
     return entry.worker;
   }
 
+  /**
+   * Drops `token`, so its next call is looked up in the database again. For
+   * changes that must not wait out the cache window on this instance.
+   */
+  forget(token: string): void {
+    this.workers.delete(token);
+  }
+
   /** Tokens currently held; for tests. */
   size(): number {
     return this.workers.size;

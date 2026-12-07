@@ -477,6 +477,27 @@ describe('WorkersController.grpcJoin', () => {
   });
 });
 
+describe('WorkersController.join (HTTP)', () => {
+  it('never takes the upstream proxy capability from an HTTP join', async () => {
+    const workersService = {
+      join: jest.fn().mockResolvedValue({ id: 'w-1', token: 't-1' }),
+    };
+    const controller = new WorkersController(
+      workersService as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await controller.join({ apiKey: 'key', upstreamProxy: true });
+
+    const [dto] = workersService.join.mock.calls[0] as [{ upstreamProxy?: boolean }];
+    expect(dto.upstreamProxy).toBeUndefined();
+  });
+});
+
 describe('WorkersController tool archive gRPC', () => {
   const controller = new WorkersController(
     {} as never,
