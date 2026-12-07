@@ -327,6 +327,7 @@ export class WorkersController {
       metadata?: { name?: string; os?: string; mode?: number | string };
       encryptionPublicKey?: Buffer;
       runningJobIds?: string[];
+      upstreamProxy?: boolean;
     },
     grpcMetadata: Metadata,
     call: GrpcCall,
@@ -344,6 +345,7 @@ export class WorkersController {
         token: requests.token,
         metadata: requests.metadata,
         encryptionPublicKey: requests.encryptionPublicKey,
+        upstreamProxy: requests.upstreamProxy,
         ipAddress,
       },
       { runningJobIds: requests.runningJobIds },

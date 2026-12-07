@@ -869,6 +869,7 @@ export class WorkersService {
       (await isValidEncryptionPublicKey(dto.encryptionPublicKey))
         ? dto.encryptionPublicKey.toString('base64')
         : undefined;
+    const upstreamProxyCapable = dto.upstreamProxy === true;
 
     const existingWorker = token
       ? await this.repo.findOne({ where: { token } })
@@ -888,6 +889,7 @@ export class WorkersService {
         return this.rejoinWorker(existingWorker, ipAddress, runMode, name, {
           joinKeyId: joinKey.id,
           encryptionPublicKey,
+          upstreamProxyCapable,
           stillRunning,
         });
       }
@@ -897,6 +899,7 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
+        upstreamProxyCapable,
       );
       await this.publishWorkerEvent(EVENT_CATALOG.worker.joined, worker, {
         joinKeyId: joinKey.id,
@@ -908,6 +911,7 @@ export class WorkersService {
     if (existingWorker) {
       return this.rejoinWorker(existingWorker, ipAddress, runMode, name, {
         encryptionPublicKey,
+        upstreamProxyCapable,
         stillRunning,
       });
     }
@@ -919,6 +923,7 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
+        upstreamProxyCapable,
       );
     }
 
@@ -937,6 +942,7 @@ export class WorkersService {
     extra?: {
       joinKeyId?: string;
       encryptionPublicKey?: string;
+      upstreamProxyCapable?: boolean;
       stillRunning?: string[];
     },
   ): Promise<WorkerInstance> {
@@ -956,6 +962,12 @@ export class WorkersService {
       this.logger.warn(
         `worker ${existingWorker.id} rejoined with a different encryption key; keeping the registered one`,
       );
+    }
+    // Unlike the key, the capability follows what the build reports now: a
+    // downgraded worker must stop receiving proxied jobs.
+    const upstreamProxyCapable = extra?.upstreamProxyCapable === true;
+    if (upstreamProxyCapable !== existingWorker.upstreamProxyCapable) {
+      updates.upstreamProxyCapable = upstreamProxyCapable;
     }
     // The worker reports WORKER_NAME (or its hostname) on every join, so a
     // renamed worker keeps its identity and only its name changes.
@@ -990,6 +1002,7 @@ export class WorkersService {
     ipAddress?: string,
     runMode?: string | null,
     encryptionPublicKey?: string,
+    upstreamProxyCapable = false,
   ): Promise<WorkerInstance> {
     const workerId = randomUUID();
     const TOKEN_LENGTH = 48;
@@ -1004,6 +1017,7 @@ export class WorkersService {
       ipAddress,
       runMode: runMode ?? null,
       encryptionPublicKey: encryptionPublicKey ?? null,
+      upstreamProxyCapable,
     };
 
     await this.repo.save(data);
@@ -1033,6 +1047,7 @@ export class WorkersService {
     ipAddress?: string,
     runMode?: string | null,
     encryptionPublicKey?: string,
+    upstreamProxyCapable = false,
   ): Promise<WorkerInstance> {
     const workerId = randomUUID();
     const TOKEN_LENGTH = 48;
@@ -1048,6 +1063,7 @@ export class WorkersService {
       ipAddress,
       runMode: runMode ?? null,
       encryptionPublicKey: encryptionPublicKey ?? null,
+      upstreamProxyCapable,
     };
 
     await this.repo.save(data);

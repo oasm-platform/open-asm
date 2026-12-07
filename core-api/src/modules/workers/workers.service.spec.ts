@@ -871,6 +871,61 @@ describe('WorkersService', () => {
       });
     });
 
+    describe('upstream proxy capability', () => {
+      const rejoinAs = (upstreamProxyCapable: boolean) => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-1',
+          token: 'tok-1',
+          upstreamProxyCapable,
+        });
+        (mockWorkerInstanceRepository.update as jest.Mock).mockResolvedValue(undefined);
+      };
+      const updatedFields = () =>
+        (mockWorkerInstanceRepository.update as jest.Mock).mock.calls.map(
+          ([, fields]: [unknown, Record<string, unknown>]) => fields,
+        );
+
+      it('join stores upstream capability', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1', upstreamProxy: true });
+
+        const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0];
+        expect(saved.upstreamProxyCapable).toBe(true);
+      });
+
+      it('stores a cloud worker without the capability as not capable', async () => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-cloud' });
+
+        await service.join({ apiKey: 'cloud-key' });
+
+        const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0];
+        expect(saved.upstreamProxyCapable).toBe(false);
+      });
+
+      it('rejoin overwrites capability to false', async () => {
+        // A downgraded build stops reporting it: unlike the key, it is not sticky
+        rejoinAs(true);
+
+        await service.join({ apiKey: 'x', token: 'tok-1' });
+
+        expect(updatedFields()).toContainEqual(
+          expect.objectContaining({ upstreamProxyCapable: false }),
+        );
+      });
+
+      it('rejoin records a newly reported capability', async () => {
+        rejoinAs(false);
+
+        await service.join({ apiKey: 'x', token: 'tok-1', upstreamProxy: true });
+
+        expect(updatedFields()).toContainEqual(
+          expect.objectContaining({ upstreamProxyCapable: true }),
+        );
+      });
+    });
+
     it('rejects a key that is unknown, expired, already used or a legacy DB key', async () => {
       mockJoinKeyService.consume.mockResolvedValue(null);
 
