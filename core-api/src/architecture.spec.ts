@@ -404,6 +404,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/workflows -> modules/targets',
   'modules/workflows -> modules/tools',
   'modules/workflows -> modules/workspaces',
+  'modules/workspace-proxies -> modules/workspaces',
   'modules/workspaces -> modules/apikeys',
   'modules/workspaces -> modules/artifacts',
   'modules/workspaces -> modules/audit',
