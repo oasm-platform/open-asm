@@ -56,7 +56,11 @@ type poolEntry struct {
 	Tenant       string // workspace of the job that created it; reused only within it
 	// Direct: created for an egress: direct job, so attached to the bridge
 	// and outside the egress proxy; never reused by a routed job.
-	Direct         bool
+	Direct bool
+	// route is routeFingerprint of the creating job's upstream route ("" =
+	// direct); only a job with the same route reuses the container. A digest,
+	// but still never log it.
+	route          string
 	Stream         string    // connector stream identity; set once the SDK registers
 	State          PoolState // idle | busy
 	CreatedAt      time.Time
@@ -216,7 +220,7 @@ func (p *PoolManager) unindexIdle(cid, key string) {
 // caller then creates a fresh container). MaxJobsPerContainer=1 is enforced
 // structurally: busy entries are not in the idle queue.
 func (p *PoolManager) Acquire(execID, image string) (string, bool) {
-	handle, ok := p.AcquireHandle(execID, image, "", false)
+	handle, ok := p.AcquireHandle(execID, image, "", "")
 	return handle.ID, ok
 }
 
@@ -224,10 +228,12 @@ func (p *PoolManager) Acquire(execID, image string) (string, bool) {
 // manager needs the name after a warm-pool reuse so telemetry can identify the
 // container even though the original Create call is no longer in the execution.
 // Only a container created for the same tenant (workspace) is handed out: it
-// still carries the env and /tmp state of the jobs it ran. A routed job
-// (upstream proxies) never gets a direct container: it would go around the
+// still carries the env and /tmp state of the jobs it ran. route is the
+// job's routeFingerprint: the container's connector may still hold tunnels
+// dialled under its last route, so only a job with the same route gets it. A
+// routed job never gets a direct container either: it would go around the
 // egress proxy that enforces the route.
-func (p *PoolManager) AcquireHandle(execID, image, tenant string, routed bool) (runtime.Handle, bool) {
+func (p *PoolManager) AcquireHandle(execID, image, tenant, route string) (runtime.Handle, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := normalizePoolKey(image)
@@ -241,7 +247,7 @@ func (p *PoolManager) AcquireHandle(execID, image, tenant string, routed bool) (
 			p.idleByKey[key] = q
 			continue
 		}
-		if e.Tenant != tenant || (routed && e.Direct) {
+		if e.Tenant != tenant || e.route != route || (route != "" && e.Direct) {
 			i++
 			continue
 		}

@@ -131,8 +131,8 @@ func TestRouteGoneBeforeContainerIdles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := newEgressManager()
 			ctx := context.Background()
-			// A creates the container, B reuses it: B's idle transition is the
-			// cross-execution case.
+			// A creates the container, B (same route) reuses it: B's idle
+			// transition is the cross-execution case.
 			idA, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", Upstream: routeProxies("a")})
 			if err != nil {
 				t.Fatal(err)
@@ -141,7 +141,7 @@ func TestRouteGoneBeforeContainerIdles(t *testing.T) {
 			if err := m.Release(ctx, idA); err != nil {
 				t.Fatal(err)
 			}
-			idB, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", Upstream: routeProxies("b")})
+			idB, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", Upstream: routeProxies("a")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -250,7 +250,10 @@ func TestRouteFollowsCurrentExecOnPoolReuse(t *testing.T) {
 		t.Fatal("released creator must have no route while its container is idle")
 	}
 
-	proxiesB := routeProxies("b")
+	// Reuse needs the same route; a new Name (outside the fingerprint) tells
+	// B's route apart from A's.
+	proxiesB := routeProxies("a")
+	proxiesB[0].Name = "b"
 	idB, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", Upstream: proxiesB})
 	if err != nil {
 		t.Fatalf("submit B: %v", err)

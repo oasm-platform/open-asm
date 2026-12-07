@@ -260,6 +260,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// in execs (and every runtime spec built from it) carries none, only
 	// the flag the runtime refuses an unroutable container on.
 	upstreamRouted := len(spec.Upstream) > 0
+	route := routeFingerprint(spec.Upstream)
 	spec.Upstream = nil
 
 	// Manifest resource limits → runtime opts. Malformed values must never
@@ -332,7 +333,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 		var acquired runtime.Handle
 		ok := false
 		if reusable {
-			acquired, ok = p.AcquireHandle(id, poolKey, spec.WorkspaceID, upstreamRouted)
+			acquired, ok = p.AcquireHandle(id, poolKey, spec.WorkspaceID, route)
 		}
 		if ok {
 			h = acquired
@@ -475,6 +476,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				PoolKey:          poolKey,
 				Tenant:           spec.WorkspaceID,
 				Direct:           spec.DirectEgress,
+				route:            route,
 				CPU:              cpuStr,
 				Memory:           memStr,
 				CPURequestMillis: cpuRequestMillis,

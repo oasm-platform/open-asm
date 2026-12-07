@@ -1,7 +1,11 @@
 package execution
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
+	"strconv"
+	"strings"
 
 	"oasm-worker/internal/egress/upstream"
 )
@@ -46,6 +50,38 @@ func (m *Manager) RouteFor(label string) (Route, bool) {
 	}
 	r.Upstream = slices.Clone(r.Upstream)
 	return r, true
+}
+
+// routeFingerprint identifies a route for warm-pool reuse: "" for direct,
+// else a sha256 over the proxies sorted by id (id, protocol, host, port and
+// a hash of the credentials). The egress proxy checks the route only when a
+// tunnel is dialled, so a connector's keep-alive tunnels outlive its job; a
+// container is handed only to a job whose route would dial the same tunnels.
+// Order is ignored: it only moves the round-robin start.
+func routeFingerprint(proxies []upstream.Proxy) string {
+	if len(proxies) == 0 {
+		return ""
+	}
+	sorted := slices.Clone(proxies)
+	slices.SortFunc(sorted, func(a, b upstream.Proxy) int { return strings.Compare(a.ID, b.ID) })
+	h := sha256.New()
+	for _, p := range sorted {
+		creds := sha256.Sum256(lengthPrefixed(p.Username, p.Password))
+		h.Write(lengthPrefixed(p.ID, string(p.Protocol), p.Host, strconv.Itoa(p.Port)))
+		h.Write(creds[:])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// lengthPrefixed joins fields unambiguously ("ab"+"c" != "a"+"bc").
+func lengthPrefixed(fields ...string) []byte {
+	var b []byte
+	for _, f := range fields {
+		b = strconv.AppendInt(b, int64(len(f)), 10)
+		b = append(b, ':')
+		b = append(b, f...)
+	}
+	return b
 }
 
 // gcEgressRoutes drops every route whose execution is no longer tracked: a
