@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { AgentMode } from '@/modules/agents/enums/agent.enums';
 import { RemoteExecuteService } from '@/modules/remote-execute/remote-execute.service';
+import { WorkspaceProxyGate } from '@/modules/workspace-proxies/workspace-proxy-gate';
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import { RedisService } from '@/services/redis/redis.service';
 
@@ -16,7 +17,7 @@ import {
 import { saveHttpLogSession } from '../http-requests/http-log-session';
 import { AgentFunction } from './agent-function';
 import { pageForModel } from './connector.tools';
-import { deniedMessage } from './helpers';
+import { deniedMessage, UPSTREAM_PROXY_REFUSAL } from './helpers';
 import type { AgentFunctionContext } from './types';
 
 /** stderr kept in the model's result; it is not paged like stdout */
@@ -62,6 +63,7 @@ export class RemoteExecuteTools {
     readonly remoteExecuteService: RemoteExecuteService,
     readonly redisService: RedisService,
     readonly workspacesService: WorkspacesService,
+    readonly proxyGate: WorkspaceProxyGate,
   ) {}
 
   /**
@@ -104,6 +106,11 @@ export class RemoteExecuteTools {
       timedOut: false,
       ...(policy ? { policy } : {}),
     });
+    // Host commands egress outside the workspace's upstream proxies; refuse
+    // before the guard so nobody is asked to approve a command that cannot run
+    if (await this.proxyGate.hasEnabledProxies(workspaceId)) {
+      return refused(UPSTREAM_PROXY_REFUSAL);
+    }
     // Built-in deny list, workspace rules and scope, in every mode
     const verdict = await this.guard.evaluate({
       tool: 'execute_remote_command',

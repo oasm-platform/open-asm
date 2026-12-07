@@ -3,7 +3,10 @@ import * as dns from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 
+import { WorkspaceProxyGate } from '@/modules/workspace-proxies/workspace-proxy-gate';
+
 import { AgentFunction } from './agent-function';
+import { UPSTREAM_PROXY_REFUSAL } from './helpers';
 import type { AgentFunctionContext } from './types';
 
 const webFetchSchema = z.object({
@@ -74,6 +77,8 @@ async function readCapped(response: Response): Promise<string> {
 
 @Injectable()
 export class WebFetchTools {
+  constructor(readonly proxyGate: WorkspaceProxyGate) {}
+
   @AgentFunction({
     name: 'retrieve_web_page',
     description: `HTTP GET to any public URL. Returns statusCode + body (first ${WEB_FETCH_MAX_BODY_CHARS / 1024}KB, truncated: true when cut). Params: url.`,
@@ -86,6 +91,10 @@ export class WebFetchTools {
     { url: rawUrl }: z.infer<typeof webFetchSchema>,
     ctx: AgentFunctionContext,
   ) {
+    // core-api fetches directly, outside the workspace's upstream proxies
+    if (await this.proxyGate.hasEnabledProxies(ctx.workspaceId)) {
+      return { error: UPSTREAM_PROXY_REFUSAL, url: rawUrl };
+    }
     try {
       // Stopping the run cancels the request; a slow server can't hold it
       const signal = AbortSignal.any([

@@ -294,6 +294,7 @@ describe('AgentTool run_tool_connector', () => {
           .fn()
           .mockResolvedValue({ permissionKeys: ['*'] }),
       },
+      proxyGate: { hasEnabledProxies: jest.fn().mockResolvedValue(false) },
       ...overrides,
     });
 
@@ -315,6 +316,26 @@ describe('AgentTool run_tool_connector', () => {
     expect(agentTool.getTools('w1', 'u1', AgentMode.AGENT)).not.toHaveProperty(
       'run_tool_connector',
     );
+  });
+
+  it('refuses run_tool_connector when proxies enabled', async () => {
+    const hasEnabledProxies = jest.fn().mockResolvedValue(true);
+    const agentTool = createAgentTool({ proxyGate: { hasEnabledProxies } });
+    const result = await runnable(agentTool).execute(
+      { tool: 'nmap', target: 'example.com' },
+      { toolCallId: 'call-1' },
+    );
+
+    expect(hasEnabledProxies).toHaveBeenCalledWith('w1');
+    expect(result).toEqual({
+      error:
+        'This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.',
+    });
+    const services = agentTool as any;
+    expect(
+      services.remoteExecuteSubscribe.pickConversationWorker,
+    ).not.toHaveBeenCalled();
+    expect(services.remoteExecuteService.waitForToolRun).not.toHaveBeenCalled();
   });
 
   it('pushes the tool run to the conversation worker and returns its raw output', async () => {

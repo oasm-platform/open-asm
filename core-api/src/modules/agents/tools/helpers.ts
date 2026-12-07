@@ -5,6 +5,14 @@ import { SortOrder } from '@/common/dtos/get-many-base.dto';
 import type { ApprovalDecision } from '../agents.approvals';
 import type { ToolScope } from './types';
 
+/**
+ * Agent network tools egress from core-api or the worker host, outside the
+ * upstream proxies a workspace routes its scans through, so they refuse while
+ * one is enabled.
+ */
+export const UPSTREAM_PROXY_REFUSAL =
+  'This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.';
+
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
