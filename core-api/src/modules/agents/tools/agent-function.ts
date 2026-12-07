@@ -48,6 +48,12 @@ export interface AgentFunctionOptions<S extends z.ZodTypeAny = z.ZodTypeAny> {
   modes?: readonly AgentMode[];
   /** Default 'approval'. */
   gate?: AgentFunctionGate;
+  /**
+   * Sends traffic out of core-api or the worker host, outside the workspace's
+   * upstream proxies: refused while the workspace has an enabled one, before
+   * the guard and the approval flow (AgentTool's gates, any `gate`).
+   */
+  networkEgress?: boolean;
   /** Leaves the function out of a run when it returns false. */
   available?: (ctx: AgentFunctionBuildContext, self: never) => boolean;
 }

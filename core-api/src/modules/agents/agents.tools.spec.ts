@@ -318,26 +318,6 @@ describe('AgentTool run_tool_connector', () => {
     );
   });
 
-  it('refuses run_tool_connector when proxies enabled', async () => {
-    const hasEnabledProxies = jest.fn().mockResolvedValue(true);
-    const agentTool = createAgentTool({ proxyGate: { hasEnabledProxies } });
-    const result = await runnable(agentTool).execute(
-      { tool: 'nmap', target: 'example.com' },
-      { toolCallId: 'call-1' },
-    );
-
-    expect(hasEnabledProxies).toHaveBeenCalledWith('w1');
-    expect(result).toEqual({
-      error:
-        'This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.',
-    });
-    const services = agentTool as any;
-    expect(
-      services.remoteExecuteSubscribe.pickConversationWorker,
-    ).not.toHaveBeenCalled();
-    expect(services.remoteExecuteService.waitForToolRun).not.toHaveBeenCalled();
-  });
-
   it('pushes the tool run to the conversation worker and returns its raw output', async () => {
     const agentTool = createAgentTool();
     const signal = new AbortController().signal;
@@ -644,6 +624,115 @@ describe('AgentTool run_tool_connector', () => {
         runId: '00000000-0000-4000-8000-000000000001',
       }),
     ).resolves.toHaveProperty('error');
+  });
+});
+
+describe('AgentTool upstream proxies', () => {
+  const PROXY_REFUSAL =
+    'This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.';
+  type Runnable = {
+    execute: (input: unknown, options?: unknown) => Promise<unknown>;
+  };
+
+  const setup = (proxiesEnabled: boolean) => {
+    const services = {
+      proxyGate: {
+        hasEnabledProxies: jest.fn().mockResolvedValue(proxiesEnabled),
+      },
+      guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
+      // The user would reject: a call that got this far would be asked about
+      approvals: {
+        authorize: jest
+          .fn()
+          .mockResolvedValue({ allowed: false, reason: 'rejected' }),
+      },
+      workspacesService: {
+        getMembershipWithPermissions: jest
+          .fn()
+          .mockResolvedValue({ permissionKeys: ['*'] }),
+        getAgentSettings: jest.fn(),
+      },
+      connectorRegistry: {
+        getAgentConnectors: jest.fn(() => [
+          { slug: 'nmap', shortDescription: 'Network mapper' },
+        ]),
+        getConnector: jest.fn(),
+      },
+      toolsService: { getToolByNames: jest.fn(), getToolById: jest.fn() },
+      remoteExecuteSubscribe: { pickConversationWorker: jest.fn() },
+      remoteExecuteService: {
+        waitForToolRun: jest.fn(),
+        waitForResult: jest.fn(),
+      },
+      redisService: { setex: jest.fn() },
+    };
+    const tools = agentToolWith(services).getTools(
+      'w1',
+      'u1',
+      AgentMode.AGENT,
+      new EventEmitter(),
+      'c1',
+      { userId: 'u1', mode: AgentApprovalMode.MANUAL },
+    );
+    return { services, tools };
+  };
+
+  const CALLS: [string, unknown][] = [
+    ['run_tool_connector', { tool: 'nmap', target: 'example.com' }],
+    ['execute_remote_command', { command: 'curl https://example.com' }],
+    ['retrieve_web_page', { url: 'https://example.com/' }],
+  ];
+
+  let fetchSpy: jest.SpyInstance;
+  beforeEach(() => {
+    fetchSpy = jest.spyOn(global, 'fetch');
+  });
+  afterEach(() => fetchSpy.mockRestore());
+
+  it.each(CALLS)(
+    'refuses %s when proxies enabled, before the guard and the approval prompt',
+    async (name, input) => {
+      const { services, tools } = setup(true);
+      const result = await (tools[name] as Runnable).execute(input, {
+        toolCallId: 'call-1',
+      });
+
+      expect(result).toEqual({ error: PROXY_REFUSAL });
+      expect(services.proxyGate.hasEnabledProxies).toHaveBeenCalledWith('w1');
+      expect(services.guard.evaluate).not.toHaveBeenCalled();
+      expect(services.approvals.authorize).not.toHaveBeenCalled();
+      expect(
+        services.remoteExecuteSubscribe.pickConversationWorker,
+      ).not.toHaveBeenCalled();
+      expect(services.remoteExecuteService.waitForToolRun).not.toHaveBeenCalled();
+      expect(services.remoteExecuteService.waitForResult).not.toHaveBeenCalled();
+      expect(services.redisService.setex).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(CALLS)(
+    'sends %s to the guard and the approval prompt without an enabled proxy',
+    async (name, input) => {
+      const { services, tools } = setup(false);
+      await (tools[name] as Runnable).execute(input, { toolCallId: 'call-1' });
+
+      expect(services.guard.evaluate).toHaveBeenCalled();
+      expect(services.approvals.authorize).toHaveBeenCalled();
+    },
+  );
+
+  it('checks the member permission before the proxies', async () => {
+    const { services, tools } = setup(true);
+    services.workspacesService.getMembershipWithPermissions.mockResolvedValue({
+      permissionKeys: [],
+    });
+    const result = await (tools.run_tool_connector as Runnable).execute(
+      CALLS[0][1],
+      { toolCallId: 'call-1' },
+    );
+    expect(result).toEqual({ error: expect.stringMatching(/^Not executed/) });
+    expect(services.proxyGate.hasEnabledProxies).not.toHaveBeenCalled();
   });
 });
 

@@ -25,7 +25,6 @@ import type { VulnerabilitiesService } from '@/modules/vulnerabilities/vulnerabi
 import type { VulnerabilityReviewService } from '@/modules/vulnerabilities/vulnerability-review.service';
 import type { RemoteExecuteSubscribeService } from '@/modules/workers/remote-execute-subscribe.service';
 import type { WorkersService } from '@/modules/workers/workers.service';
-import type { WorkspaceProxyGate } from '@/modules/workspace-proxies/workspace-proxy-gate';
 import type { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import type { RedisService } from '@/services/redis/redis.service';
 
@@ -130,7 +129,6 @@ export interface ToolServices {
   eventBridge: EventBridgeService;
   templatesService: TemplatesService;
   agentHttpRequestsService: AgentHttpRequestsService;
-  proxyGate: WorkspaceProxyGate;
 }
 
 export type Deps<K extends keyof ToolServices> = Pick<ToolServices, K>;

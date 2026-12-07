@@ -55,7 +55,6 @@ describe('remoteExecuteTool browser screenshots', () => {
           }),
         },
         redisService: { setex: jest.fn() },
-        proxyGate: { hasEnabledProxies: jest.fn().mockResolvedValue(false) },
       },
       {
         workspaceId: 'w1',
@@ -110,7 +109,6 @@ describe('remoteExecuteTool TLS interception flag', () => {
         guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
         remoteExecuteService: { waitForResult },
         redisService: { setex: jest.fn() },
-        proxyGate: { hasEnabledProxies: jest.fn().mockResolvedValue(false) },
         workspacesService: { getAgentSettings },
       },
       {
@@ -194,7 +192,6 @@ describe('remoteExecuteTool HTTP log session', () => {
         guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
         remoteExecuteService: { waitForResult },
         redisService: { setex: jest.fn(), setWithExpiry },
-        proxyGate: { hasEnabledProxies: jest.fn().mockResolvedValue(false) },
       },
       {
         workspaceId: 'w1',
@@ -276,45 +273,5 @@ describe('remoteExecuteTool HTTP log session', () => {
       jest.fn().mockRejectedValue(new Error('redis down')),
     );
     await expect(failed.beforePush?.('w-9')).resolves.toBe(false);
-  });
-});
-
-describe('remoteExecuteTool upstream proxies', () => {
-  it('refuses execute_remote_command when proxies enabled', async () => {
-    const hasEnabledProxies = jest.fn().mockResolvedValue(true);
-    const services = {
-      proxyGate: { hasEnabledProxies },
-      approvals: { authorize: jest.fn().mockResolvedValue({ allowed: true }) },
-      guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
-      remoteExecuteService: { waitForResult: jest.fn() },
-      redisService: { setex: jest.fn() },
-      workspacesService: { getAgentSettings: jest.fn() },
-    };
-    const tool = agentFunctionWith(
-      RemoteExecuteTools,
-      'execute_remote_command',
-      services,
-      {
-        workspaceId: 'w1',
-        conversationId: 'c1',
-        userId: 'u1',
-        approval: { userId: 'u1', mode: AgentApprovalMode.MANUAL },
-      },
-    );
-    const result = await (
-      tool.execute as (input: unknown, options: unknown) => Promise<unknown>
-    )({ command: 'curl https://example.com' }, { toolCallId: 't1' });
-
-    expect(hasEnabledProxies).toHaveBeenCalledWith('w1');
-    expect(result).toMatchObject({
-      error:
-        'This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.',
-      exitCode: null,
-    });
-    // Nothing reaches a worker, and nobody is asked to approve a command
-    // that cannot run
-    expect(services.remoteExecuteService.waitForResult).not.toHaveBeenCalled();
-    expect(services.approvals.authorize).not.toHaveBeenCalled();
-    expect(services.redisService.setex).not.toHaveBeenCalled();
   });
 });

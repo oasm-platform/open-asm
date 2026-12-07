@@ -5,6 +5,7 @@ import type { Tool } from 'ai';
 import type { EventEmitter } from 'node:events';
 
 import { AgentMode } from '@/modules/agents/enums/agent.enums';
+import { WorkspaceProxyGate } from '@/modules/workspace-proxies/workspace-proxy-gate';
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 
 import {
@@ -22,7 +23,11 @@ import {
 import { ArtifactTools } from './tools/artifact.tools';
 import { AttackSurfaceQueryTools } from './tools/attack-surface-query.tools';
 import { ConnectorTools } from './tools/connector.tools';
-import { deniedMessage, stableStringify } from './tools/helpers';
+import {
+  deniedMessage,
+  stableStringify,
+  UPSTREAM_PROXY_REFUSAL,
+} from './tools/helpers';
 import { HttpRequestLogTools } from './tools/http-request-log.tools';
 import { MemoryTools } from './tools/memory.tools';
 import { PlanTools } from './tools/plan.tools';
@@ -134,6 +139,7 @@ export class AgentTool {
     private readonly workspacesService: WorkspacesService,
     private readonly approvals: AgentsApprovalsService,
     private readonly guard: AgentsGuardService,
+    private readonly proxyGate: WorkspaceProxyGate,
   ) {}
 
   /** Plan tools (formulate_plan, transition_step, append_step, scrap_plan). */
@@ -243,7 +249,9 @@ export class AgentTool {
 
   /**
    * The permission check first, so nobody is asked to approve what the
-   * member may not do; then the guard and the approval flow.
+   * member may not do; then the upstream proxy check for network tools, so
+   * nobody is asked to approve a call that cannot run; then the guard and the
+   * approval flow (a self-gated function runs those inside its own execute).
    */
   private gate(
     toolDef: Tool,
@@ -267,6 +275,9 @@ export class AgentTool {
         ctx.emitter,
         options.readOnly === true,
       );
+    }
+    if (options.networkEgress) {
+      gated = this.withUpstreamProxyCheck(gated, ctx.workspaceId);
     }
     if (options.permissions !== 'ungated') {
       gated = this.withPermission(
@@ -349,6 +360,23 @@ export class AgentTool {
           userId,
         );
         if (refused) return { error: refused };
+        return original(params, options);
+      },
+    } satisfies GateableTool as unknown as Tool;
+  }
+
+  /**
+   * Checked once when the call starts: a proxy enabled while the call runs
+   * does not stop it.
+   */
+  private withUpstreamProxyCheck(toolDef: Tool, workspaceId: string): Tool {
+    const { execute: original } = gateable(toolDef);
+    return {
+      ...gateable(toolDef),
+      execute: async (params: unknown, options: ToolCallOptions) => {
+        if (await this.proxyGate.hasEnabledProxies(workspaceId)) {
+          return { error: UPSTREAM_PROXY_REFUSAL };
+        }
         return original(params, options);
       },
     } satisfies GateableTool as unknown as Tool;

@@ -12,11 +12,10 @@ import { ToolsService } from '@/modules/tools/tools.service';
 import { getSensitiveFields } from '@/modules/tools/validators/tool-config-profiles.crypto';
 import { validatePartialConfigOrThrow } from '@/modules/tools/validators/tool-config-profiles.validator';
 import { RemoteExecuteSubscribeService } from '@/modules/workers/remote-execute-subscribe.service';
-import { WorkspaceProxyGate } from '@/modules/workspace-proxies/workspace-proxy-gate';
 import { RedisService } from '@/services/redis/redis.service';
 
 import { AgentFunction } from './agent-function';
-import { errorMessage, UPSTREAM_PROXY_REFUSAL } from './helpers';
+import { errorMessage } from './helpers';
 import {
   AGENT_TOOL_OUTPUT_TTL_SECONDS,
   toolOutputKey,
@@ -311,7 +310,6 @@ export class ConnectorTools {
     readonly remoteExecuteSubscribe: RemoteExecuteSubscribeService,
     readonly remoteExecuteService: RemoteExecuteService,
     readonly redisService: RedisService,
-    readonly proxyGate: WorkspaceProxyGate,
   ) {}
 
   /**
@@ -390,6 +388,7 @@ export class ConnectorTools {
     // Starts a scan job on a worker
     permissions: ['job.write'],
     modes: [AgentMode.AGENT],
+    networkEgress: true,
     // Runs on the conversation's pinned worker, so none without a conversation
     available: (ctx, self: ConnectorTools) =>
       !!ctx.conversationId &&
@@ -405,10 +404,6 @@ export class ConnectorTools {
       templates,
       config: inlineConfig,
     } = params;
-    // Agent tool runs are not routed through upstream proxies yet
-    if (await this.proxyGate.hasEnabledProxies(workspaceId)) {
-      return { error: UPSTREAM_PROXY_REFUSAL };
-    }
     if (templates?.length) {
       if (slug !== 'nuclei') {
         return { error: 'templates only apply to the nuclei tool.' };

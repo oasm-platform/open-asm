@@ -165,6 +165,19 @@ describe('built-in tools declared with @AgentFunction', () => {
     );
   });
 
+  // They egress outside a workspace's upstream proxies, so AgentTool refuses
+  // them while one is enabled; a new network tool must be added here
+  it('marks exactly the network tools as networkEgress', () => {
+    const egress = BUILTIN_TOOL_CLASSES.flatMap((cls) =>
+      agentFunctionsOf(cls)
+        .filter((entry) => entry.options.networkEgress)
+        .map((entry) => entry.options.name),
+    );
+    expect(sorted(egress)).toEqual(
+      sorted(['retrieve_web_page', 'run_tool_connector', 'execute_remote_command']),
+    );
+  });
+
   it('lets only execute_remote_command gate itself', () => {
     const selfGated = BUILTIN_TOOL_CLASSES.flatMap(agentFunctionsOf)
       .filter(({ options }) => options.gate === 'self')
