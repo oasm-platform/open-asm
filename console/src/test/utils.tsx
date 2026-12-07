@@ -82,4 +82,4 @@ export function renderWithProviders(
   };
 }
 
-export { screen, waitFor } from '@testing-library/react';
+export { screen, waitFor, within } from '@testing-library/react';

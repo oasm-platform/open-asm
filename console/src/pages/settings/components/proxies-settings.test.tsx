@@ -1,0 +1,270 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders, screen, waitFor, within } from '@/test/utils';
+import type {
+  WorkspaceProxyResponseDto,
+  WorkspaceProxySupportDto,
+} from '@/services/apis/gen/queries';
+import ProxiesSettings from './proxies-settings';
+
+// jsdom has no ResizeObserver; the radix checkbox measures itself with one.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const create = vi.fn();
+const update = vi.fn();
+const enable = vi.fn();
+const disable = vi.fn();
+const remove = vi.fn();
+
+let permissions: string[];
+let list: { data?: { data: WorkspaceProxyResponseDto[] }; isLoading: boolean; isError?: boolean };
+let support: { data?: WorkspaceProxySupportDto };
+
+vi.mock('@/hooks/usePermission', () => ({
+  usePermission: () => ({
+    hasPermission: (key: string) =>
+      permissions.includes(key) ||
+      (key.endsWith('.read') && permissions.includes(key.replace(/\.read$/, '.write'))),
+    isLoading: false,
+  }),
+}));
+
+vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useWorkspaceProxiesControllerList: () => ({ ...list, refetch: vi.fn() }),
+  useWorkspaceProxiesControllerSupport: () => support,
+  useWorkspaceProxiesControllerCreate: () => ({ mutate: create, isPending: false }),
+  useWorkspaceProxiesControllerUpdate: () => ({ mutate: update, isPending: false }),
+  useWorkspaceProxiesControllerEnable: () => ({ mutate: enable, isPending: false }),
+  useWorkspaceProxiesControllerDisable: () => ({ mutate: disable, isPending: false }),
+  useWorkspaceProxiesControllerRemove: () => ({ mutate: remove, isPending: false }),
+}));
+
+function proxy(overrides: Partial<WorkspaceProxyResponseDto> = {}): WorkspaceProxyResponseDto {
+  return {
+    id: 'p-1',
+    name: 'Office egress',
+    protocol: 'https',
+    host: 'proxy.example.com',
+    port: 8080,
+    enabled: false,
+    hasCredentials: false,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+// The test router mounts the component asynchronously.
+async function renderSettings() {
+  const result = renderWithProviders(<ProxiesSettings />);
+  await screen.findByTestId('test-wrapper');
+  return result;
+}
+
+const CLEARTEXT = 'Credentials and traffic to this proxy are sent unencrypted.';
+const NO_WORKER =
+  'No connected worker can route through these proxies; scans of this workspace will wait.';
+
+describe('ProxiesSettings', () => {
+  beforeEach(() => {
+    for (const fn of [create, update, enable, disable, remove]) fn.mockReset();
+    permissions = ['proxy.write'];
+    list = { data: { data: [proxy()] }, isLoading: false };
+    support = { data: { enabledCount: 0, unsupportedTools: [], eligibleWorkerCount: 1 } };
+  });
+
+  it('renders a skeleton while loading', async () => {
+    list = { isLoading: true };
+    await renderSettings();
+    expect(screen.getByTestId('proxies-skeleton')).toBeInTheDocument();
+  });
+
+  it('renders an empty state without proxies', async () => {
+    list = { data: { data: [] }, isLoading: false };
+    await renderSettings();
+    expect(screen.getByText('No upstream proxies yet')).toBeInTheDocument();
+  });
+
+  it('never renders credentials', async () => {
+    list = { data: { data: [proxy({ hasCredentials: true })] }, isLoading: false };
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Edit Office egress' }));
+    const dialog = await screen.findByRole('dialog');
+
+    const username = within(dialog).getByLabelText('Username');
+    const password = within(dialog).getByLabelText('Password');
+    expect(username).toHaveValue('');
+    expect(username).toHaveAttribute('autocomplete', 'off');
+    expect(password).toHaveValue('');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveAttribute('autocomplete', 'new-password');
+    expect(within(dialog).getByText('Leave empty to keep current credentials')).toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox', { name: 'Remove credentials' })).not.toBeChecked();
+  });
+
+  it('removes credentials with clearCredentials and locks the inputs', async () => {
+    list = { data: { data: [proxy({ hasCredentials: true })] }, isLoading: false };
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Edit Office egress' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Remove credentials' }));
+    expect(within(dialog).getByLabelText('Username')).toBeDisabled();
+    expect(within(dialog).getByLabelText('Password')).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    const [{ id, data }] = update.mock.calls[0];
+    expect(id).toBe('p-1');
+    expect(data).toMatchObject({ clearCredentials: true });
+    expect(data).not.toHaveProperty('username');
+    expect(data).not.toHaveProperty('password');
+  });
+
+  it('omits credentials on edit when left empty', async () => {
+    list = { data: { data: [proxy({ hasCredentials: true })] }, isLoading: false };
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Edit Office egress' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    const [{ data }] = update.mock.calls[0];
+    expect(data).not.toHaveProperty('username');
+    expect(data).not.toHaveProperty('password');
+    expect(data).not.toHaveProperty('clearCredentials');
+  });
+
+  it('warns for socks5 with credentials', async () => {
+    list = {
+      data: {
+        data: [
+          proxy({ id: 'p-1', name: 'Socks', protocol: 'socks5', hasCredentials: true }),
+          proxy({ id: 'p-2', name: 'Tls', protocol: 'https', hasCredentials: true }),
+        ],
+      },
+      isLoading: false,
+    };
+    await renderSettings();
+    expect(screen.getAllByText(CLEARTEXT)).toHaveLength(1);
+  });
+
+  it('warns while entering credentials for an http proxy', async () => {
+    list = { data: { data: [] }, isLoading: false };
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Add proxy' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(CLEARTEXT)).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Username'), 'scanner');
+    expect(within(dialog).getByText(CLEARTEXT)).toBeInTheDocument();
+  });
+
+  it('requires username and password together', async () => {
+    list = { data: { data: [] }, isLoading: false };
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Add proxy' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Office');
+    await user.type(within(dialog).getByLabelText('Host'), 'proxy.example.com');
+    await user.type(within(dialog).getByLabelText('Port'), '8080');
+    await user.type(within(dialog).getByLabelText('Username'), 'scanner');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    expect(
+      await within(dialog).findByText('Enter both username and password, or neither'),
+    ).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('creates a proxy', async () => {
+    list = { data: { data: [] }, isLoading: false };
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Add proxy' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Office');
+    await user.type(within(dialog).getByLabelText('Host'), 'proxy.example.com');
+    await user.type(within(dialog).getByLabelText('Port'), '8080');
+    await user.type(within(dialog).getByLabelText('Username'), 'scanner');
+    await user.type(within(dialog).getByLabelText('Password'), 's3cret');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toEqual({
+      data: {
+        name: 'Office',
+        protocol: 'http',
+        host: 'proxy.example.com',
+        port: 8080,
+        username: 'scanner',
+        password: 's3cret',
+      },
+    });
+  });
+
+  it('shows the server error message', async () => {
+    list = { data: { data: [] }, isLoading: false };
+    create.mockImplementation((_vars, { onError }) =>
+      onError({ response: { data: { message: 'A workspace can have at most 50 proxies' } } }),
+    );
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Add proxy' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Office');
+    await user.type(within(dialog).getByLabelText('Host'), 'proxy.example.com');
+    await user.type(within(dialog).getByLabelText('Port'), '8080');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    expect(
+      await within(dialog).findByText('A workspace can have at most 50 proxies'),
+    ).toBeInTheDocument();
+  });
+
+  it('enables through the dedicated route', async () => {
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('switch', { name: 'Enable Office egress' }));
+    await waitFor(() => expect(enable).toHaveBeenCalledWith({ id: 'p-1' }, expect.anything()));
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('confirms before deleting', async () => {
+    const { user } = await renderSettings();
+    await user.click(screen.getByRole('button', { name: 'Delete Office egress' }));
+    expect(remove).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith({ id: 'p-1' }, expect.anything()));
+  });
+
+  it('shows unsupported tools when a proxy is enabled', async () => {
+    support = {
+      data: { enabledCount: 1, unsupportedTools: ['nmap', 'httpx'], eligibleWorkerCount: 1 },
+    };
+    await renderSettings();
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('nmap, httpx');
+    expect(text).toMatch(/Agent network tools are disabled/);
+    expect(text).not.toContain(NO_WORKER);
+  });
+
+  it('hides the support banners without an enabled proxy', async () => {
+    support = { data: { enabledCount: 0, unsupportedTools: ['nmap'], eligibleWorkerCount: 0 } };
+    await renderSettings();
+    const text = document.body.textContent ?? '';
+    expect(text).not.toContain('nmap');
+    expect(text).not.toContain(NO_WORKER);
+  });
+
+  it('shows no-eligible-worker banner', async () => {
+    support = { data: { enabledCount: 2, unsupportedTools: [], eligibleWorkerCount: 0 } };
+    await renderSettings();
+    expect(screen.getByText(NO_WORKER)).toBeInTheDocument();
+  });
+
+  it('hides write actions without proxy.write', async () => {
+    permissions = ['proxy.read'];
+    await renderSettings();
+    expect(screen.getByText('Office egress')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add proxy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Office egress' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Office egress' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+});

@@ -9,6 +9,7 @@ import {
   FolderOpen,
   KeyRound,
   Loader2,
+  Network,
   Plug,
   ScrollText,
   ShieldAlert,
@@ -24,6 +25,7 @@ import AuditLogSettings from './components/audit-log-settings';
 import McpConnect from './components/mcp-connect';
 import MembersSettings from './components/members-settings';
 import Preferences from './components/preferences';
+import ProxiesSettings from './components/proxies-settings';
 import SecuritySettings from './components/security-settings';
 import VulnerabilityManagementSettings from './components/vulnerability-management-settings';
 import WorkspaceSettings from './components/workspace-settings';
@@ -190,6 +192,24 @@ export const settingsTabGroups: SettingsTabGroup[] = [
         },
         component: <VulnerabilityManagementSettings />,
         permission: 'vulnerability.read',
+      },
+      {
+        id: 'proxies',
+        get label() {
+          return t('settings.tabs.proxies.label');
+        },
+        path: '/settings/proxies',
+        icon: <Network />,
+        content: {
+          get title() {
+            return t('settings.tabs.proxies.title');
+          },
+          get description() {
+            return t('settings.tabs.proxies.description');
+          },
+        },
+        component: <ProxiesSettings />,
+        permission: 'proxy.read',
       },
     ],
   },
