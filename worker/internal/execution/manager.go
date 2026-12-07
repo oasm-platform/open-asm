@@ -257,7 +257,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	m.submitting[id] = true
 	m.setRoute(id, spec)
 	// routes is the only holder of the upstream credentials: the spec kept
-	// in execs (and every runtime spec built from it) carries none.
+	// in execs (and every runtime spec built from it) carries none, only
+	// the flag the runtime refuses an unroutable container on.
+	upstreamRouted := len(spec.Upstream) > 0
 	spec.Upstream = nil
 
 	// Manifest resource limits → runtime opts. Malformed values must never
@@ -433,6 +435,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			DirectEgress:   spec.DirectEgress,
 			WorkspaceID:    spec.WorkspaceID,
 			ConfigInband:   spec.ConfigInband,
+			UpstreamRouted: upstreamRouted,
 		}
 	}
 	m.mu.Unlock()

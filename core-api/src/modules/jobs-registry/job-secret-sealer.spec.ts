@@ -75,7 +75,8 @@ describe('isValidEncryptionPublicKey', () => {
 
 describe('Go interop fixture (upstream proxies)', () => {
   // Sealed once with this sealer; worker/internal/security/sealing_test.go
-  // opens the same hex with fixturePrivateKey. Regenerating changes both.
+  // (TestOpenJobSecretsUpstreamFixture) opens the same hex with
+  // fixturePrivateKey. Regenerating changes both.
   const fixturePrivateKey =
     '7585c485a1a72bc3b66395caaa37a1940848a5acba85dfff49a0a2b446792360';
   const fixtureUpstreamEnc =

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"oasm-worker/internal/egress/upstream"
 )
 
 // jobSecretsInfo is the HPKE info core-api seals job secrets with
@@ -57,23 +59,61 @@ func (k *EncryptionKey) PublicKey() []byte {
 	return k.priv.PublicKey().Bytes()
 }
 
+// JobSecrets is what a Job.sealed bundle carries. Upstream is the
+// workspace's ordered upstream proxy list, nil when it has none. Never log a
+// JobSecrets: only the exported Upstream field keeps the proxies' redaction.
+type JobSecrets struct {
+	Config, Inputs map[string]any
+	Upstream       []upstream.Proxy
+}
+
+// wireProxy is a proxy as core-api seals it. upstream.Proxy has no JSON tags
+// and redacts itself on Marshal, so the bundle decodes through this instead.
+type wireProxy struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
 // OpenJobSecrets opens a Job.sealed bundle. It fails unless the bundle was
-// sealed to this key for exactly this job and worker (the AAD).
-func (k *EncryptionKey) OpenJobSecrets(enc, ciphertext []byte, jobID, workerID string) (config, inputs map[string]any, err error) {
+// sealed to this key for exactly this job and worker (the AAD), and unless
+// every upstream proxy in it is valid: dropping a bad one would run the job
+// through fewer proxies than the workspace configured.
+func (k *EncryptionKey) OpenJobSecrets(enc, ciphertext []byte, jobID, workerID string) (JobSecrets, error) {
 	recipient, err := hpke.NewRecipient(enc, k.priv, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(jobSecretsInfo))
 	if err != nil {
-		return nil, nil, err
+		return JobSecrets{}, err
 	}
 	plain, err := recipient.Open([]byte(jobID+"|"+workerID), ciphertext)
 	if err != nil {
-		return nil, nil, fmt.Errorf("open job secrets: %w", err)
+		return JobSecrets{}, fmt.Errorf("open job secrets: %w", err)
 	}
 	var bundle struct {
-		Config map[string]any `json:"config"`
-		Inputs map[string]any `json:"inputs"`
+		Config   map[string]any `json:"config"`
+		Inputs   map[string]any `json:"inputs"`
+		Upstream *struct {
+			Proxies []wireProxy `json:"proxies"`
+		} `json:"upstream"`
 	}
 	if err := json.Unmarshal(plain, &bundle); err != nil {
-		return nil, nil, fmt.Errorf("open job secrets: %w", err)
+		// A json error quotes no input value, only offsets and types.
+		return JobSecrets{}, fmt.Errorf("open job secrets: %w", err)
 	}
-	return bundle.Config, bundle.Inputs, nil
+	secrets := JobSecrets{Config: bundle.Config, Inputs: bundle.Inputs}
+	if bundle.Upstream == nil {
+		return secrets, nil
+	}
+	for i, w := range bundle.Upstream.Proxies {
+		p := upstream.Proxy{ID: w.ID, Name: w.Name, Protocol: upstream.Protocol(w.Protocol), Host: w.Host, Port: w.Port, Username: w.Username, Password: w.Password}
+		if err := p.Validate(); err != nil {
+			// Validate errors never carry the offending value.
+			return JobSecrets{}, fmt.Errorf("open job secrets: upstream proxy %d: %w", i+1, err)
+		}
+		secrets.Upstream = append(secrets.Upstream, p)
+	}
+	return secrets, nil
 }

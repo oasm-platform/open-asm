@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -711,6 +712,12 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	}
 	if spec.Tool == "" {
 		return Handle{}, fmt.Errorf("tool required")
+	}
+	// The upstream route lives in the egress proxy, so it only holds for a
+	// container that cannot go around it: proxied, on an internal network.
+	// Checked before the engine is touched, so a refused job pulls nothing.
+	if (len(spec.Upstream) > 0 || spec.UpstreamRouted) && (d.goesDirect(spec) || d.connectorNetwork == "") {
+		return Handle{}, errors.New("upstream route requires the egress proxy and an internal connector network")
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")

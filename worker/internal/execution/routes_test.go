@@ -68,9 +68,11 @@ func TestRouteSetBeforeContainerCreate(t *testing.T) {
 	var m *Manager
 	seen := false
 	var runtimeUpstream []upstream.Proxy
+	routed := false
 	m = NewManager(&fakeEgressRT{createFn: func(_ context.Context, spec runtime.JobSpec, _ runtime.RuntimeOpts) (runtime.Handle, error) {
 		_, seen = m.RouteFor(spec.ExecID)
 		runtimeUpstream = spec.Upstream
+		routed = spec.UpstreamRouted
 		return runtime.Handle{ID: "c-1", Name: "c-1"}, nil
 	}}, 0)
 	if _, err := m.Submit(context.Background(), JobSpec{Tool: "nuclei", Image: "img:x", Upstream: routeProxies("a")}); err != nil {
@@ -81,6 +83,9 @@ func TestRouteSetBeforeContainerCreate(t *testing.T) {
 	}
 	if runtimeUpstream != nil {
 		t.Fatal("the container runtime must never receive the upstream proxies")
+	}
+	if !routed {
+		t.Fatal("the runtime must learn the execution is routed, to refuse an unroutable container")
 	}
 }
 

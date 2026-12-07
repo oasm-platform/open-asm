@@ -60,6 +60,10 @@ type JobSpec struct {
 	// exported field so upstream.Proxy's redacting formatters apply; never
 	// log a whole JobSpec. The container itself never sees it.
 	Upstream []upstream.Proxy
+	// UpstreamRouted marks a spec whose execution has an upstream route. The
+	// Manager strips Upstream before Create (the runtime must never hold the
+	// credentials), so this credential-free flag is what Create checks.
+	UpstreamRouted bool
 }
 
 type RuntimeOpts struct {
