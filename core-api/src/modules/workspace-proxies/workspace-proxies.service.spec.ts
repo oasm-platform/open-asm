@@ -1,0 +1,432 @@
+import { ConflictError, InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
+import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { DataSource, QueryFailedError } from 'typeorm';
+import { ConnectorRegistryService } from '../connectors/connector-registry.service';
+import { builtInTools } from '../tools/tools-provider/built-in-tools';
+import { WorkersService } from '../workers/workers.service';
+import { ProxyProtocol, WorkspaceProxy } from './entities/workspace-proxy.entity';
+import {
+  CREDENTIALS_PAIR_REQUIRED,
+  USERNAME_COLON,
+} from './proxy-validation';
+import {
+  CLEAR_CREDENTIALS_CONFLICT,
+  WorkspaceProxiesService,
+} from './workspace-proxies.service';
+
+const WS = 'ws-1';
+const OTHER_WS = 'ws-2';
+
+const row = (over: Partial<WorkspaceProxy> = {}): WorkspaceProxy =>
+  ({
+    id: 'p-1',
+    workspaceId: WS,
+    name: 'Office',
+    protocol: ProxyProtocol.HTTP,
+    host: 'proxy.example.com',
+    port: 8080,
+    username: null,
+    password: null,
+    enabled: false,
+    createdBy: 'u-1',
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+    ...over,
+  }) as WorkspaceProxy;
+
+describe('WorkspaceProxiesService', () => {
+  let service: WorkspaceProxiesService;
+  let rows: WorkspaceProxy[];
+  let repo: Record<string, jest.Mock>;
+  let lockQb: Record<string, jest.Mock>;
+  let encryption: { encrypt: jest.Mock; decrypt: jest.Mock };
+  let connectors: { getAllConnectors: jest.Mock };
+  let workers: { countUpstreamEligible: jest.Mock };
+  let dataSource: { transaction: jest.Mock };
+
+  // Mimics findOne/count/exists by matching every `where` field
+  const matches = (where: Record<string, unknown>) => (r: WorkspaceProxy) =>
+    Object.entries(where).every(
+      ([k, v]) => (r as unknown as Record<string, unknown>)[k] === v,
+    );
+
+  beforeEach(async () => {
+    rows = [];
+    lockQb = {
+      where: jest.fn().mockReturnThis(),
+      setLock: jest.fn().mockReturnThis(),
+      getMany: jest.fn(() =>
+        Promise.resolve(rows.filter((r) => r.workspaceId === WS)),
+      ),
+    };
+    repo = {
+      findOne: jest.fn(({ where }) =>
+        Promise.resolve(rows.find(matches(where)) ?? null),
+      ),
+      count: jest.fn(({ where }) =>
+        Promise.resolve(rows.filter(matches(where)).length),
+      ),
+      exists: jest.fn(({ where }) =>
+        Promise.resolve(rows.some(matches(where))),
+      ),
+      findAndCount: jest.fn(({ where }) => {
+        const found = rows.filter(matches({ workspaceId: where.workspaceId }));
+        return Promise.resolve([found, found.length]);
+      }),
+      create: jest.fn((v: Partial<WorkspaceProxy>) => v),
+      save: jest.fn((v) =>
+        Promise.resolve({
+          id: 'new-id',
+          createdAt: new Date('2026-02-01'),
+          updatedAt: new Date('2026-02-01'),
+          enabled: false,
+          ...v,
+        }),
+      ),
+      remove: jest.fn((v) => Promise.resolve(v)),
+      createQueryBuilder: jest.fn(() => lockQb),
+    };
+    encryption = {
+      encrypt: jest.fn((_ws: string, t: string) => Promise.resolve(`enc(${t})`)),
+      decrypt: jest.fn((_ws: string, c: string) =>
+        Promise.resolve(c.replace(/^enc\((.*)\)$/, '$1')),
+      ),
+    };
+    connectors = {
+      getAllConnectors: jest.fn(() => [
+        { slug: 'nmap', egress: 'direct' },
+        { slug: 'nuclei' },
+        { slug: 'katana', egress: 'proxy' },
+      ]),
+    };
+    workers = { countUpstreamEligible: jest.fn().mockResolvedValue(3) };
+    dataSource = {
+      transaction: jest.fn((cb: (m: unknown) => unknown) =>
+        cb({ getRepository: () => repo }),
+      ),
+    };
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        WorkspaceProxiesService,
+        { provide: getRepositoryToken(WorkspaceProxy), useValue: repo },
+        { provide: WorkspaceEncryptionService, useValue: encryption },
+        { provide: ConnectorRegistryService, useValue: connectors },
+        { provide: WorkersService, useValue: workers },
+        { provide: DataSource, useValue: dataSource },
+      ],
+    }).compile();
+    service = moduleRef.get(WorkspaceProxiesService);
+  });
+
+  const createDto = {
+    name: 'Office',
+    protocol: ProxyProtocol.HTTP,
+    host: 'Proxy.Example.COM.',
+    port: 8080,
+  };
+
+  describe('create', () => {
+    it('stores ciphertext, never plaintext', async () => {
+      const res = await service.create(
+        WS,
+        { ...createDto, username: 'u', password: 'p' },
+        'u-1',
+      );
+
+      const saved = repo.save.mock.calls[0][0];
+      expect(saved).toMatchObject({
+        workspaceId: WS,
+        username: 'enc(u)',
+        password: 'enc(p)',
+        createdBy: 'u-1',
+      });
+      expect(encryption.encrypt).toHaveBeenCalledWith(WS, 'u');
+      expect(encryption.encrypt).toHaveBeenCalledWith(WS, 'p');
+      expect(res.hasCredentials).toBe(true);
+      expect(Object.keys(res)).not.toContain('username');
+      expect(Object.keys(res)).not.toContain('password');
+      expect(JSON.stringify(res)).not.toContain('enc(');
+    });
+
+    it('lowercases the host and strips one trailing dot', async () => {
+      const res = await service.create(WS, createDto, 'u-1');
+      expect(repo.save.mock.calls[0][0].host).toBe('proxy.example.com');
+      expect(res.host).toBe('proxy.example.com');
+      expect(res.hasCredentials).toBe(false);
+    });
+
+    it('re-checks the host outside the DTO', async () => {
+      await expect(
+        service.create(WS, { ...createDto, host: '127.0.0.1' }, 'u-1'),
+      ).rejects.toThrow(new InvalidInputError('Proxy host is not allowed'));
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('rejects a bad credential pair', async () => {
+      await expect(
+        service.create(WS, { ...createDto, username: 'u' }, 'u-1'),
+      ).rejects.toThrow(new InvalidInputError(CREDENTIALS_PAIR_REQUIRED));
+      await expect(
+        service.create(
+          WS,
+          { ...createDto, username: 'a:b', password: 'p' },
+          'u-1',
+        ),
+      ).rejects.toThrow(new InvalidInputError(USERNAME_COLON));
+      expect(encryption.encrypt).not.toHaveBeenCalled();
+    });
+
+    it('refuses the 51st proxy', async () => {
+      rows = Array.from({ length: 50 }, (_, i) =>
+        row({ id: `p-${i}`, name: `n${i}` }),
+      );
+      await expect(service.create(WS, createDto, 'u-1')).rejects.toThrow(
+        new ConflictError('A workspace can have at most 50 proxies'),
+      );
+      expect(lockQb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('refuses a duplicate name', async () => {
+      rows = [row()];
+      await expect(service.create(WS, createDto, 'u-1')).rejects.toThrow(
+        new ConflictError('A proxy with this name already exists'),
+      );
+    });
+
+    it('maps a unique violation on save to the name conflict', async () => {
+      const err = new QueryFailedError('INSERT', [], {
+        code: '23505',
+      } as unknown as Error);
+      repo.save.mockRejectedValueOnce(err);
+      await expect(service.create(WS, createDto, 'u-1')).rejects.toMatchObject({
+        kind: 'conflict',
+        message: 'A proxy with this name already exists',
+      });
+    });
+  });
+
+  describe('update', () => {
+    beforeEach(() => {
+      rows = [row({ username: 'enc(u)', password: 'enc(p)' })];
+    });
+
+    it('update without credentials keeps them', async () => {
+      const res = await service.update(WS, 'p-1', { port: 3128 });
+      expect(repo.save.mock.calls[0][0]).toMatchObject({
+        port: 3128,
+        username: 'enc(u)',
+        password: 'enc(p)',
+      });
+      expect(res.hasCredentials).toBe(true);
+      expect(encryption.encrypt).not.toHaveBeenCalled();
+    });
+
+    it('update with clearCredentials nulls both', async () => {
+      const res = await service.update(WS, 'p-1', { clearCredentials: true });
+      expect(repo.save.mock.calls[0][0]).toMatchObject({
+        username: null,
+        password: null,
+      });
+      expect(res.hasCredentials).toBe(false);
+    });
+
+    it('update with new credentials encrypts them', async () => {
+      await service.update(WS, 'p-1', { username: 'u2', password: 'p2' });
+      expect(repo.save.mock.calls[0][0]).toMatchObject({
+        username: 'enc(u2)',
+        password: 'enc(p2)',
+      });
+    });
+
+    it('update with only username → InvalidInputError', async () => {
+      await expect(
+        service.update(WS, 'p-1', { username: 'u2' }),
+      ).rejects.toThrow(new InvalidInputError(CREDENTIALS_PAIR_REQUIRED));
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('refuses clearCredentials together with new credentials', async () => {
+      await expect(
+        service.update(WS, 'p-1', {
+          clearCredentials: true,
+          username: 'u2',
+          password: 'p2',
+        }),
+      ).rejects.toThrow(new InvalidInputError(CLEAR_CREDENTIALS_CONFLICT));
+    });
+
+    it('checks new credentials against the new protocol', async () => {
+      rows = [row({ protocol: ProxyProtocol.SOCKS5 })];
+      await expect(
+        service.update(WS, 'p-1', {
+          protocol: ProxyProtocol.HTTPS,
+          username: 'a:b',
+          password: 'p',
+        }),
+      ).rejects.toThrow(new InvalidInputError(USERNAME_COLON));
+    });
+
+    it('refuses switching to http while the stored username has a colon', async () => {
+      rows = [
+        row({
+          protocol: ProxyProtocol.SOCKS5,
+          username: 'enc(a:b)',
+          password: 'enc(p)',
+        }),
+      ];
+      await expect(
+        service.update(WS, 'p-1', { protocol: ProxyProtocol.HTTP }),
+      ).rejects.toThrow(new InvalidInputError(USERNAME_COLON));
+      expect(encryption.decrypt).toHaveBeenCalledWith(WS, 'enc(a:b)');
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('allows switching to http when the stored username has no colon', async () => {
+      rows = [row({ protocol: ProxyProtocol.SOCKS5, username: 'enc(ab)', password: 'enc(p)' })];
+      const res = await service.update(WS, 'p-1', {
+        protocol: ProxyProtocol.HTTP,
+      });
+      expect(res.protocol).toBe(ProxyProtocol.HTTP);
+    });
+
+    it('normalises an updated host and re-checks it', async () => {
+      await service.update(WS, 'p-1', { host: 'NEW.example.org.' });
+      expect(repo.save.mock.calls[0][0].host).toBe('new.example.org');
+      await expect(
+        service.update(WS, 'p-1', { host: 'localhost' }),
+      ).rejects.toThrow(new InvalidInputError('Proxy host is not allowed'));
+    });
+
+    it('refuses renaming onto another proxy name', async () => {
+      rows.push(row({ id: 'p-2', name: 'Taken' }));
+      await expect(
+        service.update(WS, 'p-1', { name: 'Taken' }),
+      ).rejects.toThrow(
+        new ConflictError('A proxy with this name already exists'),
+      );
+    });
+  });
+
+  describe('scoping', () => {
+    it('scopes every lookup by workspace', async () => {
+      rows = [row()];
+      await service.update(WS, 'p-1', { port: 1 });
+      expect(repo.findOne).toHaveBeenCalledWith({
+        where: { id: 'p-1', workspaceId: WS },
+      });
+
+      await expect(
+        service.update(OTHER_WS, 'p-1', { port: 1 }),
+      ).rejects.toThrow(new NotFoundError('Proxy not found'));
+      await expect(service.remove(OTHER_WS, 'p-1')).rejects.toThrow(
+        new NotFoundError('Proxy not found'),
+      );
+      expect(repo.findOne).toHaveBeenCalledWith({
+        where: { id: 'p-1', workspaceId: OTHER_WS },
+      });
+      expect(repo.remove).not.toHaveBeenCalled();
+    });
+
+    it('remove deletes the workspace row', async () => {
+      rows = [row()];
+      await service.remove(WS, 'p-1');
+      expect(repo.remove).toHaveBeenCalledWith(rows[0]);
+    });
+
+    it('setEnabled on another workspace id → NotFoundError', async () => {
+      rows = [row({ workspaceId: OTHER_WS })];
+      await expect(service.setEnabled(WS, 'p-1', true)).rejects.toThrow(
+        new NotFoundError('Proxy not found'),
+      );
+      expect(lockQb.where).toHaveBeenCalledWith(
+        'p.workspaceId = :workspaceId',
+        { workspaceId: WS },
+      );
+    });
+  });
+
+  describe('setEnabled', () => {
+    it('refuses enabling an 11th', async () => {
+      rows = Array.from({ length: 11 }, (_, i) =>
+        row({ id: `p-${i}`, name: `n${i}`, enabled: i < 10 }),
+      );
+      await expect(service.setEnabled(WS, 'p-10', true)).rejects.toThrow(
+        new ConflictError('At most 10 proxies can be enabled at once'),
+      );
+      expect(lockQb.setLock).toHaveBeenCalledWith('pessimistic_write');
+      expect(dataSource.transaction).toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('enables the 10th and lets an enabled proxy be re-enabled', async () => {
+      rows = Array.from({ length: 10 }, (_, i) =>
+        row({ id: `p-${i}`, name: `n${i}`, enabled: i < 9 }),
+      );
+      const res = await service.setEnabled(WS, 'p-9', true);
+      expect(res.enabled).toBe(true);
+      rows[9].enabled = true;
+      await expect(service.setEnabled(WS, 'p-0', true)).resolves.toMatchObject(
+        { enabled: true },
+      );
+    });
+
+    it('disabling is never capped', async () => {
+      rows = Array.from({ length: 10 }, (_, i) =>
+        row({ id: `p-${i}`, name: `n${i}`, enabled: true }),
+      );
+      const res = await service.setEnabled(WS, 'p-3', false);
+      expect(res.enabled).toBe(false);
+    });
+  });
+
+  describe('list', () => {
+    it('returns paged responses without credential fields', async () => {
+      rows = [row({ username: 'enc(u)', password: 'enc(p)' })];
+      const res = await service.list(WS, {
+        page: 1,
+        limit: 10,
+        sortBy: 'createdAt',
+      });
+      expect(res.total).toBe(1);
+      expect(res.data[0].hasCredentials).toBe(true);
+      expect(Object.keys(res.data[0])).not.toContain('username');
+      expect(Object.keys(res.data[0])).not.toContain('password');
+      expect(JSON.stringify(res)).not.toContain('enc(');
+      expect(repo.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { workspaceId: WS },
+          skip: 0,
+          take: 10,
+        }),
+      );
+    });
+
+    it('falls back to createdAt for a sortBy that is not a listed column', async () => {
+      await service.list(WS, { page: 1, limit: 10, sortBy: 'password' });
+      expect(repo.findAndCount.mock.calls[0][0].order).toEqual({
+        createdAt: 'ASC',
+        id: 'ASC',
+      });
+    });
+  });
+
+  describe('support', () => {
+    it('reports enabled count, unsupported tools and eligible workers', async () => {
+      rows = [row({ enabled: true }), row({ id: 'p-2', enabled: false })];
+      const res = await service.support(WS);
+      expect(res.enabledCount).toBe(1);
+      expect(res.eligibleWorkerCount).toBe(3);
+      expect(workers.countUpstreamEligible).toHaveBeenCalledWith(WS);
+      expect(res.unsupportedTools).toContain('nmap');
+      expect(res.unsupportedTools).not.toContain('nuclei');
+      expect(res.unsupportedTools).not.toContain('katana');
+      for (const tool of builtInTools) {
+        expect(res.unsupportedTools).toContain(tool.name);
+      }
+    });
+  });
+});

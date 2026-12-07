@@ -2010,6 +2010,16 @@ export type I18nTranslations = {
         "providedUrlDoesNotPointImage": string;
         "providerIdNotFound": string;
         "providerNotSupported": string;
+        "proxyCredentialControlChars": string;
+        "proxyCredentialLength": string;
+        "proxyCredentialsClearConflict": string;
+        "proxyCredentialsPairRequired": string;
+        "proxyEnabledLimitReached": string;
+        "proxyHostNotAllowed": string;
+        "proxyLimitReached": string;
+        "proxyNameTaken": string;
+        "proxyNotFound": string;
+        "proxyUsernameColon": string;
         "reachedLimitWorkspaces": string;
         "recordSameValuesAlreadyExists": string;
         "repliedCommentDoesNotBelongThread": string;
