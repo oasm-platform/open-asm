@@ -95,3 +95,26 @@ func TestEgressTLSInterceptVeto(t *testing.T) {
 		}
 	}
 }
+
+// WORKER_UPSTREAM_PROXY_ALLOW lists the non-public ranges an upstream proxy
+// may live in; it defaults to empty (public proxies only).
+func TestUpstreamProxyAllowEnv(t *testing.T) {
+	viper.Reset()
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.UpstreamProxyAllow != "" {
+		t.Fatalf("upstream_proxy_allow must default to empty, got %q", cfg.UpstreamProxyAllow)
+	}
+
+	viper.Reset()
+	t.Setenv("WORKER_UPSTREAM_PROXY_ALLOW", "10.0.0.0/8")
+	cfg, err = LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.UpstreamProxyAllow != "10.0.0.0/8" {
+		t.Fatalf("UpstreamProxyAllow = %q, want %q", cfg.UpstreamProxyAllow, "10.0.0.0/8")
+	}
+}

@@ -89,6 +89,8 @@ type Client struct {
 	// agentSandbox is advertised on RemoteExecuteSubscribe (x-agent-sandbox)
 	// when agent shell commands run in a per-session sandbox container.
 	agentSandbox atomic.Bool
+	// upstreamProxy is advertised on Join (JoinRequest.upstream_proxy).
+	upstreamProxy atomic.Bool
 }
 
 // WithTLS makes NewClient dial core-api over TLS, verified against the system

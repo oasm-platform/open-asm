@@ -52,6 +52,9 @@ func (c *Client) Join(ctx context.Context) error {
 	if c.encKey != nil {
 		req.EncryptionPublicKey = c.encKey.PublicKey()
 	}
+	// Always sent: core overwrites the stored capability on every Join.
+	upstreamProxy := c.upstreamProxy.Load()
+	req.UpstreamProxy = &upstreamProxy
 
 	// Core requeues this worker's IN_PROGRESS jobs that the list leaves out.
 	// No claim may land between the snapshot and core applying it: see claimMu.
@@ -88,3 +91,8 @@ func (c *Client) persistToken(tok string) error {
 	}
 	return os.WriteFile(c.tokenFile, []byte(tok+"\n"), 0o600)
 }
+
+// SetUpstreamProxy records whether this worker can hold connector egress to
+// workspace upstream proxies. Set it once, before Connect: core routes proxy
+// workspaces' jobs here on the strength of it.
+func (c *Client) SetUpstreamProxy(capable bool) { c.upstreamProxy.Store(capable) }

@@ -47,6 +47,9 @@ type Config struct {
 	// EgressTLSIntercept is the operator veto for per-workspace HTTPS
 	// interception of agent host commands; anything but empty or "on" disables.
 	EgressTLSIntercept string `mapstructure:"egress_tls_intercept"`
+	// UpstreamProxyAllow (WORKER_UPSTREAM_PROXY_ALLOW) lists the non-public
+	// IPs/CIDRs a workspace upstream proxy may resolve to; empty = public only.
+	UpstreamProxyAllow string `mapstructure:"upstream_proxy_allow"`
 
 	// DNSResolvers (WORKER_DNS_RESOLVERS) pins the resolvers built-in naabu uses:
 	// comma-separated IP[:port]. Empty (default) = the nameservers in
@@ -132,6 +135,7 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("egress_proxy", "on")
 	viper.SetDefault("egress_allow", "")
 	viper.SetDefault("egress_tls_intercept", "on")
+	viper.SetDefault("upstream_proxy_allow", "")
 	viper.SetDefault("dns_resolvers", "")
 	viper.SetDefault("mode", "")
 	viper.SetDefault("pool_enabled", true)

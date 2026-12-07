@@ -43,9 +43,9 @@ func sealForWorker(t *testing.T, client *grpcclient.Client, jobID, plaintext str
 
 func setUpstreamCapable(t *testing.T, v bool) {
 	t.Helper()
-	prev := upstreamCapable
-	upstreamCapable = v
-	t.Cleanup(func() { upstreamCapable = prev })
+	prev := canRouteUpstream
+	canRouteUpstream = v
+	t.Cleanup(func() { canRouteUpstream = prev })
 }
 
 // runRefusedConnectorJob runs job and asserts it failed with want before any

@@ -66,10 +66,11 @@ func findExecutionByJob(jobID string) (string, bool) {
 // worker restart resets all counters (documented trade-off).
 var imageBackoff = execution.NewImageBackoff()
 
-// upstreamCapable reports whether this worker can route a connector's egress
-// through upstream proxies. Set once by the startup wiring, like
-// builtinResolvers; false refuses every job that needs a route.
-var upstreamCapable bool
+// canRouteUpstream reports whether this worker can route a connector's egress
+// through upstream proxies (upstreamCapable). Set once by the startup wiring
+// before Connect starts the job poller, never changed afterwards; false
+// refuses every job that needs a route.
+var canRouteUpstream bool
 
 // upstreamRefusal is the error for a job that needs an upstream route its
 // execution path cannot give it.
@@ -690,7 +691,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			return failBackoff("upstream proxies required but not delivered")
 		case job.GetDirectEgress():
 			return failBackoff(upstreamRefusal(job))
-		case !upstreamCapable:
+		case !canRouteUpstream:
 			return failBackoff("this worker cannot route upstream proxies")
 		}
 		spec.Upstream = secrets.Upstream

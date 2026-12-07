@@ -35,3 +35,24 @@ func TestJoinSendsThePersistedEncryptionPublicKey(t *testing.T) {
 		t.Fatal("encryption key file is empty")
 	}
 }
+
+// Core overwrites the worker's upstream capability on every Join, so the
+// flag is always sent, false included.
+func TestJoinSendsUpstreamCapability(t *testing.T) {
+	for _, capable := range []bool{true, false} {
+		srv := newTestServerWithLogger(t, &recordingLogger{})
+		var sent *bool
+		srv.workersSrv.joinFn = func(_ context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error) {
+			sent = req.UpstreamProxy
+			return &workers.JoinResponse{WorkerId: "w-1", WorkerToken: "tok-1"}, nil
+		}
+		srv.client.SetUpstreamProxy(capable)
+
+		if err := srv.client.Join(context.Background()); err != nil {
+			t.Fatalf("Join: %v", err)
+		}
+		if sent == nil || *sent != capable {
+			t.Fatalf("JoinRequest.UpstreamProxy = %v, want %v", sent, capable)
+		}
+	}
+}
