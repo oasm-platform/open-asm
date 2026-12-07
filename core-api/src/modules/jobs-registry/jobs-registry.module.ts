@@ -23,6 +23,7 @@ import { WorkflowRunnerService } from './workflow-runner.service';
 import { ToolsModule } from '../tools/tools.module';
 import { StorageModule } from '../storage/storage.module';
 import { WorkersModule } from '../workers/workers.module';
+import { WorkspaceProxiesModule } from '../workspace-proxies/workspace-proxies.module';
 import { DataAdapterModule } from '../data-adapter/data-adapter.module';
 
 @Module({
@@ -41,6 +42,7 @@ import { DataAdapterModule } from '../data-adapter/data-adapter.module';
     ToolsModule,
     StorageModule,
     WorkersModule,
+    WorkspaceProxiesModule,
     DataAdapterModule,
   ],
   controllers: [JobsRegistryController, JobsRegistryGrpcController],

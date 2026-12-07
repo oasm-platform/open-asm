@@ -308,6 +308,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/jobs-registry -> modules/vulnerabilities',
   'modules/jobs-registry -> modules/workers',
   'modules/jobs-registry -> modules/workflows',
+  'modules/jobs-registry -> modules/workspace-proxies',
   'modules/jobs-registry -> modules/workspaces',
   'modules/notifications -> modules/auth',
   'modules/notifications -> modules/event-bridge',

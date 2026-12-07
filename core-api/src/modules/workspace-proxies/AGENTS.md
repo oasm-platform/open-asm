@@ -46,6 +46,7 @@ Exports `WorkspaceProxyGate` and `WorkspaceProxyDispatch`. `WorkspaceProxiesServ
 ## Coupling
 
 - Imports `WorkersModule` (`WorkersService.countUpstreamEligible`), `ConnectorsModule` (`ConnectorRegistryService`), reads `builtInTools` from `tools`, and publishes through the global `EventBridgeModule`. `WorkspacesModule` is global (guard + `Workspace` entity).
+- Imported by `JobsRegistryModule`: `JobsRegistryGrpcController.mapJobToGrpcJob` and the claim in `JobDispatchService` keep a workspace's jobs away from workers that cannot route them while it has an enabled proxy (the claim reads `workspace_proxies` in SQL; dispatch asks `WorkspaceProxyGate`). `WorkspaceProxyDispatch` is not consumed yet (sealing proxies into jobs comes with worker support).
 - **Only `WorkspaceProxyGate` may be injected by agents/MCP code** (it answers a yes/no and touches no secret).
 - **`WorkspaceProxyDispatch` is for jobs-registry dispatch only**: it returns plaintext credentials to be sealed into a job. Never log its result; let decrypt errors fail the dispatch.
 - Nothing outside this module writes `workspace_proxies`.

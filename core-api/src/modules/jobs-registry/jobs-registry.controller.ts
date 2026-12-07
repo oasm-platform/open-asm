@@ -87,10 +87,14 @@ export class JobsRegistryController {
     @Param() { workerId }: WorkerIdParams,
     @CurrentWorker() worker: WorkerInstance,
   ) {
-    const job = await this.jobDispatch.getNextJob(
+    // This route cannot carry sealed proxy credentials: it never hands out a
+    // job of a workspace with an enabled upstream proxy.
+    const [job] = await this.jobDispatch.getNextJobs(
       authenticatedWorkerId(this.logger, worker, workerId),
+      1,
+      { allowUpstream: false },
     );
-    return job;
+    return job ?? null;
   }
 
   @Doc({ summary: 'Updates the result of a job with the given worker ID.' })

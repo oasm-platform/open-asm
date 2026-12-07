@@ -49,6 +49,8 @@ export interface GetNextJobResult extends GetNextJobResponseDto {
   config?: Record<string, unknown> | null;
   /** The inputs the job was created for (see Job.inputs). */
   inputs?: Record<string, string> | null;
+  /** The job's run, for `WorkflowRunnerService.onJobTerminal` after a dispatch failure. */
+  jobHistoryId?: string;
 }
 
 export class WorkerIdParams {

@@ -2,7 +2,7 @@ import { MAX_JOB_CLAIM_SIZE, WORKER_CLAIM_CACHE_MS } from '@/common/constants/ap
 import { ArtifactSource, ArtifactStatus, JobStatus, WorkerScope, WorkerType } from '@/common/enums/enum';
 import { NotFoundError } from '@/common/errors/domain.errors';
 import { Injectable, Logger } from '@nestjs/common';
-import { DataSource, In } from 'typeorm';
+import { DataSource, In, type SelectQueryBuilder } from 'typeorm';
 import { Artifact } from '../artifacts/entities/artifact.entity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { StorageService } from '../storage/storage.service';
@@ -11,6 +11,7 @@ import { WorkerInstance } from '../workers/entities/worker.entity';
 import { GetNextJobResult, UpdateResultDto } from './dto/jobs-registry.dto';
 import { Job } from './entities/job.entity';
 import { JobsRegistryService } from './jobs-registry.service';
+import { canRouteUpstream } from './upstream-dispatch.policy';
 
 /** Long enough to outlast the worker's local wait for a container slot. */
 const CUSTOM_TEMPLATE_URL_TTL_SECONDS = 3600;
@@ -66,6 +67,7 @@ export class JobDispatchService {
   public async getNextJobs(
     workerId: string,
     limit: number,
+    { allowUpstream = true }: { allowUpstream?: boolean } = {},
   ): Promise<GetNextJobResult[]> {
     // A worker controls how many slots it asks to fill, but never how much of
     // the queue one claim may drain.
@@ -99,6 +101,9 @@ export class JobDispatchService {
         .innerJoinAndSelect('asset.target', 'target')
         .leftJoinAndSelect('jobs.tool', 'tool')
         .leftJoin('target.workspace', 'jobWorkspace')
+        // Only the run id, so a job failed at dispatch can still advance its run.
+        .leftJoin('jobs.jobHistory', 'jobHistory')
+        .addSelect('jobHistory.id')
         .where('jobs.status = :status', { status: JobStatus.PENDING })
         // A banned workspace's jobs stay pending; same rule as isWorkspaceBanned
         // (flagged and not past banExpires, a date read as UTC midnight), as SQL.
@@ -161,6 +166,8 @@ export class JobDispatchService {
         queryBuilder.andWhere('tool.id = :toolId', { toolId: worker.tool.id });
       }
 
+      this.applyUpstreamProxyFilter(queryBuilder, worker, allowUpstream);
+
       if (worker.internalNetworkId) {
         queryBuilder.andWhere('target.internalNetworkId = :internalNetworkId', {
           internalNetworkId: worker.internalNetworkId,
@@ -213,6 +220,41 @@ export class JobDispatchService {
       return [];
     } finally {
       await queryRunner.release();
+    }
+  }
+
+  /**
+   * Keeps a workspace's jobs away from workers that cannot route them while
+   * it has an enabled upstream proxy. On the gRPC claim an incapable worker
+   * still takes the jobs no worker could route (built-in, `egress: direct`),
+   * so dispatch fails them with a reason instead of leaving them pending;
+   * the HTTP claim (`allowUpstream: false`) never takes any of them.
+   */
+  private applyUpstreamProxyFilter(
+    queryBuilder: SelectQueryBuilder<Job>,
+    worker: WorkerInstance,
+    allowUpstream: boolean,
+  ): void {
+    if (allowUpstream && canRouteUpstream(worker)) return;
+
+    const noEnabledProxy = `NOT EXISTS (SELECT 1 FROM workspace_proxies wp WHERE wp."workspaceId" = target."workspaceId" AND wp.enabled = true)`;
+    if (!allowUpstream) {
+      queryBuilder.andWhere(noEnabledProxy);
+      return;
+    }
+
+    const directSlugs = this.connectorRegistry
+      .getAllConnectors()
+      .filter((connector) => connector.egress === 'direct')
+      .map((connector) => connector.slug);
+    // `IN ()` is invalid SQL: drop the clause when no connector is direct.
+    if (directSlugs.length > 0) {
+      queryBuilder.andWhere(
+        `(${noEnabledProxy} OR jobs.command IS NOT NULL OR tool.name IN (:...directSlugs))`,
+        { directSlugs },
+      );
+    } else {
+      queryBuilder.andWhere(`(${noEnabledProxy} OR jobs.command IS NOT NULL)`);
     }
   }
 
@@ -313,6 +355,7 @@ export class JobDispatchService {
       priority: job.priority,
       command: job.command,
       asset: job.asset,
+      jobHistoryId: job.jobHistory?.id,
     };
 
     // Connector support: include tool metadata for non-built-in workers

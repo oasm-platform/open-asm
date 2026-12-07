@@ -13,6 +13,8 @@ import { ConnectorRegistryService } from '../connectors/connector-registry.servi
 import { IntegrationConfigReader } from '../integrations/integration-config.reader';
 import { ToolConfigProfilesService } from '../tools/tool-config-profiles.service';
 import { WorkerInstance } from '../workers/entities/worker.entity';
+import { WorkspaceProxyGate } from '../workspace-proxies/workspace-proxy-gate';
+import { Job } from './entities/job.entity';
 import { secretReleaseDenial } from './job-secret-release.policy';
 import { sealJobSecrets } from './job-secret-sealer';
 import {
@@ -23,6 +25,8 @@ import {
 import { GetNextJobResult, HttpProbeResultDto, PortsResultDto, ScreenshotResultDto, SubdomainResultDto, UpdateResultDto, UrlDiscoveryResultDto, VulnerabilitiesResultDto } from './dto/jobs-registry.dto';
 import { JobDispatchService } from './job-dispatch.service';
 import { JobsRegistryService } from './jobs-registry.service';
+import { upstreamDispatchDenial } from './upstream-dispatch.policy';
+import { WorkflowRunnerService } from './workflow-runner.service';
 import { authenticatedWorkerId } from './worker-identity';
 
 /**
@@ -66,6 +70,9 @@ const VALID_SEVERITIES = new Set<string>(Object.values(Severity));
 /** Decrypted job configs of one claim, keyed by what decides them. */
 type ResolvedConfigs = Map<string, Promise<Record<string, unknown> | undefined>>;
 
+/** Whether each workspace of one claim has an enabled upstream proxy. */
+type ProxyStates = Map<string, Promise<boolean>>;
+
 /**
  * The gRPC loader is configured with `enums: String`, so the worker delivers
  * severity as the proto enum NAME (e.g. "HIGH"). Normalize it to the domain's
@@ -94,6 +101,8 @@ export class JobsRegistryGrpcController {
     private readonly integrationConfig: IntegrationConfigReader,
     private readonly grpcWorkerContext: GrpcWorkerContext,
     private readonly jobDispatch: JobDispatchService,
+    private readonly proxyGate: WorkspaceProxyGate,
+    private readonly workflowRunner: WorkflowRunnerService,
   ) {}
 
   @UseGuards(GrpcWorkerTokenGuard)
@@ -106,7 +115,9 @@ export class JobsRegistryGrpcController {
     const job = await this.jobDispatch.getNextJob(
       authenticatedWorkerId(this.logger, worker, request.id),
     );
-    const mapped = job ? await this.mapJobToGrpcJob(job, worker) : null;
+    const mapped = job
+      ? await this.mapJobToGrpcJob(job, worker, new Map(), new Map())
+      : null;
 
     return mapped ?? { id: '', asset: {}, command: '' };
   }
@@ -135,8 +146,9 @@ export class JobsRegistryGrpcController {
     // Jobs of one step share their config: resolve (and decrypt) each
     // distinct one once for this call, never beyond it.
     const configs: ResolvedConfigs = new Map();
+    const proxies: ProxyStates = new Map();
     const mapped = await Promise.all(
-      jobs.map((job) => this.mapJobToGrpcJob(job, worker, configs)),
+      jobs.map((job) => this.mapJobToGrpcJob(job, worker, configs, proxies)),
     );
 
     return { values: mapped.filter((job) => job !== null) };
@@ -220,15 +232,66 @@ export class JobsRegistryGrpcController {
     return resolved;
   }
 
+  /**
+   * Whether the job's workspace has an enabled upstream proxy, asked once
+   * per workspace per call. A job without a workspace has no proxies; the
+   * secret release check still refuses its secrets.
+   */
+  private proxiesEnabled(
+    workspaceId: string | undefined,
+    proxies: ProxyStates,
+  ): Promise<boolean> {
+    if (!workspaceId) return Promise.resolve(false);
+    let enabled = proxies.get(workspaceId);
+    if (!enabled) {
+      enabled = this.proxyGate.hasEnabledProxies(workspaceId);
+      proxies.set(workspaceId, enabled);
+    }
+    return enabled;
+  }
+
+  /** Fails a claimed job that may not run here and lets its run move on. */
+  private async failUndispatchable(
+    job: GetNextJobResult,
+    reason: string,
+  ): Promise<void> {
+    await this.jobsRegistryService.failUndispatchableJob(job.id, reason);
+    await this.workflowRunner.onJobTerminal({
+      id: job.id,
+      category: job.category,
+      jobHistory: job.jobHistoryId ? { id: job.jobHistoryId } : undefined,
+      tool: job.tool ? { id: job.tool.id } : undefined,
+    } as Job);
+  }
+
   private async mapJobToGrpcJob(
     job: GetNextJobResult,
     worker: WorkerInstance,
-    configs: ResolvedConfigs = new Map(),
+    configs: ResolvedConfigs,
+    proxies: ProxyStates,
   ): Promise<Record<string, unknown> | null> {
     // Connector path: tool metadata present → look up registry
     const connectorEntry = job.tool
       ? this.connectorRegistry.getConnector(job.tool.name)
       : null;
+
+    // First, for every job: nothing is decrypted, sealed or sent before it.
+    const upstreamDenial = upstreamDispatchDenial(
+      worker,
+      {
+        isBuiltIn: !connectorEntry?.image,
+        toolName: connectorEntry?.slug || job.tool?.name || 'This tool',
+        directEgress: connectorEntry?.egress === 'direct',
+      },
+      await this.proxiesEnabled(job.workspaceId, proxies),
+    );
+    if (upstreamDenial) {
+      this.logger.warn(
+        `job ${job.id} not dispatched to worker ${worker.id}: ${upstreamDenial}`,
+      );
+      await this.failUndispatchable(job, upstreamDenial);
+      return null;
+    }
 
     if (connectorEntry?.image) {
       const denial = secretReleaseDenial(worker, job);
