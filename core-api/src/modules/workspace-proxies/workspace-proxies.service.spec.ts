@@ -85,6 +85,13 @@ describe('WorkspaceProxiesService', () => {
           ...v,
         }),
       ),
+      update: jest.fn(
+        (criteria: Record<string, unknown>, patch: Partial<WorkspaceProxy>) => {
+          const hit = rows.filter(matches(criteria));
+          hit.forEach((r) => Object.assign(r, patch));
+          return Promise.resolve({ affected: hit.length });
+        },
+      ),
       remove: jest.fn((v) => Promise.resolve(v)),
       createQueryBuilder: jest.fn(() => lockQb),
     };
@@ -216,18 +223,18 @@ describe('WorkspaceProxiesService', () => {
 
     it('update without credentials keeps them', async () => {
       const res = await service.update(WS, 'p-1', { port: 3128 });
-      expect(repo.save.mock.calls[0][0]).toMatchObject({
-        port: 3128,
-        username: 'enc(u)',
-        password: 'enc(p)',
-      });
+      expect(repo.update).toHaveBeenCalledWith(
+        { id: 'p-1', workspaceId: WS },
+        { port: 3128 },
+      );
+      expect(rows[0]).toMatchObject({ username: 'enc(u)', password: 'enc(p)' });
       expect(res.hasCredentials).toBe(true);
       expect(encryption.encrypt).not.toHaveBeenCalled();
     });
 
     it('update with clearCredentials nulls both', async () => {
       const res = await service.update(WS, 'p-1', { clearCredentials: true });
-      expect(repo.save.mock.calls[0][0]).toMatchObject({
+      expect(repo.update.mock.calls[0][1]).toMatchObject({
         username: null,
         password: null,
       });
@@ -236,7 +243,7 @@ describe('WorkspaceProxiesService', () => {
 
     it('update with new credentials encrypts them', async () => {
       await service.update(WS, 'p-1', { username: 'u2', password: 'p2' });
-      expect(repo.save.mock.calls[0][0]).toMatchObject({
+      expect(repo.update.mock.calls[0][1]).toMatchObject({
         username: 'enc(u2)',
         password: 'enc(p2)',
       });
@@ -246,7 +253,7 @@ describe('WorkspaceProxiesService', () => {
       await expect(
         service.update(WS, 'p-1', { username: 'u2' }),
       ).rejects.toThrow(new InvalidInputError(CREDENTIALS_PAIR_REQUIRED));
-      expect(repo.save).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
     });
 
     it('refuses clearCredentials together with new credentials', async () => {
@@ -282,7 +289,7 @@ describe('WorkspaceProxiesService', () => {
         service.update(WS, 'p-1', { protocol: ProxyProtocol.HTTP }),
       ).rejects.toThrow(new InvalidInputError(USERNAME_COLON));
       expect(encryption.decrypt).toHaveBeenCalledWith(WS, 'enc(a:b)');
-      expect(repo.save).not.toHaveBeenCalled();
+      expect(repo.update).not.toHaveBeenCalled();
     });
 
     it('allows switching to http when the stored username has no colon', async () => {
@@ -295,7 +302,7 @@ describe('WorkspaceProxiesService', () => {
 
     it('normalises an updated host and re-checks it', async () => {
       await service.update(WS, 'p-1', { host: 'NEW.example.org.' });
-      expect(repo.save.mock.calls[0][0].host).toBe('new.example.org');
+      expect(repo.update.mock.calls[0][1].host).toBe('new.example.org');
       await expect(
         service.update(WS, 'p-1', { host: 'localhost' }),
       ).rejects.toThrow(new InvalidInputError('Proxy host is not allowed'));
@@ -308,6 +315,50 @@ describe('WorkspaceProxiesService', () => {
       ).rejects.toThrow(
         new ConflictError('A proxy with this name already exists'),
       );
+    });
+
+    it('never writes enabled, so a concurrent toggle is not reverted', async () => {
+      // findOne hands back a copy: the row as read, before the toggle below
+      repo.findOne.mockImplementationOnce(({ where }) =>
+        Promise.resolve({ ...rows.find(matches(where))!, enabled: true }),
+      );
+      rows[0].enabled = false;
+      const res = await service.update(WS, 'p-1', {
+        name: 'Renamed',
+        protocol: ProxyProtocol.SOCKS5,
+        host: 'other.example.com',
+        port: 1,
+        username: 'u2',
+        password: 'p2',
+      });
+      for (const [, patch] of repo.update.mock.calls) {
+        expect(Object.keys(patch)).not.toContain('enabled');
+      }
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(rows[0].enabled).toBe(false);
+      expect(res.enabled).toBe(false);
+    });
+
+    it('a row deleted after the read yields NotFoundError and no insert', async () => {
+      const stale = { ...rows[0] };
+      repo.findOne.mockResolvedValueOnce(stale);
+      rows = [];
+      await expect(
+        service.update(WS, 'p-1', { port: 3128, username: 'u', password: 'p' }),
+      ).rejects.toThrow(new NotFoundError('Proxy not found'));
+      expect(repo.update).toHaveBeenCalledWith(
+        { id: 'p-1', workspaceId: WS },
+        expect.any(Object),
+      );
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(repo.create).not.toHaveBeenCalled();
+      expect(rows).toEqual([]);
+    });
+
+    it('an update with nothing to change writes nothing', async () => {
+      const res = await service.update(WS, 'p-1', {});
+      expect(repo.update).not.toHaveBeenCalled();
+      expect(res.id).toBe('p-1');
     });
   });
 

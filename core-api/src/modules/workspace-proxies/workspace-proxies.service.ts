@@ -192,21 +192,30 @@ export class WorkspaceProxiesService {
 
     const proxy = await this.findOwned(workspaceId, id);
     const protocol = dto.protocol ?? proxy.protocol;
-    const host = isSet(dto.host) ? normalizeHost(dto.host) : proxy.host;
+    const host = isSet(dto.host) ? normalizeHost(dto.host) : undefined;
     const credentials = checkedCredentials(dto.username, dto.password, protocol);
+    // Only the columns this request changes are written: a whole-entity save
+    // would put back a concurrently toggled `enabled`, or re-insert a row
+    // deleted since the read
+    const patch: Partial<
+      Pick<
+        WorkspaceProxy,
+        'name' | 'protocol' | 'host' | 'port' | 'username' | 'password'
+      >
+    > = {};
 
     if (credentials) {
-      proxy.username = await this.encryption.encrypt(
+      patch.username = await this.encryption.encrypt(
         workspaceId,
         credentials.username,
       );
-      proxy.password = await this.encryption.encrypt(
+      patch.password = await this.encryption.encrypt(
         workspaceId,
         credentials.password,
       );
     } else if (dto.clearCredentials) {
-      proxy.username = null;
-      proxy.password = null;
+      patch.username = null;
+      patch.password = null;
     } else if (
       protocol !== proxy.protocol &&
       protocol !== ProxyProtocol.SOCKS5 &&
@@ -222,14 +231,19 @@ export class WorkspaceProxiesService {
 
     if (isSet(dto.name) && dto.name !== proxy.name) {
       await this.assertNameFree(this.repo, workspaceId, dto.name);
-      proxy.name = dto.name;
+      patch.name = dto.name;
     }
-    proxy.protocol = protocol;
-    proxy.host = host;
-    if (isSet(dto.port)) proxy.port = dto.port;
+    if (isSet(dto.protocol)) patch.protocol = dto.protocol;
+    if (host !== undefined) patch.host = host;
+    if (isSet(dto.port)) patch.port = dto.port;
 
-    const saved = await this.withNameConflict(() => this.repo.save(proxy));
-    return toWorkspaceProxyResponse(saved);
+    if (Object.keys(patch).length > 0) {
+      const { affected } = await this.withNameConflict(() =>
+        this.repo.update({ id, workspaceId }, patch),
+      );
+      if (!affected) throw new NotFoundError(PROXY_NOT_FOUND);
+    }
+    return toWorkspaceProxyResponse(await this.findOwned(workspaceId, id));
   }
 
   async remove(workspaceId: string, id: string): Promise<void> {
