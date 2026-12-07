@@ -1,6 +1,9 @@
 package upstream
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // Kind classifies an upstream failure (Ruling 8): proxy-level kinds fail
 // over to the next proxy and count toward its breaker; Target is the
@@ -33,6 +36,10 @@ func (k Kind) String() string {
 	}
 	return "kind " + strconv.Itoa(int(k))
 }
+
+// Token is the kind as one snake_case word (proxy_unreachable), so a
+// key=value log parser keeps it whole.
+func (k Kind) Token() string { return strings.ReplaceAll(k.String(), " ", "_") }
 
 // Error is an upstream failure. It deliberately carries no cause: dialer,
 // TLS and resolver errors embed the proxy host or address, and this error

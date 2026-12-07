@@ -180,15 +180,14 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 		ctx, cancel := context.WithTimeout(context.Background(), p.srv.dialTO)
 		fresh, err := p.srv.dialFor(ctx, id, "tcp", target)
 		cancel()
-		var be *blockedError
-		if errors.As(err, &be) {
-			p.srv.logWarning("egress deny exec=%s method=CONNECT target=%s reason=%s", id.label, target, be)
-			ev.deny()
-			return
-		}
 		if err != nil {
-			p.srv.logWarning("egress upstream error exec=%s method=CONNECT target=%s err=%v", id.label, target, err)
-			ev.fail(err)
+			p.srv.logDialFailure(id.label, "CONNECT", target, err)
+			var be *blockedError
+			if errors.As(err, &be) {
+				ev.deny()
+			} else {
+				ev.fail(err)
+			}
 			return
 		}
 		defer fresh.Close()

@@ -220,23 +220,76 @@ func TestConnectKeepsBufferedBytes(t *testing.T) {
 	}
 }
 
-func TestConnectSilentProxyTimesOut(t *testing.T) {
-	f := startFake(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
+// Ruling 8: once the CONNECT is written the proxy has accepted us and waits
+// on the target; a blackholed target is the target's fault, not the proxy's.
+func TestConnectTimeoutAfterRequestIsTarget(t *testing.T) {
+	lines := make(chan []string, 2)
+	f := startFake(t, func(c net.Conn) {
+		br := bufio.NewReader(c)
+		if l, err := readConnect(br); err == nil {
+			lines <- l
+		}
+		_, _ = io.Copy(io.Discard, br)
+	})
 	p := Proxy{ID: "p1", Protocol: HTTP, Host: "proxy.example.com", Port: 3128}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	_, err := DialThrough(ctx, f.dialIP, p, testProxyIP, testTarget, nil)
-	wantKind(t, err, ProxyUnreachable)
+	if e := wantKind(t, err, Target); e.ProxyLevel() || e.ProxyID != "p1" {
+		t.Errorf("err = %+v", e)
+	}
 	if time.Since(start) > 2*time.Second {
 		t.Error("handshake ignored the context deadline")
 	}
+	<-lines
 
-	// Cancellation without a deadline also aborts the handshake.
+	// Cancellation without a deadline also aborts the wait.
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, cancel2)
 	_, err = DialThrough(ctx2, f.dialIP, p, testProxyIP, testTarget, nil)
+	wantKind(t, err, Target)
+}
+
+// A TLS handshake the proxy never answers is the proxy's fault.
+func TestHTTPSProxySilentHandshakeIsProxyUnreachable(t *testing.T) {
+	f := startFake(t, func(c net.Conn) { _, _ = io.Copy(io.Discard, c) })
+	p := Proxy{ID: "p1", Protocol: HTTPS, Host: "proxy.example.com", Port: 3128}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err := DialThrough(ctx, f.dialIP, p, testProxyIP, testTarget, x509.NewCertPool())
 	wantKind(t, err, ProxyUnreachable)
+}
+
+// After a good handshake, an HTTPS proxy that never answers the CONNECT is
+// waiting on the target.
+func TestHTTPSProxyTimeoutAfterRequestIsTarget(t *testing.T) {
+	cert, pool := testCert(t, "proxy.example.com")
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				_, _ = io.Copy(io.Discard, c)
+			}()
+		}
+	}()
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, ln.Addr().String())
+	}
+	p := Proxy{ID: "p1", Protocol: HTTPS, Host: "proxy.example.com", Port: 3128}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = DialThrough(ctx, dial, p, testProxyIP, testTarget, pool)
+	wantKind(t, err, Target)
 }
 
 func TestDialFailureIsProxyUnreachable(t *testing.T) {

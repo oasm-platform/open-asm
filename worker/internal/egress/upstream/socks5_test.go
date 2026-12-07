@@ -2,11 +2,13 @@ package upstream
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 )
 
 type socksSeen struct {
@@ -218,4 +220,39 @@ func TestSocks5NoAcceptableMethodIsProxyAuth(t *testing.T) {
 	p := Proxy{ID: "p1", Protocol: SOCKS5, Host: "proxy.example.com", Port: 1080}
 	_, err := DialThrough(ctxT(t), f.dialIP, p, testProxyIP, testTarget, nil)
 	wantKind(t, err, ProxyProtocol)
+}
+
+func TestSocks5TimeoutAfterConnectRequestIsTarget(t *testing.T) {
+	seen := make(chan socksSeen, 1)
+	hang := func(c net.Conn) { _, _ = io.Copy(io.Discard, c) }
+	f := startFake(t, socksServer(seen, 0x02, "u", "p", nil, hang))
+	p := Proxy{ID: "p1", Protocol: SOCKS5, Host: "proxy.example.com", Port: 1080, Username: "u", Password: "p"}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err := DialThrough(ctx, f.dialIP, p, testProxyIP, testTarget, nil)
+	if e := wantKind(t, err, Target); e.ProxyLevel() {
+		t.Errorf("err = %+v", e)
+	}
+}
+
+// Silence before the CONNECT request (greeting, auth) stays the proxy's fault.
+func TestSocks5SilentHandshakeIsProxyUnreachable(t *testing.T) {
+	for name, serve := range map[string]func(net.Conn){
+		"greeting": func(c net.Conn) { _, _ = io.Copy(io.Discard, c) },
+		"auth": func(c net.Conn) {
+			b := make([]byte, 4)
+			_, _ = io.ReadFull(c, b)
+			_, _ = c.Write([]byte{5, 0x02})
+			_, _ = io.Copy(io.Discard, c)
+		},
+	} {
+		f := startFake(t, serve)
+		p := Proxy{ID: "p1", Protocol: SOCKS5, Host: "proxy.example.com", Port: 1080, Username: "u", Password: "p"}
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		_, err := DialThrough(ctx, f.dialIP, p, testProxyIP, testTarget, nil)
+		cancel()
+		if e := wantKind(t, err, ProxyUnreachable); !e.ProxyLevel() {
+			t.Errorf("%s: err = %+v", name, e)
+		}
+	}
 }

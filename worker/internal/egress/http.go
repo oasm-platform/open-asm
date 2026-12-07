@@ -291,14 +291,13 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	}
 	upstream, err := p.srv.dialFor(dialCtx, id, "tcp", addr)
 	if err != nil {
+		p.srv.logDialFailure(label, r.Method, requestTarget(r), err)
 		var be *blockedError
 		if errors.As(err, &be) {
-			p.srv.logWarning("egress deny exec=%s method=%s target=%s reason=%s", label, r.Method, requestTarget(r), be)
 			ev.deny()
 			http.Error(w, "egress denied by policy", http.StatusForbidden)
 			return
 		}
-		p.srv.logWarning("egress upstream error exec=%s method=%s target=%s err=%v", label, r.Method, requestTarget(r), err)
 		ev.fail(err)
 		http.Error(w, "upstream error", http.StatusBadGateway)
 		return
@@ -374,14 +373,13 @@ func (p *httpProxy) tunnel(w *connResponseWriter, r *http.Request) {
 	defer cancel()
 	upstream, err := p.srv.dialFor(dialCtx, id, "tcp", r.Host)
 	if err != nil {
+		p.srv.logDialFailure(label, "CONNECT", r.Host, err)
 		var be *blockedError
 		if errors.As(err, &be) {
-			p.srv.logWarning("egress deny exec=%s method=CONNECT target=%s reason=%s", label, r.Host, be)
 			ev.deny()
 			http.Error(w, "egress denied by policy", http.StatusForbidden)
 			return
 		}
-		p.srv.logWarning("egress upstream error exec=%s method=CONNECT target=%s err=%v", label, r.Host, err)
 		ev.fail(err)
 		http.Error(w, "upstream error", http.StatusBadGateway)
 		return

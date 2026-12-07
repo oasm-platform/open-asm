@@ -97,13 +97,27 @@ func (s *Server) dialFor(ctx context.Context, id identity, network, addr string)
 	}
 	rt, ok := s.routes(id.label)
 	if !ok {
-		s.logWarning("egress deny exec=%s target=%s reason=no-route", id.label, addr)
-		return nil, &blockedError{target: addr}
+		return nil, &blockedError{target: addr, reason: "no-route"}
 	}
 	if len(rt.Upstream) == 0 {
 		return s.dial(ctx, network, addr)
 	}
 	return s.dialUpstream(ctx, id.label, rt, network, addr)
+}
+
+// logDialFailure writes the one log line of a failed dialFor: a denial with
+// its reason, or a plain dial error. Upstream failures were already logged
+// by dialUpstream, with the vetted IP and the proxy id.
+func (s *Server) logDialFailure(label, method, target string, err error) {
+	var be *blockedError
+	if errors.As(err, &be) {
+		s.logWarning("egress deny exec=%s method=%s target=%s reason=%s", label, method, target, be.why())
+		return
+	}
+	var ue *upstream.Error
+	if !errors.As(err, &ue) {
+		s.logWarning("egress upstream error exec=%s method=%s target=%s err=%v", label, method, target, err)
+	}
 }
 
 func (s *Server) dialUpstream(ctx context.Context, label string, rt Route, network, addr string) (net.Conn, error) {
@@ -150,11 +164,17 @@ func (s *Server) dialUpstream(ctx context.Context, label string, rt Route, netwo
 			ue = &upstream.Error{Kind: upstream.ProxyUnreachable}
 		}
 		if !ue.ProxyLevel() {
-			// A healthy proxy relayed the target's refusal.
-			s.breaker.success(key)
+			// The proxy answered for the target (refused, or blackholed
+			// past the request): the next one would do the same, and the
+			// breaker only counts the proxy's own faults.
 			return nil, s.upstreamFailed(label, ue, target.String())
 		}
 		s.logUpstream(label, ue, target.String())
+		if ctx.Err() != nil {
+			// This dial's budget ran out (semaphore queue, target DNS,
+			// earlier attempts): that says nothing about the proxy.
+			break
+		}
 		s.breaker.failure(key)
 	}
 	return nil, s.upstreamFailed(label, &upstream.Error{Kind: upstream.Exhausted}, target.String())
@@ -209,10 +229,11 @@ func (s *Server) upstreamAttempt(ctx context.Context, p upstream.Proxy, target n
 // logUpstream logs ue: kind and proxy id only, never the proxy's host or
 // credentials.
 func (s *Server) logUpstream(label string, ue *upstream.Error, target string) {
-	s.logWarning("egress upstream exec=%s proxy=%s kind=%s target=%s", label, ue.ProxyID, ue.Kind, target)
+	s.logWarning("egress upstream exec=%s proxy=%s kind=%s target=%s", label, ue.ProxyID, ue.Kind.Token(), target)
 }
 
-// upstreamFailed logs ue and returns it for the caller's response and HTTP event.
+// upstreamFailed logs ue and returns it for the caller's response and HTTP
+// event; the caller does not log it again (logDialFailure).
 func (s *Server) upstreamFailed(label string, ue *upstream.Error, target string) error {
 	s.logUpstream(label, ue, target)
 	return ue

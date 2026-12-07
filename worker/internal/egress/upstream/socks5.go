@@ -83,11 +83,12 @@ func socks5Auth(conn net.Conn, p Proxy) error {
 	return nil
 }
 
-// socks5Reply reads the CONNECT reply and maps REP per Ruling 8.
+// socks5Reply reads the CONNECT reply and maps REP per Ruling 8. It runs
+// after the request was written, so read failures go through replyKind.
 func socks5Reply(conn net.Conn) error {
 	var hdr [4]byte // VER REP RSV ATYP
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-		return &Error{Kind: ioKind(err)}
+		return &Error{Kind: replyKind(err)}
 	}
 	if hdr[0] != socksVersion {
 		return &Error{Kind: ProxyProtocol}
@@ -113,14 +114,14 @@ func socks5Reply(conn net.Conn) error {
 	case atypDomain:
 		var l [1]byte
 		if _, err := io.ReadFull(conn, l[:]); err != nil {
-			return &Error{Kind: ioKind(err)}
+			return &Error{Kind: replyKind(err)}
 		}
 		n = int(l[0])
 	default:
 		return &Error{Kind: ProxyProtocol}
 	}
 	if _, err := io.ReadFull(conn, make([]byte, n+2)); err != nil {
-		return &Error{Kind: ioKind(err)}
+		return &Error{Kind: replyKind(err)}
 	}
 	return nil
 }

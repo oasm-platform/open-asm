@@ -91,6 +91,11 @@ func TestErrorFormat(t *testing.T) {
 			t.Errorf("%v.ProxyLevel() = %v, want %v", k, got, want)
 		}
 	}
+	for k, want := range map[Kind]string{ProxyUnreachable: "proxy_unreachable", ProxyAuth: "proxy_auth", Target: "target", Exhausted: "exhausted"} {
+		if got := k.Token(); got != want {
+			t.Errorf("%v.Token() = %q, want %q", k, got, want)
+		}
+	}
 	var nilErr *Error
 	if nilErr.ProxyLevel() {
 		t.Error("nil *Error must not be proxy-level")

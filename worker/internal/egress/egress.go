@@ -240,7 +240,15 @@ func (s *Server) dialRaw(ctx context.Context, network, addr string) (net.Conn, e
 	return d.DialContext(ctx, network, addr)
 }
 
-// blockedError is a dial refused by egress policy.
-type blockedError struct{ target string }
+// blockedError is a dial refused by egress policy; reason is the log
+// token, "policy" when empty.
+type blockedError struct{ target, reason string }
 
 func (e *blockedError) Error() string { return "egress denied: " + e.target }
+
+func (e *blockedError) why() string {
+	if e.reason == "" {
+		return "policy"
+	}
+	return e.reason
+}

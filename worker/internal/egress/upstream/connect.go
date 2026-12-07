@@ -106,6 +106,18 @@ func ioKind(err error) Kind {
 	return ProxyUnreachable
 }
 
+// replyKind classifies a failure reading the tunnel reply, after the request
+// was fully written (Ruling 8): the proxy accepted us and waits on the
+// target, so a timeout or a network error is the target's (blackholed hosts
+// are common in scans); a short or garbled reply is still the proxy's.
+func replyKind(err error) Kind {
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return Target
+	}
+	return ProxyProtocol
+}
+
 // httpConnect writes the fixed-format CONNECT request (only Validate()d
 // values reach it) and reads the response header, at most connectHeaderMax.
 func httpConnect(conn net.Conn, p Proxy, target netip.AddrPort) (net.Conn, error) {
@@ -122,12 +134,8 @@ func httpConnect(conn net.Conn, p Proxy, target netip.AddrPort) (net.Conn, error
 	br := bufio.NewReader(io.LimitReader(conn, connectHeaderMax))
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
-		var ne net.Error
-		if errors.As(err, &ne) && ne.Timeout() {
-			return nil, &Error{Kind: ProxyUnreachable}
-		}
 		// Includes a header over the cap (the limit reads as EOF).
-		return nil, &Error{Kind: ProxyProtocol}
+		return nil, &Error{Kind: replyKind(err)}
 	}
 	switch {
 	case resp.StatusCode == http.StatusProxyAuthRequired:

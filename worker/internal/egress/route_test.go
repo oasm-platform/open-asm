@@ -28,8 +28,13 @@ import (
 
 const routeTok = "exec-secret-token-7f3a"
 
+// hangReply makes a fakeUpstream accept the CONNECT and never answer, as a
+// proxy does while it waits on a blackholed target.
+const hangReply = "\x00hang"
+
 // fakeUpstream is an upstream proxy on loopback. respond == "" tunnels
-// CONNECT to the requested target; anything else is written back verbatim.
+// CONNECT to the requested target; hangReply never answers; anything else
+// is written back verbatim.
 type fakeUpstream struct {
 	ln      net.Listener
 	respond string
@@ -88,6 +93,10 @@ func (f *fakeUpstream) serve(c net.Conn) {
 	f.mu.Lock()
 	f.targets = append(f.targets, req.Method+" "+req.Host)
 	f.mu.Unlock()
+	if f.respond == hangReply {
+		_, _ = io.Copy(io.Discard, br)
+		return
+	}
 	if f.respond != "" {
 		_, _ = io.WriteString(c, f.respond)
 		return
@@ -169,6 +178,9 @@ func (l *logBuf) String() string {
 	return l.b.String()
 }
 
+// blackhole as a mapped address makes the TCP connect hang until ctx ends.
+const blackhole = "blackhole"
+
 // routedEnv is an egress server whose exec identity "exec-test" (token
 // routeTok) follows routes. Proxies are addressed at public TEST-NET IPs
 // that dialIP maps onto loopback listeners.
@@ -209,6 +221,10 @@ func startRouted(t *testing.T, opts Options) *routedEnv {
 		env.ipDials[addr]++
 		real, ok := env.mapped[addr]
 		env.mu.Unlock()
+		if ok && real == blackhole {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
 		if ok {
 			addr = real
 		}
@@ -433,7 +449,7 @@ func TestDialForFailover(t *testing.T) {
 	if f2.conns.Load() != 8 {
 		t.Fatalf("healthy proxy conns = %d, want 8", f2.conns.Load())
 	}
-	if !strings.Contains(env.logs.String(), "egress upstream exec=exec-test proxy=p1 kind=proxy unreachable target="+backend.addr) {
+	if !strings.Contains(env.logs.String(), "egress upstream exec=exec-test proxy=p1 kind=proxy_unreachable target="+backend.addr) {
 		t.Fatalf("want an upstream failure line, got:\n%s", env.logs)
 	}
 }
@@ -644,7 +660,7 @@ func TestUpstreamErrorsNeverLeakCredentials(t *testing.T) {
 	}
 
 	logs := env.logs.String()
-	for _, want := range []string{"proxy=p-auth kind=proxy auth", "proxy=p-tls kind=proxy unreachable", "proxy=p-socks kind=proxy auth", "proxy=p-policy kind=proxy policy", "proxy= kind=proxy policy", "kind=exhausted"} {
+	for _, want := range []string{"proxy=p-auth kind=proxy_auth", "proxy=p-tls kind=proxy_unreachable", "proxy=p-socks kind=proxy_auth", "proxy=p-policy kind=proxy_policy", "proxy= kind=proxy_policy", "kind=exhausted"} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("logs miss %q:\n%s", want, logs)
 		}
@@ -753,10 +769,9 @@ func TestDialForAttemptTimeoutFailsOver(t *testing.T) {
 	env := startRouted(t, Options{})
 	env.srv.attemptTO = 200 * time.Millisecond
 	backend := startEchoBackend(t)
-	silent, _ := silentUpstream(t)
 	f2 := startFakeUpstream(t, "")
 	env.setRoute("exec-test", Route{WorkspaceID: "ws1", Upstream: []upstream.Proxy{
-		env.proxyAt("p1", "192.0.2.1", silent),
+		env.proxyAt("p1", "192.0.2.1", blackhole),
 		env.proxyAt("p2", "192.0.2.2", f2.ln.Addr().String()),
 	}})
 	start := time.Now()
@@ -768,6 +783,13 @@ func TestDialForAttemptTimeoutFailsOver(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("failover took %v", d)
 	}
+	// The attempt's own timeout, with budget left, is the proxy's fault.
+	env.srv.breaker.mu.Lock()
+	fails := env.srv.breaker.m["ws1/p1"]
+	env.srv.breaker.mu.Unlock()
+	if fails == nil || fails.fails != 1 {
+		t.Fatalf("breaker entry = %+v, want one failure", fails)
+	}
 }
 
 // The whole dial stays inside dialTO however many proxies time out.
@@ -777,8 +799,7 @@ func TestDialForTotalBudget(t *testing.T) {
 	backend := startEchoBackend(t)
 	var proxies []upstream.Proxy
 	for i := range 5 {
-		silent, _ := silentUpstream(t)
-		proxies = append(proxies, env.proxyAt(fmt.Sprintf("p%d", i), fmt.Sprintf("192.0.2.%d", i+1), silent))
+		proxies = append(proxies, env.proxyAt(fmt.Sprintf("p%d", i), fmt.Sprintf("192.0.2.%d", i+1), blackhole))
 	}
 	env.setRoute("exec-test", Route{WorkspaceID: "ws1", Upstream: proxies})
 	start := time.Now()
@@ -868,5 +889,110 @@ func TestRouteStatesBounded(t *testing.T) {
 	r.get("newer")
 	if len(r.m) != 2 || r.m["busy"] != busy {
 		t.Fatalf("idle states must all go first, len = %d", len(r.m))
+	}
+}
+
+func breakerFor(env *routedEnv, key string) *breakerEntry {
+	env.srv.breaker.mu.Lock()
+	defer env.srv.breaker.mu.Unlock()
+	return env.srv.breaker.m[key]
+}
+
+// A dial that runs out of its own budget (queued on the route semaphore,
+// slow target DNS) says nothing about the proxy: no strike against it.
+func TestDialForBudgetTimeoutNotCountedAgainstProxy(t *testing.T) {
+	env := startRouted(t, Options{DialTimeout: 300 * time.Millisecond})
+	env.srv.attemptTO = time.Minute
+	backend := startEchoBackend(t)
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", Upstream: []upstream.Proxy{env.proxyAt("p1", "192.0.2.1", blackhole)}})
+
+	var wg sync.WaitGroup
+	for range maxUpstreamDialsPerRoute + 1 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if c, err := env.srv.dialFor(t.Context(), identity{label: "exec-test"}, "tcp", backend.addr); err == nil {
+				c.Close()
+			}
+		}()
+	}
+	wg.Wait()
+	if e := breakerFor(env, "ws1/p1"); e != nil {
+		t.Fatalf("breaker entry = %+v, want none", e)
+	}
+
+	// A queued dial reaching a healthy proxy with a nearly spent budget.
+	f := startFakeUpstream(t, "")
+	env.mu.Lock()
+	env.mapped["192.0.2.1:3128"] = f.ln.Addr().String()
+	env.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+	defer cancel()
+	time.Sleep(2 * time.Millisecond)
+	if _, err := env.srv.dialFor(ctx, identity{label: "exec-test"}, "tcp", backend.addr); err == nil {
+		t.Fatal("a dial with no budget left must fail")
+	}
+	if e := breakerFor(env, "ws1/p1"); e != nil {
+		t.Fatalf("breaker entry = %+v, want none", e)
+	}
+}
+
+// A healthy proxy waiting on a blackholed target: 502, the next proxy
+// would wait just the same, and the proxy is not blamed.
+func TestDialForBlackholedTargetNoFailover(t *testing.T) {
+	env := startRouted(t, Options{})
+	env.srv.attemptTO = 200 * time.Millisecond
+	backend := startEchoBackend(t)
+	f1, f2 := startFakeUpstream(t, hangReply), startFakeUpstream(t, "")
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", Upstream: []upstream.Proxy{
+		env.proxyAt("p1", "192.0.2.1", f1.ln.Addr().String()),
+		env.proxyAt("p2", "192.0.2.2", f2.ln.Addr().String()),
+	}})
+	if code, _ := connectStatus(t, env.srv, routeTok, backend.addr); code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", code)
+	}
+	if f1.conns.Load() != 1 || f2.conns.Load() != 0 {
+		t.Fatalf("proxy conns = %d/%d, want 1/0", f1.conns.Load(), f2.conns.Load())
+	}
+	if e := breakerFor(env, "ws1/p1"); e != nil {
+		t.Fatalf("breaker entry = %+v, want none", e)
+	}
+	if !strings.Contains(env.logs.String(), "proxy=p1 kind=target target="+backend.addr) {
+		t.Fatalf("want a target line, got:\n%s", env.logs)
+	}
+}
+
+// One line per refused connection, carrying the specific reason.
+func TestDialForLogsOnceWithReason(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	count := func(sub string) int { return strings.Count(env.logs.String(), sub) }
+
+	wantDenied(t, env, backend.addr) // CONNECT, GET, SOCKS
+	if n := count("egress deny"); n != 3 {
+		t.Fatalf("deny lines = %d, want 3:\n%s", n, env.logs)
+	}
+	if n := count("reason=no-route"); n != 3 {
+		t.Fatalf("no-route lines = %d, want 3:\n%s", n, env.logs)
+	}
+
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", Upstream: []upstream.Proxy{env.proxyAt("p1", "192.0.2.1", refusedAddr(t))}})
+	if code, _ := connectStatus(t, env.srv, routeTok, backend.addr); code != http.StatusBadGateway {
+		t.Fatalf("status = %d", code)
+	}
+	if c, err := socksDial(t, env.srv, routeTok, backend.addr); err == nil {
+		c.Close()
+		t.Fatal("SOCKS dial must fail")
+	}
+	if n := count("kind=exhausted"); n != 2 {
+		t.Fatalf("exhausted lines = %d, want 2:\n%s", n, env.logs)
+	}
+	if n := count("egress upstream error"); n != 0 {
+		t.Fatalf("generic upstream lines = %d, want 0:\n%s", n, env.logs)
+	}
+	for _, l := range strings.Split(env.logs.String(), "\n") {
+		if strings.Contains(l, "kind=") && strings.Contains(l, "kind=proxy ") {
+			t.Fatalf("kind must be one token: %q", l)
+		}
 	}
 }
