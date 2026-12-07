@@ -309,6 +309,8 @@ export class WorkspaceProxiesService {
     return repo
       .createQueryBuilder('p')
       .where('p.workspaceId = :workspaceId', { workspaceId })
+      // One lock order for every caller, so two toggles never deadlock.
+      .orderBy('p.id', 'ASC')
       .setLock('pessimistic_write')
       .getMany();
   }

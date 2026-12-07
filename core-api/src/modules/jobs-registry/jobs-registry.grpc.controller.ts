@@ -25,7 +25,10 @@ import {
 import { GetNextJobResult, HttpProbeResultDto, PortsResultDto, ScreenshotResultDto, SubdomainResultDto, UpdateResultDto, UrlDiscoveryResultDto, VulnerabilitiesResultDto } from './dto/jobs-registry.dto';
 import { JobDispatchService } from './job-dispatch.service';
 import { JobsRegistryService } from './jobs-registry.service';
-import { upstreamDispatchDenial } from './upstream-dispatch.policy';
+import {
+  NO_ELIGIBLE_WORKER,
+  upstreamDispatchDenial,
+} from './upstream-dispatch.policy';
 import { WorkflowRunnerService } from './workflow-runner.service';
 import { authenticatedWorkerId } from './worker-identity';
 
@@ -234,14 +237,13 @@ export class JobsRegistryGrpcController {
 
   /**
    * Whether the job's workspace has an enabled upstream proxy, asked once
-   * per workspace per call. A job without a workspace has no proxies; the
-   * secret release check still refuses its secrets.
+   * per workspace per call. Callers must deny a job whose workspace is
+   * unknown: unknown is never "no proxies".
    */
   private proxiesEnabled(
-    workspaceId: string | undefined,
+    workspaceId: string,
     proxies: ProxyStates,
   ): Promise<boolean> {
-    if (!workspaceId) return Promise.resolve(false);
     let enabled = proxies.get(workspaceId);
     if (!enabled) {
       enabled = this.proxyGate.hasEnabledProxies(workspaceId);
@@ -276,15 +278,18 @@ export class JobsRegistryGrpcController {
       : null;
 
     // First, for every job: nothing is decrypted, sealed or sent before it.
-    const upstreamDenial = upstreamDispatchDenial(
-      worker,
-      {
-        isBuiltIn: !connectorEntry?.image,
-        toolName: connectorEntry?.slug || job.tool?.name || 'This tool',
-        directEgress: connectorEntry?.egress === 'direct',
-      },
-      await this.proxiesEnabled(job.workspaceId, proxies),
-    );
+    const workspaceId = job.workspaceId || job.asset?.target?.workspaceId;
+    const upstreamDenial = workspaceId
+      ? upstreamDispatchDenial(
+          worker,
+          {
+            isBuiltIn: !connectorEntry?.image,
+            toolName: connectorEntry?.slug || job.tool?.name || 'This tool',
+            directEgress: connectorEntry?.egress === 'direct',
+          },
+          await this.proxiesEnabled(workspaceId, proxies),
+        )
+      : NO_ELIGIBLE_WORKER;
     if (upstreamDenial) {
       this.logger.warn(
         `job ${job.id} not dispatched to worker ${worker.id}: ${upstreamDenial}`,

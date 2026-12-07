@@ -42,7 +42,10 @@ export interface AgentFunctionOptions<S extends z.ZodTypeAny = z.ZodTypeAny> {
   permissions: readonly string[] | 'ungated';
   /** Only reads OASM data: the MANUAL approval mode runs it without asking. */
   readOnly?: boolean;
-  /** Also served by the OASM MCP server, which has no approval flow: needs readOnly. */
+  /**
+   * Also served by the OASM MCP server, which has no approval flow and no
+   * upstream proxy check: needs readOnly, never networkEgress.
+   */
   mcp?: boolean;
   /** Agent modes offering it; every mode when left out. */
   modes?: readonly AgentMode[];
@@ -221,6 +224,10 @@ export function validateAgentFunctions(classes: readonly Type[]): void {
       }
       if (options.mcp && !(options.inputSchema === undefined || options.inputSchema instanceof z.ZodObject)) {
         fail('mcp: true needs a static z.object() inputSchema');
+      }
+      if (options.mcp && options.networkEgress) {
+        // getMcpTools builds tools without the upstream proxy check.
+        fail('mcp: true cannot be combined with networkEgress: true');
       }
     }
   }

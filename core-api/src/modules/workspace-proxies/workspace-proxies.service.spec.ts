@@ -56,6 +56,7 @@ describe('WorkspaceProxiesService', () => {
     rows = [];
     lockQb = {
       where: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
       setLock: jest.fn().mockReturnThis(),
       getMany: jest.fn(() =>
         Promise.resolve(rows.filter((r) => r.workspaceId === WS)),
@@ -411,6 +412,17 @@ describe('WorkspaceProxiesService', () => {
       expect(lockQb.setLock).toHaveBeenCalledWith('pessimistic_write');
       expect(dataSource.transaction).toHaveBeenCalled();
       expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('locks rows in id order so concurrent toggles cannot deadlock', async () => {
+      rows = [row({ id: 'p-1', name: 'n1' })];
+
+      await service.setEnabled(WS, 'p-1', true);
+
+      expect(lockQb.orderBy).toHaveBeenCalledWith('p.id', 'ASC');
+      expect(lockQb.orderBy.mock.invocationCallOrder[0]).toBeLessThan(
+        lockQb.setLock.mock.invocationCallOrder[0],
+      );
     });
 
     it('enables the 10th and lets an enabled proxy be re-enabled', async () => {

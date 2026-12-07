@@ -690,6 +690,44 @@ describe('JobsRegistryController', () => {
         expect(mockGate.hasEnabledProxies).toHaveBeenCalledWith('ws-1');
       });
 
+      it('denies a job with no workspace id instead of assuming no proxies', async () => {
+        // Given: a capable worker and a job whose workspace cannot be resolved
+        makeCapable();
+        mockGate.hasEnabledProxies.mockResolvedValue(false);
+        useNessusConnector();
+        mockJobsRegistryService.getNextJob.mockResolvedValue(
+          connectorJob({ workspaceId: undefined, jobHistoryId: 'run-1' }),
+        );
+
+        const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+        expect(result.id).toBe('');
+        expect(mockGate.hasEnabledProxies).not.toHaveBeenCalled();
+        expect(mockJobsRegistryService.failUndispatchableJob).toHaveBeenCalledWith(
+          'job-9',
+          NO_WORKER,
+        );
+        expect(mockWorkflowRunner.onJobTerminal).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'job-9', jobHistory: { id: 'run-1' } }),
+        );
+        expectNothingReleased();
+      });
+
+      it("falls back to the asset target's workspace", async () => {
+        mockGate.hasEnabledProxies.mockResolvedValue(false);
+        useNessusConnector();
+        mockJobsRegistryService.getNextJob.mockResolvedValue(
+          connectorJob({
+            workspaceId: undefined,
+            asset: { value: 'https://example.com', target: { workspaceId: 'ws-1' } },
+          }),
+        );
+
+        await grpc.next({ id: 'worker-1' }, metadata);
+
+        expect(mockGate.hasEnabledProxies).toHaveBeenCalledWith('ws-1');
+      });
+
       it('dispatches as before when the workspace has no enabled proxy', async () => {
         mockGate.hasEnabledProxies.mockResolvedValue(false);
         useNessusConnector();

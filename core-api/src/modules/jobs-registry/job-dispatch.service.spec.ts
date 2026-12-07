@@ -263,7 +263,24 @@ describe('JobDispatchService', () => {
         expect(sql).not.toContain('directSlugs');
       });
 
-      it('applies the predicate to provider workers', async () => {
+      it('provider worker claims proxy-workspace jobs so dispatch can fail them', async () => {
+        // Given: a provider worker (canRouteUpstream is always false for it)
+        const provider = buildWorker({
+          ...capable,
+          type: WorkerType.PROVIDER,
+          tool: { id: 'tool-1', name: 'nessus' },
+        });
+        const { qb } = givenWorkerAndQueue(provider, []);
+
+        // When: the gRPC claim
+        await service.getNextJobs('worker-uuid', 2);
+
+        // Then: no exclusion, so mapJobToGrpcJob fails them with a reason
+        // instead of leaving them pending forever
+        expect(proxyPredicates(qb)).toHaveLength(0);
+      });
+
+      it('still excludes proxy workspaces from a provider worker over HTTP', async () => {
         const { qb } = givenWorkerAndQueue(
           buildWorker({
             ...capable,
@@ -273,9 +290,26 @@ describe('JobDispatchService', () => {
           [],
         );
 
-        await service.getNextJobs('worker-uuid', 2);
+        await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
 
-        expect(proxyPredicates(qb)).toHaveLength(1);
+        const [[sql]] = proxyPredicates(qb) as [[string]];
+        expect(sql).toContain('NOT EXISTS');
+        expect(sql).not.toContain('command');
+      });
+
+      it('built-in job claimed by a BUILT_IN worker carries workspaceId', async () => {
+        givenWorkerAndQueue(buildWorker(), [
+          {
+            id: 'job-1',
+            command: 'subfinder -d {{value}}',
+            asset: { id: 'a1', value: 'x', target: { workspaceId: 'ws-7' } },
+            tool: { id: 'tool-sub', name: 'subfinder' },
+          },
+        ]);
+
+        const [job] = await service.getNextJobs('worker-uuid', 1);
+
+        expect(job.workspaceId).toBe('ws-7');
       });
 
       it('adds no proxy predicate for a capable cloud worker', async () => {

@@ -78,7 +78,7 @@ describe('event catalog', () => {
     // The tree is the authored source; EVENT_DEFINITIONS is derived. If the
     // walk ever stops matching the shape, these fail rather than the bridge
     // publishing half a catalog.
-    it('exposes 117 leaves', () => {
+    it('exposes 122 leaves', () => {
       // 96 = the 85 left once `worker.alive` was removed (a heartbeat is read
       // from `workers.lastSeenAt`, not streamed, and on the shared stream it
       // would be the entry MAXLEN evicts first), plus `asset.url.discovered`,

@@ -9,6 +9,7 @@ import {
   WorkerType,
 } from '@/common/enums/enum';
 import { Asset } from '@/modules/assets/entities/assets.entity';
+import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { JobHistory } from '@/modules/jobs-registry/entities/job-history.entity';
 import { Job } from '@/modules/jobs-registry/entities/job.entity';
 import { JobDispatchService } from '@/modules/jobs-registry/job-dispatch.service';
@@ -24,8 +25,12 @@ import { Tool } from '@/modules/tools/entities/tools.entity';
 import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
 import { WorkersService } from '@/modules/workers/workers.service';
 import { Workflow } from '@/modules/workflows/entities/workflow.entity';
+import {
+  ProxyProtocol,
+  WorkspaceProxy,
+} from '@/modules/workspace-proxies/entities/workspace-proxy.entity';
 import { randomUUID } from 'crypto';
-import type { DataSource } from 'typeorm';
+import { In, type DataSource } from 'typeorm';
 import { closeTestApp, createTestApp } from './helpers/app';
 import { createUserWithWorkspace } from './helpers/workspace';
 
@@ -683,6 +688,155 @@ describe('Job registry at scale (e2e)', () => {
         await blocker.rollbackTransaction();
         await blocker.release();
       }
+    });
+  });
+
+  describe('claim with upstream proxies (#887)', () => {
+    // A second workspace with an enabled proxy; the outer one has none.
+    let proxyWorkspaceId: string;
+    let proxyTargetId: string;
+    let proxyAsset: Asset;
+    let connectorTool: Tool;
+
+    beforeAll(async () => {
+      const { workspace } = await createUserWithWorkspace(app.server, 'proxy');
+      proxyWorkspaceId = workspace.id;
+      const domain = `e2e-proxy-${Date.now()}.example.com`;
+      const target = await dataSource.getRepository(Target).save({
+        value: domain,
+        type: TargetType.DOMAIN,
+        source: TargetSource.MANUAL,
+        workspaceId: proxyWorkspaceId,
+        lastDiscoveredAt: new Date(),
+        reScanCount: 0,
+      });
+      proxyTargetId = target.id;
+      proxyAsset = await dataSource.getRepository(Asset).save({
+        value: domain,
+        targetId: proxyTargetId,
+        isPrimary: true,
+        isEnabled: true,
+      });
+      await dataSource.getRepository(WorkspaceProxy).save({
+        workspaceId: proxyWorkspaceId,
+        name: 'e2e-proxy',
+        protocol: ProxyProtocol.HTTP,
+        host: 'proxy.example.com',
+        port: 8080,
+        enabled: true,
+      });
+      // ToolSyncService wrote every manifest connector into `tools` at boot.
+      const proxiedSlugs = app.app
+        .get(ConnectorRegistryService)
+        .getAllConnectors()
+        .filter((connector) => connector.image && connector.egress !== 'direct')
+        .map((connector) => connector.slug);
+      connectorTool = await dataSource
+        .getRepository(Tool)
+        .findOneByOrFail({ name: In(proxiedSlugs) });
+    });
+
+    afterAll(async () => {
+      // Cascades to the asset and its jobs.
+      if (proxyTargetId) {
+        await dataSource.getRepository(Target).delete({ id: proxyTargetId });
+      }
+      if (proxyWorkspaceId) {
+        await dataSource
+          .getRepository(WorkerInstance)
+          .delete({ workspaceId: proxyWorkspaceId });
+        await dataSource
+          .getRepository(WorkspaceProxy)
+          .delete({ workspaceId: proxyWorkspaceId });
+      }
+    });
+
+    afterEach(async () => {
+      if (proxyAsset) {
+        await dataSource
+          .getRepository(Job)
+          .delete({ asset: { id: proxyAsset.id } });
+      }
+    });
+
+    /** A node-mode BUILT_IN worker that cannot route upstream (the default). */
+    function incapableWorker(wsId: string): Promise<WorkerInstance> {
+      return dataSource.getRepository(WorkerInstance).save({
+        token: randomUUID(),
+        name: 'e2e-proxy-worker',
+        type: WorkerType.BUILT_IN,
+        scope: WorkerScope.WORKSPACE,
+        workspaceId: wsId,
+        runMode: 'node',
+        lastSeenAt: new Date(),
+      });
+    }
+
+    async function pendingJob(
+      onAsset: Asset,
+      tool: Tool,
+      command: string | null,
+    ): Promise<string> {
+      const id = randomUUID();
+      await dataSource.getRepository(Job).insert({
+        id,
+        jobName: tool.name,
+        status: JobStatus.PENDING,
+        category: tool.categories?.[0]?.name ?? 'subdomains',
+        command,
+        priority: 4,
+        asset: { id: onAsset.id },
+        tool: { id: tool.id },
+      } as never);
+      return id;
+    }
+
+    const claim = (workerId: string, allowUpstream?: boolean) =>
+      app.app
+        .get(JobDispatchService)
+        .getNextJobs(
+          workerId,
+          10,
+          allowUpstream === undefined ? {} : { allowUpstream },
+        )
+        .then((jobs) => jobs.map((job) => job.id).sort());
+
+    it('an incapable worker claims a built-in job of the proxy workspace', async () => {
+      const worker = await incapableWorker(proxyWorkspaceId);
+      const builtIn = await pendingJob(
+        proxyAsset,
+        subfinder,
+        'subfinder -d {{value}}',
+      );
+
+      expect(await claim(worker.id)).toEqual([builtIn]);
+    });
+
+    it('an incapable worker leaves a supported connector job of the proxy workspace pending', async () => {
+      const worker = await incapableWorker(proxyWorkspaceId);
+      const connectorJob = await pendingJob(proxyAsset, connectorTool, null);
+
+      expect(await claim(worker.id)).toEqual([]);
+      expect(
+        (await dataSource.getRepository(Job).findOneByOrFail({ id: connectorJob }))
+          .status,
+      ).toBe(JobStatus.PENDING);
+    });
+
+    it('an incapable worker still claims jobs of a workspace without proxies', async () => {
+      const worker = await incapableWorker(workspaceId);
+      const builtIn = await pendingJob(asset, subfinder, 'subfinder -d {{value}}');
+      const connectorJob = await pendingJob(asset, connectorTool, null);
+
+      expect(await claim(worker.id)).toEqual([builtIn, connectorJob].sort());
+    });
+
+    it('allowUpstream: false claims nothing of the proxy workspace', async () => {
+      const worker = await incapableWorker(proxyWorkspaceId);
+      await pendingJob(proxyAsset, subfinder, 'subfinder -d {{value}}');
+      await pendingJob(proxyAsset, connectorTool, null);
+
+      expect(await claim(worker.id, false)).toEqual([]);
     });
   });
 

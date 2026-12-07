@@ -228,14 +228,20 @@ export class JobDispatchService {
    * it has an enabled upstream proxy. On the gRPC claim an incapable worker
    * still takes the jobs no worker could route (built-in, `egress: direct`),
    * so dispatch fails them with a reason instead of leaving them pending;
-   * the HTTP claim (`allowUpstream: false`) never takes any of them.
+   * a PROVIDER worker takes all of them, since no worker of its tool can ever
+   * route them. The HTTP claim (`allowUpstream: false`) never takes any.
    */
   private applyUpstreamProxyFilter(
     queryBuilder: SelectQueryBuilder<Job>,
     worker: WorkerInstance,
     allowUpstream: boolean,
   ): void {
-    if (allowUpstream && canRouteUpstream(worker)) return;
+    if (
+      allowUpstream &&
+      (canRouteUpstream(worker) || worker.type === WorkerType.PROVIDER)
+    ) {
+      return;
+    }
 
     const noEnabledProxy = `NOT EXISTS (SELECT 1 FROM workspace_proxies wp WHERE wp."workspaceId" = target."workspaceId" AND wp.enabled = true)`;
     if (!allowUpstream) {

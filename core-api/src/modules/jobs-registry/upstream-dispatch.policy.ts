@@ -6,6 +6,9 @@ type RoutingWorker = Pick<
   'type' | 'upstreamProxyCapable' | 'encryptionPublicKey'
 >;
 
+export const NO_ELIGIBLE_WORKER =
+  'This workspace has upstream proxies enabled; no eligible worker';
+
 /** What dispatch knows about a job when deciding upstream routing. */
 export interface UpstreamJob {
   /** Not a connector image: runs on the worker host, outside its egress proxy. */
@@ -40,8 +43,6 @@ export function upstreamDispatchDenial(
   if (job.isBuiltIn || job.directEgress) {
     return `${job.toolName} cannot run through upstream proxies, which are enabled in this workspace`;
   }
-  if (!canRouteUpstream(worker)) {
-    return 'This workspace has upstream proxies enabled; no eligible worker';
-  }
+  if (!canRouteUpstream(worker)) return NO_ELIGIBLE_WORKER;
   return null;
 }
