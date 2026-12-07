@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -133,8 +134,8 @@ func TestCreateUpstreamWithoutEgressRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := tc.d.Create(context.Background(), tc.spec, RuntimeOpts{})
-			if err == nil || err.Error() != refusal {
-				t.Fatalf("Create error = %v, want %q", err, refusal)
+			if err == nil || err.Error() != refusal || !errors.Is(err, ErrUpstreamUnroutable) {
+				t.Fatalf("Create error = %v, want ErrUpstreamUnroutable %q", err, refusal)
 			}
 		})
 	}

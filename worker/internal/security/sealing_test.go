@@ -145,3 +145,69 @@ func TestEncryptionKeyIsCreatedOnceAndKept(t *testing.T) {
 		t.Fatalf("public key not kept: %x vs %x", first.PublicKey(), second.PublicKey())
 	}
 }
+
+// A value sent with the wrong JSON type must not come back in the error:
+// encoding/json quotes a number that does not fit its field literally.
+func TestOpenJobSecretsMalformedBundleHidesValues(t *testing.T) {
+	key := fixtureKey(t)
+	for name, tc := range map[string]struct{ field, secret string }{
+		"numeric password": {`"username":"u","password":12345678`, "12345678"},
+		"overflowing port": {`"port":123456789012345678901234`, "123456789012345678901234"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plain := `{"config":{},"inputs":{},"upstream":{"proxies":[{"id":"p1","name":"one","protocol":"socks5","host":"198.51.100.7",` + tc.field + `}]}}`
+			enc, ct := sealTo(t, key, "job-4|worker-1", plain)
+
+			_, err := key.OpenJobSecrets(enc, ct, "job-4", "worker-1")
+			if err == nil {
+				t.Fatal("opened a malformed bundle")
+			}
+			if strings.Contains(err.Error(), tc.secret) {
+				t.Fatalf("error echoes the value: %v", err)
+			}
+		})
+	}
+}
+
+func proxyListJSON(ids ...string) string {
+	var parts []string
+	for _, id := range ids {
+		parts = append(parts, `{"id":"`+id+`","name":"n","protocol":"socks5","host":"198.51.100.7","port":1080,"username":"user-`+id+`","password":"secret-pass"}`)
+	}
+	return `{"config":{},"inputs":{},"upstream":{"proxies":[` + strings.Join(parts, ",") + `]}}`
+}
+
+// Core sends at most 10 enabled proxies, each id once (breaker and failover
+// state are keyed by id); anything else is refused whole.
+func TestOpenJobSecretsRejectsOversizedOrDuplicateProxyList(t *testing.T) {
+	key := fixtureKey(t)
+	ten := []string{"p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10"}
+	cases := map[string]struct {
+		plain string
+		ok    bool
+	}{
+		"ten":       {proxyListJSON(ten...), true},
+		"eleven":    {proxyListJSON(append(ten, "p11")...), false},
+		"duplicate": {proxyListJSON("p1", "p2", "p1"), false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			enc, ct := sealTo(t, key, "job-5|worker-1", tc.plain)
+			secrets, err := key.OpenJobSecrets(enc, ct, "job-5", "worker-1")
+			if tc.ok {
+				if err != nil || len(secrets.Upstream) != 10 {
+					t.Fatalf("ten proxies: err=%v n=%d", err, len(secrets.Upstream))
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("opened %d proxies", len(secrets.Upstream))
+			}
+			for _, leak := range []string{"198.51.100", "secret-pass", "user-p1"} {
+				if strings.Contains(err.Error(), leak) {
+					t.Fatalf("error leaks %q: %v", leak, err)
+				}
+			}
+		})
+	}
+}

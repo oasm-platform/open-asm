@@ -59,6 +59,15 @@ func (k *EncryptionKey) PublicKey() []byte {
 	return k.priv.PublicKey().Bytes()
 }
 
+// maxUpstreamProxies is core-api's MAX_ENABLED_PROXIES: it never seals more.
+const maxUpstreamProxies = 10
+
+var (
+	errMalformedBundle = errors.New("open job secrets: malformed bundle")
+	errTooManyProxies  = fmt.Errorf("open job secrets: more than %d upstream proxies", maxUpstreamProxies)
+	errDuplicateProxy  = errors.New("open job secrets: duplicate upstream proxy id")
+)
+
 // JobSecrets is what a Job.sealed bundle carries. Upstream is the
 // workspace's ordered upstream proxy list, nil when it has none. Never log a
 // JobSecrets: only the exported Upstream field keeps the proxies' redaction.
@@ -100,14 +109,24 @@ func (k *EncryptionKey) OpenJobSecrets(enc, ciphertext []byte, jobID, workerID s
 		} `json:"upstream"`
 	}
 	if err := json.Unmarshal(plain, &bundle); err != nil {
-		// A json error quotes no input value, only offsets and types.
-		return JobSecrets{}, fmt.Errorf("open job secrets: %w", err)
+		// Not wrapped: encoding/json quotes a number that does not fit its
+		// field literally, and the bundle holds credentials.
+		return JobSecrets{}, errMalformedBundle
 	}
 	secrets := JobSecrets{Config: bundle.Config, Inputs: bundle.Inputs}
 	if bundle.Upstream == nil {
 		return secrets, nil
 	}
+	if len(bundle.Upstream.Proxies) > maxUpstreamProxies {
+		return JobSecrets{}, errTooManyProxies
+	}
+	seen := make(map[string]bool, len(bundle.Upstream.Proxies))
 	for i, w := range bundle.Upstream.Proxies {
+		// Breaker and failover state are keyed by proxy id.
+		if seen[w.ID] {
+			return JobSecrets{}, errDuplicateProxy
+		}
+		seen[w.ID] = true
 		p := upstream.Proxy{ID: w.ID, Name: w.Name, Protocol: upstream.Protocol(w.Protocol), Host: w.Host, Port: w.Port, Username: w.Username, Password: w.Password}
 		if err := p.Validate(); err != nil {
 			// Validate errors never carry the offending value.

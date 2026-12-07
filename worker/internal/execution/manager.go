@@ -332,7 +332,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 		var acquired runtime.Handle
 		ok := false
 		if reusable {
-			acquired, ok = p.AcquireHandle(id, poolKey, spec.WorkspaceID)
+			acquired, ok = p.AcquireHandle(id, poolKey, spec.WorkspaceID, upstreamRouted)
 		}
 		if ok {
 			h = acquired
@@ -474,6 +474,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				Tool:             spec.Tool,
 				PoolKey:          poolKey,
 				Tenant:           spec.WorkspaceID,
+				Direct:           spec.DirectEgress,
 				CPU:              cpuStr,
 				Memory:           memStr,
 				CPURequestMillis: cpuRequestMillis,

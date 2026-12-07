@@ -706,6 +706,10 @@ func applyDefaultIsolation(hc *container.HostConfig) {
 	}
 }
 
+// ErrUpstreamUnroutable is Create's refusal of a routed spec it cannot hold
+// to its route. It is the worker's setup, not the image, that is at fault.
+var ErrUpstreamUnroutable = errors.New("upstream route requires the egress proxy and an internal connector network")
+
 func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error) {
 	if spec.Image == "" {
 		return Handle{}, fmt.Errorf("image required")
@@ -717,7 +721,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// container that cannot go around it: proxied, on an internal network.
 	// Checked before the engine is touched, so a refused job pulls nothing.
 	if (len(spec.Upstream) > 0 || spec.UpstreamRouted) && (d.goesDirect(spec) || d.connectorNetwork == "") {
-		return Handle{}, errors.New("upstream route requires the egress proxy and an internal connector network")
+		return Handle{}, ErrUpstreamUnroutable
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")

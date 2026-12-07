@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"oasm-worker/internal/egress/upstream"
 	"oasm-worker/internal/runtime"
 )
 
@@ -54,5 +55,27 @@ func TestRegistryJobWithConfigButNoWorkspaceNeverReuses(t *testing.T) {
 
 	if got := len(rt.CreateSpecs); got != 2 {
 		t.Fatalf("containers created = %d, want 2 (no reuse without a workspace)", got)
+	}
+}
+
+// A container created for an egress: direct job sits on the bridge network
+// and goes around the egress proxy, so a routed job never reuses it.
+func TestDirectContainerIsNotReusedByRoutedJob(t *testing.T) {
+	rt := runtime.NewFakeRuntime()
+	mgr := NewManager(rt, 0)
+	mgr.SetPool(NewPoolManager(time.Hour, 0, 0))
+	img := "ghcr.io/oasm-platform/connector-nuclei:3"
+	routed := []upstream.Proxy{{ID: "p1", Protocol: upstream.SOCKS5, Host: "198.51.100.7", Port: 1080}}
+
+	submitAndRelease(t, mgr, JobSpec{Tool: "nuclei", Image: img, JobID: "a", WorkspaceID: "ws-1", DirectEgress: true})
+	submitAndRelease(t, mgr, JobSpec{Tool: "nuclei", Image: img, JobID: "b", WorkspaceID: "ws-1", Upstream: routed})
+	if got := len(rt.CreateSpecs); got != 2 {
+		t.Fatalf("a routed job reused a direct container: %d created, want 2", got)
+	}
+
+	// The proxied container it got is reusable by the next routed job.
+	submitAndRelease(t, mgr, JobSpec{Tool: "nuclei", Image: img, JobID: "c", WorkspaceID: "ws-1", Upstream: routed})
+	if got := len(rt.CreateSpecs); got != 2 {
+		t.Fatalf("a routed job must reuse a proxied container: %d created, want 2", got)
 	}
 }

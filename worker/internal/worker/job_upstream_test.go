@@ -18,6 +18,7 @@ import (
 	"oasm-worker/internal/execution"
 	pb "oasm-worker/internal/gen/jobs_registry"
 	"oasm-worker/internal/grpcclient"
+	"oasm-worker/internal/runtime"
 )
 
 const upstreamProxyJSON = `{"id":"p1","name":"one","protocol":"socks5","host":"198.51.100.7","port":1080,"username":"proxy-user","password":"proxy-pass-1"}`
@@ -238,5 +239,35 @@ func TestProcessJobBuiltinUpstreamRequiredFails(t *testing.T) {
 				t.Fatalf("results = %+v, want one error %q", results, tc.want)
 			}
 		})
+	}
+}
+
+// The runtime refusing an unroutable container is a worker setup problem,
+// not an image defect: the job fails, the image is not backed off.
+func TestProcessConnectorJobUnroutableCreateDoesNotBackOffImage(t *testing.T) {
+	setUpstreamCapable(t, true)
+	resetWorkerGlobals()
+	backoff := execution.NewImageBackoff()
+	old := swapImageBackoff(backoff)
+	t.Cleanup(func() { swapImageBackoff(old) })
+
+	client, jobsSrv, fakeRT := newWorkerTestSetup(t)
+	fakeRT.CreateErr = runtime.ErrUpstreamUnroutable
+	plain := `{"config":{},"inputs":{},"upstream":{"proxies":[` + upstreamProxyJSON + `]}}`
+	j := upstreamJob(t, client, "job-up-unroutable", plain, func(j *pb.Job) { j.UpstreamRequired = true; j.WorkspaceId = "ws-1" })
+	jobsSrv.nextFn = func() (*pb.Job, error) { return j, nil }
+
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, "", make(chan TuiEvent, 64),
+		execution.NewManager(fakeRT, 0), connector.NewProxy(), nil)
+
+	if !hadJob || usedAsync {
+		t.Fatalf("expected (true, false), got (%v, %v)", hadJob, usedAsync)
+	}
+	results := jobsSrv.getResults()
+	if len(results) != 1 || !results[0].isError || !strings.Contains(results[0].raw, runtime.ErrUpstreamUnroutable.Error()) {
+		t.Fatalf("results = %+v", results)
+	}
+	if ok, _ := backoff.Allow("img:upstream"); !ok {
+		t.Fatalf("image backed off for a worker routing refusal (last failure: %s)", backoff.LastFailureReason("img:upstream"))
 	}
 }

@@ -241,7 +241,9 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 	}
 
 	// Built-in tools and screenshots run on the worker host, outside the
-	// egress proxy, so they can never be routed upstream.
+	// egress proxy, so they can never be routed upstream. The flag alone
+	// decides here: core sets upstream_required exactly when it delivers
+	// proxies, and built-in jobs never carry sealed secrets.
 	if job.GetUpstreamRequired() {
 		msg := upstreamRefusal(job)
 		Emit(events, TuiEvent{
@@ -839,7 +841,11 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			execID, err = mgr.Submit(ctx, spec)
 		}
 		if err != nil {
-			imageBackoff.RecordFailure(spec.Image, err.Error())
+			// A routing refusal is this worker's setup, not the image: backing
+			// the image off would delay every other job of it.
+			if !errors.Is(err, execution.ErrUpstreamUnroutable) {
+				imageBackoff.RecordFailure(spec.Image, err.Error())
+			}
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector job", job.Id), err)
 			Emit(events, TuiEvent{
 				Type:     EventJobCompleted,
