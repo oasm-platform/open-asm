@@ -130,6 +130,17 @@ func TestProcessConnectorJobUpstreamOnIncapableWorkerFails(t *testing.T) {
 	}, "this worker cannot route upstream proxies")
 }
 
+// Egress keys a route by workspace and denies one without it: the container
+// would start and see every connection refused, so a scanner could report
+// nothing found. The job is refused before any container instead.
+func TestProcessConnectorJobUpstreamWithoutWorkspaceFails(t *testing.T) {
+	setUpstreamCapable(t, true)
+	plain := `{"config":{},"inputs":{},"upstream":{"proxies":[` + upstreamProxyJSON + `]}}`
+	runRefusedConnectorJob(t, func(c *grpcclient.Client) *pb.Job {
+		return upstreamJob(t, c, "job-up-nows", plain, func(j *pb.Job) { j.UpstreamRequired = true })
+	}, "upstream proxies require a workspace")
+}
+
 func TestProcessConnectorJobInvalidProxyFails(t *testing.T) {
 	setUpstreamCapable(t, true)
 	plain := `{"config":{},"inputs":{},"upstream":{"proxies":[` + upstreamProxyJSON + `,{"id":"p2","name":"two","protocol":"http","host":"127.0.0.1","port":8080}]}}`

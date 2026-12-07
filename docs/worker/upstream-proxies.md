@@ -18,10 +18,12 @@ Proxy selection is round-robin per connection. The next proxy is tried only on a
 The worker resolves the proxy host itself and dials the vetted address, with no second lookup. An address passes if it is public or inside `WORKER_UPSTREAM_PROXY_ALLOW` (comma-separated IPs/CIDRs, empty by default). These are refused even when allowlisted:
 
 - loopback, unspecified, multicast and link-local addresses (including `169.254.0.0/16`, `fe80::/10` and `fd00:ec2::254`);
-- the worker's own interface addresses, plus the connector dial host and the gRPC host. These are resolved once at startup; a name that does not resolve is still refused by name;
+- the worker's own interface addresses, plus the connector dial host and the gRPC host. These are resolved once at startup; a name that does not resolve is still refused by name. "Own interface addresses" means the interfaces the worker process sees: for a containerized worker those are the container's addresses, **not** the Docker host's LAN IPs or a NAT/public IP in front of it. If the interfaces cannot be listed, the worker does not advertise the capability;
 - the cloud metadata host names and the egress deny hosts, matched by name.
 
 An invalid `WORKER_UPSTREAM_PROXY_ALLOW` is logged and ignored, which leaves only public proxies. It never stops the worker.
+
+> **Warning:** keep `WORKER_UPSTREAM_PROXY_ALLOW` to the ranges where your proxies actually live. It must not cover the Docker host or other infrastructure (databases, core-api, admin panels, the internal network around the worker): anyone with `proxy.write` in a workspace can point a "proxy" at any address inside the allowlist and have the worker open connections to it.
 
 ## Capability prerequisites
 

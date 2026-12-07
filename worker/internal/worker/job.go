@@ -693,6 +693,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			return failBackoff(upstreamRefusal(job))
 		case !canRouteUpstream:
 			return failBackoff("this worker cannot route upstream proxies")
+		case job.GetWorkspaceId() == "":
+			// Egress denies a route without a workspace: the container
+			// would run with every connection refused (a false "nothing found").
+			return failBackoff("upstream proxies require a workspace")
 		}
 		spec.Upstream = secrets.Upstream
 	}

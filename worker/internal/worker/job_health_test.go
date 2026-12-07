@@ -360,6 +360,21 @@ func TestProcessConnectorJobWaitsOutBackoffThenRuns(t *testing.T) {
 
 	releaseCh := make(chan struct{}, 1)
 	releaseSem := func() { releaseCh <- struct{}{} }
+	// End the async drain before the deferred restore above: the drain reads
+	// imageBackoff when it finishes, and a later test swaps it (data race).
+	defer func() {
+		execID, ok := findExecutionByJob("job-wait-1")
+		if !ok {
+			t.Error("no running execution for job-wait-1 to tear down")
+			return
+		}
+		proxy.OnConnectorDown(execID)
+		select {
+		case <-releaseCh:
+		case <-time.After(5 * time.Second):
+			t.Error("async drain did not finish")
+		}
+	}()
 
 	start := time.Now()
 	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, "", events, mgr, proxy, releaseSem)

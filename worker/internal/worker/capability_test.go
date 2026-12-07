@@ -20,6 +20,7 @@ func capableInputs() capabilityInputs {
 		ConnectorNetwork: "oasm-connectors",
 		NetworkInternal:  true,
 		HasEncryptionKey: true,
+		SelfAddrsKnown:   true,
 	}
 }
 
@@ -75,6 +76,14 @@ func TestCapabilityFalseWithoutKey(t *testing.T) {
 	in := capableInputs()
 	in.HasEncryptionKey = false
 	assertIncapable(t, in, "encryption key")
+}
+
+// Without the worker's own addresses the proxy policy cannot refuse a
+// "proxy" pointed back at the worker, so the capability is withheld.
+func TestCapabilityFalseWhenSelfAddrsUnknown(t *testing.T) {
+	in := capableInputs()
+	in.SelfAddrsKnown = false
+	assertIncapable(t, in, "worker interface addresses unknown")
 }
 
 // The egress server keys breaker state by WorkspaceID, so a routed

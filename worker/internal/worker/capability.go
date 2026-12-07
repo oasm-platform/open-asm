@@ -21,6 +21,7 @@ type capabilityInputs struct {
 	ConnectorNetwork string
 	NetworkInternal  bool
 	HasEncryptionKey bool
+	SelfAddrsKnown   bool // interface addresses listed for the proxy policy's Self
 }
 
 // upstreamCapable is true only when every connection of a routed connector
@@ -38,6 +39,8 @@ func upstreamCapable(in capabilityInputs) (bool, string) {
 		return false, "connector network " + in.ConnectorNetwork + " is not internal (or could not be inspected)"
 	case !in.HasEncryptionKey:
 		return false, "no encryption key (proxies arrive sealed)"
+	case !in.SelfAddrsKnown:
+		return false, "worker interface addresses unknown (the proxy policy could not refuse the worker itself)"
 	}
 	return true, ""
 }

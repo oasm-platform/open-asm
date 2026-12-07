@@ -502,6 +502,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					if err != nil {
 						log.Warning("upstream proxy policy: cannot list interface addresses: %v", err)
 					}
+					selfKnown := err == nil
 					resolveCtx, cancelResolve := context.WithTimeout(workerCtx, 10*time.Second)
 					egressOpts.UpstreamPolicy = upstreamAddrPolicy(resolveCtx, cfg.UpstreamProxyAllow, egressOpts.DenyHosts, ifaces, net.DefaultResolver.LookupHost, log.Error)
 					cancelResolve()
@@ -513,7 +514,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						log.Error("egress proxy init failed (non-fatal) — containers keep direct egress: %v", err)
 					} else {
 						dockerRT.ConfigureEgress(runtime.WithEgressPort(dockerRT.ConnectorAddr(), egressServer.Port()), cfg.GrpcHost, true)
-						upstreamIn.EgressListening = egressOpts.Routes != nil
+						// NewServer bound the listener with Routes and the
+						// proxy address policy wired in.
+						upstreamIn.EgressListening = true
+						upstreamIn.SelfAddrsKnown = selfKnown
 						agentEgress = &agentProxy{runs: runs, port: egressServer.Port(), grpcHost: cfg.GrpcHost, recorder: recorder, systemBundle: sysBundle}
 						if interceptor != nil {
 							agentEgress.ca = interceptor
