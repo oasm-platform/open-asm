@@ -58,6 +58,14 @@ export const EVENT_POLICY: Record<EventName, EventPolicy> = {
   'project.deleted': { persist: true, severity: 'normal' },
   'network.created': { persist: true, severity: 'normal' },
   'network.deleted': { persist: true, severity: 'important' },
+  // A new proxy starts disabled and turning one off only stops routing, so
+  // those stay normal; enabling or re-pointing a proxy sends scan traffic to
+  // whoever runs it, which is the integration.connected kind of change
+  'proxy.created': { persist: true, severity: 'normal' },
+  'proxy.updated': { persist: true, severity: 'important' },
+  'proxy.enabled': { persist: true, severity: 'important' },
+  'proxy.disabled': { persist: true, severity: 'normal' },
+  'proxy.deleted': { persist: true, severity: 'important' },
   'vulnerability.status.updated': { persist: true, severity: 'normal' },
   'vulnerability.bulk_updated': { persist: true, severity: 'normal' },
   'vulnerability.review.approved': { persist: true, severity: 'normal' },

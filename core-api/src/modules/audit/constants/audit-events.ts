@@ -58,6 +58,12 @@ export const AUDIT_ACTION_CATALOG = [
   // internal networks (19–20)
   { action: 'network.created', label: 'Created network', controller: 'InternalNetworksController', method: 'createInternalNetwork' },
   { action: 'network.deleted', label: 'Deleted network', controller: 'InternalNetworksController', method: 'deleteInternalNetwork' },
+  // upstream proxies
+  { action: 'proxy.created', label: 'Created upstream proxy', controller: 'WorkspaceProxiesController', method: 'create' },
+  { action: 'proxy.updated', label: 'Updated upstream proxy', controller: 'WorkspaceProxiesController', method: 'update' },
+  { action: 'proxy.enabled', label: 'Enabled upstream proxy', controller: 'WorkspaceProxiesController', method: 'enable' },
+  { action: 'proxy.disabled', label: 'Disabled upstream proxy', controller: 'WorkspaceProxiesController', method: 'disable' },
+  { action: 'proxy.deleted', label: 'Deleted upstream proxy', controller: 'WorkspaceProxiesController', method: 'remove' },
   // vulnerabilities (21–22)
   { action: 'vulnerability.status.updated', label: 'Changed vulnerability status', controller: 'VulnerabilitiesController', method: 'bulkDismissVulnerabilities' },
   { action: 'vulnerability.bulk_updated', label: 'Bulk updated vulnerabilities', controller: 'VulnerabilitiesController', method: 'bulkReopenVulnerabilities' },
