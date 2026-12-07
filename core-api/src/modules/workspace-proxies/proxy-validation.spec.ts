@@ -63,6 +63,12 @@ describe('isAcceptableProxyHost', () => {
     'host/path',
     'host:8080',
     'under_score.com',
+    // Non-ASCII that case folding or IDNA would turn into ASCII
+    'proxy.Kexample.com',
+    'localhoſt',
+    'proxy．example.com',
+    'prоxy.example.com',
+    'bücher.example',
     '-bad.com',
     'bad-.com',
     'a..b',

@@ -30,6 +30,7 @@ BLOCKED_IPS.addSubnet('::', 96, 'ipv6');
 BLOCKED_IPS.addSubnet('fe80::', 10, 'ipv6');
 BLOCKED_IPS.addSubnet('ff00::', 8, 'ipv6');
 
+const HOSTNAME_CHARS = /^[A-Za-z0-9.-]+$/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 // inet_aton-style resolvers read a name ending in a numeric label as IPv4
 // (127.1, 2130706433, 0x7f000001), so such a name could reach a blocked IP
@@ -59,6 +60,9 @@ export function isAcceptableProxyHost(host: string): boolean {
     return !BLOCKED_IPS.check(host, family === 4 ? 'ipv4' : 'ipv6');
   }
 
+  // Checked on the raw input: toLowerCase folds some non-ASCII into ASCII
+  // (U+212A KELVIN SIGN → "k"), which would then pass LABEL
+  if (!HOSTNAME_CHARS.test(host)) return false;
   const name = host.toLowerCase().replace(/\.$/, '');
   if (name.length === 0 || name.length > PROXY_HOST_MAX) return false;
 
