@@ -75,6 +75,15 @@ type Manager struct {
 	// len(execs) alone would let concurrent Submits overshoot the cap during
 	// a slow image pull. Guarded by mu.
 	pending int
+	// submitting holds the ids counted in pending: their token and route
+	// exist but they are not in execs yet, so the GC must keep them.
+	// Guarded by mu.
+	submitting map[string]bool
+
+	// routeMu guards routes (routes.go). Lock order: mu before routeMu;
+	// RouteFor takes routeMu alone.
+	routeMu sync.RWMutex
+	routes  map[string]Route
 }
 
 // streamBinder / containerEvictor are the structural slices of
@@ -101,6 +110,8 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		maxConcurrency: maxConcurrency,
 		execs:          map[string]*Execution{},
 		tokens:         map[string]string{},
+		submitting:     map[string]bool{},
+		routes:         map[string]Route{},
 	}
 }
 
@@ -241,6 +252,10 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	m.tokens[id] = token
 	m.tokenMu.Unlock()
 	spec.ConnectorToken = token
+	// The egress route is registered with the token, for the same reason:
+	// the container's first proxied connection must already find it.
+	m.submitting[id] = true
+	m.setRoute(id, spec)
 
 	// Manifest resource limits → runtime opts. Malformed values must never
 	// fail the job: warn and run unlimited (CPU=0/Memory=0 in Docker terms).
@@ -362,9 +377,11 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				// connector can never authenticate against a ghost execution,
 				// and release the reserved concurrency slot.
 				m.pending--
+				delete(m.submitting, id)
 				m.tokenMu.Lock()
 				delete(m.tokens, id)
 				m.tokenMu.Unlock()
+				m.deleteRoutes(id)
 				m.mu.Unlock()
 				for _, logLine := range poolLogs {
 					m.logInfo("%s", logLine)
@@ -425,10 +442,12 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			// the reserved concurrency slot and replica reservation.
 			m.mu.Lock()
 			m.pending--
+			delete(m.submitting, id)
 			m.mu.Unlock()
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
 			m.tokenMu.Unlock()
+			m.deleteRoutes(id)
 			if reserved {
 				p.ReleaseReplica(id)
 			}
@@ -496,8 +515,10 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
 			m.tokenMu.Unlock()
+			m.deleteRoutes(id)
 			m.mu.Lock()
 			m.pending--
+			delete(m.submitting, id)
 			m.mu.Unlock()
 			return "", err
 		}
@@ -522,6 +543,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// Registration completes the Submit: the reserved slot becomes a real
 	// execution (pending → execs, same admission count total).
 	m.pending--
+	delete(m.submitting, id)
 	m.mu.Unlock()
 
 	// An adopt failure is its own ERROR line (never overwritten by the
@@ -615,6 +637,7 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	h := e.Handle
 	e.State = StateCancelled
 	delete(m.execs, id)
+	m.deleteRoutes(id)
 	// Single-use: the token dies with its execution, plus the pooled
 	// creator token of the container cancelled with it.
 	m.tokenMu.Lock()
@@ -661,6 +684,9 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 		e.State = StateDone
 		delete(m.execs, execID)
 	}
+	// Unlike its token, the route goes now even when the container is kept:
+	// the idle container's label (this execution) must route nowhere.
+	m.deleteRoutes(execID)
 	// Pool wired: the container (and its creator token) survives for reuse;
 	// gcEgressTokens owns deletion. Without a pool the 1:1 path deletes now.
 	if m.pool == nil {
@@ -725,6 +751,7 @@ func (m *Manager) ContainerDown(execID string) {
 		}
 	}
 	m.tokenMu.Unlock()
+	m.deleteRoutes(execID)
 	if m.pool == nil {
 		return
 	}
@@ -801,6 +828,7 @@ func (m *Manager) sweepContainer(e poolEntry) {
 		delete(m.tokens, e.ExecID)
 		delete(m.tokens, e.TokenExecID)
 		m.tokenMu.Unlock()
+		m.deleteRoutes(e.ExecID, e.TokenExecID)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
 	defer cancel()
@@ -868,23 +896,30 @@ func (m *Manager) ProxyAuth(token string) (string, bool) {
 }
 
 // gcEgressTokens drops retained tokens no live execution or pooled creator
-// needs. Runs each SweepLoop tick and in DrainPool.
+// needs, and every route whose execution is gone (gcEgressRoutes). Runs each
+// SweepLoop tick and in DrainPool. mu is held throughout so a Submit cannot
+// mint a token or route between the snapshot and the deletes; in-flight
+// Submits (submitting) are kept.
 func (m *Manager) gcEgressTokens() {
-	keep := map[string]bool{}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	live := make(map[string]bool, len(m.execs)+len(m.submitting))
 	for id := range m.execs {
-		keep[id] = true
+		live[id] = true
 	}
-	pool := m.pool
-	m.mu.Unlock()
-	if pool != nil {
-		for _, creator := range pool.CreatingExecs() {
-			keep[creator] = true
+	for id := range m.submitting {
+		live[id] = true
+	}
+	// Routes first: a pooled creator keeps its token, never its route.
+	m.gcEgressRoutes(live)
+	if m.pool != nil {
+		for _, creator := range m.pool.CreatingExecs() {
+			live[creator] = true
 		}
 	}
 	m.tokenMu.Lock()
 	for id := range m.tokens {
-		if !keep[id] {
+		if !live[id] {
 			delete(m.tokens, id)
 		}
 	}

@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"time"
+
+	"oasm-worker/internal/egress/upstream"
 )
 
 // JobSpec is the single source used everywhere.
@@ -53,6 +55,11 @@ type JobSpec struct {
 	// ConfigInband (manifest configInband) means the connector reads Config
 	// from ExecuteJob, so it stays out of the container env (OASM_CONFIG).
 	ConfigInband bool
+	// Upstream is the workspace's ordered upstream proxy list the egress
+	// proxy chains this execution through; empty = direct. Kept in an
+	// exported field so upstream.Proxy's redacting formatters apply; never
+	// log a whole JobSpec. The container itself never sees it.
+	Upstream []upstream.Proxy
 }
 
 type RuntimeOpts struct {
