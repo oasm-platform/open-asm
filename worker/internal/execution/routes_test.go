@@ -45,6 +45,13 @@ func TestRouteSetOnSubmitClearedOnRelease(t *testing.T) {
 			if r2, _ := m.RouteFor(id); r2.Upstream[0].Host != "a.example" {
 				t.Fatal("route aliases the caller's proxies slice")
 			}
+			// Credentials live only in the route map.
+			m.mu.Lock()
+			kept := m.execs[id].Spec.Upstream
+			m.mu.Unlock()
+			if kept != nil {
+				t.Fatal("execs keeps the upstream proxies; routes must be the only holder")
+			}
 			if err := m.Release(ctx, id); err != nil {
 				t.Fatalf("release: %v", err)
 			}
@@ -60,8 +67,10 @@ func TestRouteSetOnSubmitClearedOnRelease(t *testing.T) {
 func TestRouteSetBeforeContainerCreate(t *testing.T) {
 	var m *Manager
 	seen := false
+	var runtimeUpstream []upstream.Proxy
 	m = NewManager(&fakeEgressRT{createFn: func(_ context.Context, spec runtime.JobSpec, _ runtime.RuntimeOpts) (runtime.Handle, error) {
 		_, seen = m.RouteFor(spec.ExecID)
+		runtimeUpstream = spec.Upstream
 		return runtime.Handle{ID: "c-1", Name: "c-1"}, nil
 	}}, 0)
 	if _, err := m.Submit(context.Background(), JobSpec{Tool: "nuclei", Image: "img:x", Upstream: routeProxies("a")}); err != nil {
@@ -69,6 +78,94 @@ func TestRouteSetBeforeContainerCreate(t *testing.T) {
 	}
 	if !seen {
 		t.Fatal("route must be registered before rt.Create")
+	}
+	if runtimeUpstream != nil {
+		t.Fatal("the container runtime must never receive the upstream proxies")
+	}
+}
+
+// A GC pass that runs while Submit is between token/route registration and
+// execs registration (rt.Create runs without mu) must keep both.
+func TestRouteSurvivesGCDuringSubmit(t *testing.T) {
+	for _, pooled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pooled=%v", pooled), func(t *testing.T) {
+			var m *Manager
+			m = NewManager(&fakeEgressRT{createFn: func(context.Context, runtime.JobSpec, runtime.RuntimeOpts) (runtime.Handle, error) {
+				m.gcEgressTokens()
+				return runtime.Handle{ID: "c-1", Name: "c-1"}, nil
+			}}, 0)
+			if pooled {
+				m.SetPool(NewPoolManager(time.Minute, 4, 1))
+			}
+			id, err := m.Submit(context.Background(), JobSpec{Tool: "nuclei", Image: "img:x", Upstream: routeProxies("a")})
+			if err != nil {
+				t.Fatalf("submit: %v", err)
+			}
+			if _, ok := m.RouteFor(id); !ok {
+				t.Fatal("GC during Submit dropped the in-flight route")
+			}
+			if _, ok := m.ExecToken(id); !ok {
+				t.Fatal("GC during Submit dropped the in-flight token")
+			}
+		})
+	}
+}
+
+// The route is gone by the time the pool marks the container idle, on both
+// idle paths (Release, and the connector IdleNotifier after a clean Done):
+// there is no window where the idle container's label still routes. The
+// pool's clock is read inside its idle transition, under the pool lock, so it
+// serves as the probe; it may only call RouteFor (routeMu alone).
+func TestRouteGoneBeforeContainerIdles(t *testing.T) {
+	paths := map[string]func(m *Manager, id string){
+		"release":          func(m *Manager, id string) { _ = m.Release(context.Background(), id) },
+		"idle-notifier":    func(m *Manager, id string) { m.ReleaseToIdle(id) },
+		"notifier+release": func(m *Manager, id string) { m.ReleaseToIdle(id); _ = m.Release(context.Background(), id) },
+	}
+	for name, idle := range paths {
+		t.Run(name, func(t *testing.T) {
+			m := newEgressManager()
+			ctx := context.Background()
+			// A creates the container, B reuses it: B's idle transition is the
+			// cross-execution case.
+			idA, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", Upstream: routeProxies("a")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tok, _ := m.ExecToken(idA)
+			if err := m.Release(ctx, idA); err != nil {
+				t.Fatal(err)
+			}
+			idB, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", Upstream: routeProxies("b")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if label, _ := m.ProxyAuth(tok); label != idB {
+				t.Fatalf("pool reuse did not happen: label %q, want %q", label, idB)
+			}
+
+			probed := false
+			m.pool.now = func() time.Time {
+				probed = true
+				for _, label := range []string{idA, idB} {
+					if _, ok := m.RouteFor(label); ok {
+						t.Errorf("RouteFor(%q) true while the container goes idle", label)
+					}
+				}
+				return time.Now()
+			}
+			idle(m, idB)
+			if !probed {
+				t.Fatal("pool idle transition did not run")
+			}
+			label, ok := m.ProxyAuth(tok)
+			if !ok || label != idA {
+				t.Fatalf("idle ProxyAuth = (%q,%v), want creator %q", label, ok, idA)
+			}
+			if _, ok := m.RouteFor(label); ok {
+				t.Fatal("RouteFor(ProxyAuth(token)) true on an idle container")
+			}
+		})
 	}
 }
 

@@ -256,6 +256,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// the container's first proxied connection must already find it.
 	m.submitting[id] = true
 	m.setRoute(id, spec)
+	// routes is the only holder of the upstream credentials: the spec kept
+	// in execs (and every runtime spec built from it) carries none.
+	spec.Upstream = nil
 
 	// Manifest resource limits → runtime opts. Malformed values must never
 	// fail the job: warn and run unlimited (CPU=0/Memory=0 in Docker terms).
@@ -673,6 +676,10 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 // (immediate Cleanup) runs. OnConnectorDown is the legacy name for this
 // signal.
 func (m *Manager) Release(ctx context.Context, execID string) error {
+	// Unlike its token, the route goes now even when the container is kept,
+	// and before the container turns idle: an idle container's label (its
+	// creator) must never route. No lock is held here (routeMu is a leaf).
+	m.deleteRoutes(execID)
 	if m.pool != nil {
 		m.pool.ReleaseToIdle(execID)
 	}
@@ -684,9 +691,6 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 		e.State = StateDone
 		delete(m.execs, execID)
 	}
-	// Unlike its token, the route goes now even when the container is kept:
-	// the idle container's label (this execution) must route nowhere.
-	m.deleteRoutes(execID)
 	// Pool wired: the container (and its creator token) survives for reuse;
 	// gcEgressTokens owns deletion. Without a pool the 1:1 path deletes now.
 	if m.pool == nil {
@@ -729,6 +733,9 @@ func (m *Manager) IsIdle(execID string) bool {
 // it after a clean Done so the pooled container goes back to the idle queue
 // for reuse. No-op when the pool is disabled.
 func (m *Manager) ReleaseToIdle(execID string) {
+	// A clean Done ends the execution's egress; drop its route before the
+	// container turns idle, so the idle label never routes (see Release).
+	m.deleteRoutes(execID)
 	if m.pool == nil {
 		return
 	}
