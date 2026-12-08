@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,8 +82,8 @@ func TestOpenJobSecretsUpstreamFixture(t *testing.T) {
 		t.Fatalf("OpenJobSecrets: %v", err)
 	}
 	want := upstream.Proxy{ID: "p1", Name: "one", Protocol: upstream.SOCKS5, Host: "198.51.100.7", Port: 1080, Username: "u", Password: "fixture-pass"}
-	if len(secrets.Upstream) != 1 || secrets.Upstream[0] != want {
-		t.Fatalf("upstream = %d proxies, first matches: %t", len(secrets.Upstream), len(secrets.Upstream) == 1 && secrets.Upstream[0] == want)
+	if len(secrets.Upstream) != 1 || !reflect.DeepEqual(secrets.Upstream[0], want) {
+		t.Fatalf("upstream = %d proxies, first matches: %t", len(secrets.Upstream), len(secrets.Upstream) == 1 && reflect.DeepEqual(secrets.Upstream[0], want))
 	}
 }
 
@@ -104,15 +106,32 @@ func sealTo(t *testing.T, key *EncryptionKey, aad, plaintext string) (enc, ct []
 	return enc, ct
 }
 
+// core-api's wire carries the headers of an HTTP/HTTPS proxy
+// (workspace-proxy-dispatch.ts UpstreamProxyWire).
+func TestOpenJobSecretsUpstreamHeaders(t *testing.T) {
+	key := fixtureKey(t)
+	plain := `{"config":{},"inputs":{},"upstream":{"proxies":[{"id":"p1","name":"one","protocol":"http","host":"198.51.100.7","port":3128,"headers":[{"name":"X-Session","value":"s1"}]}]}}`
+	enc, ct := sealTo(t, key, "job-4|worker-1", plain)
+	secrets, err := key.OpenJobSecrets(enc, ct, "job-4", "worker-1")
+	if err != nil {
+		t.Fatalf("OpenJobSecrets: %v", err)
+	}
+	if len(secrets.Upstream) != 1 || !slices.Equal(secrets.Upstream[0].Headers, []upstream.Header{{Name: "X-Session", Value: "s1"}}) {
+		t.Fatalf("headers not decoded: %d proxies", len(secrets.Upstream))
+	}
+}
+
 // One proxy core-api should never have saved fails the whole bundle: dropping
 // it would leave the job fewer proxies than the workspace configured.
 func TestOpenJobSecretsRejectsInvalidProxy(t *testing.T) {
 	key := fixtureKey(t)
 	cases := map[string]string{
-		"bad protocol": `{"id":"p2","name":"two","protocol":"ftp","host":"198.51.100.8","port":21}`,
-		"loopback":     `{"id":"p2","name":"two","protocol":"http","host":"127.0.0.1","port":8080}`,
-		"port zero":    `{"id":"p2","name":"two","protocol":"http","host":"198.51.100.8","port":0}`,
-		"half creds":   `{"id":"p2","name":"two","protocol":"http","host":"198.51.100.8","port":8080,"username":"u"}`,
+		"bad protocol":   `{"id":"p2","name":"two","protocol":"ftp","host":"198.51.100.8","port":21}`,
+		"loopback":       `{"id":"p2","name":"two","protocol":"http","host":"127.0.0.1","port":8080}`,
+		"port zero":      `{"id":"p2","name":"two","protocol":"http","host":"198.51.100.8","port":0}`,
+		"half creds":     `{"id":"p2","name":"two","protocol":"http","host":"198.51.100.8","port":8080,"username":"u"}`,
+		"socks5 headers": `{"id":"p2","name":"two","protocol":"socks5","host":"198.51.100.8","port":1080,"headers":[{"name":"X-A","value":"1"}]}`,
+		"host header":    `{"id":"p2","name":"two","protocol":"http","host":"198.51.100.8","port":8080,"headers":[{"name":"Host","value":"x"}]}`,
 	}
 	for name, bad := range cases {
 		t.Run(name, func(t *testing.T) {

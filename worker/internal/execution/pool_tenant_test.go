@@ -89,6 +89,10 @@ func TestWarmContainerIsReusedOnlyForTheSameRoute(t *testing.T) {
 	p2 := upstream.Proxy{ID: "p2", Protocol: upstream.HTTP, Host: "198.51.100.8", Port: 3128}
 	p1NewCreds := p1
 	p1NewCreds.Password = "rotated"
+	p2Session := p2
+	p2Session.Headers = []upstream.Header{{Name: "X-Session", Value: "s1"}}
+	p2OtherSession := p2
+	p2OtherSession.Headers = []upstream.Header{{Name: "X-Session", Value: "s2"}}
 
 	cases := []struct {
 		name   string
@@ -102,6 +106,10 @@ func TestWarmContainerIsReusedOnlyForTheSameRoute(t *testing.T) {
 		{"same proxies, other order", []upstream.Proxy{p1, p2}, []upstream.Proxy{p2, p1}, true},
 		{"credentials changed", []upstream.Proxy{p1}, []upstream.Proxy{p1NewCreds}, false},
 		{"proxy added", []upstream.Proxy{p1}, []upstream.Proxy{p1, p2}, false},
+		// Tunnels kept alive from the last job carry the old CONNECT headers.
+		{"headers added", []upstream.Proxy{p2}, []upstream.Proxy{p2Session}, false},
+		{"header value changed", []upstream.Proxy{p2Session}, []upstream.Proxy{p2OtherSession}, false},
+		{"same headers", []upstream.Proxy{p2Session}, []upstream.Proxy{p2Session}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,9 +130,10 @@ func TestWarmContainerIsReusedOnlyForTheSameRoute(t *testing.T) {
 }
 
 func TestRouteFingerprintHidesCredentials(t *testing.T) {
-	p := upstream.Proxy{ID: "p1", Protocol: upstream.SOCKS5, Host: "198.51.100.7", Port: 1080, Username: "alice", Password: "s3cret"}
+	p := upstream.Proxy{ID: "p1", Protocol: upstream.HTTP, Host: "198.51.100.7", Port: 1080, Username: "alice", Password: "s3cret",
+		Headers: []upstream.Header{{Name: "X-Key", Value: "hdr-secret"}}}
 	fp := routeFingerprint([]upstream.Proxy{p})
-	if fp == "" || strings.Contains(fp, "alice") || strings.Contains(fp, "s3cret") {
+	if fp == "" || strings.Contains(fp, "alice") || strings.Contains(fp, "s3cret") || strings.Contains(fp, "hdr-secret") {
 		t.Fatalf("fingerprint %q must be a non-empty digest without credentials", fp)
 	}
 	if routeFingerprint(nil) != "" {

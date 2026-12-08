@@ -18,12 +18,17 @@ func testProxy() Proxy {
 		Port:     3128,
 		Username: "alice-user",
 		Password: "hunter2-pass",
+		Headers:  []Header{{Name: "X-Session", Value: "session-secret-1"}},
 	}
 }
 
 func assertNoLeak(t *testing.T, label, s string, p Proxy) {
 	t.Helper()
-	for _, secret := range []string{p.Host, p.Username, p.Password} {
+	secrets := []string{p.Host, p.Username, p.Password}
+	for _, h := range p.Headers {
+		secrets = append(secrets, h.Value)
+	}
+	for _, secret := range secrets {
 		if secret != "" && strings.Contains(s, secret) {
 			t.Errorf("%s leaks %q: %s", label, secret, s)
 		}
@@ -110,6 +115,8 @@ func TestProxyValidateAccepts(t *testing.T) {
 		{ID: "p4", Protocol: HTTP, Host: "10.0.0.5", Port: 65535},
 		{ID: "p5", Protocol: HTTP, Host: "proxy.example.com.", Port: 1},
 		{ID: "p6", Protocol: HTTP, Host: "x", Port: 1, Username: strings.Repeat("é", 127), Password: strings.Repeat("a", 255)},
+		{ID: "p7", Protocol: HTTPS, Host: "x", Port: 1, Headers: []Header{{"X-Session", "a\tb"}, {"Proxy-Country", ""}, {"X-Long", strings.Repeat("é", 1024)}}},
+		{ID: "p8", Protocol: HTTP, Host: "x", Port: 1, Headers: manyHeaders(20)},
 	}
 	for _, p := range ok {
 		if err := p.Validate(); err != nil {
@@ -164,6 +171,20 @@ func TestProxyValidateRejects(t *testing.T) {
 		"uppercase protocol": func(p *Proxy) { p.Protocol = "HTTP" },
 		"empty id":           func(p *Proxy) { p.ID = "" },
 		"ctl in id":          func(p *Proxy) { p.ID = "p1\nforged" },
+		"headers on socks5":  func(p *Proxy) { p.Protocol = SOCKS5; p.Username = ""; p.Password = "" },
+		"host header":        func(p *Proxy) { p.Headers = []Header{{"host", "hv-x"}} },
+		"proxy-authz header": func(p *Proxy) { p.Headers = []Header{{"Proxy-Authorization", "hv-x"}} },
+		"proxy-conn header":  func(p *Proxy) { p.Headers = []Header{{"Proxy-Connection", "hv-x"}} },
+		"framing header":     func(p *Proxy) { p.Headers = []Header{{"Content-Length", "hv-0"}} },
+		"hop-by-hop header":  func(p *Proxy) { p.Headers = []Header{{"Connection", "hv-x"}} },
+		"bad header name":    func(p *Proxy) { p.Headers = []Header{{"Bad Name", "hv-x"}} },
+		"empty header name":  func(p *Proxy) { p.Headers = []Header{{"", "hv-x"}} },
+		"long header name":   func(p *Proxy) { p.Headers = []Header{{"X-" + strings.Repeat("a", 127), "hv-x"}} },
+		"crlf header value":  func(p *Proxy) { p.Headers = []Header{{"X-A", "a\r\nInjected: 1"}} },
+		"long header value":  func(p *Proxy) { p.Headers = []Header{{"X-A", strings.Repeat("a", 1025)}} },
+		"bad utf8 value":     func(p *Proxy) { p.Headers = []Header{{"X-A", "a\xffb"}} },
+		"repeated header":    func(p *Proxy) { p.Headers = []Header{{"X-A", "hv-1"}, {"x-a", "hv-2"}} },
+		"21 headers":         func(p *Proxy) { p.Headers = manyHeaders(21) },
 	}
 	for name, mutate := range cases {
 		p := base
@@ -175,4 +196,12 @@ func TestProxyValidateRejects(t *testing.T) {
 		}
 		assertNoLeak(t, name, err.Error(), p)
 	}
+}
+
+func manyHeaders(n int) []Header {
+	hs := make([]Header, n)
+	for i := range hs {
+		hs[i] = Header{Name: fmt.Sprintf("X-H%d", i), Value: fmt.Sprintf("hv-%d", i)}
+	}
+	return hs
 }

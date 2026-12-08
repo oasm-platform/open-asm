@@ -134,6 +134,23 @@ func TestConnectSendsIPAndAuth(t *testing.T) {
 	}
 }
 
+// The proxy's headers follow the credentials on the CONNECT, in order.
+func TestConnectSendsHeaders(t *testing.T) {
+	lines := make(chan []string, 1)
+	f := startFake(t, httpProxy(lines, "HTTP/1.1 200 Connection established\r\n\r\n", nil))
+	p := Proxy{ID: "p1", Protocol: HTTP, Host: "proxy.example.com", Port: 3128, Username: "u", Password: "p",
+		Headers: []Header{{Name: "X-Session", Value: "s1"}, {Name: "Proxy-Country", Value: "vn"}}}
+	conn, err := DialThrough(ctxT(t), f.dialIP, p, testProxyIP, testTarget, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	want := []string{"CONNECT 203.0.113.7:443 HTTP/1.1", "Host: 203.0.113.7:443", "Proxy-Authorization: Basic dTpw", "X-Session: s1", "Proxy-Country: vn"}
+	if got := <-lines; strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("request = %q, want %q", got, want)
+	}
+}
+
 func TestConnectWithoutCredsAndMappedTarget(t *testing.T) {
 	lines := make(chan []string, 1)
 	f := startFake(t, httpProxy(lines, "HTTP/1.1 200 OK\r\n\r\n", nil))

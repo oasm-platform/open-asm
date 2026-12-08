@@ -700,13 +700,17 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		}
 		spec.Upstream = secrets.Upstream
 	}
-	// The proxy credentials never reach the connector, but a tool may still
-	// echo them (a proxy error, a dumped header): mask them like secrets.
+	// The proxy credentials and header values never reach the connector, but
+	// a tool may still echo them (a proxy error, a dumped header): mask them
+	// like secrets.
 	var proxySecrets []string
 	for _, p := range secrets.Upstream {
 		proxySecrets = append(proxySecrets, p.Username, p.Password)
 		if p.Username != "" || p.Password != "" {
 			proxySecrets = append(proxySecrets, base64.StdEncoding.EncodeToString([]byte(p.Username+":"+p.Password)))
+		}
+		for _, h := range p.Headers {
+			proxySecrets = append(proxySecrets, h.Value)
 		}
 	}
 

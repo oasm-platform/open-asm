@@ -11,9 +11,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 type Protocol string
@@ -26,10 +29,21 @@ const (
 
 // Limits shared with core-api (workspace-proxy.constants.ts).
 const (
-	hostMaxBytes = 253
-	credMaxBytes = 255
-	idMaxBytes   = 64
+	hostMaxBytes      = 253
+	credMaxBytes      = 255
+	idMaxBytes        = 64
+	headersMax        = 20
+	headerNameMax     = 128
+	headerValueMaxLen = 1024 // characters
 )
+
+// reservedHeaders are written by the worker (Host, Proxy-Authorization from
+// the credentials), frame the request, or are hop-by-hop.
+var reservedHeaders = map[string]bool{
+	"Host": true, "Proxy-Authorization": true, "Proxy-Connection": true,
+	"Content-Length": true, "Transfer-Encoding": true, "Connection": true,
+	"Keep-Alive": true, "Te": true, "Trailer": true, "Upgrade": true, "Expect": true,
+}
 
 // Proxy is one upstream proxy of a workspace, as delivered sealed to the
 // worker. Every formatting path (fmt verbs, slog) prints only its ID.
@@ -40,7 +54,12 @@ type Proxy struct {
 	Port     int
 	Username string
 	Password string
+	// Headers go on the CONNECT to an HTTP/HTTPS proxy.
+	Headers []Header
 }
+
+// Header is one header the workspace set for its proxy.
+type Header struct{ Name, Value string }
 
 func (p Proxy) String() string   { return "proxy " + p.ID }
 func (p Proxy) GoString() string { return p.String() }
@@ -61,14 +80,16 @@ func (p Proxy) MarshalJSON() ([]byte, error) { return json.Marshal(p.String()) }
 func (p Proxy) hasCredentials() bool { return p.Username != "" || p.Password != "" }
 
 var (
-	errID          = errors.New("upstream proxy: invalid id")
-	errProtocol    = errors.New("upstream proxy: unsupported protocol")
-	errHost        = errors.New("upstream proxy: invalid host")
-	errPort        = errors.New("upstream proxy: port must be 1 to 65535")
-	errCredPair    = errors.New("upstream proxy: username and password must be set together")
-	errCredLength  = errors.New("upstream proxy: username and password must each be 1 to 255 bytes of UTF-8")
-	errCredControl = errors.New("upstream proxy: username and password must not contain control characters")
-	errUserColon   = errors.New(`upstream proxy: username must not contain ":" for http and https proxies`)
+	errID           = errors.New("upstream proxy: invalid id")
+	errProtocol     = errors.New("upstream proxy: unsupported protocol")
+	errHost         = errors.New("upstream proxy: invalid host")
+	errPort         = errors.New("upstream proxy: port must be 1 to 65535")
+	errCredPair     = errors.New("upstream proxy: username and password must be set together")
+	errCredLength   = errors.New("upstream proxy: username and password must each be 1 to 255 bytes of UTF-8")
+	errCredControl  = errors.New("upstream proxy: username and password must not contain control characters")
+	errUserColon    = errors.New(`upstream proxy: username must not contain ":" for http and https proxies`)
+	errHeadersSOCKS = errors.New("upstream proxy: socks5 proxies cannot send headers")
+	errHeaders      = errors.New("upstream proxy: headers must be at most 20 distinct allowed HTTP header names with values of at most 1024 characters and no control characters")
 )
 
 // Validate applies the core-api save rules again (defense in depth). Errors
@@ -88,7 +109,36 @@ func (p Proxy) Validate() error {
 	if p.Port < 1 || p.Port > 65535 {
 		return errPort
 	}
-	return p.validateCredentials()
+	if err := p.validateCredentials(); err != nil {
+		return err
+	}
+	return p.validateHeaders()
+}
+
+func (p Proxy) validateHeaders() error {
+	if len(p.Headers) == 0 {
+		return nil
+	}
+	if p.Protocol == SOCKS5 {
+		return errHeadersSOCKS
+	}
+	if len(p.Headers) > headersMax {
+		return errHeaders
+	}
+	seen := make(map[string]bool, len(p.Headers))
+	for _, h := range p.Headers {
+		name := http.CanonicalHeaderKey(h.Name)
+		// ValidHeaderFieldValue refuses control characters but tab, which
+		// would otherwise inject lines into the CONNECT request.
+		if len(h.Name) > headerNameMax || !httpguts.ValidHeaderFieldName(h.Name) ||
+			reservedHeaders[name] || seen[name] ||
+			!utf8.ValidString(h.Value) || utf8.RuneCountInString(h.Value) > headerValueMaxLen ||
+			!httpguts.ValidHeaderFieldValue(h.Value) {
+			return errHeaders
+		}
+		seen[name] = true
+	}
+	return nil
 }
 
 func (p Proxy) validateCredentials() error {

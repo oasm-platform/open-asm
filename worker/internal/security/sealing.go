@@ -86,6 +86,10 @@ type wireProxy struct {
 	Port     int    `json:"port"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Headers  []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"headers"`
 }
 
 // OpenJobSecrets opens a Job.sealed bundle. It fails unless the bundle was
@@ -128,6 +132,9 @@ func (k *EncryptionKey) OpenJobSecrets(enc, ciphertext []byte, jobID, workerID s
 		}
 		seen[w.ID] = true
 		p := upstream.Proxy{ID: w.ID, Name: w.Name, Protocol: upstream.Protocol(w.Protocol), Host: w.Host, Port: w.Port, Username: w.Username, Password: w.Password}
+		for _, h := range w.Headers {
+			p.Headers = append(p.Headers, upstream.Header{Name: h.Name, Value: h.Value})
+		}
 		if err := p.Validate(); err != nil {
 			// Validate errors never carry the offending value.
 			return JobSecrets{}, fmt.Errorf("open job secrets: upstream proxy %d: %w", i+1, err)

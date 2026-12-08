@@ -126,6 +126,10 @@ func httpConnect(conn net.Conn, p Proxy, target netip.AddrPort) (net.Conn, error
 	if p.hasCredentials() {
 		req += "Proxy-Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(p.Username+":"+p.Password)) + "\r\n"
 	}
+	// Validate (DialThrough) keeps these to allowed names and line-safe values.
+	for _, h := range p.Headers {
+		req += h.Name + ": " + h.Value + "\r\n"
+	}
 	req += "\r\n"
 	if _, err := io.WriteString(conn, req); err != nil {
 		return nil, &Error{Kind: ProxyUnreachable}

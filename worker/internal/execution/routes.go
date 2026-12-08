@@ -54,7 +54,7 @@ func (m *Manager) RouteFor(label string) (Route, bool) {
 
 // routeFingerprint identifies a route for warm-pool reuse: "" for direct,
 // else a sha256 over the proxies sorted by id (id, protocol, host, port and
-// a hash of the credentials). The egress proxy checks the route only when a
+// a hash of the credentials and CONNECT headers, in order). The egress proxy checks the route only when a
 // tunnel is dialled, so a connector's keep-alive tunnels outlive its job; a
 // container is handed only to a job whose route would dial the same tunnels.
 // Order is ignored: it only moves the round-robin start.
@@ -66,7 +66,11 @@ func routeFingerprint(proxies []upstream.Proxy) string {
 	slices.SortFunc(sorted, func(a, b upstream.Proxy) int { return strings.Compare(a.ID, b.ID) })
 	h := sha256.New()
 	for _, p := range sorted {
-		creds := sha256.Sum256(lengthPrefixed(p.Username, p.Password))
+		secrets := []string{p.Username, p.Password}
+		for _, hd := range p.Headers {
+			secrets = append(secrets, hd.Name, hd.Value)
+		}
+		creds := sha256.Sum256(lengthPrefixed(secrets...))
 		h.Write(lengthPrefixed(p.ID, string(p.Protocol), p.Host, strconv.Itoa(p.Port)))
 		h.Write(creds[:])
 	}

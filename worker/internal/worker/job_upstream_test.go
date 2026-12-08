@@ -23,6 +23,9 @@ import (
 
 const upstreamProxyJSON = `{"id":"p1","name":"one","protocol":"socks5","host":"198.51.100.7","port":1080,"username":"proxy-user","password":"proxy-pass-1"}`
 
+// An HTTP proxy whose CONNECT carries a workspace header.
+const upstreamHeaderProxyJSON = `{"id":"p2","name":"two","protocol":"http","host":"198.51.100.8","port":3128,"headers":[{"name":"X-Session","value":"hdr-secret-1"}]}`
+
 // sealForWorker seals a bundle to the test worker's key, as core-api does.
 func sealForWorker(t *testing.T, client *grpcclient.Client, jobID, plaintext string) *pb.SealedSecrets {
 	t.Helper()
@@ -173,7 +176,7 @@ func TestProcessConnectorJobUpstreamRouted(t *testing.T) {
 	t.Cleanup(func() { swapImageBackoff(old) })
 
 	client, jobsSrv, fakeRT := newWorkerTestSetup(t)
-	plain := `{"config":{},"inputs":{},"upstream":{"proxies":[` + upstreamProxyJSON + `]}}`
+	plain := `{"config":{},"inputs":{},"upstream":{"proxies":[` + upstreamProxyJSON + `,` + upstreamHeaderProxyJSON + `]}}`
 	j := upstreamJob(t, client, "job-up-ok", plain, func(j *pb.Job) { j.UpstreamRequired = true; j.WorkspaceId = "ws-1" })
 	jobsSrv.nextFn = func() (*pb.Job, error) { return j, nil }
 
@@ -198,7 +201,8 @@ func TestProcessConnectorJobUpstreamRouted(t *testing.T) {
 		t.Fatalf("runtime spec carries %d proxies", len(up))
 	}
 	route, ok := mgr.RouteFor("exec-1")
-	if !ok || len(route.Upstream) != 1 || route.Upstream[0].Password != "proxy-pass-1" || route.WorkspaceID != "ws-1" {
+	if !ok || len(route.Upstream) != 2 || route.Upstream[0].Password != "proxy-pass-1" ||
+		len(route.Upstream[1].Headers) != 1 || route.WorkspaceID != "ws-1" {
 		t.Fatalf("route = %v (ok %t)", route.Upstream, ok)
 	}
 
@@ -209,8 +213,8 @@ func TestProcessConnectorJobUpstreamRouted(t *testing.T) {
 		t.Fatal("no bridge entry")
 	}
 	basic := base64.StdEncoding.EncodeToString([]byte("proxy-user:proxy-pass-1"))
-	got := entry.mask.Mask("u=proxy-user p=proxy-pass-1 auth=" + basic)
-	if got != "u=*** p=*** auth=***" {
+	got := entry.mask.Mask("u=proxy-user p=proxy-pass-1 auth=" + basic + " h=hdr-secret-1")
+	if got != "u=*** p=*** auth=*** h=***" {
 		t.Fatalf("mask = %q", got)
 	}
 }
