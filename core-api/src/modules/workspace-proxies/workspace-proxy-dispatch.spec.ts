@@ -18,6 +18,7 @@ const row = (i: number, over: Partial<WorkspaceProxy> = {}): WorkspaceProxy =>
     port: 1080,
     username: `enc(user${i})`,
     password: `enc(pass${i})`,
+    headers: null,
     enabled: true,
     createdBy: null,
     createdAt: new Date(2026, 0, i + 1),
@@ -100,6 +101,19 @@ describe('workspace proxy readers', () => {
       expect(Object.keys(entry)).not.toContain('username');
       expect(Object.keys(entry)).not.toContain('password');
       expect(encryption.decrypt).not.toHaveBeenCalled();
+    });
+
+    it('decrypts the headers into the wire, and omits the key without any', async () => {
+      rows = [
+        row(0, {
+          protocol: ProxyProtocol.HTTP,
+          headers: [{ name: 'X-Session', value: 'enc(s1)' }],
+        }),
+        row(1, { protocol: ProxyProtocol.HTTP }),
+      ];
+      const [withHeaders, without] = await dispatch.enabledForDispatch(WS);
+      expect(withHeaders.headers).toEqual([{ name: 'X-Session', value: 's1' }]);
+      expect(Object.keys(without)).not.toContain('headers');
     });
 
     it('skips disabled proxies', async () => {

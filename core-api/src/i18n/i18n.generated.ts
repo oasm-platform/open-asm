@@ -2015,6 +2015,9 @@ export type I18nTranslations = {
         "proxyCredentialsClearConflict": string;
         "proxyCredentialsPairRequired": string;
         "proxyEnabledLimitReached": string;
+        "proxyHeadersSocks5": string;
+        "proxyHeadersInvalid": string;
+        "proxyHeaderValueRequired": string;
         "proxyHostNotAllowed": string;
         "proxyLimitReached": string;
         "proxyNameTaken": string;

@@ -17,6 +17,11 @@ export enum ProxyProtocol {
   SOCKS5 = 'socks5',
 }
 
+export interface ProxyHeader {
+  name: string;
+  value: string;
+}
+
 @Entity('workspace_proxies')
 @Index('IDX_workspace_proxies_workspaceId', ['workspace'])
 @Unique('UQ_workspace_proxies_workspaceId_name', ['workspaceId', 'name'])
@@ -51,6 +56,11 @@ export class WorkspaceProxy extends BaseEntity {
   // Ciphertext under the workspace DEK; never exposed in responses
   @Column({ type: 'text', nullable: true })
   password: string | null;
+
+  // Sent on the CONNECT to an HTTP/HTTPS proxy. Each value is ciphertext under
+  // the workspace DEK and never exposed; names are plain for the response
+  @Column({ type: 'jsonb', nullable: true })
+  headers: ProxyHeader[] | null;
 
   @ApiProperty()
   @Column({ default: false })

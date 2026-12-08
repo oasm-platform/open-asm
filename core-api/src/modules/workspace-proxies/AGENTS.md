@@ -7,9 +7,9 @@ Upstream proxies a workspace routes its scan traffic through (issue #887). Owns 
 - `workspace-proxies.controller.ts`: `/workspace-proxies` routes and the audit `changes` builders (allow-list `name`, `protocol`, `host`, `port`, `enabled`).
 - `workspace-proxies.service.ts`: `list`, `create`, `update`, `remove`, `setEnabled`, `support`; `toWorkspaceProxyResponse` is the only mapping to a response.
 - `workspace-proxy-gate.ts`: `WorkspaceProxyGate.hasEnabledProxies(workspaceId)`.
-- `workspace-proxy-dispatch.ts`: `WorkspaceProxyDispatch.enabledForDispatch(workspaceId)` → `UpstreamProxyWire[]` with **decrypted** credentials.
-- `proxy-validation.ts`: `isAcceptableProxyHost`, `credentialProblem` and the shared error messages.
-- `workspace-proxy.constants.ts`: `MAX_PROXIES_PER_WORKSPACE` (50), `MAX_ENABLED_PROXIES` (10), name/host/credential length limits.
+- `workspace-proxy-dispatch.ts`: `WorkspaceProxyDispatch.enabledForDispatch(workspaceId)` → `UpstreamProxyWire[]` with **decrypted** credentials and header values (`headers` only when the proxy has any).
+- `proxy-validation.ts`: `isAcceptableProxyHost`, `credentialProblem`, `headersProblem`, the header name/value patterns the DTO reuses, and the shared error messages.
+- `workspace-proxy.constants.ts`: `MAX_PROXIES_PER_WORKSPACE` (50), `MAX_ENABLED_PROXIES` (10), name/host/credential length limits, header limits (20 headers, names up to 128, values up to 1024 characters).
 - `dto/workspace-proxy.dto.ts`, `entities/workspace-proxy.entity.ts`.
 
 ## Public surface
@@ -30,12 +30,13 @@ Exports `WorkspaceProxyGate` and `WorkspaceProxyDispatch`. `WorkspaceProxiesServ
 
 ## Data model
 
-- `workspace_proxies`: `workspaceId` FK `ON DELETE CASCADE`, unique `(workspaceId, name)` (`UQ_workspace_proxies_workspaceId_name`), `protocol` enum `http|https|socks5`, `host`, `port`, nullable `username`/`password`, `enabled` default `false`, `createdBy` uuid (no FK).
+- `workspace_proxies`: `workspaceId` FK `ON DELETE CASCADE`, unique `(workspaceId, name)` (`UQ_workspace_proxies_workspaceId_name`), `protocol` enum `http|https|socks5`, `host`, `port`, nullable `username`/`password`, nullable `headers` jsonb (`[{ name, value }]`, migration `AddWorkspaceProxyHeaders`), `enabled` default `false`, `createdBy` uuid (no FK).
 - A new proxy is always created disabled.
 
 ## Invariants
 
 - **Credentials are write-only.** `username`/`password` are ciphertext under the workspace DEK (`WorkspaceEncryptionService`) and both columns are in `SECRET_COLUMNS` (`encryption-upgrade.service.ts`) so key rotation re-encrypts them. Responses expose only `hasCredentials`; never add them to a DTO, log line, event `changes`/`metadata`/`payload` or error message. `redactSecrets` does not strip `username` or URLs, so the controller's `changes` builders are an allow-list, not a filter, and copy a value only if the DTO would accept it: `@PublishEvent` also fires on failed requests with the raw body, where a rejected `host` can be a URL with userinfo.
+- **Header values are write-only too.** `headers` keeps names in clear (the response lists them as `headerNames`) and each `value` as ciphertext under the workspace DEK; the column is in `SECRET_COLUMNS` (jsonb, each `value` re-encrypted). The worker sends them on the `CONNECT` to the proxy, so they exist only for `http`/`https`: `headersProblem` refuses them on `socks5`, and `update` refuses switching to `socks5` while headers are stored unless the same request sends `headers: []`. A `headers` list in create/update replaces the stored one (`[]` clears it to `null`); an entry without `value` keeps the stored ciphertext of the same name (case-insensitive, never decrypted) and is refused when no such header is stored. Names must be HTTP tokens other than `Host`, `Proxy-Authorization` (built from the credentials), `Proxy-Connection`, `Content-Length`, `Transfer-Encoding` or hop-by-hop headers, unique case-insensitively; values have no control characters but tab. The DTO checks the format, the service re-checks everything (`headersProblem`), and the worker's `upstream.Proxy.Validate` enforces the same rules. Header names and values are never audited.
 - Username and password are set together or not at all; HTTP/HTTPS usernames must not contain `:` (Basic auth), re-checked against the stored username when `update` changes the protocol.
 - `host` is validated by `isAcceptableProxyHost` (no loopback, link-local, unspecified, multicast, metadata names, numeric last labels, non-ASCII) in the DTO **and** again in the service, then stored lowercase without a trailing dot.
 - `update` writes only the columns the request changes (`repo.update` with a patch, never a whole-entity `save`) and **never** `enabled`. Enabling/disabling goes only through `setEnabled`, which locks the workspace's rows (`pessimistic_write`, `ORDER BY id` so concurrent toggles take the locks in one order and cannot deadlock) and enforces `MAX_ENABLED_PROXIES`. `create` takes the same lock to enforce `MAX_PROXIES_PER_WORKSPACE`.

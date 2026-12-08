@@ -67,6 +67,20 @@ export const SECRET_COLUMNS: SecretColumn[] = [
       typeof value === 'string' ? reencrypt(value) : value,
   },
   {
+    table: 'workspace_proxies',
+    column: 'headers',
+    jsonb: true,
+    map: (value, reencrypt) =>
+      Array.isArray(value)
+        ? value.map((header: unknown) => {
+            const secret = (header as { value?: unknown } | null)?.value;
+            return typeof secret === 'string'
+              ? { ...(header as object), value: reencrypt(secret) }
+              : header;
+          })
+        : value,
+  },
+  {
     table: 'agent_configs',
     column: 'searchProviders',
     jsonb: true,

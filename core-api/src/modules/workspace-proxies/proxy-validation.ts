@@ -1,6 +1,12 @@
 import { BlockList, isIP } from 'node:net';
 import { ProxyProtocol } from './entities/workspace-proxy.entity';
-import { PROXY_CRED_MAX_BYTES, PROXY_HOST_MAX } from './workspace-proxy.constants';
+import {
+  PROXY_CRED_MAX_BYTES,
+  PROXY_HEADER_NAME_MAX,
+  PROXY_HEADER_VALUE_MAX,
+  PROXY_HEADERS_MAX,
+  PROXY_HOST_MAX,
+} from './workspace-proxy.constants';
 
 export const CREDENTIALS_PAIR_REQUIRED =
   'Proxy username and password must be set together';
@@ -9,6 +15,25 @@ export const CREDENTIAL_CONTROL_CHARS =
   'Proxy username and password must not contain control characters';
 export const USERNAME_COLON =
   'Proxy username must not contain ":" for HTTP and HTTPS proxies';
+export const HEADERS_SOCKS5 = 'SOCKS5 proxies cannot send headers';
+export const HEADERS_INVALID = `Proxy headers must be at most ${PROXY_HEADERS_MAX} distinct HTTP header names other than Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding or hop-by-hop headers, with values of at most ${PROXY_HEADER_VALUE_MAX} characters and no control characters`;
+export const HEADER_VALUE_REQUIRED =
+  'A proxy header without a value must name a header the proxy already has';
+
+/**
+ * An HTTP token that is not set by the worker itself (Host, Proxy-Authorization
+ * from the credentials), framing, or hop-by-hop. Kept in step with
+ * egress/upstream in the worker.
+ */
+export const PROXY_HEADER_NAME = new RegExp(
+  `^(?!(?:host|proxy-authorization|proxy-connection|content-length|transfer-encoding|connection|keep-alive|te|trailer|upgrade|expect)$)[!#$%&'*+.^_\`|~0-9a-z-]{1,${PROXY_HEADER_NAME_MAX}}$`,
+  'i',
+);
+/** No control characters but tab: a line break would inject request lines. */
+export const PROXY_HEADER_VALUE = new RegExp(
+   
+  `^[^\\x00-\\x08\\x0a-\\x1f\\x7f]{0,${PROXY_HEADER_VALUE_MAX}}$`,
+);
 
 // Names that resolve to the worker itself or to cloud metadata services.
 // Private ranges stay allowed: the worker's egress allowlist decides those.
@@ -96,6 +121,30 @@ export function credentialProblem(
   // Basic auth is user:pass, so a colon in the username shifts the split
   if (protocol !== ProxyProtocol.SOCKS5 && username.includes(':')) {
     return USERNAME_COLON;
+  }
+  return null;
+}
+
+/** Returns the problem with a proxy's header list, or null when it is usable. */
+export function headersProblem(
+  headers: { name: string; value: string }[],
+  protocol: ProxyProtocol,
+): string | null {
+  if (headers.length === 0) return null;
+  if (protocol === ProxyProtocol.SOCKS5) return HEADERS_SOCKS5;
+  if (headers.length > PROXY_HEADERS_MAX) return HEADERS_INVALID;
+  const seen = new Set<string>();
+  for (const { name, value } of headers) {
+    const key = typeof name === 'string' ? name.toLowerCase() : '';
+    if (
+      !PROXY_HEADER_NAME.test(key) ||
+      typeof value !== 'string' ||
+      !PROXY_HEADER_VALUE.test(value) ||
+      seen.has(key)
+    ) {
+      return HEADERS_INVALID;
+    }
+    seen.add(key);
   }
   return null;
 }

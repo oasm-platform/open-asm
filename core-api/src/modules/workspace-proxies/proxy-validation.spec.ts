@@ -3,8 +3,11 @@ import {
   CREDENTIAL_CONTROL_CHARS,
   CREDENTIAL_LENGTH,
   CREDENTIALS_PAIR_REQUIRED,
+  HEADERS_INVALID,
+  HEADERS_SOCKS5,
   USERNAME_COLON,
   credentialProblem,
+  headersProblem,
   isAcceptableProxyHost,
 } from './proxy-validation';
 
@@ -147,5 +150,42 @@ describe('credentialProblem', () => {
 
   it('allows ":" in the username for socks5', () => {
     expect(credentialProblem('us:er', 'pass', ProxyProtocol.SOCKS5)).toBeNull();
+  });
+});
+
+describe('headersProblem', () => {
+  const h = (name: string, value = 'v') => ({ name, value });
+
+  it('accepts no headers, and up to 20 valid ones on HTTP and HTTPS', () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => h(`X-H${i}`));
+    for (const protocol of [ProxyProtocol.HTTP, ProxyProtocol.HTTPS]) {
+      expect(headersProblem([], protocol)).toBeNull();
+      expect(headersProblem(twenty, protocol)).toBeNull();
+    }
+    expect(headersProblem([h('X-Session', 'a\tb'), h('Proxy-Country', 'vn')], ProxyProtocol.HTTP)).toBeNull();
+  });
+
+  // SOCKS5 has no request headers to carry them
+  it('refuses any header on a socks5 proxy', () => {
+    expect(headersProblem([h('X-A')], ProxyProtocol.SOCKS5)).toBe(HEADERS_SOCKS5);
+    expect(headersProblem([], ProxyProtocol.SOCKS5)).toBeNull();
+  });
+
+  it.each([
+    ['more than 20', Array.from({ length: 21 }, (_, i) => h(`X-H${i}`))],
+    ['a name that is not an HTTP token', [h('Bad Name')]],
+    ['an empty name', [h('')]],
+    ['a name over 128 characters', [h('X-' + 'a'.repeat(127))]],
+    ['Host', [h('host')]],
+    ['Proxy-Authorization, set from the credentials', [h('Proxy-Authorization')]],
+    ['Proxy-Connection', [h('proxy-connection')]],
+    ['a framing header', [h('Content-Length')]],
+    ['a framing header', [h('Transfer-Encoding')]],
+    ['a hop-by-hop header', [h('Connection')]],
+    ['a value with a line break', [h('X-A', 'a\r\nX-Injected: 1')]],
+    ['a value over 1024 characters', [h('X-A', 'a'.repeat(1025))]],
+    ['a repeated name, whatever its case', [h('X-A'), h('x-a')]],
+  ])('refuses %s', (_, headers) => {
+    expect(headersProblem(headers, ProxyProtocol.HTTP)).toBe(HEADERS_INVALID);
   });
 });

@@ -9,6 +9,9 @@ import { WorkersService } from '../workers/workers.service';
 import { ProxyProtocol, WorkspaceProxy } from './entities/workspace-proxy.entity';
 import {
   CREDENTIALS_PAIR_REQUIRED,
+  HEADER_VALUE_REQUIRED,
+  HEADERS_INVALID,
+  HEADERS_SOCKS5,
   USERNAME_COLON,
 } from './proxy-validation';
 import {
@@ -29,6 +32,7 @@ const row = (over: Partial<WorkspaceProxy> = {}): WorkspaceProxy =>
     port: 8080,
     username: null,
     password: null,
+    headers: null,
     enabled: false,
     createdBy: 'u-1',
     createdAt: new Date('2026-01-01'),
@@ -159,6 +163,50 @@ describe('WorkspaceProxiesService', () => {
       expect(JSON.stringify(res)).not.toContain('enc(');
     });
 
+    it('encrypts each header value and answers only the names', async () => {
+      const res = await service.create(
+        WS,
+        { ...createDto, headers: [{ name: 'X-Session', value: 's3cret' }] },
+        'u-1',
+      );
+
+      expect(repo.save.mock.calls[0][0].headers).toEqual([
+        { name: 'X-Session', value: 'enc(s3cret)' },
+      ]);
+      expect(res.headerNames).toEqual(['X-Session']);
+      expect(JSON.stringify(res)).not.toContain('s3cret');
+    });
+
+    it('stores no headers as null', async () => {
+      const res = await service.create(WS, createDto, 'u-1');
+      expect(repo.save.mock.calls[0][0].headers).toBeNull();
+      expect(res.headerNames).toEqual([]);
+    });
+
+    it.each([
+      [
+        'headers on a socks5 proxy',
+        { protocol: ProxyProtocol.SOCKS5, headers: [{ name: 'X-A', value: '1' }] },
+        HEADERS_SOCKS5,
+      ],
+      [
+        'a header without a value',
+        { headers: [{ name: 'X-A' }] },
+        HEADER_VALUE_REQUIRED,
+      ],
+      // Re-checked here because the service is reachable without the DTO pipe
+      [
+        'a reserved header',
+        { headers: [{ name: 'Host', value: 'x' }] },
+        HEADERS_INVALID,
+      ],
+    ])('refuses %s', async (_, over, message) => {
+      await expect(
+        service.create(WS, { ...createDto, ...over }, 'u-1'),
+      ).rejects.toThrow(new InvalidInputError(message));
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
     it('lowercases the host and strips one trailing dot', async () => {
       const res = await service.create(WS, createDto, 'u-1');
       expect(repo.save.mock.calls[0][0].host).toBe('proxy.example.com');
@@ -231,6 +279,65 @@ describe('WorkspaceProxiesService', () => {
       expect(rows[0]).toMatchObject({ username: 'enc(u)', password: 'enc(p)' });
       expect(res.hasCredentials).toBe(true);
       expect(encryption.encrypt).not.toHaveBeenCalled();
+    });
+
+    describe('headers', () => {
+      beforeEach(() => {
+        rows[0].headers = [
+          { name: 'X-Session', value: 'enc(s1)' },
+          { name: 'X-Country', value: 'enc(vn)' },
+        ];
+      });
+
+      it('an update without headers keeps them', async () => {
+        const res = await service.update(WS, 'p-1', { port: 3128 });
+        expect(repo.update.mock.calls[0][1]).not.toHaveProperty('headers');
+        expect(res.headerNames).toEqual(['X-Session', 'X-Country']);
+      });
+
+      // Values are write-only: the console sends the names back without them
+      it('replaces the list, keeping the stored value of an entry sent without one', async () => {
+        const res = await service.update(WS, 'p-1', {
+          headers: [{ name: 'x-session' }, { name: 'X-New', value: 'n' }],
+        });
+        // The kept value is the stored ciphertext, never decrypted
+        expect(repo.update.mock.calls[0][1].headers).toEqual([
+          { name: 'x-session', value: 'enc(s1)' },
+          { name: 'X-New', value: 'enc(n)' },
+        ]);
+        expect(encryption.decrypt).not.toHaveBeenCalled();
+        expect(res.headerNames).toEqual(['x-session', 'X-New']);
+      });
+
+      it('clears them with an empty list', async () => {
+        const res = await service.update(WS, 'p-1', { headers: [] });
+        expect(repo.update.mock.calls[0][1].headers).toBeNull();
+        expect(res.headerNames).toEqual([]);
+      });
+
+      it('refuses an entry without a value for a name that is not stored', async () => {
+        await expect(
+          service.update(WS, 'p-1', { headers: [{ name: 'X-Other' }] }),
+        ).rejects.toThrow(new InvalidInputError(HEADER_VALUE_REQUIRED));
+        expect(repo.update).not.toHaveBeenCalled();
+      });
+
+      it('refuses switching to socks5 while headers are stored', async () => {
+        await expect(
+          service.update(WS, 'p-1', { protocol: ProxyProtocol.SOCKS5 }),
+        ).rejects.toThrow(new InvalidInputError(HEADERS_SOCKS5));
+      });
+
+      it('allows switching to socks5 when the same request clears them', async () => {
+        await service.update(WS, 'p-1', {
+          protocol: ProxyProtocol.SOCKS5,
+          headers: [],
+        });
+        expect(repo.update.mock.calls[0][1]).toMatchObject({
+          protocol: ProxyProtocol.SOCKS5,
+          headers: null,
+        });
+      });
     });
 
     it('update with clearCredentials nulls both', async () => {

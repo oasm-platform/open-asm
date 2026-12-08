@@ -18,14 +18,22 @@ import { WorkersService } from '../workers/workers.service';
 import type {
   CreateWorkspaceProxyDto,
   GetManyWorkspaceProxiesQueryDto,
+  ProxyHeaderDto,
   UpdateWorkspaceProxyDto,
   WorkspaceProxyResponseDto,
   WorkspaceProxySupportDto,
 } from './dto/workspace-proxy.dto';
-import { ProxyProtocol, WorkspaceProxy } from './entities/workspace-proxy.entity';
+import {
+  type ProxyHeader,
+  ProxyProtocol,
+  WorkspaceProxy,
+} from './entities/workspace-proxy.entity';
 import {
   CREDENTIALS_PAIR_REQUIRED,
   credentialProblem,
+  HEADER_VALUE_REQUIRED,
+  HEADERS_SOCKS5,
+  headersProblem,
   isAcceptableProxyHost,
   USERNAME_COLON,
 } from './proxy-validation';
@@ -61,6 +69,7 @@ export function toWorkspaceProxyResponse(
     port: proxy.port,
     enabled: proxy.enabled,
     hasCredentials: isSet(proxy.username) && isSet(proxy.password),
+    headerNames: (proxy.headers ?? []).map((header) => header.name),
     createdAt: proxy.createdAt,
     updatedAt: proxy.updatedAt,
   };
@@ -151,6 +160,12 @@ export class WorkspaceProxiesService {
     const password = credentials
       ? await this.encryption.encrypt(workspaceId, credentials.password)
       : null;
+    const headers = await this.storedHeaders(
+      workspaceId,
+      dto.headers ?? [],
+      dto.protocol,
+      [],
+    );
 
     const saved = await this.withNameConflict(() =>
       this.dataSource.transaction(async (manager) => {
@@ -172,6 +187,7 @@ export class WorkspaceProxiesService {
             port: dto.port,
             username,
             password,
+            headers,
             createdBy: userId,
           }),
         );
@@ -200,9 +216,26 @@ export class WorkspaceProxiesService {
     const patch: Partial<
       Pick<
         WorkspaceProxy,
-        'name' | 'protocol' | 'host' | 'port' | 'username' | 'password'
+        | 'name'
+        | 'protocol'
+        | 'host'
+        | 'port'
+        | 'username'
+        | 'password'
+        | 'headers'
       >
     > = {};
+
+    if (isSet(dto.headers)) {
+      patch.headers = await this.storedHeaders(
+        workspaceId,
+        dto.headers,
+        protocol,
+        proxy.headers ?? [],
+      );
+    } else if (protocol === ProxyProtocol.SOCKS5 && proxy.headers?.length) {
+      throw new InvalidInputError(HEADERS_SOCKS5);
+    }
 
     if (credentials) {
       patch.username = await this.encryption.encrypt(
@@ -291,6 +324,46 @@ export class WorkspaceProxiesService {
       ]),
     ].sort();
     return { enabledCount, unsupportedTools, eligibleWorkerCount };
+  }
+
+  /**
+   * The list to store, each new value encrypted, null for none. An entry
+   * sent without a value keeps the stored ciphertext of the same name
+   * (values are write-only, so the console can only send names back).
+   */
+  private async storedHeaders(
+    workspaceId: string,
+    headers: ProxyHeaderDto[],
+    protocol: ProxyProtocol,
+    stored: ProxyHeader[],
+  ): Promise<ProxyHeader[] | null> {
+    const kept = new Map(
+      stored.map((header) => [header.name.toLowerCase(), header.value]),
+    );
+    const entries = headers.map(({ name, value }) => {
+      if (isSet(value)) return { name, value, kept: false };
+      const ciphertext =
+        typeof name === 'string' ? kept.get(name.toLowerCase()) : undefined;
+      if (ciphertext === undefined) {
+        throw new InvalidInputError(HEADER_VALUE_REQUIRED);
+      }
+      return { name, value: ciphertext, kept: true };
+    });
+    // A kept value passed these checks when it was stored
+    const problem = headersProblem(
+      entries.map((e) => ({ name: e.name, value: e.kept ? '' : e.value })),
+      protocol,
+    );
+    if (problem) throw new InvalidInputError(problem);
+    if (entries.length === 0) return null;
+    return Promise.all(
+      entries.map(async (e) => ({
+        name: e.name,
+        value: e.kept
+          ? e.value
+          : await this.encryption.encrypt(workspaceId, e.value),
+      })),
+    );
   }
 
   private async findOwned(

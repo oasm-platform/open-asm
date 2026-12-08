@@ -57,4 +57,25 @@ describe('EncryptionUpgradeService', () => {
       expect(reencrypt).not.toHaveBeenCalled();
     }
   });
+
+  it('rotates each workspace proxy header value', () => {
+    const column = SECRET_COLUMNS.find(
+      (c) => c.table === 'workspace_proxies' && c.column === 'headers',
+    );
+    expect(column).toMatchObject({ jsonb: true });
+    const reencrypt = jest.fn((v: string) => `${v}:new`);
+    expect(
+      column?.map(
+        [
+          { name: 'X-A', value: 'v2:a' },
+          { name: 'X-B', value: 'v2:b' },
+        ],
+        reencrypt,
+      ),
+    ).toEqual([
+      { name: 'X-A', value: 'v2:a:new' },
+      { name: 'X-B', value: 'v2:b:new' },
+    ]);
+    expect(column?.map(null, reencrypt)).toBeNull();
+  });
 });

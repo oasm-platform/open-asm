@@ -14,6 +14,8 @@ export interface UpstreamProxyWire {
   port: number;
   username?: string;
   password?: string;
+  /** HTTP/HTTPS only: sent on the CONNECT to the proxy. */
+  headers?: { name: string; value: string }[];
 }
 
 /**
@@ -62,6 +64,14 @@ export class WorkspaceProxyDispatch {
       wire.password = await this.encryption.decrypt(
         workspaceId,
         proxy.password,
+      );
+    }
+    if (proxy.headers?.length) {
+      wire.headers = await Promise.all(
+        proxy.headers.map(async ({ name, value }) => ({
+          name,
+          value: await this.encryption.decrypt(workspaceId, value),
+        })),
       );
     }
     return wire;

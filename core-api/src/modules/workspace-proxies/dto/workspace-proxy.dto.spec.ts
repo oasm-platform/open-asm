@@ -114,3 +114,29 @@ describe('UpdateWorkspaceProxyDto', () => {
     ).toEqual(['clearCredentials', 'host', 'port']);
   });
 });
+
+describe('proxy headers', () => {
+  const create = (headers: unknown) =>
+    errorProps(CreateWorkspaceProxyDto, { ...VALID, headers });
+  const update = (headers: unknown) =>
+    errorProps(UpdateWorkspaceProxyDto, { headers });
+
+  it('accepts valid headers, and an entry without a value on update', async () => {
+    expect(await create([{ name: 'X-Session', value: 's1' }])).toEqual([]);
+    expect(await update([{ name: 'X-Session' }, { name: 'X-B', value: '' }])).toEqual([]);
+    expect(await update([])).toEqual([]);
+  });
+
+  it.each([
+    ['not a list', 'X-A: 1'],
+    ['more than 20', Array.from({ length: 21 }, (_, i) => ({ name: `X-H${i}`, value: 'v' }))],
+    ['a name that is not an HTTP token', [{ name: 'Bad Name', value: 'v' }]],
+    ['a reserved name', [{ name: 'Proxy-Authorization', value: 'v' }]],
+    ['a value with a line break', [{ name: 'X-A', value: 'a\r\nB: c' }]],
+    ['a value over 1024 characters', [{ name: 'X-A', value: 'a'.repeat(1025) }]],
+    ['an unknown key', [{ name: 'X-A', value: 'v', extra: 1 }]],
+  ])('rejects %s', async (_, headers) => {
+    expect(await create(headers)).toContain('headers');
+    expect(await update(headers)).toContain('headers');
+  });
+});

@@ -1,22 +1,33 @@
 import { GetManyBaseQueryParams } from '@/common/dtos/get-many-base.dto';
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
   Length,
+  Matches,
   Max,
   Min,
   Validate,
+  ValidateNested,
   ValidatorConstraint,
   type ValidatorConstraintInterface,
 } from 'class-validator';
 import { ProxyProtocol } from '../entities/workspace-proxy.entity';
-import { isAcceptableProxyHost } from '../proxy-validation';
+import {
+  isAcceptableProxyHost,
+  PROXY_HEADER_NAME,
+  PROXY_HEADER_VALUE,
+} from '../proxy-validation';
 import {
   PROXY_CRED_MAX_BYTES,
+  PROXY_HEADERS_MAX,
   PROXY_HOST_MAX,
   PROXY_NAME_MAX,
 } from '../workspace-proxy.constants';
@@ -37,6 +48,46 @@ export class IsAcceptableProxyHostConstraint
 export function IsAcceptableProxyHost(): PropertyDecorator {
   return Validate(IsAcceptableProxyHostConstraint);
 }
+
+export class ProxyHeaderDto {
+  @ApiProperty({ example: 'X-Session-Id' })
+  @IsString()
+  @Matches(PROXY_HEADER_NAME, {
+    message:
+      'name must be an HTTP header name other than Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding or hop-by-hop headers',
+  })
+  name: string;
+
+  @ApiProperty({
+    required: false,
+    writeOnly: true,
+    description:
+      'Required when creating. On update, omit it to keep the stored value of the header with this name',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(PROXY_HEADER_VALUE, {
+    message: 'value must be at most 1024 characters without control characters',
+  })
+  value?: string;
+}
+
+// Shared by create and update: the list replaces the stored one
+const ProxyHeaders = () =>
+  applyDecorators(
+    ApiProperty({
+      type: [ProxyHeaderDto],
+      required: false,
+      maxItems: PROXY_HEADERS_MAX,
+      description:
+        'Headers sent on the CONNECT to an HTTP or HTTPS proxy (not SOCKS5). Replaces the stored list; [] removes them. Values are write-only',
+    }),
+    IsOptional(),
+    IsArray(),
+    ArrayMaxSize(PROXY_HEADERS_MAX),
+    ValidateNested({ each: true }),
+    Type(() => ProxyHeaderDto),
+  );
 
 // Lengths are in characters here; credentialProblem enforces the byte limit
 export class CreateWorkspaceProxyDto {
@@ -85,6 +136,9 @@ export class CreateWorkspaceProxyDto {
   @IsString()
   @Length(1, PROXY_CRED_MAX_BYTES)
   password?: string;
+
+  @ProxyHeaders()
+  headers?: ProxyHeaderDto[];
 }
 
 export class UpdateWorkspaceProxyDto {
@@ -141,6 +195,9 @@ export class UpdateWorkspaceProxyDto {
   @IsOptional()
   @IsBoolean()
   clearCredentials?: boolean;
+
+  @ProxyHeaders()
+  headers?: ProxyHeaderDto[];
 }
 
 export class WorkspaceProxyResponseDto {
@@ -164,6 +221,12 @@ export class WorkspaceProxyResponseDto {
 
   @ApiProperty({ description: 'Whether a username and password are stored' })
   hasCredentials: boolean;
+
+  @ApiProperty({
+    type: [String],
+    description: 'Names of the stored headers; their values are never returned',
+  })
+  headerNames: string[];
 
   @ApiProperty()
   createdAt: Date;
