@@ -22,8 +22,6 @@
   "type.builtIn": "기본 제공",
   "list.title": "워커",
   "list.description": "워커는 인프라를 연결해 스캔을 실행합니다.",
-  "list.tabs.workspace": "워크스페이스",
-  "list.tabs.global": "글로벌",
   "list.searchPlaceholder": "워커 검색...",
   "list.typePlaceholder": "유형",
   "list.allTypes": "모든 유형",

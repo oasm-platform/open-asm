@@ -22,8 +22,6 @@
   "type.builtIn": "内置",
   "list.title": "Worker",
   "list.description": "Worker 连接你的基础设施以运行扫描。",
-  "list.tabs.workspace": "工作区",
-  "list.tabs.global": "全局",
   "list.searchPlaceholder": "搜索 Worker...",
   "list.typePlaceholder": "类型",
   "list.allTypes": "所有类型",

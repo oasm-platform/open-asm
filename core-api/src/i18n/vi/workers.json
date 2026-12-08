@@ -22,8 +22,6 @@
   "type.builtIn": "Tích hợp sẵn",
   "list.title": "Worker",
   "list.description": "Worker kết nối hạ tầng của bạn để chạy quét.",
-  "list.tabs.workspace": "Workspace",
-  "list.tabs.global": "Toàn cục",
   "list.searchPlaceholder": "Tìm worker...",
   "list.typePlaceholder": "Loại",
   "list.allTypes": "Tất cả loại",

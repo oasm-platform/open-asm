@@ -22,8 +22,6 @@
   "type.builtIn": "Built-in",
   "list.title": "Workers",
   "list.description": "Workers connect your infrastructure to run scans.",
-  "list.tabs.workspace": "Workspace",
-  "list.tabs.global": "Global",
   "list.searchPlaceholder": "Search workers...",
   "list.typePlaceholder": "Type",
   "list.allTypes": "All types",

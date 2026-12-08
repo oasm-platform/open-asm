@@ -107,6 +107,8 @@
   "route.userAdmin": "Usuario · Administración",
   "route.workspacesAdmin": "Espacios de trabajo · Administración",
   "route.workspaceAdmin": "Espacio de trabajo · Administración",
+  "route.workersAdmin": "Workers · Admin",
+  "route.workerAdmin": "Worker · Admin",
   "route.brandAdmin": "Marca · Administración",
   "route.mailServerAdmin": "Servidor de correo · Administración",
   "route.authenticationAdmin": "Autenticación · Administración",

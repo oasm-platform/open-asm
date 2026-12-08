@@ -45,6 +45,7 @@
   "nav.platform": "Nền tảng",
   "nav.users": "Người dùng",
   "nav.workspaces": "Workspace",
+  "nav.workers": "Worker",
   "nav.system": "Hệ thống",
   "nav.brand": "Tên thương hiệu và logo",
   "nav.authentication": "Xác thực",
@@ -322,5 +323,7 @@
   "about.notAvailable": "Không có",
   "about.viewRelease": "Xem bản phát hành",
   "about.releaseNotes": "Ghi chú phát hành",
-  "about.releaseNotesVersion": "Ghi chú phát hành — v{version}"
+  "about.releaseNotesVersion": "Ghi chú phát hành — v{version}",
+  "workers.title": "Worker global",
+  "workers.description": "Worker dùng chung cho mọi workspace. Chúng chạy job của tất cả workspace trên nền tảng này."
 }

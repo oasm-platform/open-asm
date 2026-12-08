@@ -22,8 +22,6 @@
   "type.builtIn": "組み込み",
   "list.title": "ワーカー",
   "list.description": "ワーカーはインフラに接続してスキャンを実行します。",
-  "list.tabs.workspace": "ワークスペース",
-  "list.tabs.global": "グローバル",
   "list.searchPlaceholder": "ワーカーを検索...",
   "list.typePlaceholder": "種類",
   "list.allTypes": "すべての種類",

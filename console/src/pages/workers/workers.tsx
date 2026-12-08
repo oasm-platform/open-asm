@@ -3,7 +3,7 @@ import ListWorkers from "./list-workers";
 const Workers = () => {
     return (
         <>
-            <ListWorkers />
+            <ListWorkers scope="workspace" />
         </>
     );
 };

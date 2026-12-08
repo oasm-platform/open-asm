@@ -47,6 +47,7 @@
   "nav.platform": "Platform",
   "nav.users": "Users",
   "nav.workspaces": "Workspaces",
+  "nav.workers": "Workers",
   "nav.system": "System",
   "nav.brand": "Brand name and logo",
   "nav.authentication": "Authentication",
@@ -324,5 +325,7 @@
   "about.notAvailable": "N/A",
   "about.viewRelease": "View release",
   "about.releaseNotes": "Release notes",
-  "about.releaseNotesVersion": "Release notes — v{version}"
+  "about.releaseNotesVersion": "Release notes — v{version}",
+  "workers.title": "Global workers",
+  "workers.description": "Workers shared by every workspace. They run jobs for all workspaces on this platform."
 }

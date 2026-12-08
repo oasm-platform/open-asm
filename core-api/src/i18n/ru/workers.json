@@ -22,8 +22,6 @@
   "type.builtIn": "Встроенный",
   "list.title": "Воркеры",
   "list.description": "Воркеры подключают вашу инфраструктуру для запуска сканирований.",
-  "list.tabs.workspace": "Рабочее пространство",
-  "list.tabs.global": "Глобальные",
   "list.searchPlaceholder": "Поиск воркеров...",
   "list.typePlaceholder": "Тип",
   "list.allTypes": "Все типы",

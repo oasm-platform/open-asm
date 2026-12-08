@@ -51,6 +51,7 @@
   "nav.platform": "Платформа",
   "nav.users": "Пользователи",
   "nav.workspaces": "Рабочие пространства",
+  "nav.workers": "Воркеры",
   "nav.system": "Система",
   "nav.brand": "Название и логотип",
   "nav.authentication": "Аутентификация",
@@ -328,5 +329,7 @@
   "about.notAvailable": "Н/Д",
   "about.viewRelease": "Открыть релиз",
   "about.releaseNotes": "Примечания к выпуску",
-  "about.releaseNotesVersion": "Примечания к выпуску — v{version}"
+  "about.releaseNotesVersion": "Примечания к выпуску — v{version}",
+  "workers.title": "Глобальные воркеры",
+  "workers.description": "Воркеры, общие для всех рабочих пространств. Они выполняют задачи всех рабочих пространств этой платформы."
 }
