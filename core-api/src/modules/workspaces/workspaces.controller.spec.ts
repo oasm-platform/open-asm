@@ -109,6 +109,13 @@ describe('WorkspacesController audit wiring (M4.1 decorator events)', () => {
     // A failed PATCH is audited too, before validation: no raw values.
     [{ httpLogTlsIntercept: 'yes' }, {}],
     [{ httpLogTlsIntercept: { x: 'y' } }, {}],
+    // Values may be secrets: only how many headers are now configured.
+    [
+      { egressHeaders: [{ name: 'Authorization', value: 'Bearer s' }] },
+      { egressHeaders: { after: 1 } },
+    ],
+    [{ egressHeaders: [] }, { egressHeaders: { after: 0 } }],
+    [{ egressHeaders: 'x' }, {}],
   ])('updateAgentSettings records changes for body %j', (body, expected) => {
     const changes = auditConfig(
       WorkspacesController.prototype.updateAgentSettings,

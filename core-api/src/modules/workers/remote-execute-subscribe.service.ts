@@ -23,6 +23,20 @@ export interface RemoteExecuteCommand {
   toolRun?: ToolRunPayload;
   /** COMMAND only: ask the worker to decrypt the command's HTTPS traffic. */
   interceptTls?: boolean;
+  /** COMMAND only: headers the worker proxy sets on the command's requests. */
+  egressHeaders?: EgressHeader[];
+}
+
+/** One header of a workspace's agent egress headers (proto EgressHeader). */
+export interface EgressHeader {
+  name: string;
+  value: string;
+}
+
+/** What a COMMAND asks of the worker egress proxy. */
+export interface CommandEgressOptions {
+  interceptTls?: boolean;
+  egressHeaders?: EgressHeader[];
 }
 
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
@@ -333,7 +347,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     workerId: string,
     sessionId: string,
     command: string,
-    interceptTls = false,
+    { interceptTls = false, egressHeaders = [] }: CommandEgressOptions = {},
   ): RemoteExecuteCommand | null {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) {
@@ -348,6 +362,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       sessionId,
       command,
       interceptTls,
+      egressHeaders,
     };
 
     this.resultWorkerMap.set(sessionId, workerId);
@@ -399,7 +414,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
   ): RemoteExecuteCommand | null {
     const workerId = this.getOrAssignWorker(sessionId, workspaceId);
     return workerId
-      ? this.pushCommand(workerId, sessionId, command, false)
+      ? this.pushCommand(workerId, sessionId, command)
       : null;
   }
 
@@ -416,29 +431,27 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     sessionId: string,
     command: string,
     beforePush?: (workerId: string) => Promise<boolean>,
-    opts?: { interceptTls?: boolean },
+    opts?: CommandEgressOptions,
   ): Promise<RemoteExecuteCommand | null> {
     const interceptTls = opts?.interceptTls ?? false;
+    // Unlike interception, the headers do not depend on the log session.
+    const egressHeaders = opts?.egressHeaders ?? [];
     if (!conversationId) {
       const workerId = this.getOrAssignWorker(sessionId, workspaceId);
       if (!workerId) return null;
       const logged = (await beforePush?.(workerId)) ?? true;
-      return this.pushCommand(
-        workerId,
-        sessionId,
-        command,
-        interceptTls && logged,
-      );
+      return this.pushCommand(workerId, sessionId, command, {
+        interceptTls: interceptTls && logged,
+        egressHeaders,
+      });
     }
     const pick = await this.pickConversationWorker(conversationId, workspaceId);
     if (!pick) return null;
     const logged = (await beforePush?.(pick.workerId)) ?? true;
-    const pushed = this.pushCommand(
-      pick.workerId,
-      sessionId,
-      command,
-      interceptTls && logged,
-    );
+    const pushed = this.pushCommand(pick.workerId, sessionId, command, {
+      interceptTls: interceptTls && logged,
+      egressHeaders,
+    });
     if (pushed && pick.pin) {
       await this.pinConversationWorker(conversationId, pick.workerId);
     }

@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { AgentMode } from '@/modules/agents/enums/agent.enums';
-import { RemoteExecuteService } from '@/modules/remote-execute/remote-execute.service';
+import {
+  type CommandEgressOptions,
+  RemoteExecuteService,
+} from '@/modules/remote-execute/remote-execute.service';
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import { RedisService } from '@/services/redis/redis.service';
 
@@ -141,12 +144,7 @@ export class RemoteExecuteTools {
     }
 
     const httpLogWriter = this.httpLogSessionWriter(ctx, sessionId);
-    // Without a log session nothing stores the decrypted rows, and the
-    // command would only see the proxy's certificates; a session that fails
-    // to save turns interception off at push time.
-    const interceptTls = httpLogWriter
-      ? await this.interceptTlsFor(workspaceId)
-      : false;
+    const egress = await this.egressFor(workspaceId, httpLogWriter !== undefined);
     const { image, ...result } = await this.remoteExecuteService.waitForResult(
       command,
       sessionId,
@@ -158,7 +156,7 @@ export class RemoteExecuteTools {
       },
       ctx.abortSignal,
       httpLogWriter,
-      { interceptTls },
+      egress,
     );
     // A browser command comes back with the page as a JPEG: a live view
     // for the user's Browser panel, never stored nor shown to the model
@@ -193,18 +191,28 @@ export class RemoteExecuteTools {
   }
 
   /**
-   * Interception is opt-in: when the setting cannot be read, run the command
-   * without it rather than failing the command or decrypting unasked.
+   * What the worker egress proxy does for the command, from the workspace's
+   * agent settings. Without a log session nothing stores decrypted rows and
+   * the command would only see the proxy's certificates, so interception
+   * needs one; the headers do not (a session that fails to save turns
+   * interception off at push time). When the settings cannot be read the
+   * command runs plain rather than failing or decrypting unasked.
    */
-  private async interceptTlsFor(workspaceId: string): Promise<boolean> {
+  private async egressFor(
+    workspaceId: string,
+    logged: boolean,
+  ): Promise<CommandEgressOptions> {
     try {
       const settings = await this.workspacesService.getAgentSettings(workspaceId);
-      return settings.httpLogTlsIntercept;
+      return {
+        interceptTls: logged && settings.httpLogTlsIntercept,
+        egressHeaders: settings.egressHeaders ?? [],
+      };
     } catch (err) {
       logger.warn(
-        `Agent settings of workspace ${workspaceId} not read, HTTPS interception off: ${err instanceof Error ? err.message : String(err)}`,
+        `Agent settings of workspace ${workspaceId} not read, running without HTTPS interception or egress headers: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return false;
+      return { interceptTls: false, egressHeaders: [] };
     }
   }
 

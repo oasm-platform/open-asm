@@ -5,10 +5,14 @@ import {
 } from '@nestjs/common';
 import { RedisService } from '@/services/redis/redis.service';
 import {
+  type CommandEgressOptions,
   type RemoteExecuteCommand,
   RemoteExecuteSubscribeService,
   type ToolRunPayload,
 } from '@/modules/workers/remote-execute-subscribe.service';
+
+/** Re-exported for agent tools, which reach the worker through this module. */
+export type { CommandEgressOptions };
 
 export interface RemoteCommandResult {
   id: string;
@@ -118,7 +122,7 @@ export class RemoteExecuteService {
     abortSignal?: AbortSignal,
     /** Runs with the picked worker id before the command is pushed to it. */
     beforePush?: (workerId: string) => Promise<boolean>,
-    opts?: { interceptTls?: boolean },
+    opts?: CommandEgressOptions,
   ): Promise<RemoteCommandResult> {
     return this.collectResults(
       sessionId,

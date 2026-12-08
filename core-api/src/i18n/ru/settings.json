@@ -296,8 +296,21 @@
   "profile.updateFailed": "Не удалось обновить имя",
   "profile.title": "Профиль",
   "profile.namePlaceholder": "Введите ваше имя",
-  "agentNetwork.title": "Перехват HTTPS",
+  "agentNetwork.title": "Сетевой трафик агентов",
   "agentNetwork.tlsIntercept.label": "Расшифровывать HTTPS команд агента",
   "agentNetwork.tlsIntercept.description": "Воркер предъявляет собственный CA в HTTPS-запросах команд агента, поэтому записываются их метод, путь, заголовки и тела. Инструменты, не доверяющие CA воркера (игнорирующие SSL_CERT_FILE / NODE_EXTRA_CA_CERTS), не смогут установить первое HTTPS-соединение с узлом; примерно в течение часа после этого соединения с этим host:port из любой команды агента на этом воркере идут через обычный туннель. Тела запросов, включая учётные данные, сохраняются (чувствительные значения маскируются). Сертификат и сведения TLS, которые видят перехваченные команды, исходят от прокси, а не от целевого узла. Оператор воркера может отключить это через WORKER_EGRESS_TLS_INTERCEPT=off.",
-  "agentNetwork.loadFailed": "Не удалось загрузить настройку перехвата HTTPS."
+  "agentNetwork.loadFailed": "Не удалось загрузить настройку перехвата HTTPS.",
+  "agentNetwork.headers.label": "Пользовательские заголовки запросов",
+  "agentNetwork.headers.description": "Добавляются к каждому запросу, который команда агента отправляет через прокси worker, и заменяют значение, отправленное самой командой. Для HTTP всегда; для HTTPS только пока включено «Расшифровывать HTTPS команд агента». Значения хранятся в незашифрованном виде и видны всем, кто может изменять настройки рабочего пространства.",
+  "agentNetwork.headers.name": "Имя заголовка",
+  "agentNetwork.headers.value": "Значение заголовка",
+  "agentNetwork.headers.add": "Добавить заголовок",
+  "agentNetwork.headers.remove": "Удалить заголовок",
+  "agentNetwork.headers.save": "Сохранить заголовки",
+  "agentNetwork.headers.saved": "Заголовки сохранены",
+  "agentNetwork.headers.empty": "Пользовательских заголовков нет.",
+  "agentNetwork.headers.invalidName": "Укажите допустимое имя HTTP-заголовка. Host, Content-Length, Transfer-Encoding, hop-by-hop и Proxy-* заголовки запрещены.",
+  "agentNetwork.headers.invalidValue": "Значение не может содержать переводы строки и управляющие символы.",
+  "agentNetwork.headers.duplicate": "Этот заголовок уже есть в списке.",
+  "agentNetwork.headers.limit": "Не более {max} заголовков."
 }

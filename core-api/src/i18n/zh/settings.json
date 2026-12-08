@@ -272,8 +272,21 @@
   "profile.updateFailed": "更新名称失败",
   "profile.title": "个人资料",
   "profile.namePlaceholder": "输入你的名称",
-  "agentNetwork.title": "HTTPS 拦截",
+  "agentNetwork.title": "智能体网络流量",
   "agentNetwork.tlsIntercept.label": "解密智能体命令的 HTTPS",
   "agentNetwork.tlsIntercept.description": "Worker 会向智能体命令的 HTTPS 请求出示自己的 CA，从而记录其方法、路径、请求头和请求体。不信任 Worker CA 的工具（忽略 SSL_CERT_FILE / NODE_EXTRA_CA_CERTS）对某主机的首个 HTTPS 连接会失败；此后约一小时内，该 Worker 上任何智能体命令到该 host:port 的连接都将走普通隧道。请求体（包括凭据）会被存储（敏感值已被遮盖）。被拦截命令看到的证书和 TLS 细节来自代理，而非目标主机。Worker 运维人员可通过 WORKER_EGRESS_TLS_INTERCEPT=off 关闭。",
-  "agentNetwork.loadFailed": "无法加载 HTTPS 拦截设置。"
+  "agentNetwork.loadFailed": "无法加载 HTTPS 拦截设置。",
+  "agentNetwork.headers.label": "自定义请求头",
+  "agentNetwork.headers.description": "设置在智能体命令经由 worker 代理发出的每个请求上，并覆盖命令自身发送的同名值。HTTP 始终生效；HTTPS 仅在开启“解密智能体命令的 HTTPS”时生效。值以未加密形式存储，任何可编辑工作区设置的人都能看到。",
+  "agentNetwork.headers.name": "请求头名称",
+  "agentNetwork.headers.value": "请求头的值",
+  "agentNetwork.headers.add": "添加请求头",
+  "agentNetwork.headers.remove": "删除请求头",
+  "agentNetwork.headers.save": "保存请求头",
+  "agentNetwork.headers.saved": "请求头已保存",
+  "agentNetwork.headers.empty": "暂无自定义请求头。",
+  "agentNetwork.headers.invalidName": "请使用有效的 HTTP 请求头名称。不允许使用 Host、Content-Length、Transfer-Encoding、逐跳请求头和 Proxy-* 请求头。",
+  "agentNetwork.headers.invalidValue": "值不能包含换行符或控制字符。",
+  "agentNetwork.headers.duplicate": "该请求头已在列表中。",
+  "agentNetwork.headers.limit": "最多 {max} 个请求头。"
 }

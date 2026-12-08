@@ -272,8 +272,21 @@
   "profile.updateFailed": "Không cập nhật được tên",
   "profile.title": "Hồ sơ",
   "profile.namePlaceholder": "Nhập tên của bạn",
-  "agentNetwork.title": "Giải mã HTTPS",
+  "agentNetwork.title": "Lưu lượng mạng của agent",
   "agentNetwork.tlsIntercept.label": "Giải mã HTTPS từ lệnh của agent",
   "agentNetwork.tlsIntercept.description": "Worker xuất trình CA riêng của mình cho các yêu cầu HTTPS từ lệnh của agent, nhờ đó ghi lại phương thức, đường dẫn, header và nội dung. Công cụ không tin CA của worker (bỏ qua SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) sẽ lỗi ở kết nối HTTPS đầu tiên tới một host; trong khoảng một giờ sau đó, mọi lệnh agent trên worker đó kết nối tới host:port này đều đi qua đường hầm thường. Nội dung yêu cầu, gồm cả thông tin xác thực, sẽ được lưu (giá trị nhạy cảm được che). Chứng chỉ và chi tiết TLS mà lệnh bị giải mã nhìn thấy đến từ proxy, không phải từ máy đích. Người vận hành worker có thể tắt bằng WORKER_EGRESS_TLS_INTERCEPT=off.",
-  "agentNetwork.loadFailed": "Không tải được cài đặt giải mã HTTPS."
+  "agentNetwork.loadFailed": "Không tải được cài đặt giải mã HTTPS.",
+  "agentNetwork.headers.label": "Header tùy chỉnh cho request",
+  "agentNetwork.headers.description": "Được gắn vào mọi request mà lệnh agent gửi qua proxy của worker, ghi đè giá trị cùng tên do lệnh tự gửi. Luôn áp dụng cho HTTP thường; với HTTPS chỉ khi bật “Giải mã HTTPS từ lệnh agent”. Giá trị được lưu không mã hóa và ai sửa được cài đặt workspace đều xem được.",
+  "agentNetwork.headers.name": "Tên header",
+  "agentNetwork.headers.value": "Giá trị header",
+  "agentNetwork.headers.add": "Thêm header",
+  "agentNetwork.headers.remove": "Xóa header",
+  "agentNetwork.headers.save": "Lưu header",
+  "agentNetwork.headers.saved": "Đã lưu header",
+  "agentNetwork.headers.empty": "Chưa có header tùy chỉnh.",
+  "agentNetwork.headers.invalidName": "Tên header HTTP không hợp lệ. Không được dùng Host, Content-Length, Transfer-Encoding, header hop-by-hop và Proxy-*.",
+  "agentNetwork.headers.invalidValue": "Giá trị không được chứa xuống dòng hoặc ký tự điều khiển.",
+  "agentNetwork.headers.duplicate": "Header này đã có trong danh sách.",
+  "agentNetwork.headers.limit": "Tối đa {max} header."
 }

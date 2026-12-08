@@ -272,8 +272,21 @@
   "profile.updateFailed": "이름을 업데이트하지 못했습니다",
   "profile.title": "프로필",
   "profile.namePlaceholder": "이름 입력",
-  "agentNetwork.title": "HTTPS 가로채기",
+  "agentNetwork.title": "에이전트 네트워크 트래픽",
   "agentNetwork.tlsIntercept.label": "에이전트 명령의 HTTPS 복호화",
   "agentNetwork.tlsIntercept.description": "워커가 자체 CA를 에이전트 명령의 HTTPS 요청에 제시하여 메서드, 경로, 헤더, 본문이 기록됩니다. 워커 CA를 신뢰하지 않는 도구(SSL_CERT_FILE / NODE_EXTRA_CA_CERTS를 무시하는 도구)는 호스트에 대한 첫 HTTPS 연결에 실패합니다. 이후 약 1시간 동안 해당 워커의 모든 에이전트 명령에서 해당 host:port로의 연결은 일반 터널을 사용합니다. 자격 증명을 포함한 요청 본문이 저장됩니다(민감한 값은 마스킹됨). 가로챈 명령이 보는 인증서와 TLS 세부 정보는 대상이 아니라 프록시에서 온 것입니다. 워커 운영자는 WORKER_EGRESS_TLS_INTERCEPT=off 로 비활성화할 수 있습니다.",
-  "agentNetwork.loadFailed": "HTTPS 가로채기 설정을 불러올 수 없습니다."
+  "agentNetwork.loadFailed": "HTTPS 가로채기 설정을 불러올 수 없습니다.",
+  "agentNetwork.headers.label": "사용자 지정 요청 헤더",
+  "agentNetwork.headers.description": "에이전트 명령이 worker 프록시를 통해 보내는 모든 요청에 설정되며, 명령이 직접 보낸 같은 이름의 값을 덮어씁니다. HTTP에는 항상, HTTPS에는 “에이전트 명령의 HTTPS 복호화”가 켜져 있을 때만 적용됩니다. 값은 암호화되지 않은 채 저장되며 워크스페이스 설정을 편집할 수 있는 사람은 누구나 볼 수 있습니다.",
+  "agentNetwork.headers.name": "헤더 이름",
+  "agentNetwork.headers.value": "헤더 값",
+  "agentNetwork.headers.add": "헤더 추가",
+  "agentNetwork.headers.remove": "헤더 삭제",
+  "agentNetwork.headers.save": "헤더 저장",
+  "agentNetwork.headers.saved": "헤더를 저장했습니다",
+  "agentNetwork.headers.empty": "사용자 지정 헤더가 없습니다.",
+  "agentNetwork.headers.invalidName": "올바른 HTTP 헤더 이름을 입력하세요. Host, Content-Length, Transfer-Encoding, 홉바이홉 헤더, Proxy-* 헤더는 사용할 수 없습니다.",
+  "agentNetwork.headers.invalidValue": "값에는 줄바꿈이나 제어 문자를 넣을 수 없습니다.",
+  "agentNetwork.headers.duplicate": "이미 목록에 있는 헤더입니다.",
+  "agentNetwork.headers.limit": "헤더는 최대 {max}개까지입니다."
 }

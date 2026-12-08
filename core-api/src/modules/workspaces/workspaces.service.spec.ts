@@ -827,6 +827,7 @@ describe('WorkspacesService', () => {
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: false,
+        egressHeaders: [],
       });
     });
 
@@ -837,6 +838,40 @@ describe('WorkspacesService', () => {
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: true,
+        egressHeaders: [],
+      });
+    });
+
+    // jsonb holds whatever was written: only well-formed entries reach the
+    // worker, which sets them on outgoing requests.
+    it('getAgentSettings returns stored egress headers, skipping malformed ones', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        settings: {
+          agents: {
+            egressHeaders: [
+              { name: 'X-Bug-Bounty', value: 'alice', extra: 1 },
+              { name: 'X-B' },
+              'junk',
+              null,
+            ],
+          },
+        },
+      });
+      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
+        httpLogTlsIntercept: false,
+        egressHeaders: [{ name: 'X-Bug-Bounty', value: 'alice' }],
+      });
+    });
+
+    it('getAgentSettings ignores a non-array egressHeaders', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        settings: { agents: { egressHeaders: { name: 'X-A', value: '1' } } },
+      });
+      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
+        httpLogTlsIntercept: false,
+        egressHeaders: [],
       });
     });
 
@@ -868,6 +903,28 @@ describe('WorkspacesService', () => {
       expect(q.execute).toHaveBeenCalledTimes(1);
       expect(mockWorkspaceRepository.update).not.toHaveBeenCalled();
       expect(mockWorkspaceRepository.save).not.toHaveBeenCalled();
+    });
+
+    // The list replaces the stored one as a whole (jsonb ||), keeping only
+    // name and value of each entry.
+    it('updateAgentSettings stores egress headers', async () => {
+      const q = qb();
+      (mockWorkspaceRepository.createQueryBuilder as jest.Mock) = jest
+        .fn()
+        .mockReturnValue(q);
+
+      await service.updateAgentSettings(testWorkspaceId, {
+        egressHeaders: [
+          { name: 'X-Bug-Bounty', value: 'alice', extra: 'x' } as never,
+        ],
+      });
+
+      expect(q.setParameters).toHaveBeenCalledWith({
+        patch: JSON.stringify({
+          egressHeaders: [{ name: 'X-Bug-Bounty', value: 'alice' }],
+        }),
+        id: testWorkspaceId,
+      });
     });
 
     // An empty patch writes nothing, so it must not succeed and leave an

@@ -280,8 +280,21 @@
   "profile.updateFailed": "Failed to update name",
   "profile.title": "Profile",
   "profile.namePlaceholder": "Enter your name",
-  "agentNetwork.title": "HTTPS interception",
+  "agentNetwork.title": "Agent network traffic",
   "agentNetwork.tlsIntercept.label": "Decrypt HTTPS from agent commands",
   "agentNetwork.tlsIntercept.description": "The worker presents its own CA to HTTPS requests from agent commands, so their method, path, headers and bodies are logged. Tools that do not trust the worker CA (they ignore SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) fail their first HTTPS connection to a host; for about an hour after that, connections to that host:port from any agent command on that worker use the plain tunnel. Request bodies, including credentials, are stored (sensitive values are masked). Certificate and TLS details seen by intercepted commands come from the proxy, not the target. The worker operator can disable this with WORKER_EGRESS_TLS_INTERCEPT=off.",
-  "agentNetwork.loadFailed": "Could not load the HTTPS interception setting."
+  "agentNetwork.loadFailed": "Could not load the HTTPS interception setting.",
+  "agentNetwork.headers.label": "Custom request headers",
+  "agentNetwork.headers.description": "Set on every request an agent command makes through the worker proxy, replacing a value the command sent itself. Plain HTTP always; HTTPS only while “Decrypt HTTPS from agent commands” is on. Values are stored unencrypted and visible to anyone who can edit workspace settings.",
+  "agentNetwork.headers.name": "Header name",
+  "agentNetwork.headers.value": "Header value",
+  "agentNetwork.headers.add": "Add header",
+  "agentNetwork.headers.remove": "Remove header",
+  "agentNetwork.headers.save": "Save headers",
+  "agentNetwork.headers.saved": "Headers saved",
+  "agentNetwork.headers.empty": "No custom headers.",
+  "agentNetwork.headers.invalidName": "Use a valid HTTP header name. Host, Content-Length, Transfer-Encoding, hop-by-hop and Proxy-* headers are not allowed.",
+  "agentNetwork.headers.invalidValue": "Values cannot contain line breaks or control characters.",
+  "agentNetwork.headers.duplicate": "This header is already listed.",
+  "agentNetwork.headers.limit": "Up to {max} headers."
 }

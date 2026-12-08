@@ -131,18 +131,36 @@ describe('remoteExecuteTool TLS interception flag', () => {
       .mockResolvedValue({ httpLogTlsIntercept: true });
     const { waitForResult } = await run(getAgentSettings);
     expect(getAgentSettings).toHaveBeenCalledWith('w1');
-    expect(waitForResult.mock.calls[0][8]).toEqual({ interceptTls: true });
+    expect(waitForResult.mock.calls[0][8]).toEqual({
+      interceptTls: true,
+      egressHeaders: [],
+    });
+  });
+
+  it('passes the workspace egress headers', async () => {
+    const egressHeaders = [{ name: 'X-Bug-Bounty', value: 'alice' }];
+    const getAgentSettings = jest
+      .fn()
+      .mockResolvedValue({ httpLogTlsIntercept: false, egressHeaders });
+    const { waitForResult } = await run(getAgentSettings);
+    expect(waitForResult.mock.calls[0][8]).toEqual({
+      interceptTls: false,
+      egressHeaders,
+    });
   });
 
   // Nothing would store the decrypted rows, so the command would only see
-  // proxy certificates for no gain.
-  it('does not intercept without a conversation to log to', async () => {
+  // proxy certificates for no gain; the headers do not depend on the log.
+  it('does not intercept without a conversation to log to, but sends the headers', async () => {
+    const egressHeaders = [{ name: 'X-Bug-Bounty', value: 'alice' }];
     const getAgentSettings = jest
       .fn()
-      .mockResolvedValue({ httpLogTlsIntercept: true });
+      .mockResolvedValue({ httpLogTlsIntercept: true, egressHeaders });
     const { waitForResult } = await run(getAgentSettings, {});
-    expect(getAgentSettings).not.toHaveBeenCalled();
-    expect(waitForResult.mock.calls[0][8]).toEqual({ interceptTls: false });
+    expect(waitForResult.mock.calls[0][8]).toEqual({
+      interceptTls: false,
+      egressHeaders,
+    });
   });
 
   it('defaults to false when settings read fails', async () => {
@@ -153,7 +171,10 @@ describe('remoteExecuteTool TLS interception flag', () => {
       jest.fn().mockRejectedValue(new Error('db down')),
     );
     expect(result.exitCode).toBe(0);
-    expect(waitForResult.mock.calls[0][8]).toEqual({ interceptTls: false });
+    expect(waitForResult.mock.calls[0][8]).toEqual({
+      interceptTls: false,
+      egressHeaders: [],
+    });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('db down'));
     warn.mockRestore();
   });

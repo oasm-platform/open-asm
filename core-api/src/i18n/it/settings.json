@@ -280,8 +280,21 @@
   "profile.updateFailed": "Impossibile aggiornare il nome",
   "profile.title": "Profilo",
   "profile.namePlaceholder": "Inserisci il tuo nome",
-  "agentNetwork.title": "Intercettazione HTTPS",
+  "agentNetwork.title": "Traffico di rete degli agenti",
   "agentNetwork.tlsIntercept.label": "Decifra l'HTTPS dei comandi dell'agente",
   "agentNetwork.tlsIntercept.description": "Il worker presenta la propria CA alle richieste HTTPS dei comandi dell'agente, così vengono registrati metodo, percorso, header e body. Gli strumenti che non si fidano della CA del worker (ignorano SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) falliscono la prima connessione HTTPS verso un host; per circa un'ora, le connessioni successive verso quell'host:porta da qualsiasi comando dell'agente su quel worker usano il tunnel semplice. I body delle richieste, comprese le credenziali, vengono memorizzati (i valori sensibili sono mascherati). Il certificato e i dettagli TLS visti dai comandi intercettati provengono dal proxy, non dalla destinazione. L'operatore del worker può disattivarlo con WORKER_EGRESS_TLS_INTERCEPT=off.",
-  "agentNetwork.loadFailed": "Impossibile caricare l'impostazione di intercettazione HTTPS."
+  "agentNetwork.loadFailed": "Impossibile caricare l'impostazione di intercettazione HTTPS.",
+  "agentNetwork.headers.label": "Header personalizzati",
+  "agentNetwork.headers.description": "Impostati su ogni richiesta che un comando dell'agente fa tramite il proxy del worker, sostituendo il valore inviato dal comando stesso. Sempre su HTTP; su HTTPS solo mentre «Decifra HTTPS dai comandi dell'agente» è attivo. I valori sono salvati non cifrati e visibili a chiunque possa modificare le impostazioni del workspace.",
+  "agentNetwork.headers.name": "Nome header",
+  "agentNetwork.headers.value": "Valore header",
+  "agentNetwork.headers.add": "Aggiungi header",
+  "agentNetwork.headers.remove": "Rimuovi header",
+  "agentNetwork.headers.save": "Salva header",
+  "agentNetwork.headers.saved": "Header salvati",
+  "agentNetwork.headers.empty": "Nessun header personalizzato.",
+  "agentNetwork.headers.invalidName": "Usa un nome di header HTTP valido. Host, Content-Length, Transfer-Encoding, header hop-by-hop e Proxy-* non sono ammessi.",
+  "agentNetwork.headers.invalidValue": "I valori non possono contenere a capo o caratteri di controllo.",
+  "agentNetwork.headers.duplicate": "Questo header è già nell'elenco.",
+  "agentNetwork.headers.limit": "Fino a {max} header."
 }

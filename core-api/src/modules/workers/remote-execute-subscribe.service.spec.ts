@@ -158,7 +158,33 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       await service.pushCommandWithConversation('', 'ws-1', 's1', 'id');
 
       expect(seen[0].interceptTls).toBe(false);
+      expect(seen[0].egressHeaders).toEqual([]);
     });
+
+    // Headers do not depend on the log session: sent even when beforePush
+    // reports none, on both branches.
+    it.each([
+      ['no-conversation', ''],
+      ['conversation', 'c1'],
+    ])(
+      'forwards egressHeaders on the COMMAND (%s branch)',
+      async (_branch, conversationId) => {
+        const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+        const egressHeaders = [{ name: 'X-Bug-Bounty', value: 'alice' }];
+
+        await service.pushCommandWithConversation(
+          conversationId,
+          'ws-1',
+          's1',
+          'id',
+          () => Promise.resolve(false),
+          { interceptTls: true, egressHeaders },
+        );
+
+        expect(seen[0]).toMatchObject({ interceptTls: false, egressHeaders });
+      },
+    );
 
     it.each([
       ['no-conversation', ''],

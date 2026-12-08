@@ -280,8 +280,21 @@
   "profile.updateFailed": "No se pudo actualizar el nombre",
   "profile.title": "Perfil",
   "profile.namePlaceholder": "Introduce tu nombre",
-  "agentNetwork.title": "Intercepción HTTPS",
+  "agentNetwork.title": "Tráfico de red de los agentes",
   "agentNetwork.tlsIntercept.label": "Descifrar HTTPS de los comandos del agente",
   "agentNetwork.tlsIntercept.description": "El worker presenta su propia CA en las solicitudes HTTPS de los comandos del agente, de modo que se registran su método, ruta, cabeceras y cuerpos. Las herramientas que no confían en la CA del worker (ignoran SSL_CERT_FILE / NODE_EXTRA_CA_CERTS) fallan en su primera conexión HTTPS a un host; durante aproximadamente una hora, las conexiones posteriores a ese host:puerto desde cualquier comando del agente en ese worker usan el túnel simple. Los cuerpos de las solicitudes, incluidas las credenciales, se almacenan (los valores sensibles se enmascaran). El certificado y los detalles TLS que ven los comandos interceptados provienen del proxy, no del destino. El operador del worker puede desactivarlo con WORKER_EGRESS_TLS_INTERCEPT=off.",
-  "agentNetwork.loadFailed": "No se pudo cargar la configuración de intercepción HTTPS."
+  "agentNetwork.loadFailed": "No se pudo cargar la configuración de intercepción HTTPS.",
+  "agentNetwork.headers.label": "Cabeceras personalizadas",
+  "agentNetwork.headers.description": "Se añaden a cada petición que un comando del agente hace a través del proxy del worker, sustituyendo el valor que el propio comando envió. Siempre en HTTP; en HTTPS solo mientras «Descifrar HTTPS de los comandos del agente» esté activado. Los valores se guardan sin cifrar y los ve cualquiera que pueda editar la configuración del espacio de trabajo.",
+  "agentNetwork.headers.name": "Nombre de la cabecera",
+  "agentNetwork.headers.value": "Valor de la cabecera",
+  "agentNetwork.headers.add": "Añadir cabecera",
+  "agentNetwork.headers.remove": "Quitar cabecera",
+  "agentNetwork.headers.save": "Guardar cabeceras",
+  "agentNetwork.headers.saved": "Cabeceras guardadas",
+  "agentNetwork.headers.empty": "No hay cabeceras personalizadas.",
+  "agentNetwork.headers.invalidName": "Usa un nombre de cabecera HTTP válido. No se permiten Host, Content-Length, Transfer-Encoding, cabeceras hop-by-hop ni Proxy-*.",
+  "agentNetwork.headers.invalidValue": "Los valores no pueden contener saltos de línea ni caracteres de control.",
+  "agentNetwork.headers.duplicate": "Esta cabecera ya está en la lista.",
+  "agentNetwork.headers.limit": "Hasta {max} cabeceras."
 }

@@ -272,8 +272,21 @@
   "profile.updateFailed": "名前を更新できませんでした",
   "profile.title": "プロフィール",
   "profile.namePlaceholder": "名前を入力",
-  "agentNetwork.title": "HTTPS インターセプト",
+  "agentNetwork.title": "エージェントのネットワーク通信",
   "agentNetwork.tlsIntercept.label": "エージェントコマンドの HTTPS を復号",
   "agentNetwork.tlsIntercept.description": "ワーカーは独自の CA をエージェントコマンドの HTTPS リクエストに提示し、メソッド、パス、ヘッダー、ボディを記録します。ワーカーの CA を信頼しないツール(SSL_CERT_FILE / NODE_EXTRA_CA_CERTS を無視するもの)は、ホストへの最初の HTTPS 接続に失敗します。その後約 1 時間、そのワーカー上のどのエージェントコマンドからでも、その host:port への接続は通常のトンネルを使います。認証情報を含むリクエストボディが保存されます(機密値はマスクされます)。インターセプトされたコマンドが見る証明書や TLS の詳細は、接続先ではなくプロキシのものです。ワーカーの運用者は WORKER_EGRESS_TLS_INTERCEPT=off で無効化できます。",
-  "agentNetwork.loadFailed": "HTTPS インターセプトの設定を読み込めませんでした。"
+  "agentNetwork.loadFailed": "HTTPS インターセプトの設定を読み込めませんでした。",
+  "agentNetwork.headers.label": "カスタムリクエストヘッダー",
+  "agentNetwork.headers.description": "エージェントのコマンドが worker のプロキシ経由で送るすべてのリクエストに設定され、コマンド自身が送った同名の値を上書きします。HTTP には常に、HTTPS には「エージェントのコマンドの HTTPS を復号する」がオンの間だけ適用されます。値は暗号化されずに保存され、ワークスペース設定を編集できる人なら誰でも閲覧できます。",
+  "agentNetwork.headers.name": "ヘッダー名",
+  "agentNetwork.headers.value": "ヘッダーの値",
+  "agentNetwork.headers.add": "ヘッダーを追加",
+  "agentNetwork.headers.remove": "ヘッダーを削除",
+  "agentNetwork.headers.save": "ヘッダーを保存",
+  "agentNetwork.headers.saved": "ヘッダーを保存しました",
+  "agentNetwork.headers.empty": "カスタムヘッダーはありません。",
+  "agentNetwork.headers.invalidName": "有効な HTTP ヘッダー名を入力してください。Host、Content-Length、Transfer-Encoding、ホップバイホップヘッダー、Proxy-* は使用できません。",
+  "agentNetwork.headers.invalidValue": "値に改行や制御文字は使用できません。",
+  "agentNetwork.headers.duplicate": "このヘッダーはすでに一覧にあります。",
+  "agentNetwork.headers.limit": "ヘッダーは最大 {max} 個までです。"
 }

@@ -24,9 +24,24 @@ import { Target } from '../targets/entities/target.entity';
 import { GetWorkspaceConfigsDto } from './dto/get-workspace-configs.dto';
 import { UpdateWorkspaceConfigsDto } from './dto/update-workspace-configs.dto';
 import {
+  type EgressHeaderDto,
   UpdateWorkspaceAgentSettingsDto,
   WorkspaceAgentSettingsDto,
 } from './dto/workspace-agent-settings.dto';
+
+/**
+ * The stored list, keeping only well-formed entries: jsonb holds whatever was
+ * written, and these headers are set on requests by the worker proxy.
+ */
+function storedEgressHeaders(raw: unknown): EgressHeaderDto[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((h: unknown) => {
+    const { name, value } = (h ?? {}) as Record<string, unknown>;
+    return typeof name === 'string' && typeof value === 'string'
+      ? [{ name, value }]
+      : [];
+  });
+}
 import {
   CreateWorkspaceDto,
   GetApiKeyResponseDto,
@@ -501,8 +516,10 @@ export class WorkspacesService implements OnModuleInit {
     if (!workspace) {
       throw new NotFoundError('Workspace not found');
     }
+    const agents = workspace.settings?.agents;
     return {
-      httpLogTlsIntercept: workspace.settings?.agents?.httpLogTlsIntercept === true,
+      httpLogTlsIntercept: agents?.httpLogTlsIntercept === true,
+      egressHeaders: storedEgressHeaders(agents?.egressHeaders),
     };
   }
 
@@ -517,6 +534,13 @@ export class WorkspacesService implements OnModuleInit {
     const patch: Partial<WorkspaceAgentSettingsDto> = {};
     if (dto.httpLogTlsIntercept !== undefined) {
       patch.httpLogTlsIntercept = dto.httpLogTlsIntercept;
+    }
+    if (dto.egressHeaders !== undefined) {
+      // Only the two fields: the list is stored as sent and reaches workers.
+      patch.egressHeaders = dto.egressHeaders.map(({ name, value }) => ({
+        name,
+        value,
+      }));
     }
     if (Object.keys(patch).length === 0) {
       // Writes nothing, and a success would audit a change that never happened.
