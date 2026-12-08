@@ -69,12 +69,13 @@ type Manager struct {
 	tokenMu sync.RWMutex
 	tokens  map[string]string
 
-	// pending counts Submits holding a reserved maxConcurrency slot whose
-	// execution is not yet in execs: with the lock narrowed (rt.Create/Start
-	// run WITHOUT mu), the slot must be reserved when the spec is built —
+	// pending holds the IDs of Submits holding a reserved maxConcurrency slot
+	// whose execution is not yet in execs: with the lock narrowed (rt.Create/
+	// Start run WITHOUT mu), the slot must be reserved when the spec is built —
 	// len(execs) alone would let concurrent Submits overshoot the cap during
-	// a slow image pull. Guarded by mu.
-	pending int
+	// a slow image pull. IDs, not a count: gcEgressTokens must keep their
+	// tokens, which the container already carries. Guarded by mu.
+	pending map[string]struct{}
 }
 
 // streamBinder / containerEvictor are the structural slices of
@@ -101,6 +102,7 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		maxConcurrency: maxConcurrency,
 		execs:          map[string]*Execution{},
 		tokens:         map[string]string{},
+		pending:        map[string]struct{}{},
 	}
 }
 
@@ -215,7 +217,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// the lock narrowed, rt.Create runs after mu is released, so a slot must
 	// be reserved when the spec is built — len(execs) alone would let a
 	// concurrent Submit overshoot the cap during a slow image pull.
-	if m.maxConcurrency > 0 && len(m.execs)+m.pending >= m.maxConcurrency {
+	if m.maxConcurrency > 0 && len(m.execs)+len(m.pending) >= m.maxConcurrency {
 		m.mu.Unlock()
 		return "", ErrMaxConcurrency
 	}
@@ -274,7 +276,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 
 	// Reserve the concurrency slot across the Create/Start window (see the
 	// admission check above): the execution is not in m.execs yet.
-	m.pending++
+	m.pending[id] = struct{}{}
 
 	// Acquire-or-create (Phase 2):
 	//  - pool hit: adopt the existing container. It is already running with
@@ -361,7 +363,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				// No execution was created — drop the token so a stray
 				// connector can never authenticate against a ghost execution,
 				// and release the reserved concurrency slot.
-				m.pending--
+				delete(m.pending, id)
 				m.tokenMu.Lock()
 				delete(m.tokens, id)
 				m.tokenMu.Unlock()
@@ -424,7 +426,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			// can never authenticate against a ghost execution, and release
 			// the reserved concurrency slot and replica reservation.
 			m.mu.Lock()
-			m.pending--
+			delete(m.pending, id)
 			m.mu.Unlock()
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
@@ -497,7 +499,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			delete(m.tokens, id)
 			m.tokenMu.Unlock()
 			m.mu.Lock()
-			m.pending--
+			delete(m.pending, id)
 			m.mu.Unlock()
 			return "", err
 		}
@@ -521,7 +523,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	}
 	// Registration completes the Submit: the reserved slot becomes a real
 	// execution (pending → execs, same admission count total).
-	m.pending--
+	delete(m.pending, id)
 	m.mu.Unlock()
 
 	// An adopt failure is its own ERROR line (never overwritten by the
@@ -873,6 +875,9 @@ func (m *Manager) gcEgressTokens() {
 	keep := map[string]bool{}
 	m.mu.Lock()
 	for id := range m.execs {
+		keep[id] = true
+	}
+	for id := range m.pending {
 		keep[id] = true
 	}
 	pool := m.pool
