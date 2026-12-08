@@ -324,11 +324,10 @@ func TestServerMultipleResults(t *testing.T) {
 		t.Fatalf("expected accepted=true, got %v", ack.GetAccepted())
 	}
 
-	// Register capture channels for two executions.
-	ch1 := make(chan ResultMsg, 1)
-	ch2 := make(chan ResultMsg, 1)
+	// A stream speaks only for its own execution (see server_owner_test.go),
+	// so several results all arrive on that execution's channel, in order.
+	ch1 := make(chan ResultMsg, 2)
 	proxy.Register("exec-1", ch1)
-	proxy.Register("exec-2", ch2)
 
 	type result struct {
 		execID string
@@ -338,7 +337,7 @@ func TestServerMultipleResults(t *testing.T) {
 	}
 	results := []result{
 		{"exec-1", "first", "", ch1},
-		{"exec-2", "second", "f2", ch2},
+		{"exec-1", "second", "f2", ch1},
 	}
 
 	for _, r := range results {
