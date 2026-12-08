@@ -5,6 +5,7 @@ import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { SystemConfigsModule } from './system-configs/system-configs.module';
 import { AdminUsersModule } from './users/admin-users.module';
+import { AdminWorkersModule } from './workers/admin-workers.module';
 import { AdminWorkspacesModule } from './workspaces/admin-workspaces.module';
 import { ToolsModule } from '../tools/tools.module';
 
@@ -16,6 +17,7 @@ import { ToolsModule } from '../tools/tools.module';
     TypeOrmModule.forFeature([User]),
     SystemConfigsModule,
     AdminUsersModule,
+    AdminWorkersModule,
     AdminWorkspacesModule,
     ToolsModule,
   ],
