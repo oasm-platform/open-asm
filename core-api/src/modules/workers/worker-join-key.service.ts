@@ -170,7 +170,11 @@ export class WorkerJoinKeyService {
     };
   }
 
-  /** Deletes the key `keyId` when it still exists and `belongs` accepts it. */
+  /**
+   * Deletes the key `keyId` when it still exists and `belongs` accepts it. A
+   * record that cannot be read is left alone: its scope cannot be checked,
+   * and it expires with its TTL anyway.
+   */
   private async revokeMatching(
     keyId: string,
     belongs: (record: WorkerJoinKeyRecord) => boolean,
@@ -181,7 +185,7 @@ export class WorkerJoinKeyService {
     if (!apiKey) return;
 
     const record = this.parse(await client.get(WORKER_JOIN_KEY_PREFIX + apiKey));
-    if (record && !belongs(record)) return;
+    if (!record || !belongs(record)) return;
 
     await client.del(WORKER_JOIN_KEY_PREFIX + apiKey, aliasKey);
   }

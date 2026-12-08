@@ -65,7 +65,11 @@ export class AdminWorkersController {
   getWorkers(@Query() query: GetManyAdminWorkersDto) {
     return this.workersService.getWorkerList({
       ...query,
-      sortBy: SORT_COLUMNS[query.sortBy] ?? 'createdAt',
+      // Own keys only: `constructor` passes the identifier check but would
+      // read Object.prototype.
+      sortBy: Object.hasOwn(SORT_COLUMNS, query.sortBy)
+        ? SORT_COLUMNS[query.sortBy]
+        : 'createdAt',
       scope: WorkerScope.CLOUD,
     });
   }

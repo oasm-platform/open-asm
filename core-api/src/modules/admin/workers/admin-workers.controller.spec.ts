@@ -93,6 +93,17 @@ describe('AdminWorkersController', () => {
     );
   });
 
+  it.each(['constructor', 'toString', '__proto__'])(
+    'getWorkers falls back to createdAt for the inherited name %s',
+    async (sortBy) => {
+      await controller.getWorkers({ sortBy } as GetManyAdminWorkersDto);
+
+      expect(workersService.getWorkerList.mock.calls[0][0].sortBy).toBe(
+        'createdAt',
+      );
+    },
+  );
+
   it('getWorker reads a worker as a global reader without a workspace', async () => {
     await expect(controller.getWorker('w-1')).resolves.toEqual({ id: 'w-1' });
 

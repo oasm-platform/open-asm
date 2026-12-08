@@ -237,6 +237,16 @@ describe('WorkerJoinKeyService', () => {
       expect(redis.store.size).toBe(0);
     });
 
+    it('revoke and revokeGlobal leave a record they cannot read', async () => {
+      redis.store.set(WORKER_JOIN_KEY_PREFIX + 'odd-key', '{"id":"key-1"}');
+      redis.store.set(WORKER_JOIN_KEY_ID_PREFIX + 'key-1', 'odd-key');
+
+      await service.revoke('ws-1', 'key-1');
+      await service.revokeGlobal('key-1');
+
+      expect(redis.store.has(WORKER_JOIN_KEY_PREFIX + 'odd-key')).toBe(true);
+    });
+
     it('revokeGlobal ignores a workspace key', async () => {
       const key = await service.create('ws-1', 'u-1');
 
