@@ -335,6 +335,14 @@ export type I18nTranslations = {
         "about.releaseNotesVersion": string;
         "workers.title": string;
         "workers.description": string;
+        "workers.connect": string;
+        "workers.remove.action": string;
+        "workers.remove.title": string;
+        "workers.remove.description": string;
+        "workers.remove.confirm": string;
+        "workers.remove.rowDescription": string;
+        "workers.remove.success": string;
+        "workers.remove.failed": string;
         "detail.targetCount.few": string;
         "detail.targetCount.many": string;
         "detail.memberCount.few": string;
@@ -1684,6 +1692,8 @@ export type I18nTranslations = {
         "connectWorker.rotated": string;
         "connectWorker.descriptionTabs": string;
         "connectWorker.description": string;
+        "connectWorker.globalTitle": string;
+        "connectWorker.globalDescription": string;
         "connectWorker.expired": string;
         "connectWorker.expiresIn": string;
         "connectWorker.rotate": string;

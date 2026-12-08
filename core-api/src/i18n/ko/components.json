@@ -204,6 +204,8 @@
   "connectWorker.rotated": "API 키를 교체했습니다",
   "connectWorker.descriptionTabs": "환경을 선택하고 명령을 복사해 워커를 연결하세요:",
   "connectWorker.description": "명령을 복사해 워커를 연결하세요:",
+  "connectWorker.globalTitle": "글로벌 워커 연결",
+  "connectWorker.globalDescription": "글로벌 워커는 이 플랫폼의 모든 워크스페이스 작업을 실행합니다.",
   "connectWorker.expired": "API 키가 만료되어 새 키를 생성하는 중…",
   "connectWorker.expiresIn": "일회용 API 키, 만료까지",
   "connectWorker.rotate": "API 키 교체",

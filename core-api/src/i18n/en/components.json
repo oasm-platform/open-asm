@@ -206,6 +206,8 @@
   "connectWorker.rotated": "API key rotated successfully",
   "connectWorker.descriptionTabs": "Select your environment and copy the command to connect a worker:",
   "connectWorker.description": "Copy the command to connect a worker:",
+  "connectWorker.globalTitle": "Connect global worker",
+  "connectWorker.globalDescription": "A global worker runs jobs for every workspace on this platform.",
   "connectWorker.expired": "API key expired, generating a new one…",
   "connectWorker.expiresIn": "One-time API key, expires in",
   "connectWorker.rotate": "Rotate API key",
