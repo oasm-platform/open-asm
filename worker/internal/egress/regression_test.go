@@ -44,6 +44,38 @@ func TestHTTPForwardPortlessURLDialsPort80(t *testing.T) {
 	}
 }
 
+// An interim response (103 Early Hints, sent by CDNs) must not be taken for
+// the final one: the client would get a bodiless 103 and never the 200.
+func TestHTTPForwardInterimResponse(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = http.ReadRequest(bufio.NewReader(c))
+		_, _ = io.WriteString(c, "HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	srv := startEgress(t, testAuth("tok"), localDialer())
+	pu, _ := url.Parse("http://oasm:tok@" + srv.Addr().String())
+	c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+	resp, err := c.Get("http://localhost:" + port + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "hello" {
+		t.Fatalf("status=%d body=%q, want 200 hello", resp.StatusCode, body)
+	}
+}
+
 // A client sending Expect: 100-continue must get the final response, not 100.
 func TestHTTPForwardExpectContinue(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"testing"
 	"time"
@@ -133,6 +134,91 @@ func TestDialVettedRefusesReboundName(t *testing.T) {
 	var be *blockedError
 	if !errors.As(err, &be) {
 		t.Fatalf("rebound name must be refused with blockedError, got %v", err)
+	}
+}
+
+// A deny-listed host stays denied when reached by another name or by its IP,
+// even with its range in the operator allowlist: SOCKS5 hands dialVetted an
+// IP the library resolved itself, so a name-only check never fires there.
+func TestDialVettedRefusesDenyHostByAddress(t *testing.T) {
+	srv := startEgress(t, testAuth("tok"), nil)
+	srv.deny = []string{"core-api"}
+	srv.allow = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	srv.lookup = func(ctx context.Context, host string) ([]string, error) {
+		switch host {
+		case "core-api", "alias.example":
+			return []string{"10.0.0.5"}, nil
+		case "10.0.0.5":
+			return []string{host}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	srv.dialIP = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		t.Fatalf("deny-listed address must not be dialed, dialed %s", addr)
+		return nil, nil
+	}
+	for _, target := range []string{"alias.example:443", "10.0.0.5:443"} {
+		_, err := srv.dialVetted(context.Background(), "tcp", target)
+		var be *blockedError
+		if !errors.As(err, &be) {
+			t.Fatalf("%s must be refused with blockedError, got %v", target, err)
+		}
+	}
+}
+
+// A public deny-listed address is not denied: a CDN-fronted core-api shares
+// its edge IPs with unrelated scan targets, and a public core-api is
+// reachable from anywhere anyway.
+func TestDialVettedPublicDenyHostAddressStaysDialable(t *testing.T) {
+	srv := startEgress(t, testAuth("tok"), nil)
+	srv.deny = []string{"core-api.example"}
+	srv.lookup = func(ctx context.Context, host string) ([]string, error) {
+		return []string{"203.0.113.10"}, nil
+	}
+	dialErr := errors.New("no route in test")
+	var attempted []string
+	srv.dialIP = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		attempted = append(attempted, addr)
+		return nil, dialErr
+	}
+	_, err := srv.dialVetted(context.Background(), "tcp", "shop.example:443")
+	if !errors.Is(err, dialErr) || len(attempted) != 1 {
+		t.Fatalf("a target sharing a public IP with a deny host must be dialed, got %v (attempted %v)", err, attempted)
+	}
+}
+
+// When a deny name does not resolve, its address is unknown, so allowlisted
+// private ranges are refused for that dial (fail closed); public targets
+// are unaffected.
+func TestDialVettedDenyLookupFailureFailsClosed(t *testing.T) {
+	srv := startEgress(t, testAuth("tok"), nil)
+	srv.deny = []string{"core-api"}
+	srv.allow = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	srv.lookup = func(ctx context.Context, host string) ([]string, error) {
+		switch host {
+		case "core-api":
+			return nil, errors.New("SERVFAIL")
+		case "public.example":
+			return []string{"203.0.113.7"}, nil
+		}
+		return []string{host}, nil
+	}
+	dialErr := errors.New("no route in test")
+	var attempted []string
+	srv.dialIP = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		attempted = append(attempted, addr)
+		return nil, dialErr
+	}
+	_, err := srv.dialVetted(context.Background(), "tcp", "10.0.0.5:443")
+	var be *blockedError
+	if !errors.As(err, &be) {
+		t.Fatalf("allowlisted private target must be refused while a deny name fails to resolve, got %v", err)
+	}
+	if _, err := srv.dialVetted(context.Background(), "tcp", "public.example:443"); !errors.Is(err, dialErr) {
+		t.Fatalf("public target must still be dialed, got %v", err)
+	}
+	if len(attempted) != 1 || attempted[0] != "203.0.113.7:443" {
+		t.Fatalf("attempted %v, want only 203.0.113.7:443", attempted)
 	}
 }
 

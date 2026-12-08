@@ -70,6 +70,10 @@ func TestMaskQuery(t *testing.T) {
 		"/a?":                      "/a?",
 		"/a?API_KEY=1&flag":        "/a?API_KEY=***&flag",
 		"/cb?code=abc&state=z&x=1": "/cb?code=***&state=z&x=1",
+		// Implicit-grant and response_mode=fragment redirects.
+		"https://app/cb#access_token=t&state=z": "https://app/cb#access_token=***&state=z",
+		"/cb?a=b#id_token=t":                    "/cb?a=b#id_token=***",
+		"/page#section":                         "/page#section",
 	}
 	for in, want := range cases {
 		if got := MaskQuery(in); got != want {

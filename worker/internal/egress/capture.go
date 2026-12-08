@@ -3,6 +3,7 @@ package egress
 import (
 	"io"
 	"net/http"
+	"strings"
 )
 
 // reqCapture is the capture state of one recorded request; it lives on the
@@ -10,6 +11,7 @@ import (
 type reqCapture struct {
 	reqBody, respBody *bodyCapture
 	respType          string
+	respEncoded       bool
 }
 
 // captureRequest records r's path and headers and tees its body. The proxy
@@ -35,13 +37,9 @@ func (ev *eventRec) captureResponse(resp *http.Response) io.Reader {
 		return resp.Body
 	}
 	ev.StatusCode = uint32(resp.StatusCode)
-	h := resp.Header.Clone()
-	// OAuth redirects carry ?code= in Location.
-	if loc := h.Get("Location"); loc != "" {
-		h.Set("Location", MaskQuery(loc))
-	}
-	ev.ResponseHeaders = MaskHeaders(h)
+	ev.ResponseHeaders = MaskHeaders(resp.Header)
 	ev.respType = resp.Header.Get("Content-Type")
+	ev.respEncoded = encoded(resp.Header)
 	return io.TeeReader(resp.Body, ev.respBody)
 }
 
@@ -51,6 +49,22 @@ func (ev *eventRec) finishCapture(r *http.Request) {
 	if ev == nil || ev.reqBody == nil {
 		return
 	}
-	ev.RequestBody, ev.RequestBytes, ev.RequestBodyTruncated = MaskBody(r.Header.Get("Content-Type"), ev.reqBody.buf), ev.reqBody.total, ev.reqBody.truncated()
-	ev.ResponseBody, ev.ResponseBodyTruncated = MaskBody(ev.respType, ev.respBody.buf), ev.respBody.truncated()
+	ev.RequestBody, ev.RequestBytes, ev.RequestBodyTruncated = storedBody(r.Header.Get("Content-Type"), encoded(r.Header), ev.reqBody.buf), ev.reqBody.total, ev.reqBody.truncated()
+	ev.ResponseBody, ev.ResponseBodyTruncated = storedBody(ev.respType, ev.respEncoded, ev.respBody.buf), ev.respBody.truncated()
+}
+
+// encoded reports a Content-Encoding (gzip, br...) the proxy passes through
+// undecoded.
+func encoded(h http.Header) bool {
+	v := strings.TrimSpace(h.Get("Content-Encoding"))
+	return v != "" && !strings.EqualFold(v, "identity")
+}
+
+// storedBody is the body as logged. A compressed body is dropped: masking
+// cannot see inside it, and a stored copy would decompress to the secrets.
+func storedBody(contentType string, isEncoded bool, body []byte) []byte {
+	if isEncoded {
+		return nil
+	}
+	return MaskBody(contentType, body)
 }
