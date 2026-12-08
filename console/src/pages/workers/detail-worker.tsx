@@ -42,7 +42,18 @@ function formatLocation(location: WorkerLocationDto) {
     .join(', ');
 }
 
-export default function WorkerDetail() {
+/**
+ * Where the detail page is opened from: `workspace` at /workers/$id, `admin`
+ * at /admin/workers/$id. The page looks the same; only what the viewer may do
+ * differs.
+ */
+export type WorkerDetailContext = 'workspace' | 'admin';
+
+export default function WorkerDetail({
+  context = 'workspace',
+}: {
+  context?: WorkerDetailContext;
+}) {
   const t = useT();
   const { id } = useParams({ strict: false });
   const { hasPermission } = usePermission();
@@ -60,13 +71,17 @@ export default function WorkerDetail() {
     },
   });
 
+  // The admin area is guarded by role at the /admin route, not by a
+  // workspace permission.
+  const pagePermission = context === 'workspace' ? 'worker.read' : undefined;
+
   if (isLoading) {
-    return <WorkerDetailSkeleton />;
+    return <WorkerDetailSkeleton permission={pagePermission} />;
   }
 
   if (error || !worker) {
     return (
-      <Page permission="worker.read">
+      <Page permission={pagePermission}>
         <div className="flex h-full items-center justify-center">
           <div className="text-lg text-red-500">
             {t('workers.detail.loadError')}
@@ -76,9 +91,12 @@ export default function WorkerDetail() {
     );
   }
 
-  // Only workspace workers can be disconnected; cloud workers expire on their own.
+  // Only workspace workers can be disconnected, and only from the workspace
+  // page; cloud workers expire on their own.
   const canDisconnect =
-    worker.scope === 'workspace' && hasPermission('worker.write');
+    context === 'workspace' &&
+    worker.scope === 'workspace' &&
+    hasPermission('worker.write');
   const tools = worker.tools ?? [];
   // The API omits the IP when it is local/private, so there is nothing to show.
   const location = worker.location ? formatLocation(worker.location) : '';
@@ -169,7 +187,7 @@ export default function WorkerDetail() {
 
   return (
     <Page
-      permission="worker.read"
+      permission={pagePermission}
       documentTitle={worker.name || undefined}
       title={title}
       header={header}

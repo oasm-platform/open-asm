@@ -107,6 +107,8 @@
   "route.userAdmin": "ユーザー · 管理",
   "route.workspacesAdmin": "ワークスペース · 管理",
   "route.workspaceAdmin": "ワークスペース · 管理",
+  "route.workersAdmin": "ワーカー · 管理",
+  "route.workerAdmin": "ワーカー · 管理",
   "route.brandAdmin": "ブランド · 管理",
   "route.mailServerAdmin": "メールサーバー · 管理",
   "route.authenticationAdmin": "認証 · 管理",

@@ -11,19 +11,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger, useQueryTab } from '@/components/ui/tabs';
 import { useLiveEvents } from '@/hooks/use-live-events';
 import { useNavigateWithParams } from '@/hooks/useNavigateWithParams';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
-import { isAdminUser } from '@/modules/admin/utils';
 import { useWorkersControllerGetWorkers } from '@/services/apis/gen/queries';
-import { useSession, type User } from '@/utils/authClient';
 import type {
   WorkerListItemDto,
   WorkersControllerGetWorkersParams,
 } from '@/services/apis/gen/queries';
 import { useNavigate } from '@tanstack/react-router';
-import { Loader2Icon, Search, SearchX, Server } from 'lucide-react';
+import {
+  CircleAlert,
+  Loader2Icon,
+  Search,
+  SearchX,
+  Server,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { isWorkerOnline, WorkerStatus } from './worker-status';
 import { useT } from '@/lib/i18n-dictionary';
@@ -38,7 +41,11 @@ const COMMON_PARAMS = {
   sortOrder: 'DESC',
 } as const;
 
-const VALID_TABS = ['workspace', 'global'] as const;
+/**
+ * Which workers a list shows: `workspace` is the workspace's own workers at
+ * /workers, `cloud` the global workers admins manage at /admin/workers.
+ */
+export type WorkerListScope = 'workspace' | 'cloud';
 
 // Same grid as the tools and integrations pages
 const GRID_CLASS =
@@ -46,60 +53,34 @@ const GRID_CLASS =
 
 type WorkerSurface = 'ALL' | 'INTERNAL' | 'EXTERNAL';
 
-const ListWorkers = () => {
+const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
   const t = useT();
   const navigate = useNavigate();
   const {
     state: { selectedWorkspaceId },
   } = useWorkspaceState();
   const navigateWithParams = useNavigateWithParams();
-  const { data: session } = useSession();
-  // Global workers run every workspace's jobs, so the API serves them to
-  // admins only.
-  const isAdmin = isAdminUser(session?.user as User | undefined);
-  const [activeTab, setActiveTab] = useQueryTab({
-    tabParam: 'tab',
-    defaultValue: 'workspace',
-    validValues: isAdmin ? [...VALID_TABS] : ['workspace'],
-  });
   const [searchQuery, setSearchQuery] = useState('');
   const [surface, setSurface] = useState<WorkerSurface>('ALL');
 
-  // Each tab fetches only while it is open; switching back re-uses the cache
-  // and refetches it when stale.
-  const isWorkspaceTab = activeTab === 'workspace';
+  const isWorkspaceScope = scope === 'workspace';
 
-  const { data: globalData, isLoading: isGlobalLoading } =
-    useWorkersControllerGetWorkers(
-      {
-        ...COMMON_PARAMS,
-        scope: 'cloud',
-      } as WorkersControllerGetWorkersParams,
-      { query: { enabled: activeTab === 'global' } },
-    );
-
-  const {
-    data: workspaceData,
-    isLoading: isWorkspaceLoading,
-    refetch: refetchWorkspace,
-  } = useWorkersControllerGetWorkers(
+  // Global workers run every workspace's jobs, so the API serves them to
+  // admins only; the /admin route already guards that.
+  const { data, isLoading, isError, refetch } = useWorkersControllerGetWorkers(
     {
       ...COMMON_PARAMS,
-      scope: 'workspace',
+      scope,
     } as WorkersControllerGetWorkersParams,
-    { query: { enabled: isWorkspaceTab && !!selectedWorkspaceId } },
+    { query: { enabled: !isWorkspaceScope || !!selectedWorkspaceId } },
   );
 
   // No polling: refetch only when the server pushes a worker event. Those are
   // workspace-scoped (cloud workers have no workspace and emit none), so only
-  // the workspace list follows them — and only while its tab is open; the
-  // cache goes stale meanwhile and is refetched when the tab is opened.
+  // the workspace list follows them.
   useLiveEvents('worker.*', () => {
-    if (isWorkspaceTab) void refetchWorkspace();
+    if (isWorkspaceScope) void refetch();
   });
-
-  const data = activeTab === 'global' ? globalData : workspaceData;
-  const isLoading = activeTab === 'global' ? isGlobalLoading : isWorkspaceLoading;
 
   const filteredWorkers = useMemo(() => {
     const workers = data?.data ?? [];
@@ -143,7 +124,7 @@ const ListWorkers = () => {
   );
 
   const renderEmpty = () => {
-    if (activeTab === 'global') {
+    if (!isWorkspaceScope) {
       return (
         <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted">
@@ -171,6 +152,22 @@ const ListWorkers = () => {
       </div>
     );
   };
+
+  // A failed request must not read as "no workers": the global list, for one,
+  // is refused while no workspace is selected.
+  const renderError = () => (
+    <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+        <CircleAlert className="h-6 w-6 text-muted-foreground" />
+      </div>
+      <h3 className="m-4 text-lg font-medium text-muted-foreground">
+        {t('workers.list.loadError.title')}
+      </h3>
+      <p className="text-sm text-muted-foreground">
+        {t('workers.list.loadError.description')}
+      </p>
+    </div>
+  );
 
   const renderNoMatch = () => (
     <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
@@ -200,7 +197,10 @@ const ListWorkers = () => {
             type="button"
             aria-label={worker.name}
             onClick={() =>
-              navigate({ to: '/workers/$id', params: { id: worker.id } })
+              navigate({
+                to: isWorkspaceScope ? '/workers/$id' : '/admin/workers/$id',
+                params: { id: worker.id },
+              })
             }
             className="absolute inset-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
@@ -268,35 +268,37 @@ const ListWorkers = () => {
     </div>
   );
 
-  const renderTabContent = () => {
+  const renderContent = () => {
     if (isLoading) return renderSkeleton();
+    // A failed refetch keeps the last list on screen.
+    if (isError && !data) return renderError();
     if (!data?.data?.length) return renderEmpty();
     if (!filteredWorkers.length) return renderNoMatch();
     return renderWorkerGrid(filteredWorkers);
   };
 
-  const hasWorkspaceWorkers = (workspaceData?.data?.length ?? 0) > 0;
+  const hasWorkers = (data?.data?.length ?? 0) > 0;
 
   return (
     <Page
-      title={t('workers.list.title')}
-      permission="worker.read"
-      description={t('workers.list.description')}
+      title={
+        isWorkspaceScope ? t('workers.list.title') : t('admin.workers.title')
+      }
+      // Global workers are an admin page: the /admin route checks the role,
+      // not a workspace permission.
+      permission={isWorkspaceScope ? 'worker.read' : undefined}
+      description={
+        isWorkspaceScope
+          ? t('workers.list.description')
+          : t('admin.workers.description')
+      }
     >
       {/* gap-4 = the 16px rhythm of the tools and integrations pages */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full gap-4">
-        <TabsList>
-          <TabsTrigger value="workspace">
-            {t('workers.list.tabs.workspace')}
-          </TabsTrigger>
-          {isAdmin && <TabsTrigger value="global">
-              {t('workers.list.tabs.global')}
-            </TabsTrigger>}
-        </TabsList>
+      <div className="flex w-full flex-col gap-4">
         {/* Same toolbar as DataTable (targets page): search and filters on
             the left, actions on the right from md up; stacked below md */}
         <div className="flex flex-col gap-2 md:flex-row-reverse md:items-center md:justify-between">
-          {activeTab === 'workspace' && hasWorkspaceWorkers && (
+          {isWorkspaceScope && hasWorkers && (
             <div className="flex items-center gap-2 md:justify-end">
               <ConnectWorkerTrigger />
             </div>
@@ -330,9 +332,8 @@ const ListWorkers = () => {
             </Select>
           </div>
         </div>
-        <TabsContent value="workspace">{renderTabContent()}</TabsContent>
-        <TabsContent value="global">{renderTabContent()}</TabsContent>
-      </Tabs>
+        {renderContent()}
+      </div>
     </Page>
   );
 };

@@ -45,6 +45,7 @@
   "nav.platform": "平台",
   "nav.users": "用户",
   "nav.workspaces": "工作区",
+  "nav.workers": "Worker",
   "nav.system": "系统",
   "nav.brand": "品牌名称和徽标",
   "nav.authentication": "身份验证",
@@ -322,5 +323,7 @@
   "about.notAvailable": "不适用",
   "about.viewRelease": "查看发行版",
   "about.releaseNotes": "发行说明",
-  "about.releaseNotesVersion": "发行说明 — v{version}"
+  "about.releaseNotesVersion": "发行说明 — v{version}",
+  "workers.title": "全局 Worker",
+  "workers.description": "所有工作区共享的 Worker，负责运行本平台上所有工作区的任务。"
 }

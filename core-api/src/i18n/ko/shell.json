@@ -107,6 +107,8 @@
   "route.userAdmin": "사용자 · 관리자",
   "route.workspacesAdmin": "워크스페이스 · 관리자",
   "route.workspaceAdmin": "워크스페이스 · 관리자",
+  "route.workersAdmin": "워커 · 관리자",
+  "route.workerAdmin": "워커 · 관리자",
   "route.brandAdmin": "브랜드 · 관리자",
   "route.mailServerAdmin": "메일 서버 · 관리자",
   "route.authenticationAdmin": "인증 · 관리자",

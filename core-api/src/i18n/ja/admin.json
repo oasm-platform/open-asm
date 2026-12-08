@@ -45,6 +45,7 @@
   "nav.platform": "プラットフォーム",
   "nav.users": "ユーザー",
   "nav.workspaces": "ワークスペース",
+  "nav.workers": "ワーカー",
   "nav.system": "システム",
   "nav.brand": "ブランド名とロゴ",
   "nav.authentication": "認証",
@@ -322,5 +323,7 @@
   "about.notAvailable": "なし",
   "about.viewRelease": "リリースを表示",
   "about.releaseNotes": "リリースノート",
-  "about.releaseNotesVersion": "リリースノート — v{version}"
+  "about.releaseNotesVersion": "リリースノート — v{version}",
+  "workers.title": "グローバルワーカー",
+  "workers.description": "すべてのワークスペースで共有されるワーカーです。このプラットフォーム上のすべてのワークスペースのジョブを実行します。"
 }

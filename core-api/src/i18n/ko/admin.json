@@ -45,6 +45,7 @@
   "nav.platform": "플랫폼",
   "nav.users": "사용자",
   "nav.workspaces": "워크스페이스",
+  "nav.workers": "워커",
   "nav.system": "시스템",
   "nav.brand": "브랜드 이름 및 로고",
   "nav.authentication": "인증",
@@ -322,5 +323,7 @@
   "about.notAvailable": "없음",
   "about.viewRelease": "릴리스 보기",
   "about.releaseNotes": "릴리스 노트",
-  "about.releaseNotesVersion": "릴리스 노트 — v{version}"
+  "about.releaseNotesVersion": "릴리스 노트 — v{version}",
+  "workers.title": "글로벌 워커",
+  "workers.description": "모든 워크스페이스가 공유하는 워커입니다. 이 플랫폼의 모든 워크스페이스 작업을 실행합니다."
 }

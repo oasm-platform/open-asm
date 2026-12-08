@@ -47,6 +47,7 @@
   "nav.platform": "Plataforma",
   "nav.users": "Usuarios",
   "nav.workspaces": "Workspaces",
+  "nav.workers": "Workers",
   "nav.system": "Sistema",
   "nav.brand": "Nombre de marca y logotipo",
   "nav.authentication": "Autenticación",
@@ -324,5 +325,7 @@
   "about.notAvailable": "N/D",
   "about.viewRelease": "Ver versión",
   "about.releaseNotes": "Notas de la versión",
-  "about.releaseNotesVersion": "Notas de la versión — v{version}"
+  "about.releaseNotesVersion": "Notas de la versión — v{version}",
+  "workers.title": "Workers globales",
+  "workers.description": "Workers compartidos por todos los espacios de trabajo. Ejecutan los trabajos de todos los espacios de trabajo de esta plataforma."
 }
