@@ -12,9 +12,15 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useLiveEvents } from '@/hooks/use-live-events';
-import { useConnectWorkerState } from '@/hooks/useConnectWorkerState';
+import {
+  type ConnectWorkerScope,
+  useConnectWorkerState,
+} from '@/hooks/useConnectWorkerState';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import {
+  adminWorkersControllerCreateJoinKey,
+  adminWorkersControllerRevokeJoinKey,
+  adminWorkersControllerRotateJoinKey,
   useRootControllerGetMetadata,
   type WorkerJoinKeyResponseDto,
   workersControllerCreateJoinKey,
@@ -85,8 +91,31 @@ const toJoinKey = (dto: WorkerJoinKeyResponseDto): JoinKey => ({
   deadline: Date.now() + dto.expiresInSeconds * 1000,
 });
 
-const revokeQuietly = (id: string) => {
-  workersControllerRevokeJoinKey(id).catch(() => undefined);
+interface JoinKeyApi {
+  create: () => Promise<WorkerJoinKeyResponseDto>;
+  rotate: (id: string) => Promise<WorkerJoinKeyResponseDto>;
+  revoke: (id: string) => Promise<unknown>;
+}
+
+/**
+ * Workspace keys live under /workers (they need the selected workspace);
+ * global keys under /admin/workers, which admins call without one.
+ */
+const JOIN_KEY_APIS: Record<ConnectWorkerScope, JoinKeyApi> = {
+  workspace: {
+    create: () => workersControllerCreateJoinKey(),
+    rotate: (id) => workersControllerRotateJoinKey(id),
+    revoke: (id) => workersControllerRevokeJoinKey(id),
+  },
+  cloud: {
+    create: () => adminWorkersControllerCreateJoinKey(),
+    rotate: (id) => adminWorkersControllerRotateJoinKey(id),
+    revoke: (id) => adminWorkersControllerRevokeJoinKey(id),
+  },
+};
+
+const revokeQuietly = (api: JoinKeyApi, id: string) => {
+  api.revoke(id).catch(() => undefined);
 };
 
 const formatRemaining = (ms: number): string => {
@@ -167,13 +196,21 @@ function JoinSuccess() {
 export function ConnectWorkerDialog() {
   const t = useT();
   const {
-    state: { isOpen, networkId, onJoined },
+    state: { isOpen, scope: requestedScope, networkId, onJoined },
     closeDialog,
   } = useConnectWorkerState();
+  // State persisted before global workers existed has no scope.
+  const isGlobal = requestedScope === 'cloud';
+  const scope: ConnectWorkerScope = isGlobal ? 'cloud' : 'workspace';
+  const joinKeyApi = JOIN_KEY_APIS[scope];
 
   const {
     state: { selectedWorkspaceId },
   } = useWorkspaceState();
+  // A workspace key is issued for the selected workspace; a global one needs
+  // none, so switching workspaces never replaces it.
+  const keyWorkspaceId = isGlobal ? null : selectedWorkspaceId;
+  const canIssueKey = isGlobal || !!selectedWorkspaceId;
 
   const { data: metadata } = useRootControllerGetMetadata();
   const homePageUrl = metadata?.homePageUrl;
@@ -206,13 +243,14 @@ export function ConnectWorkerDialog() {
   // A key exists only while the dialog is open: issued on open, revoked on
   // close (or on a workspace switch, which issues one for the new workspace).
   useEffect(() => {
-    if (!isOpen || !selectedWorkspaceId) return;
+    if (!isOpen || !canIssueKey) return;
 
     const generation = nextGeneration();
-    workersControllerCreateJoinKey()
+    joinKeyApi
+      .create()
       .then((dto) => {
         if (generation !== generationRef.current) {
-          revokeQuietly(dto.id);
+          revokeQuietly(joinKeyApi, dto.id);
           return;
         }
         showKey(toJoinKey(dto));
@@ -227,9 +265,9 @@ export function ConnectWorkerDialog() {
       nextGeneration();
       const current = joinKeyRef.current;
       showKey(null);
-      if (current) revokeQuietly(current.id);
+      if (current) revokeQuietly(joinKeyApi, current.id);
     };
-  }, [isOpen, selectedWorkspaceId, showKey, nextGeneration]);
+  }, [isOpen, canIssueKey, keyWorkspaceId, joinKeyApi, showKey, nextGeneration]);
 
   // Opening starts over from the commands. Done on open rather than on close
   // so the check does not flip back to the commands while the dialog fades.
@@ -258,10 +296,10 @@ export function ConnectWorkerDialog() {
     setIsRotating(true);
     try {
       const dto = current
-        ? await workersControllerRotateJoinKey(current.id)
-        : await workersControllerCreateJoinKey();
+        ? await joinKeyApi.rotate(current.id)
+        : await joinKeyApi.create();
       if (generation !== generationRef.current) {
-        revokeQuietly(dto.id);
+        revokeQuietly(joinKeyApi, dto.id);
         return false;
       }
       showKey(toJoinKey(dto));
@@ -274,7 +312,7 @@ export function ConnectWorkerDialog() {
     } finally {
       setIsRotating(false);
     }
-  }, [showKey, nextGeneration]);
+  }, [joinKeyApi, showKey, nextGeneration]);
 
   // Countdown tick.
   useEffect(() => {
@@ -320,9 +358,13 @@ export function ConnectWorkerDialog() {
   const grpcHost = window.location.hostname || 'localhost';
   const grpcFlagPowerShell = ` -GrpcHost "${grpcHost}"`;
   const grpcFlagBash = ` --grpc-host "${grpcHost}"`;
-  const networkFlag = networkId ? ` network=${networkId}` : '';
-  const networkFlagPowerShell = networkId ? ` -Network "${networkId}"` : '';
-  const networkFlagBash = networkId ? ` --network "${networkId}"` : '';
+  // A global worker serves every workspace, so it never joins a network.
+  const joinNetworkId = isGlobal ? undefined : networkId;
+  const networkFlag = joinNetworkId ? ` network=${joinNetworkId}` : '';
+  const networkFlagPowerShell = joinNetworkId
+    ? ` -Network "${joinNetworkId}"`
+    : '';
+  const networkFlagBash = joinNetworkId ? ` --network "${joinNetworkId}"` : '';
 
   const getCommand = (value: string): string => {
     if (!isApiKeyReady) return t('common.loading');
@@ -359,8 +401,13 @@ export function ConnectWorkerDialog() {
     <Dialog open={isOpen} onOpenChange={(open) => !open && closeDialog()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('shell.create.connectWorker')}</DialogTitle>
+          <DialogTitle>
+            {isGlobal
+              ? t('components.connectWorker.globalTitle')
+              : t('shell.create.connectWorker')}
+          </DialogTitle>
           <DialogDescription>
+            {isGlobal && `${t('components.connectWorker.globalDescription')} `}
             {showTabList
               ? t('components.connectWorker.descriptionTabs')
               : t('components.connectWorker.description')}
@@ -421,7 +468,7 @@ export function ConnectWorkerDialog() {
               variant="outline"
               type="button"
               onClick={handleRotate}
-              disabled={isRotating || !selectedWorkspaceId}
+              disabled={isRotating || !canIssueKey}
             >
               {t('components.connectWorker.rotate')}
             </Button>

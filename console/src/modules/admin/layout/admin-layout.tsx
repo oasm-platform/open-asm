@@ -11,6 +11,7 @@ import {
 import type { JSX, ReactNode } from 'react';
 import { type TFunction, useT } from '@/lib/i18n-dictionary';
 import { HeaderBar } from '@/components/common/layout/header-bar';
+import { ConnectWorkerDialog } from '@/components/ui/connect-worker-dialog';
 import { AppSidebar, type NavGroup } from '@/components/common/layout/menu-bar';
 
 interface AdminLayoutProps {
@@ -88,6 +89,8 @@ export default function AdminLayout({
           {children}
         </main>
       </SidebarInset>
+      {/* Opened by "Connect global worker" on /admin/workers. */}
+      <ConnectWorkerDialog />
     </SidebarProvider>
   );
 }

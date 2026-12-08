@@ -325,5 +325,13 @@
   "about.releaseNotes": "릴리스 노트",
   "about.releaseNotesVersion": "릴리스 노트 — v{version}",
   "workers.title": "글로벌 워커",
-  "workers.description": "모든 워크스페이스가 공유하는 워커입니다. 이 플랫폼의 모든 워크스페이스 작업을 실행합니다."
+  "workers.description": "모든 워크스페이스가 공유하는 워커입니다. 이 플랫폼의 모든 워크스페이스 작업을 실행합니다.",
+  "workers.connect": "글로벌 워커 연결",
+  "workers.remove.action": "워커 제거",
+  "workers.remove.title": "이 글로벌 워커를 제거할까요?",
+  "workers.remove.description": "실행 중인 작업은 대기열로 돌아가고 토큰은 더 이상 작동하지 않습니다. 이 머신을 다시 사용하려면 새 참여 키로 연결하세요.",
+  "workers.remove.confirm": "제거",
+  "workers.remove.rowDescription": "토큰을 취소하고 실행 중인 작업을 대기열로 돌려보냅니다.",
+  "workers.remove.success": "워커를 제거했습니다",
+  "workers.remove.failed": "워커를 제거할 수 없습니다"
 }

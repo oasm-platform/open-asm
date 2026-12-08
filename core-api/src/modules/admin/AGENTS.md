@@ -1,19 +1,20 @@
 # admin module
 
-Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), and read/manage access to all users and workspaces.
+Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
 
 ## Layout
 
-- `admin.module.ts`: imports the three submodules. No exports.
+- `admin.module.ts`: imports the four submodules. No exports.
 - `admin.controller.ts` / `admin.service.ts`: `POST /admin/init`, `POST /admin/tools`.
 - `admin.decorator.ts` / `admin.guard.ts`: `@Admin()` = `@Roles(Role.ADMIN)` + `@UseGuards(AdminGuard)`. `AdminGuard` holds admin-only checks beyond the role; today only the admin IP allow-list.
 - `system-configs/`: `SystemConfigsModule` (exports `SystemConfigsService`), `SystemConfigsController`, `MailService`, `SignUpHook`, entity `SystemConfig`.
 - `users/`: `AdminUsersModule`, `AdminUsersController`, `AdminUsersService` (`toAdminUserDto`), `PendingApprovalHook`.
 - `workspaces/`: `AdminWorkspacesModule`, `AdminWorkspacesController`, `AdminWorkspacesService`.
+- `workers/`: `AdminWorkersModule`, `AdminWorkersController` (no service: it calls `WorkersService` and `WorkerJoinKeyService`), `dto/admin-workers.dto.ts` (`GetManyAdminWorkersDto`).
 
 ## Public surface
 
-Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for all four). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
+Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for all five). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
 
 | Route | Notes |
 |---|---|
@@ -27,6 +28,10 @@ Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `adm
 | `GET /admin/workspaces[/:id]`, `PATCH :id`, `PATCH :id/archived` | all workspaces, including archived. The list takes `isArchived` and `isBanned` filters |
 | `PATCH /admin/workspaces/:id/banned` | `{ isBanned, banReason?, banExpiresIn? }`: same fields and units (seconds, at most ten years) as better-auth's ban-user, but a ban needs a reason (`InvalidInputError`). Re-banning a banned workspace is a no-op; unban clears the three columns. See the `workspaces` module for what a ban stops |
 | `PATCH /admin/workspaces/:id/storage-quota` | `ArtifactQuotaService.setQuota`. `null` resets to the default |
+| `GET /admin/workers` | global (cloud) workers only, online or not: `WorkersService.getWorkerList` with `scope = cloud` and no workspace. Same filters as `GET /workers` minus `scope` |
+| `GET /admin/workers/:id` | `getWorkerById(id, undefined, true)`: a workspace worker is 404 |
+| `DELETE /admin/workers/:id` | `WorkersService.removeGlobalWorker` (releases jobs, deletes the row = revokes the token), then `RemoteExecuteSubscribeService.disconnectWorker`. A workspace worker is 404 |
+| `POST /admin/workers/join-keys`, `POST join-keys/:id/rotate`, `DELETE join-keys/:id` | one-time global join keys (`WorkerJoinKeyService.createGlobal` / `rotateGlobal` / `revokeGlobal`, TTL 300 s). Any admin may rotate or revoke any global key; a workspace key id is a silent no-op |
 
 Events: `workspace.updated` (admin update, archive and ban: `changes.isBanned` and `changes.banReason`), `storage.quota.updated`.
 User ban, unban, create-user and impersonation are better-auth admin-plugin routes under `/api/auth/admin/*`, not controllers here. A workspace ban is the Nest route above.
@@ -50,13 +55,15 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 - First admin: `bootstrapAdmin` runs under `@Lock('admin-init')` (Redis, shared across instances). It signs up through `AuthService.api.signUpEmail`, then sets `role = admin` and `emailVerified = true`. If that update fails, it deletes the half-created user. `createFirstAdmin` then calls `signInEmail` but throws the result away, so the response sets **no** session cookie.
 - `logo/confirm` rejects keys that contain `/`, `\` or `..`. The stored `ContentType` must equal the MIME type of the key's extension (allow-list in `allowedImageExtensions`), and the size must be 5 MB or less. The previous logo object is deleted best-effort.
 - The list endpoints map `sortBy` through a `SORT_COLUMNS` allow-list. Keep that when adding sort fields.
+- **Global workers have no audit trail.** The audit pipeline needs a workspace, so global join keys and global worker removal are logged with `Logger` (key id, admin id, worker id) and never published on the bus. Never log a join key's value.
 - `AdminUserDto` exposes email and ban fields. This is the one place where user data goes beyond `id/name/image`, and it is admin-only.
 
 ## Coupling
 
 - `AdminGuard` injects `SystemConfigsService`, so every module with an `@Admin()` controller imports `SystemConfigsModule` (including `AdminWorkspacesModule`). Controller specs that compile a `TestingModule` must provide it.
 - The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers.
-- `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
+- `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
+- `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.
 - `AdminModule` imports `ToolsModule` (`POST /admin/tools`), and `SystemConfigsModule` imports `StorageModule` (logo upload). Module order in `combine.module.ts` does not matter (the old tools ↔ workers ↔ jobs-registry cycle is gone).
 - `AdminWorkspacesService` writes the `workspaces` table directly and does not go through `WorkspacesService`. `AdminUsersService` reads `workspace_members` with raw SQL and presence through `UserPresenceService`.
 - `MailService` injects `AUTH_INSTANCE_KEY` and sets `emailVerification.sendVerificationEmail` in `onModuleInit`.

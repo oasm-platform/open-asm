@@ -14,7 +14,10 @@ import {
 import { useLiveEvents } from '@/hooks/use-live-events';
 import { useNavigateWithParams } from '@/hooks/useNavigateWithParams';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
-import { useWorkersControllerGetWorkers } from '@/services/apis/gen/queries';
+import {
+  useAdminWorkersControllerGetWorkers,
+  useWorkersControllerGetWorkers,
+} from '@/services/apis/gen/queries';
 import type {
   WorkerListItemDto,
   WorkersControllerGetWorkersParams,
@@ -65,21 +68,28 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
 
   const isWorkspaceScope = scope === 'workspace';
 
-  // Global workers run every workspace's jobs, so the API serves them to
-  // admins only; the /admin route already guards that.
-  const { data, isLoading, isError, refetch } = useWorkersControllerGetWorkers(
+  // Each scope has its own endpoint and only its own query runs: workspace
+  // workers need the selected workspace, global ones come from the admin API,
+  // which needs none.
+  const workspaceQuery = useWorkersControllerGetWorkers(
     {
       ...COMMON_PARAMS,
-      scope,
+      scope: 'workspace',
     } as WorkersControllerGetWorkersParams,
-    { query: { enabled: !isWorkspaceScope || !!selectedWorkspaceId } },
+    { query: { enabled: isWorkspaceScope && !!selectedWorkspaceId } },
   );
+  const globalQuery = useAdminWorkersControllerGetWorkers(COMMON_PARAMS, {
+    query: { enabled: !isWorkspaceScope },
+  });
+  const { data, isLoading, isError, refetch } = isWorkspaceScope
+    ? workspaceQuery
+    : globalQuery;
 
-  // No polling: refetch only when the server pushes a worker event. Those are
-  // workspace-scoped (cloud workers have no workspace and emit none), so only
-  // the workspace list follows them.
+  // No polling: refetch only when the server pushes a worker event: the
+  // workspace's own, or, for global workers, the joins of the keys this admin
+  // issued (global workers have no workspace, so nothing else is pushed).
   useLiveEvents('worker.*', () => {
-    if (isWorkspaceScope) void refetch();
+    void refetch();
   });
 
   const filteredWorkers = useMemo(() => {
@@ -136,6 +146,9 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
           <p className="text-sm text-muted-foreground">
             {t('workers.list.emptyGlobal.description')}
           </p>
+          <ConnectWorkerTrigger scope="cloud">
+            {t('admin.workers.connect')}
+          </ConnectWorkerTrigger>
         </div>
       );
     }
@@ -153,8 +166,7 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
     );
   };
 
-  // A failed request must not read as "no workers": the global list, for one,
-  // is refused while no workspace is selected.
+  // A failed request must not read as "no workers".
   const renderError = () => (
     <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted">
@@ -298,9 +310,15 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
         {/* Same toolbar as DataTable (targets page): search and filters on
             the left, actions on the right from md up; stacked below md */}
         <div className="flex flex-col gap-2 md:flex-row-reverse md:items-center md:justify-between">
-          {isWorkspaceScope && hasWorkers && (
+          {hasWorkers && (
             <div className="flex items-center gap-2 md:justify-end">
-              <ConnectWorkerTrigger />
+              {isWorkspaceScope ? (
+                <ConnectWorkerTrigger />
+              ) : (
+                <ConnectWorkerTrigger scope="cloud">
+                  {t('admin.workers.connect')}
+                </ConnectWorkerTrigger>
+              )}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2 md:min-w-0 md:flex-1">

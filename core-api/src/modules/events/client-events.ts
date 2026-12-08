@@ -26,6 +26,16 @@ export const OWNER_ONLY_EVENTS: readonly string[] = [
   'agent.http_requests.recorded',
 ];
 
+/**
+ * Events pushed to ONE user over `events:user:<userId>` instead of the bus,
+ * because they have no workspace: a global worker joining (or rejoining)
+ * with a join key that admin issued. Only these names are forwarded.
+ */
+export const USER_PUSH_EVENTS: readonly string[] = [
+  'worker.joined',
+  'worker.rejoined',
+];
+
 /** Name of the push emitted for a newly delivered in-app notification. */
 export const NOTIFICATION_CREATED = 'notification.created';
 
@@ -52,6 +62,41 @@ export interface ClientEvent {
    * that issued the key can recognize its own worker.
    */
   joinKeyId?: string;
+}
+
+/**
+ * Decodes a user push (`events:user:<userId>`) into a {@link ClientEvent}, or
+ * undefined when it is malformed or not in {@link USER_PUSH_EVENTS}. Only the
+ * `ClientEvent` fields that are strings are kept, so nothing else a publisher
+ * puts in the message can reach the browser.
+ */
+export function toUserPushEvent(raw: string): ClientEvent | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined;
+
+  const message = parsed as Record<string, unknown>;
+  const { id, type } = message;
+  if (typeof id !== 'string' || !id) return undefined;
+  if (typeof type !== 'string' || !USER_PUSH_EVENTS.includes(type)) {
+    return undefined;
+  }
+
+  const event: ClientEvent = { id, type };
+  for (const field of [
+    'time',
+    'resourceType',
+    'resourceId',
+    'joinKeyId',
+  ] as const) {
+    const value = message[field];
+    if (typeof value === 'string') event[field] = value;
+  }
+  return event;
 }
 
 /** True when `name` matches an entry of {@link CLIENT_EVENTS}. */

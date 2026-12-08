@@ -210,6 +210,8 @@
   "connectWorker.rotated": "API-ключ успешно перевыпущен",
   "connectWorker.descriptionTabs": "Выберите окружение и скопируйте команду для подключения воркера:",
   "connectWorker.description": "Скопируйте команду для подключения воркера:",
+  "connectWorker.globalTitle": "Подключить глобальный воркер",
+  "connectWorker.globalDescription": "Глобальный воркер выполняет задачи всех рабочих пространств этой платформы.",
   "connectWorker.expired": "Срок действия API-ключа истёк, создаётся новый…",
   "connectWorker.expiresIn": "Одноразовый API-ключ, истекает через",
   "connectWorker.rotate": "Перевыпустить API-ключ",
