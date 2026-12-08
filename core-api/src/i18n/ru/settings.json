@@ -340,5 +340,19 @@
   "proxies.form.nameRequired": "Название обязательно",
   "proxies.form.hostRequired": "Хост обязателен",
   "proxies.form.portInvalid": "Порт должен быть от 1 до 65535",
-  "proxies.form.credentialsPair": "Укажите и имя пользователя, и пароль, или ни то ни другое"
+  "proxies.form.credentialsPair": "Укажите и имя пользователя, и пароль, или ни то ни другое",
+  "proxies.form.headers": "Заголовки",
+  "proxies.form.headersHint": "Отправляются в запросе CONNECT к этому прокси, например заголовок сессии или страны коммерческого прокси. Значения хранятся в зашифрованном виде и больше не показываются.",
+  "proxies.form.headersKeep": "Оставьте значение пустым, чтобы сохранить текущее",
+  "proxies.form.headerName": "Имя заголовка",
+  "proxies.form.headerValue": "Значение заголовка",
+  "proxies.form.addHeader": "Добавить заголовок",
+  "proxies.form.removeHeader": "Удалить заголовок",
+  "proxies.form.headerNameInvalid": "Укажите допустимое имя HTTP-заголовка, кроме Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding и hop-by-hop заголовков",
+  "proxies.form.headerDuplicate": "Этот заголовок уже есть в списке",
+  "proxies.form.headerValueRequired": "Введите значение",
+  "proxies.form.headerValueInvalid": "Значение не может содержать переводы строки и управляющие символы",
+  "proxies.form.headersLimit": "Не более {max} заголовков",
+  "proxies.form.headersSocks5": "Прокси SOCKS5 не могут отправлять заголовки.",
+  "proxies.form.headersSocks5Removed": "При сохранении текущие заголовки будут удалены."
 }

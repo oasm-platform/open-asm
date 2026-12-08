@@ -316,5 +316,19 @@
   "proxies.form.nameRequired": "Tên là bắt buộc",
   "proxies.form.hostRequired": "Máy chủ là bắt buộc",
   "proxies.form.portInvalid": "Cổng phải nằm trong khoảng 1 đến 65535",
-  "proxies.form.credentialsPair": "Nhập cả tên đăng nhập và mật khẩu, hoặc để trống cả hai"
+  "proxies.form.credentialsPair": "Nhập cả tên đăng nhập và mật khẩu, hoặc để trống cả hai",
+  "proxies.form.headers": "Header",
+  "proxies.form.headersHint": "Được gửi trong request CONNECT tới proxy này, ví dụ header phiên hoặc quốc gia của proxy thương mại. Giá trị được lưu mã hóa và không hiển thị lại.",
+  "proxies.form.headersKeep": "Để trống giá trị để giữ giá trị hiện tại",
+  "proxies.form.headerName": "Tên header",
+  "proxies.form.headerValue": "Giá trị header",
+  "proxies.form.addHeader": "Thêm header",
+  "proxies.form.removeHeader": "Xóa header",
+  "proxies.form.headerNameInvalid": "Tên header HTTP không hợp lệ hoặc bị cấm (Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding, header hop-by-hop)",
+  "proxies.form.headerDuplicate": "Header này đã có trong danh sách",
+  "proxies.form.headerValueRequired": "Nhập giá trị",
+  "proxies.form.headerValueInvalid": "Giá trị không được chứa xuống dòng hoặc ký tự điều khiển",
+  "proxies.form.headersLimit": "Tối đa {max} header",
+  "proxies.form.headersSocks5": "Proxy SOCKS5 không gửi được header.",
+  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa."
 }

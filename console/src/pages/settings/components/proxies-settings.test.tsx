@@ -56,6 +56,7 @@ function proxy(overrides: Partial<WorkspaceProxyResponseDto> = {}): WorkspacePro
     port: 8080,
     enabled: false,
     hasCredentials: false,
+    headerNames: [],
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
     ...overrides,
@@ -201,6 +202,89 @@ describe('ProxiesSettings', () => {
         username: 'scanner',
         password: 's3cret',
       },
+    });
+  });
+
+  describe('headers', () => {
+    const names = (dialog: HTMLElement) =>
+      within(dialog).getAllByRole('textbox', { name: 'Header name' });
+    const values = (dialog: HTMLElement) =>
+      within(dialog).getAllByLabelText('Header value');
+
+    async function openEdit(over: Partial<WorkspaceProxyResponseDto>) {
+      list = { data: { data: [proxy(over)] }, isLoading: false };
+      const r = await renderSettings();
+      await r.user.click(screen.getByRole('button', { name: 'Edit Office egress' }));
+      return { ...r, dialog: await screen.findByRole('dialog') };
+    }
+
+    it('creates a proxy with headers', async () => {
+      list = { data: { data: [] }, isLoading: false };
+      const { user } = await renderSettings();
+      await user.click(screen.getByRole('button', { name: 'Add proxy' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Name'), 'Office');
+      await user.type(within(dialog).getByLabelText('Host'), 'proxy.example.com');
+      await user.type(within(dialog).getByLabelText('Port'), '8080');
+      await user.click(within(dialog).getByRole('button', { name: 'Add header' }));
+      await user.type(names(dialog)[0], 'X-Session');
+      await user.type(values(dialog)[0], 's1');
+      await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+      await waitFor(() => expect(create).toHaveBeenCalled());
+      expect(create.mock.calls[0][0].data.headers).toEqual([{ name: 'X-Session', value: 's1' }]);
+    });
+
+    // Values are write-only: stored headers come back as names with empty values
+    it('lists stored names without values and leaves them alone when unchanged', async () => {
+      const { user, dialog } = await openEdit({ headerNames: ['X-Session'] });
+      expect(names(dialog)[0]).toHaveValue('X-Session');
+      expect(values(dialog)[0]).toHaveValue('');
+      expect(within(dialog).getByText('Leave a value empty to keep the current one')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(update).toHaveBeenCalled());
+      expect(update.mock.calls[0][0].data).not.toHaveProperty('headers');
+    });
+
+    it('sends the whole list, without values for the ones kept', async () => {
+      const { user, dialog } = await openEdit({ headerNames: ['X-Session'] });
+      await user.click(within(dialog).getByRole('button', { name: 'Add header' }));
+      await user.type(names(dialog)[1], 'X-Country');
+      await user.type(values(dialog)[1], 'vn');
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(update).toHaveBeenCalled());
+      expect(update.mock.calls[0][0].data.headers).toEqual([
+        { name: 'X-Session' },
+        { name: 'X-Country', value: 'vn' },
+      ]);
+    });
+
+    it('removes every header with an empty list', async () => {
+      const { user, dialog } = await openEdit({ headerNames: ['X-Session'] });
+      await user.click(within(dialog).getByRole('button', { name: 'Remove header' }));
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(update).toHaveBeenCalled());
+      expect(update.mock.calls[0][0].data.headers).toEqual([]);
+    });
+
+    it.each([
+      ['Host', 'v', 'Use a valid HTTP header name'],
+      ['Bad Name', 'v', 'Use a valid HTTP header name'],
+      ['x-session', 'v', 'This header is already listed'],
+      ['X-New', '', 'Enter a value'],
+    ])('refuses %s / %j', async (name, value, message) => {
+      const { user, dialog } = await openEdit({ headerNames: ['X-Session'] });
+      await user.click(within(dialog).getByRole('button', { name: 'Add header' }));
+      await user.type(names(dialog)[1], name);
+      if (value) await user.type(values(dialog)[1], value);
+      await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+      expect(await within(dialog).findByText(new RegExp(message))).toBeInTheDocument();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('has no headers on a socks5 proxy', async () => {
+      const { dialog } = await openEdit({ protocol: 'socks5' });
+      expect(within(dialog).queryByRole('button', { name: 'Add header' })).not.toBeInTheDocument();
+      expect(within(dialog).getByText('SOCKS5 proxies cannot send headers.')).toBeInTheDocument();
     });
   });
 

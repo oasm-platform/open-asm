@@ -33,17 +33,25 @@ import {
   type WorkspaceProxyResponseDto,
 } from '@/services/apis/gen/queries';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { TriangleAlert } from 'lucide-react';
+import { Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useFieldArray, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { apiMessage, isCleartextProtocol } from './proxy-utils';
 
 const PROTOCOLS = Object.values(CreateWorkspaceProxyDtoProtocol);
 
+// Mirrors proxy-validation.ts (core-api) so the dialog points at the row.
+const MAX_HEADERS = 20;
+const HEADER_NAME =
+  /^(?!(?:host|proxy-authorization|proxy-connection|content-length|transfer-encoding|connection|keep-alive|te|trailer|upgrade|expect)$)[!#$%&'*+.^_`|~0-9a-z-]{1,128}$/i;
+// eslint-disable-next-line no-control-regex -- finding control characters is the point
+const HEADER_VALUE = /^[^\x00-\x08\x0a-\x1f\x7f]{0,1024}$/;
+
 // Loose mirror of the server rules: the server stays authoritative.
-const makeSchema = () =>
+// storedNames: a header listed there with an empty value keeps its stored value.
+const makeSchema = (storedNames: string[]) =>
   z
     .object({
       name: z.string().trim().min(1, translate('settings.proxies.form.nameRequired')),
@@ -56,6 +64,22 @@ const makeSchema = () =>
       username: z.string(),
       password: z.string(),
       clearCredentials: z.boolean(),
+      headers: z.array(z.object({ name: z.string(), value: z.string() })),
+    })
+    .superRefine((v, ctx) => {
+      if (v.protocol === 'socks5') return;
+      const stored = new Set(storedNames.map((n) => n.toLowerCase()));
+      const seen = new Set<string>();
+      v.headers.forEach(({ name, value }, i) => {
+        const key = name.toLowerCase();
+        const issue = (field: 'name' | 'value', message: string) =>
+          ctx.addIssue({ code: 'custom', path: ['headers', i, field], message: translate(message) });
+        if (!HEADER_NAME.test(name)) issue('name', 'settings.proxies.form.headerNameInvalid');
+        else if (seen.has(key)) issue('name', 'settings.proxies.form.headerDuplicate');
+        else if (!value && !stored.has(key)) issue('value', 'settings.proxies.form.headerValueRequired');
+        else if (!HEADER_VALUE.test(value)) issue('value', 'settings.proxies.form.headerValueInvalid');
+        seen.add(key);
+      });
     })
     .superRefine((v, ctx) => {
       if (!v.clearCredentials && !v.username !== !v.password) {
@@ -79,8 +103,9 @@ interface ProxyFormDialogProps {
 export function ProxyFormDialog({ proxy, onOpenChange, onSaved }: ProxyFormDialogProps) {
   const t = useT();
   const [serverError, setServerError] = useState<string>();
+  const storedHeaders = proxy?.headerNames ?? [];
   const form = useForm<FormValues>({
-    resolver: zodResolver(makeSchema()),
+    resolver: zodResolver(makeSchema(storedHeaders)),
     defaultValues: {
       name: proxy?.name ?? '',
       protocol: proxy?.protocol ?? 'http',
@@ -90,8 +115,11 @@ export function ProxyFormDialog({ proxy, onOpenChange, onSaved }: ProxyFormDialo
       username: '',
       password: '',
       clearCredentials: false,
+      // Header values are write-only too: stored ones come back as names only.
+      headers: storedHeaders.map((name) => ({ name, value: '' })),
     },
   });
+  const headerRows = useFieldArray({ control: form.control, name: 'headers' });
   const { mutate: create, isPending: creating } = useWorkspaceProxiesControllerCreate();
   const { mutate: update, isPending: updating } = useWorkspaceProxiesControllerUpdate();
 
@@ -122,6 +150,11 @@ export function ProxyFormDialog({ proxy, onOpenChange, onSaved }: ProxyFormDialo
       values.username && values.password
         ? { username: values.username, password: values.password }
         : {};
+    const socks5 = values.protocol === 'socks5';
+    // An empty value keeps the stored one (validation allows it only then).
+    const headers = socks5
+      ? []
+      : values.headers.map(({ name, value }) => (value ? { name, value } : { name }));
 
     if (!proxy) {
       create(
@@ -132,6 +165,7 @@ export function ProxyFormDialog({ proxy, onOpenChange, onSaved }: ProxyFormDialo
             host: values.host,
             port,
             ...credentials,
+            ...(headers.length > 0 && { headers }),
           },
         },
         callbacks,
@@ -148,6 +182,10 @@ export function ProxyFormDialog({ proxy, onOpenChange, onSaved }: ProxyFormDialo
     // The server rejects clearCredentials together with new credentials.
     if (values.clearCredentials) data.clearCredentials = true;
     else Object.assign(data, credentials);
+    const unchanged =
+      headers.length === storedHeaders.length &&
+      headers.every((h, i) => !('value' in h) && h.name === storedHeaders[i]);
+    if (!unchanged) data.headers = headers;
     update({ id: proxy.id, data }, callbacks);
   }
 
@@ -294,6 +332,91 @@ export function ProxyFormDialog({ proxy, onOpenChange, onSaved }: ProxyFormDialo
                   </FormItem>
                 )}
               />
+            )}
+            {protocol === 'socks5' ? (
+              <p className="text-sm text-muted-foreground">
+                {t('settings.proxies.form.headersSocks5')}
+                {storedHeaders.length > 0 && ` ${t('settings.proxies.form.headersSocks5Removed')}`}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <div>
+                  <p className="text-sm font-medium">{t('settings.proxies.form.headers')}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t('settings.proxies.form.headersHint')}
+                  </p>
+                  {storedHeaders.length > 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      {t('settings.proxies.form.headersKeep')}
+                    </p>
+                  )}
+                </div>
+                {headerRows.fields.map((row, i) => (
+                  <div key={row.id} className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
+                    <FormField
+                      control={form.control}
+                      name={`headers.${i}.name`}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormControl>
+                            <Input
+                              aria-label={t('settings.proxies.form.headerName')}
+                              placeholder="X-Session-Id"
+                              className="font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name={`headers.${i}.value`}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormControl>
+                            <Input
+                              type="password"
+                              autoComplete="new-password"
+                              aria-label={t('settings.proxies.form.headerValue')}
+                              className="font-mono"
+                              {...field}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('settings.proxies.form.removeHeader')}
+                      onClick={() => headerRows.remove(i)}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                ))}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={headerRows.fields.length >= MAX_HEADERS}
+                    onClick={() => headerRows.append({ name: '', value: '' })}
+                  >
+                    <Plus className="size-4" />
+                    {t('settings.proxies.form.addHeader')}
+                  </Button>
+                  {headerRows.fields.length >= MAX_HEADERS && (
+                    <span className="text-sm text-muted-foreground">
+                      {t('settings.proxies.form.headersLimit', { max: MAX_HEADERS })}
+                    </span>
+                  )}
+                </div>
+              </div>
             )}
             {showCleartext && (
               <p className="flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">

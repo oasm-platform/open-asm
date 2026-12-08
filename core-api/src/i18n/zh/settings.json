@@ -316,5 +316,19 @@
   "proxies.form.nameRequired": "名称为必填项",
   "proxies.form.hostRequired": "主机为必填项",
   "proxies.form.portInvalid": "端口必须在 1 到 65535 之间",
-  "proxies.form.credentialsPair": "请同时填写用户名和密码，或都不填"
+  "proxies.form.credentialsPair": "请同时填写用户名和密码，或都不填",
+  "proxies.form.headers": "请求头",
+  "proxies.form.headersHint": "在发往此代理的 CONNECT 请求中发送，例如商业代理的会话或国家请求头。值加密存储，且不会再次显示。",
+  "proxies.form.headersKeep": "值留空则保留当前值",
+  "proxies.form.headerName": "请求头名称",
+  "proxies.form.headerValue": "请求头的值",
+  "proxies.form.addHeader": "添加请求头",
+  "proxies.form.removeHeader": "删除请求头",
+  "proxies.form.headerNameInvalid": "请使用有效的 HTTP 请求头名称，不能是 Host、Proxy-Authorization、Proxy-Connection、Content-Length、Transfer-Encoding 或逐跳请求头",
+  "proxies.form.headerDuplicate": "该请求头已在列表中",
+  "proxies.form.headerValueRequired": "请输入值",
+  "proxies.form.headerValueInvalid": "值不能包含换行符或控制字符",
+  "proxies.form.headersLimit": "最多 {max} 个请求头",
+  "proxies.form.headersSocks5": "SOCKS5 代理无法发送请求头。",
+  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。"
 }

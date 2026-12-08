@@ -2796,6 +2796,8 @@ export type WorkspaceProxyResponseDto = {
   enabled: boolean;
   /** Whether a username and password are stored */
   hasCredentials: boolean;
+  /** Names of the stored headers; their values are never returned */
+  headerNames: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -2816,6 +2818,12 @@ export type WorkspaceProxySupportDto = {
   unsupportedTools: string[];
   /** Online workers able to apply the workspace proxies */
   eligibleWorkerCount: number;
+};
+
+export type ProxyHeaderDto = {
+  name: string;
+  /** Required when creating. On update, omit it to keep the stored value of the header with this name */
+  value?: string;
 };
 
 export type CreateWorkspaceProxyDtoProtocol =
@@ -2851,6 +2859,11 @@ export type CreateWorkspaceProxyDto = {
    * @maxLength 255
    */
   password?: string;
+  /**
+   * Headers sent on the CONNECT to an HTTP or HTTPS proxy (not SOCKS5). Replaces the stored list; [] removes them. Values are write-only
+   * @maxItems 20
+   */
+  headers?: ProxyHeaderDto[];
 };
 
 export type UpdateWorkspaceProxyDtoProtocol =
@@ -2885,6 +2898,11 @@ export type UpdateWorkspaceProxyDto = {
   password?: string;
   /** Remove the stored username and password */
   clearCredentials?: boolean;
+  /**
+   * Headers sent on the CONNECT to an HTTP or HTTPS proxy (not SOCKS5). Replaces the stored list; [] removes them. Values are write-only
+   * @maxItems 20
+   */
+  headers?: ProxyHeaderDto[];
 };
 
 /**

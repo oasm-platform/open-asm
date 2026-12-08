@@ -324,5 +324,19 @@
   "proxies.form.nameRequired": "Il nome è obbligatorio",
   "proxies.form.hostRequired": "L'host è obbligatorio",
   "proxies.form.portInvalid": "La porta deve essere tra 1 e 65535",
-  "proxies.form.credentialsPair": "Inserisci sia nome utente sia password, oppure nessuno dei due"
+  "proxies.form.credentialsPair": "Inserisci sia nome utente sia password, oppure nessuno dei due",
+  "proxies.form.headers": "Header",
+  "proxies.form.headersHint": "Inviati nella CONNECT a questo proxy, ad esempio l'header di sessione o di paese di un proxy commerciale. I valori sono salvati cifrati e non vengono più mostrati.",
+  "proxies.form.headersKeep": "Lascia vuoto un valore per mantenere quello attuale",
+  "proxies.form.headerName": "Nome header",
+  "proxies.form.headerValue": "Valore header",
+  "proxies.form.addHeader": "Aggiungi header",
+  "proxies.form.removeHeader": "Rimuovi header",
+  "proxies.form.headerNameInvalid": "Usa un nome di header HTTP valido diverso da Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding o header hop-by-hop",
+  "proxies.form.headerDuplicate": "Questo header è già nell'elenco",
+  "proxies.form.headerValueRequired": "Inserisci un valore",
+  "proxies.form.headerValueInvalid": "I valori non possono contenere a capo o caratteri di controllo",
+  "proxies.form.headersLimit": "Fino a {max} header",
+  "proxies.form.headersSocks5": "I proxy SOCKS5 non possono inviare header.",
+  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi."
 }

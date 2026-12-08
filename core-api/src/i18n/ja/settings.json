@@ -316,5 +316,19 @@
   "proxies.form.nameRequired": "名前は必須です",
   "proxies.form.hostRequired": "ホストは必須です",
   "proxies.form.portInvalid": "ポートは 1 から 65535 の間で指定してください",
-  "proxies.form.credentialsPair": "ユーザー名とパスワードを両方入力するか、どちらも空にしてください"
+  "proxies.form.credentialsPair": "ユーザー名とパスワードを両方入力するか、どちらも空にしてください",
+  "proxies.form.headers": "ヘッダー",
+  "proxies.form.headersHint": "このプロキシへの CONNECT で送信されます（例: 商用プロキシのセッションや国指定のヘッダー）。値は暗号化して保存され、再表示されません。",
+  "proxies.form.headersKeep": "現在の値を保持するには値を空のままにしてください",
+  "proxies.form.headerName": "ヘッダー名",
+  "proxies.form.headerValue": "ヘッダーの値",
+  "proxies.form.addHeader": "ヘッダーを追加",
+  "proxies.form.removeHeader": "ヘッダーを削除",
+  "proxies.form.headerNameInvalid": "Host、Proxy-Authorization、Proxy-Connection、Content-Length、Transfer-Encoding、ホップバイホップヘッダー以外の有効な HTTP ヘッダー名を入力してください",
+  "proxies.form.headerDuplicate": "このヘッダーはすでに一覧にあります",
+  "proxies.form.headerValueRequired": "値を入力してください",
+  "proxies.form.headerValueInvalid": "値に改行や制御文字は使用できません",
+  "proxies.form.headersLimit": "ヘッダーは最大 {max} 個まで",
+  "proxies.form.headersSocks5": "SOCKS5 プロキシはヘッダーを送信できません。",
+  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。"
 }

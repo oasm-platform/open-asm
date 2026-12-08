@@ -324,5 +324,19 @@
   "proxies.form.nameRequired": "El nombre es obligatorio",
   "proxies.form.hostRequired": "El host es obligatorio",
   "proxies.form.portInvalid": "El puerto debe estar entre 1 y 65535",
-  "proxies.form.credentialsPair": "Introduce usuario y contraseña, o ninguno de los dos"
+  "proxies.form.credentialsPair": "Introduce usuario y contraseña, o ninguno de los dos",
+  "proxies.form.headers": "Cabeceras",
+  "proxies.form.headersHint": "Se envían en el CONNECT a este proxy, por ejemplo la cabecera de sesión o de país de un proxy comercial. Los valores se guardan cifrados y no se vuelven a mostrar.",
+  "proxies.form.headersKeep": "Deja un valor vacío para conservar el actual",
+  "proxies.form.headerName": "Nombre de la cabecera",
+  "proxies.form.headerValue": "Valor de la cabecera",
+  "proxies.form.addHeader": "Añadir cabecera",
+  "proxies.form.removeHeader": "Quitar cabecera",
+  "proxies.form.headerNameInvalid": "Usa un nombre de cabecera HTTP válido que no sea Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding ni una cabecera hop-by-hop",
+  "proxies.form.headerDuplicate": "Esta cabecera ya está en la lista",
+  "proxies.form.headerValueRequired": "Introduce un valor",
+  "proxies.form.headerValueInvalid": "Los valores no pueden contener saltos de línea ni caracteres de control",
+  "proxies.form.headersLimit": "Hasta {max} cabeceras",
+  "proxies.form.headersSocks5": "Los proxies SOCKS5 no pueden enviar cabeceras.",
+  "proxies.form.headersSocks5Removed": "Al guardar se eliminan las cabeceras actuales."
 }

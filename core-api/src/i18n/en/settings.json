@@ -324,5 +324,19 @@
   "proxies.form.nameRequired": "Name is required",
   "proxies.form.hostRequired": "Host is required",
   "proxies.form.portInvalid": "Port must be between 1 and 65535",
-  "proxies.form.credentialsPair": "Enter both username and password, or neither"
+  "proxies.form.credentialsPair": "Enter both username and password, or neither",
+  "proxies.form.headers": "Headers",
+  "proxies.form.headersHint": "Sent on the CONNECT to this proxy, e.g. a commercial proxy's session or country header. Values are stored encrypted and never shown again.",
+  "proxies.form.headersKeep": "Leave a value empty to keep the current one",
+  "proxies.form.headerName": "Header name",
+  "proxies.form.headerValue": "Header value",
+  "proxies.form.addHeader": "Add header",
+  "proxies.form.removeHeader": "Remove header",
+  "proxies.form.headerNameInvalid": "Use a valid HTTP header name other than Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding or hop-by-hop headers",
+  "proxies.form.headerDuplicate": "This header is already listed",
+  "proxies.form.headerValueRequired": "Enter a value",
+  "proxies.form.headerValueInvalid": "Values cannot contain line breaks or control characters",
+  "proxies.form.headersLimit": "Up to {max} headers",
+  "proxies.form.headersSocks5": "SOCKS5 proxies cannot send headers.",
+  "proxies.form.headersSocks5Removed": "Saving removes the current headers."
 }
