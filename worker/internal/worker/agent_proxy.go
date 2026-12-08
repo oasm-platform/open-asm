@@ -162,17 +162,33 @@ func (p *agentProxy) writeCABundle() (string, error) {
 	return f.Name(), nil
 }
 
+// commandEgress is what core-api asked for a command's proxied traffic.
+type commandEgress struct {
+	intercept bool
+	headers   []egress.Header
+}
+
+func commandEgressOf(resp *workers.RemoteExecuteSubscribeResponse) commandEgress {
+	eg := commandEgress{intercept: resp.GetInterceptTls()}
+	for _, h := range resp.GetEgressHeaders() {
+		if h != nil {
+			eg.headers = append(eg.headers, egress.Header{Name: h.GetName(), Value: h.GetValue()})
+		}
+	}
+	return eg
+}
+
 // commandEnv builds a host command's env and, with the proxy active, issues
 // its run token; runID keys flush. intercept is honoured only when the CA is
 // available and the bundle could be written. release revokes the token
 // (closing the connections still open under it) and removes the temp files;
 // it must be called once the command has exited and is safe to call again.
-func (p *agentProxy) commandEnv(toolPath, sessionID string, intercept bool, log egress.Logger) (env []string, runID string, release func()) {
+func (p *agentProxy) commandEnv(toolPath, sessionID string, eg commandEgress, log egress.Logger) (env []string, runID string, release func()) {
 	if p == nil {
 		return setupCmdEnv(toolPath, false), "", func() {}
 	}
 	var bundle string
-	if intercept && p.ca != nil {
+	if eg.intercept && p.ca != nil {
 		var err error
 		if bundle, err = p.writeCABundle(); err != nil {
 			// Not worth failing the command: it just runs unintercepted.
@@ -180,7 +196,7 @@ func (p *agentProxy) commandEnv(toolPath, sessionID string, intercept bool, log 
 			bundle = ""
 		}
 	}
-	token, revoke := p.runs.Issue(sessionID, bundle != "")
+	token, revoke := p.runs.Issue(sessionID, bundle != "", eg.headers...)
 	run, _ := p.runs.Lookup(token)
 	env = append(setupCmdEnv(toolPath, true), p.env(token)...)
 	if bundle != "" {

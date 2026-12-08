@@ -268,6 +268,10 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	host := r.URL.Hostname()
 	ev := p.startEvent(id, "http", r.Method, host, r.URL.Port(), 80)
 	defer ev.done()
+	// Before the capture, so the log shows what went out.
+	if id.run != nil {
+		setHeaders(r.Header, id.run.Headers)
+	}
 	ev.captureRequest(r)
 	defer ev.finishCapture(r)
 	if denyTarget(host, p.srv.deny, p.srv.allow) {

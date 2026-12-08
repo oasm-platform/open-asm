@@ -306,6 +306,7 @@ func (p *httpProxy) exchange(id identity, name, port, target string, cl net.Conn
 	if req.Host != "" {
 		req.Header.Set("Host", req.Host)
 	}
+	setHeaders(req.Header, id.run.Headers)
 	rev.captureRequest(req)
 	req.Header.Del("Host")
 	defer rev.finishCapture(req)

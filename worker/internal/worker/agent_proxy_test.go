@@ -53,12 +53,36 @@ func TestAgentProxyEnv(t *testing.T) {
 	}
 }
 
+// The workspace's egress headers ride on the command's run, where the proxy
+// sets them on each request.
+func TestAgentProxyCommandEnvCarriesHeaders(t *testing.T) {
+	runs := egress.NewRunCredentials()
+	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
+	env, _, release := p.commandEnv("/opt/tools", "sess-h", commandEgress{headers: []egress.Header{{Name: "X-Bug-Bounty", Value: "alice"}}}, &warnCapture{})
+	defer release()
+	v := envValues(env, "HTTP_PROXY")
+	token := strings.TrimSuffix(strings.TrimPrefix(v[0], "http://oasm:"), "@127.0.0.1:4000")
+	run, ok := runs.Lookup(token)
+	if !ok || len(run.Headers) != 1 || run.Headers[0] != (egress.Header{Name: "X-Bug-Bounty", Value: "alice"}) {
+		t.Fatalf("run headers = %+v (ok=%v), want X-Bug-Bounty: alice", run.Headers, ok)
+	}
+}
+
+// The COMMAND event's proto headers become the run's headers.
+func TestCommandEgressOf(t *testing.T) {
+	resp := &workers.RemoteExecuteSubscribeResponse{InterceptTls: true, EgressHeaders: []*workers.EgressHeader{{Name: "X-Bug-Bounty", Value: "alice"}, nil}}
+	got := commandEgressOf(resp)
+	if !got.intercept || len(got.headers) != 1 || got.headers[0] != (egress.Header{Name: "X-Bug-Bounty", Value: "alice"}) {
+		t.Fatalf("commandEgressOf = %+v", got)
+	}
+}
+
 // Without the egress proxy, agent commands keep today's env, inherited
 // proxy settings included.
 func TestAgentProxyCommandEnvNilKeepsToday(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://corp-proxy:3128")
 	var p *agentProxy
-	env, _, revoke := p.commandEnv("/opt/tools", "sess", false, &warnCapture{})
+	env, _, revoke := p.commandEnv("/opt/tools", "sess", commandEgress{}, &warnCapture{})
 	revoke()
 	if !slices.Equal(env, setupCmdEnv("/opt/tools", false)) {
 		t.Fatalf("nil proxy env differs from setupCmdEnv")
@@ -73,7 +97,7 @@ func TestAgentProxyCommandEnvReplacesInherited(t *testing.T) {
 	t.Setenv("all_proxy", "socks5://corp:1080")
 	runs := egress.NewRunCredentials()
 	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
-	env, _, revoke := p.commandEnv("/opt/tools", "sess-x", false, &warnCapture{})
+	env, _, revoke := p.commandEnv("/opt/tools", "sess-x", commandEgress{}, &warnCapture{})
 	v := envValues(env, "HTTPS_PROXY")
 	if len(v) != 1 || !strings.HasPrefix(v[0], "http://") || !strings.HasSuffix(v[0], "@127.0.0.1:4000") {
 		t.Fatalf("HTTPS_PROXY = %v, want exactly the agent proxy", v)
@@ -125,7 +149,7 @@ func TestExecuteRemoteCommandProxiedRevokesAtExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recordingSender{}
-	executeRemoteCommand(context.Background(), rec, "sess-p", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false)
+	executeRemoteCommand(context.Background(), rec, "sess-p", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, commandEgress{})
 
 	out := strings.Join(rec.stdout, "")
 	if !strings.HasPrefix(out, "http://") || !strings.HasSuffix(out, "@127.0.0.1:4000") {
@@ -191,7 +215,7 @@ func TestRemoteCommandFlushesBeforeExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &exitCheckingSender{runs: runs, rec: rec, delivered: &delivered}
-	executeRemoteCommand(context.Background(), s, "sess-f", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false)
+	executeRemoteCommand(context.Background(), s, "sess-f", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, commandEgress{})
 
 	if len(s.exits) != 1 || s.exits[0] != 0 {
 		t.Fatalf("exits = %v, want [0]", s.exits)
@@ -342,7 +366,7 @@ func TestWriteWgetRC(t *testing.T) {
 func TestAgentProxyCommandEnvWgetRC(t *testing.T) {
 	runs := egress.NewRunCredentials()
 	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
-	env, _, release := p.commandEnv("/opt/tools", "sess-w", false, &warnCapture{})
+	env, _, release := p.commandEnv("/opt/tools", "sess-w", commandEgress{}, &warnCapture{})
 	rc := envValues(env, "WGET2RC")
 	if len(rc) != 1 {
 		t.Fatalf("WGET2RC = %v, want one", rc)
@@ -366,7 +390,7 @@ func TestExecuteRemoteCommandRemovesWgetRC(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recordingSender{}
-	executeRemoteCommand(context.Background(), rec, "sess-rc", `test -s "$WGET2RC" && printf '%s' "$WGET2RC"`, sb, nil, "/tools", p, false)
+	executeRemoteCommand(context.Background(), rec, "sess-rc", `test -s "$WGET2RC" && printf '%s' "$WGET2RC"`, sb, nil, "/tools", p, commandEgress{})
 	path := strings.Join(rec.stdout, "")
 	if path == "" || len(rec.exits) != 1 || rec.exits[0] != 0 {
 		t.Fatalf("command must see a non-empty WGET2RC file, out=%q exits=%v", path, rec.exits)
@@ -381,7 +405,7 @@ func TestAgentProxyCommandEnvWgetRCFailureKeepsProxy(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	p := &agentProxy{runs: egress.NewRunCredentials(), port: 4000, grpcHost: "core"}
 	log := &warnCapture{}
-	env, _, release := p.commandEnv("/opt/tools", "sess-f", false, log)
+	env, _, release := p.commandEnv("/opt/tools", "sess-f", commandEgress{}, log)
 	defer release()
 	if len(envValues(env, "WGET2RC")) != 0 {
 		t.Fatal("WGET2RC must be unset when the file could not be written")
@@ -424,7 +448,7 @@ func TestCommandEnvInterceptSetsTrust(t *testing.T) {
 	clearTrustEnv(t)
 	runs := egress.NewRunCredentials()
 	p := interceptProxy(runs)
-	env, _, release := p.commandEnv("/opt/tools", "sess-i", true, &warnCapture{})
+	env, _, release := p.commandEnv("/opt/tools", "sess-i", commandEgress{intercept: true}, &warnCapture{})
 	for _, k := range trustVars {
 		if len(envValues(env, k)) != 1 {
 			t.Fatalf("%s = %v, want exactly one", k, envValues(env, k))
@@ -467,7 +491,7 @@ func TestCommandEnvNoInterceptUnchanged(t *testing.T) {
 	clearTrustEnv(t)
 	runs := egress.NewRunCredentials()
 	p := interceptProxy(runs)
-	env, _, release := p.commandEnv("/opt/tools", "sess-n", false, &warnCapture{})
+	env, _, release := p.commandEnv("/opt/tools", "sess-n", commandEgress{}, &warnCapture{})
 	defer release()
 	for _, k := range trustVars {
 		if len(envValues(env, k)) != 0 {
@@ -483,7 +507,7 @@ func TestCommandEnvNoBundleNoIntercept(t *testing.T) {
 	clearTrustEnv(t)
 	runs := egress.NewRunCredentials()
 	p := &agentProxy{runs: runs, port: 4000, grpcHost: "core"}
-	env, _, release := p.commandEnv("/opt/tools", "sess-c", true, &warnCapture{})
+	env, _, release := p.commandEnv("/opt/tools", "sess-c", commandEgress{intercept: true}, &warnCapture{})
 	defer release()
 	for _, k := range trustVars {
 		if len(envValues(env, k)) != 0 {
@@ -506,7 +530,7 @@ func TestCommandEnvBundleFailureRunsWithoutIntercept(t *testing.T) {
 	runs := egress.NewRunCredentials()
 	p := interceptProxy(runs)
 	log := &warnCapture{}
-	env, _, release := p.commandEnv("/opt/tools", "sess-f", true, log)
+	env, _, release := p.commandEnv("/opt/tools", "sess-f", commandEgress{intercept: true}, log)
 	defer release()
 	if len(envValues(env, "OASM_TLS_INTERCEPTED")) != 0 || len(envValues(env, "SSL_CERT_FILE")) != 0 {
 		t.Fatal("trust env must be unset when the bundle failed")
@@ -528,7 +552,7 @@ func TestExecuteRemoteCommandInterceptReachesEnv(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := &recordingSender{}
-		executeRemoteCommand(context.Background(), rec, "sess-i", `printf '%s' "$OASM_TLS_INTERCEPTED"`, sb, nil, "/tools", interceptProxy(egress.NewRunCredentials()), intercept)
+		executeRemoteCommand(context.Background(), rec, "sess-i", `printf '%s' "$OASM_TLS_INTERCEPTED"`, sb, nil, "/tools", interceptProxy(egress.NewRunCredentials()), commandEgress{intercept: intercept})
 		want := map[bool]string{true: "1", false: ""}[intercept]
 		if got := strings.Join(rec.stdout, ""); got != want {
 			t.Fatalf("intercept=%v: OASM_TLS_INTERCEPTED = %q, want %q", intercept, got, want)

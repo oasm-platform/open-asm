@@ -130,6 +130,14 @@ message RemoteExecuteSubscribeResponse {
   optional ToolRun tool_run               = 6;
   // COMMAND only; older workers ignore it.
   bool intercept_tls                      = 7;
+  // COMMAND only: the workspace's headers for the command's proxied
+  // requests (plain HTTP, and HTTPS when intercepted). Older workers ignore it.
+  repeated EgressHeader egress_headers    = 8;
+}
+
+message EgressHeader {
+  string name  = 1;
+  string value = 2;
 }
 
 message RemoteExecuteResultStream {

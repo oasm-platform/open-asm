@@ -1374,7 +1374,10 @@ type RemoteExecuteSubscribeResponse struct {
 	// Set only for RUN_TOOL.
 	ToolRun *ToolRun `protobuf:"bytes,6,opt,name=tool_run,json=toolRun,proto3,oneof" json:"tool_run,omitempty"`
 	// COMMAND only; older workers ignore it.
-	InterceptTls  bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
+	InterceptTls bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
+	// COMMAND only: the workspace's headers for the command's proxied
+	// requests (plain HTTP, and HTTPS when intercepted). Older workers ignore it.
+	EgressHeaders []*EgressHeader `protobuf:"bytes,8,rep,name=egress_headers,json=egressHeaders,proto3" json:"egress_headers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1458,6 +1461,65 @@ func (x *RemoteExecuteSubscribeResponse) GetInterceptTls() bool {
 	return false
 }
 
+func (x *RemoteExecuteSubscribeResponse) GetEgressHeaders() []*EgressHeader {
+	if x != nil {
+		return x.EgressHeaders
+	}
+	return nil
+}
+
+type EgressHeader struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EgressHeader) Reset() {
+	*x = EgressHeader{}
+	mi := &file_workers_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EgressHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EgressHeader) ProtoMessage() {}
+
+func (x *EgressHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_workers_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EgressHeader.ProtoReflect.Descriptor instead.
+func (*EgressHeader) Descriptor() ([]byte, []int) {
+	return file_workers_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *EgressHeader) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *EgressHeader) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
 type RemoteExecuteResultStream struct {
 	state         protoimpl.MessageState       `protogen:"open.v1"`
 	Id            string                       `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1471,7 +1533,7 @@ type RemoteExecuteResultStream struct {
 
 func (x *RemoteExecuteResultStream) Reset() {
 	*x = RemoteExecuteResultStream{}
-	mi := &file_workers_proto_msgTypes[17]
+	mi := &file_workers_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1483,7 +1545,7 @@ func (x *RemoteExecuteResultStream) String() string {
 func (*RemoteExecuteResultStream) ProtoMessage() {}
 
 func (x *RemoteExecuteResultStream) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[17]
+	mi := &file_workers_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1496,7 +1558,7 @@ func (x *RemoteExecuteResultStream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteExecuteResultStream.ProtoReflect.Descriptor instead.
 func (*RemoteExecuteResultStream) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{17}
+	return file_workers_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RemoteExecuteResultStream) GetId() string {
@@ -1544,7 +1606,7 @@ type RemoteExecuteResultAck struct {
 
 func (x *RemoteExecuteResultAck) Reset() {
 	*x = RemoteExecuteResultAck{}
-	mi := &file_workers_proto_msgTypes[18]
+	mi := &file_workers_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1556,7 +1618,7 @@ func (x *RemoteExecuteResultAck) String() string {
 func (*RemoteExecuteResultAck) ProtoMessage() {}
 
 func (x *RemoteExecuteResultAck) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[18]
+	mi := &file_workers_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1569,7 +1631,7 @@ func (x *RemoteExecuteResultAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteExecuteResultAck.ProtoReflect.Descriptor instead.
 func (*RemoteExecuteResultAck) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{18}
+	return file_workers_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RemoteExecuteResultAck) GetSuccess() bool {
@@ -1602,7 +1664,7 @@ type WorkerNodeTelemetry struct {
 
 func (x *WorkerNodeTelemetry) Reset() {
 	*x = WorkerNodeTelemetry{}
-	mi := &file_workers_proto_msgTypes[19]
+	mi := &file_workers_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1614,7 +1676,7 @@ func (x *WorkerNodeTelemetry) String() string {
 func (*WorkerNodeTelemetry) ProtoMessage() {}
 
 func (x *WorkerNodeTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[19]
+	mi := &file_workers_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1627,7 +1689,7 @@ func (x *WorkerNodeTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerNodeTelemetry.ProtoReflect.Descriptor instead.
 func (*WorkerNodeTelemetry) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{19}
+	return file_workers_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *WorkerNodeTelemetry) GetHostname() string {
@@ -1696,7 +1758,7 @@ type WorkerJobTelemetry struct {
 
 func (x *WorkerJobTelemetry) Reset() {
 	*x = WorkerJobTelemetry{}
-	mi := &file_workers_proto_msgTypes[20]
+	mi := &file_workers_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1708,7 +1770,7 @@ func (x *WorkerJobTelemetry) String() string {
 func (*WorkerJobTelemetry) ProtoMessage() {}
 
 func (x *WorkerJobTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[20]
+	mi := &file_workers_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1721,7 +1783,7 @@ func (x *WorkerJobTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerJobTelemetry.ProtoReflect.Descriptor instead.
 func (*WorkerJobTelemetry) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{20}
+	return file_workers_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *WorkerJobTelemetry) GetActive() uint32 {
@@ -1770,7 +1832,7 @@ type ManagedContainerTelemetry struct {
 
 func (x *ManagedContainerTelemetry) Reset() {
 	*x = ManagedContainerTelemetry{}
-	mi := &file_workers_proto_msgTypes[21]
+	mi := &file_workers_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1782,7 +1844,7 @@ func (x *ManagedContainerTelemetry) String() string {
 func (*ManagedContainerTelemetry) ProtoMessage() {}
 
 func (x *ManagedContainerTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[21]
+	mi := &file_workers_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1795,7 +1857,7 @@ func (x *ManagedContainerTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedContainerTelemetry.ProtoReflect.Descriptor instead.
 func (*ManagedContainerTelemetry) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{21}
+	return file_workers_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ManagedContainerTelemetry) GetContainerId() string {
@@ -1981,7 +2043,7 @@ type WorkerContainersTelemetry struct {
 
 func (x *WorkerContainersTelemetry) Reset() {
 	*x = WorkerContainersTelemetry{}
-	mi := &file_workers_proto_msgTypes[22]
+	mi := &file_workers_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1993,7 +2055,7 @@ func (x *WorkerContainersTelemetry) String() string {
 func (*WorkerContainersTelemetry) ProtoMessage() {}
 
 func (x *WorkerContainersTelemetry) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[22]
+	mi := &file_workers_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2006,7 +2068,7 @@ func (x *WorkerContainersTelemetry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerContainersTelemetry.ProtoReflect.Descriptor instead.
 func (*WorkerContainersTelemetry) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{22}
+	return file_workers_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *WorkerContainersTelemetry) GetSupported() bool {
@@ -2077,7 +2139,7 @@ type WorkerTelemetryRequest struct {
 
 func (x *WorkerTelemetryRequest) Reset() {
 	*x = WorkerTelemetryRequest{}
-	mi := &file_workers_proto_msgTypes[23]
+	mi := &file_workers_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2089,7 +2151,7 @@ func (x *WorkerTelemetryRequest) String() string {
 func (*WorkerTelemetryRequest) ProtoMessage() {}
 
 func (x *WorkerTelemetryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[23]
+	mi := &file_workers_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2102,7 +2164,7 @@ func (x *WorkerTelemetryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerTelemetryRequest.ProtoReflect.Descriptor instead.
 func (*WorkerTelemetryRequest) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{23}
+	return file_workers_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WorkerTelemetryRequest) GetSchemaVersion() uint32 {
@@ -2194,7 +2256,7 @@ type WorkerTelemetryResponse struct {
 
 func (x *WorkerTelemetryResponse) Reset() {
 	*x = WorkerTelemetryResponse{}
-	mi := &file_workers_proto_msgTypes[24]
+	mi := &file_workers_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2206,7 +2268,7 @@ func (x *WorkerTelemetryResponse) String() string {
 func (*WorkerTelemetryResponse) ProtoMessage() {}
 
 func (x *WorkerTelemetryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[24]
+	mi := &file_workers_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2219,7 +2281,7 @@ func (x *WorkerTelemetryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerTelemetryResponse.ProtoReflect.Descriptor instead.
 func (*WorkerTelemetryResponse) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{24}
+	return file_workers_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WorkerTelemetryResponse) GetAcceptedSequence() uint64 {
@@ -2263,7 +2325,7 @@ type WorkerToCore struct {
 
 func (x *WorkerToCore) Reset() {
 	*x = WorkerToCore{}
-	mi := &file_workers_proto_msgTypes[25]
+	mi := &file_workers_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2275,7 +2337,7 @@ func (x *WorkerToCore) String() string {
 func (*WorkerToCore) ProtoMessage() {}
 
 func (x *WorkerToCore) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[25]
+	mi := &file_workers_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2288,7 +2350,7 @@ func (x *WorkerToCore) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerToCore.ProtoReflect.Descriptor instead.
 func (*WorkerToCore) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{25}
+	return file_workers_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WorkerToCore) GetPayload() isWorkerToCore_Payload {
@@ -2347,7 +2409,7 @@ type CoreToWorker struct {
 
 func (x *CoreToWorker) Reset() {
 	*x = CoreToWorker{}
-	mi := &file_workers_proto_msgTypes[26]
+	mi := &file_workers_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2359,7 +2421,7 @@ func (x *CoreToWorker) String() string {
 func (*CoreToWorker) ProtoMessage() {}
 
 func (x *CoreToWorker) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[26]
+	mi := &file_workers_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2372,7 +2434,7 @@ func (x *CoreToWorker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoreToWorker.ProtoReflect.Descriptor instead.
 func (*CoreToWorker) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{26}
+	return file_workers_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CoreToWorker) GetPayload() isCoreToWorker_Payload {
@@ -2457,7 +2519,7 @@ type JobsAvailable struct {
 
 func (x *JobsAvailable) Reset() {
 	*x = JobsAvailable{}
-	mi := &file_workers_proto_msgTypes[27]
+	mi := &file_workers_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2469,7 +2531,7 @@ func (x *JobsAvailable) String() string {
 func (*JobsAvailable) ProtoMessage() {}
 
 func (x *JobsAvailable) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[27]
+	mi := &file_workers_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2482,7 +2544,7 @@ func (x *JobsAvailable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobsAvailable.ProtoReflect.Descriptor instead.
 func (*JobsAvailable) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{27}
+	return file_workers_proto_rawDescGZIP(), []int{28}
 }
 
 // Register is the first frame on every connect. It carries the same identity
@@ -2500,7 +2562,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_workers_proto_msgTypes[28]
+	mi := &file_workers_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2512,7 +2574,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[28]
+	mi := &file_workers_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2525,7 +2587,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{28}
+	return file_workers_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RegisterRequest) GetApiKey() string {
@@ -2570,7 +2632,7 @@ type RegisterResponse struct {
 
 func (x *RegisterResponse) Reset() {
 	*x = RegisterResponse{}
-	mi := &file_workers_proto_msgTypes[29]
+	mi := &file_workers_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2582,7 +2644,7 @@ func (x *RegisterResponse) String() string {
 func (*RegisterResponse) ProtoMessage() {}
 
 func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[29]
+	mi := &file_workers_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2595,7 +2657,7 @@ func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterResponse.ProtoReflect.Descriptor instead.
 func (*RegisterResponse) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{29}
+	return file_workers_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RegisterResponse) GetWorkerId() string {
@@ -2644,7 +2706,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_workers_proto_msgTypes[30]
+	mi := &file_workers_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2656,7 +2718,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[30]
+	mi := &file_workers_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2669,7 +2731,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{30}
+	return file_workers_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Heartbeat) GetWorkerId() string {
@@ -2703,7 +2765,7 @@ type HeartbeatAck struct {
 
 func (x *HeartbeatAck) Reset() {
 	*x = HeartbeatAck{}
-	mi := &file_workers_proto_msgTypes[31]
+	mi := &file_workers_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2715,7 +2777,7 @@ func (x *HeartbeatAck) String() string {
 func (*HeartbeatAck) ProtoMessage() {}
 
 func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[31]
+	mi := &file_workers_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2728,7 +2790,7 @@ func (x *HeartbeatAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeartbeatAck.ProtoReflect.Descriptor instead.
 func (*HeartbeatAck) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{31}
+	return file_workers_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *HeartbeatAck) GetWorkerId() string {
@@ -2759,7 +2821,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_workers_proto_msgTypes[32]
+	mi := &file_workers_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2771,7 +2833,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[32]
+	mi := &file_workers_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2784,7 +2846,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{32}
+	return file_workers_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CancelRequest) GetJobId() string {
@@ -2818,7 +2880,7 @@ type EgressHttpLogBatch struct {
 
 func (x *EgressHttpLogBatch) Reset() {
 	*x = EgressHttpLogBatch{}
-	mi := &file_workers_proto_msgTypes[33]
+	mi := &file_workers_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2830,7 +2892,7 @@ func (x *EgressHttpLogBatch) String() string {
 func (*EgressHttpLogBatch) ProtoMessage() {}
 
 func (x *EgressHttpLogBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[33]
+	mi := &file_workers_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2843,7 +2905,7 @@ func (x *EgressHttpLogBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EgressHttpLogBatch.ProtoReflect.Descriptor instead.
 func (*EgressHttpLogBatch) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{33}
+	return file_workers_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *EgressHttpLogBatch) GetLogs() []*EgressHttpLog {
@@ -2889,7 +2951,7 @@ type EgressHttpLog struct {
 
 func (x *EgressHttpLog) Reset() {
 	*x = EgressHttpLog{}
-	mi := &file_workers_proto_msgTypes[34]
+	mi := &file_workers_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2901,7 +2963,7 @@ func (x *EgressHttpLog) String() string {
 func (*EgressHttpLog) ProtoMessage() {}
 
 func (x *EgressHttpLog) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[34]
+	mi := &file_workers_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2914,7 +2976,7 @@ func (x *EgressHttpLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EgressHttpLog.ProtoReflect.Descriptor instead.
 func (*EgressHttpLog) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{34}
+	return file_workers_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *EgressHttpLog) GetId() string {
@@ -3074,7 +3136,7 @@ type HttpHeader struct {
 
 func (x *HttpHeader) Reset() {
 	*x = HttpHeader{}
-	mi := &file_workers_proto_msgTypes[35]
+	mi := &file_workers_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3086,7 +3148,7 @@ func (x *HttpHeader) String() string {
 func (*HttpHeader) ProtoMessage() {}
 
 func (x *HttpHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[35]
+	mi := &file_workers_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3099,7 +3161,7 @@ func (x *HttpHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpHeader.ProtoReflect.Descriptor instead.
 func (*HttpHeader) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{35}
+	return file_workers_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *HttpHeader) GetName() string {
@@ -3126,7 +3188,7 @@ type EgressHttpLogAck struct {
 
 func (x *EgressHttpLogAck) Reset() {
 	*x = EgressHttpLogAck{}
-	mi := &file_workers_proto_msgTypes[36]
+	mi := &file_workers_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3138,7 +3200,7 @@ func (x *EgressHttpLogAck) String() string {
 func (*EgressHttpLogAck) ProtoMessage() {}
 
 func (x *EgressHttpLogAck) ProtoReflect() protoreflect.Message {
-	mi := &file_workers_proto_msgTypes[36]
+	mi := &file_workers_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3151,7 +3213,7 @@ func (x *EgressHttpLogAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EgressHttpLogAck.ProtoReflect.Descriptor instead.
 func (*EgressHttpLogAck) Descriptor() ([]byte, []int) {
-	return file_workers_proto_rawDescGZIP(), []int{36}
+	return file_workers_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *EgressHttpLogAck) GetAccepted() uint32 {
@@ -3243,7 +3305,7 @@ const file_workers_proto_rawDesc = "" +
 	"\rdirect_egress\x18\b \x01(\bR\fdirectEgressB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"\xa8\x02\n" +
+	"\x10_timeout_seconds\"\xe6\x02\n" +
 	"\x1eRemoteExecuteSubscribeResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12<\n" +
@@ -3252,8 +3314,12 @@ const file_workers_proto_rawDesc = "" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x12\x18\n" +
 	"\acommand\x18\x05 \x01(\tR\acommand\x120\n" +
 	"\btool_run\x18\x06 \x01(\v2\x10.workers.ToolRunH\x00R\atoolRun\x88\x01\x01\x12#\n" +
-	"\rintercept_tls\x18\a \x01(\bR\finterceptTlsB\v\n" +
-	"\t_tool_run\"\xb6\x01\n" +
+	"\rintercept_tls\x18\a \x01(\bR\finterceptTls\x12<\n" +
+	"\x0eegress_headers\x18\b \x03(\v2\x15.workers.EgressHeaderR\regressHeadersB\v\n" +
+	"\t_tool_run\"8\n" +
+	"\fEgressHeader\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xb6\x01\n" +
 	"\x19RemoteExecuteResultStream\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3494,7 +3560,7 @@ func file_workers_proto_rawDescGZIP() []byte {
 }
 
 var file_workers_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_workers_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_workers_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_workers_proto_goTypes = []any{
 	(WorkerRunMode)(0),                     // 0: workers.WorkerRunMode
 	(RemoteExecuteSubscribeEventType)(0),   // 1: workers.RemoteExecuteSubscribeEventType
@@ -3521,27 +3587,28 @@ var file_workers_proto_goTypes = []any{
 	(*RemoteExecuteSubscribeRequest)(nil),  // 22: workers.RemoteExecuteSubscribeRequest
 	(*ToolRun)(nil),                        // 23: workers.ToolRun
 	(*RemoteExecuteSubscribeResponse)(nil), // 24: workers.RemoteExecuteSubscribeResponse
-	(*RemoteExecuteResultStream)(nil),      // 25: workers.RemoteExecuteResultStream
-	(*RemoteExecuteResultAck)(nil),         // 26: workers.RemoteExecuteResultAck
-	(*WorkerNodeTelemetry)(nil),            // 27: workers.WorkerNodeTelemetry
-	(*WorkerJobTelemetry)(nil),             // 28: workers.WorkerJobTelemetry
-	(*ManagedContainerTelemetry)(nil),      // 29: workers.ManagedContainerTelemetry
-	(*WorkerContainersTelemetry)(nil),      // 30: workers.WorkerContainersTelemetry
-	(*WorkerTelemetryRequest)(nil),         // 31: workers.WorkerTelemetryRequest
-	(*WorkerTelemetryResponse)(nil),        // 32: workers.WorkerTelemetryResponse
-	(*WorkerToCore)(nil),                   // 33: workers.WorkerToCore
-	(*CoreToWorker)(nil),                   // 34: workers.CoreToWorker
-	(*JobsAvailable)(nil),                  // 35: workers.JobsAvailable
-	(*RegisterRequest)(nil),                // 36: workers.RegisterRequest
-	(*RegisterResponse)(nil),               // 37: workers.RegisterResponse
-	(*Heartbeat)(nil),                      // 38: workers.Heartbeat
-	(*HeartbeatAck)(nil),                   // 39: workers.HeartbeatAck
-	(*CancelRequest)(nil),                  // 40: workers.CancelRequest
-	(*EgressHttpLogBatch)(nil),             // 41: workers.EgressHttpLogBatch
-	(*EgressHttpLog)(nil),                  // 42: workers.EgressHttpLog
-	(*HttpHeader)(nil),                     // 43: workers.HttpHeader
-	(*EgressHttpLogAck)(nil),               // 44: workers.EgressHttpLogAck
-	(*timestamppb.Timestamp)(nil),          // 45: google.protobuf.Timestamp
+	(*EgressHeader)(nil),                   // 25: workers.EgressHeader
+	(*RemoteExecuteResultStream)(nil),      // 26: workers.RemoteExecuteResultStream
+	(*RemoteExecuteResultAck)(nil),         // 27: workers.RemoteExecuteResultAck
+	(*WorkerNodeTelemetry)(nil),            // 28: workers.WorkerNodeTelemetry
+	(*WorkerJobTelemetry)(nil),             // 29: workers.WorkerJobTelemetry
+	(*ManagedContainerTelemetry)(nil),      // 30: workers.ManagedContainerTelemetry
+	(*WorkerContainersTelemetry)(nil),      // 31: workers.WorkerContainersTelemetry
+	(*WorkerTelemetryRequest)(nil),         // 32: workers.WorkerTelemetryRequest
+	(*WorkerTelemetryResponse)(nil),        // 33: workers.WorkerTelemetryResponse
+	(*WorkerToCore)(nil),                   // 34: workers.WorkerToCore
+	(*CoreToWorker)(nil),                   // 35: workers.CoreToWorker
+	(*JobsAvailable)(nil),                  // 36: workers.JobsAvailable
+	(*RegisterRequest)(nil),                // 37: workers.RegisterRequest
+	(*RegisterResponse)(nil),               // 38: workers.RegisterResponse
+	(*Heartbeat)(nil),                      // 39: workers.Heartbeat
+	(*HeartbeatAck)(nil),                   // 40: workers.HeartbeatAck
+	(*CancelRequest)(nil),                  // 41: workers.CancelRequest
+	(*EgressHttpLogBatch)(nil),             // 42: workers.EgressHttpLogBatch
+	(*EgressHttpLog)(nil),                  // 43: workers.EgressHttpLog
+	(*HttpHeader)(nil),                     // 44: workers.HttpHeader
+	(*EgressHttpLogAck)(nil),               // 45: workers.EgressHttpLogAck
+	(*timestamppb.Timestamp)(nil),          // 46: google.protobuf.Timestamp
 }
 var file_workers_proto_depIdxs = []int32{
 	9,  // 0: workers.JoinRequest.metadata:type_name -> workers.WorkerMetadata
@@ -3549,63 +3616,64 @@ var file_workers_proto_depIdxs = []int32{
 	17, // 2: workers.ConnectInternalNetworkRequest.network_interfaces:type_name -> workers.NetworkInterfaceMessage
 	1,  // 3: workers.RemoteExecuteSubscribeResponse.type:type_name -> workers.RemoteExecuteSubscribeEventType
 	23, // 4: workers.RemoteExecuteSubscribeResponse.tool_run:type_name -> workers.ToolRun
-	2,  // 5: workers.RemoteExecuteResultStream.type:type_name -> workers.RemoteExecuteResultEventType
-	4,  // 6: workers.ManagedContainerTelemetry.runtime_state:type_name -> workers.ContainerRuntimeState
-	5,  // 7: workers.ManagedContainerTelemetry.health_state:type_name -> workers.ContainerHealthState
-	6,  // 8: workers.ManagedContainerTelemetry.execution_state:type_name -> workers.ContainerExecutionState
-	45, // 9: workers.ManagedContainerTelemetry.created_at:type_name -> google.protobuf.Timestamp
-	45, // 10: workers.ManagedContainerTelemetry.started_at:type_name -> google.protobuf.Timestamp
-	45, // 11: workers.ManagedContainerTelemetry.finished_at:type_name -> google.protobuf.Timestamp
-	45, // 12: workers.ManagedContainerTelemetry.state_changed_at:type_name -> google.protobuf.Timestamp
-	45, // 13: workers.ManagedContainerTelemetry.last_used_at:type_name -> google.protobuf.Timestamp
-	29, // 14: workers.WorkerContainersTelemetry.items:type_name -> workers.ManagedContainerTelemetry
-	45, // 15: workers.WorkerTelemetryRequest.observed_at:type_name -> google.protobuf.Timestamp
-	45, // 16: workers.WorkerTelemetryRequest.started_at:type_name -> google.protobuf.Timestamp
-	3,  // 17: workers.WorkerTelemetryRequest.state:type_name -> workers.WorkerRuntimeState
-	27, // 18: workers.WorkerTelemetryRequest.node:type_name -> workers.WorkerNodeTelemetry
-	28, // 19: workers.WorkerTelemetryRequest.jobs:type_name -> workers.WorkerJobTelemetry
-	30, // 20: workers.WorkerTelemetryRequest.containers:type_name -> workers.WorkerContainersTelemetry
-	45, // 21: workers.WorkerTelemetryResponse.received_at:type_name -> google.protobuf.Timestamp
-	36, // 22: workers.WorkerToCore.register:type_name -> workers.RegisterRequest
-	38, // 23: workers.WorkerToCore.heartbeat:type_name -> workers.Heartbeat
-	37, // 24: workers.CoreToWorker.register_resp:type_name -> workers.RegisterResponse
-	39, // 25: workers.CoreToWorker.heartbeat_ack:type_name -> workers.HeartbeatAck
-	40, // 26: workers.CoreToWorker.cancel:type_name -> workers.CancelRequest
-	35, // 27: workers.CoreToWorker.jobs_available:type_name -> workers.JobsAvailable
-	9,  // 28: workers.RegisterRequest.metadata:type_name -> workers.WorkerMetadata
-	42, // 29: workers.EgressHttpLogBatch.logs:type_name -> workers.EgressHttpLog
-	7,  // 30: workers.EgressHttpLog.outcome:type_name -> workers.EgressHttpOutcome
-	45, // 31: workers.EgressHttpLog.sent_at:type_name -> google.protobuf.Timestamp
-	45, // 32: workers.EgressHttpLog.completed_at:type_name -> google.protobuf.Timestamp
-	43, // 33: workers.EgressHttpLog.request_headers:type_name -> workers.HttpHeader
-	43, // 34: workers.EgressHttpLog.response_headers:type_name -> workers.HttpHeader
-	8,  // 35: workers.WorkersService.Join:input_type -> workers.JoinRequest
-	11, // 36: workers.WorkersService.Alive:input_type -> workers.AliveRequest
-	31, // 37: workers.WorkersService.WorkerTelemetry:input_type -> workers.WorkerTelemetryRequest
-	13, // 38: workers.WorkersService.GetManifest:input_type -> workers.GetManifestRequest
-	15, // 39: workers.WorkersService.Storage:input_type -> workers.StorageRequest
-	18, // 40: workers.WorkersService.ConnectInternalNetwork:input_type -> workers.ConnectInternalNetworkRequest
-	20, // 41: workers.WorkersService.BuiltinToolRegistry:input_type -> workers.BuiltinToolRegistryRequest
-	22, // 42: workers.WorkersService.RemoteExecuteSubscribe:input_type -> workers.RemoteExecuteSubscribeRequest
-	25, // 43: workers.WorkersService.RemoteExecuteResult:input_type -> workers.RemoteExecuteResultStream
-	41, // 44: workers.WorkersService.ReportEgressHttpLogs:input_type -> workers.EgressHttpLogBatch
-	33, // 45: workers.WorkersService.Connect:input_type -> workers.WorkerToCore
-	10, // 46: workers.WorkersService.Join:output_type -> workers.JoinResponse
-	12, // 47: workers.WorkersService.Alive:output_type -> workers.AliveResponse
-	32, // 48: workers.WorkersService.WorkerTelemetry:output_type -> workers.WorkerTelemetryResponse
-	14, // 49: workers.WorkersService.GetManifest:output_type -> workers.GetManifestResponse
-	16, // 50: workers.WorkersService.Storage:output_type -> workers.StorageResponse
-	19, // 51: workers.WorkersService.ConnectInternalNetwork:output_type -> workers.ConnectInternalNetworkResponse
-	21, // 52: workers.WorkersService.BuiltinToolRegistry:output_type -> workers.BuiltinToolRegistryResponse
-	24, // 53: workers.WorkersService.RemoteExecuteSubscribe:output_type -> workers.RemoteExecuteSubscribeResponse
-	26, // 54: workers.WorkersService.RemoteExecuteResult:output_type -> workers.RemoteExecuteResultAck
-	44, // 55: workers.WorkersService.ReportEgressHttpLogs:output_type -> workers.EgressHttpLogAck
-	34, // 56: workers.WorkersService.Connect:output_type -> workers.CoreToWorker
-	46, // [46:57] is the sub-list for method output_type
-	35, // [35:46] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	25, // 5: workers.RemoteExecuteSubscribeResponse.egress_headers:type_name -> workers.EgressHeader
+	2,  // 6: workers.RemoteExecuteResultStream.type:type_name -> workers.RemoteExecuteResultEventType
+	4,  // 7: workers.ManagedContainerTelemetry.runtime_state:type_name -> workers.ContainerRuntimeState
+	5,  // 8: workers.ManagedContainerTelemetry.health_state:type_name -> workers.ContainerHealthState
+	6,  // 9: workers.ManagedContainerTelemetry.execution_state:type_name -> workers.ContainerExecutionState
+	46, // 10: workers.ManagedContainerTelemetry.created_at:type_name -> google.protobuf.Timestamp
+	46, // 11: workers.ManagedContainerTelemetry.started_at:type_name -> google.protobuf.Timestamp
+	46, // 12: workers.ManagedContainerTelemetry.finished_at:type_name -> google.protobuf.Timestamp
+	46, // 13: workers.ManagedContainerTelemetry.state_changed_at:type_name -> google.protobuf.Timestamp
+	46, // 14: workers.ManagedContainerTelemetry.last_used_at:type_name -> google.protobuf.Timestamp
+	30, // 15: workers.WorkerContainersTelemetry.items:type_name -> workers.ManagedContainerTelemetry
+	46, // 16: workers.WorkerTelemetryRequest.observed_at:type_name -> google.protobuf.Timestamp
+	46, // 17: workers.WorkerTelemetryRequest.started_at:type_name -> google.protobuf.Timestamp
+	3,  // 18: workers.WorkerTelemetryRequest.state:type_name -> workers.WorkerRuntimeState
+	28, // 19: workers.WorkerTelemetryRequest.node:type_name -> workers.WorkerNodeTelemetry
+	29, // 20: workers.WorkerTelemetryRequest.jobs:type_name -> workers.WorkerJobTelemetry
+	31, // 21: workers.WorkerTelemetryRequest.containers:type_name -> workers.WorkerContainersTelemetry
+	46, // 22: workers.WorkerTelemetryResponse.received_at:type_name -> google.protobuf.Timestamp
+	37, // 23: workers.WorkerToCore.register:type_name -> workers.RegisterRequest
+	39, // 24: workers.WorkerToCore.heartbeat:type_name -> workers.Heartbeat
+	38, // 25: workers.CoreToWorker.register_resp:type_name -> workers.RegisterResponse
+	40, // 26: workers.CoreToWorker.heartbeat_ack:type_name -> workers.HeartbeatAck
+	41, // 27: workers.CoreToWorker.cancel:type_name -> workers.CancelRequest
+	36, // 28: workers.CoreToWorker.jobs_available:type_name -> workers.JobsAvailable
+	9,  // 29: workers.RegisterRequest.metadata:type_name -> workers.WorkerMetadata
+	43, // 30: workers.EgressHttpLogBatch.logs:type_name -> workers.EgressHttpLog
+	7,  // 31: workers.EgressHttpLog.outcome:type_name -> workers.EgressHttpOutcome
+	46, // 32: workers.EgressHttpLog.sent_at:type_name -> google.protobuf.Timestamp
+	46, // 33: workers.EgressHttpLog.completed_at:type_name -> google.protobuf.Timestamp
+	44, // 34: workers.EgressHttpLog.request_headers:type_name -> workers.HttpHeader
+	44, // 35: workers.EgressHttpLog.response_headers:type_name -> workers.HttpHeader
+	8,  // 36: workers.WorkersService.Join:input_type -> workers.JoinRequest
+	11, // 37: workers.WorkersService.Alive:input_type -> workers.AliveRequest
+	32, // 38: workers.WorkersService.WorkerTelemetry:input_type -> workers.WorkerTelemetryRequest
+	13, // 39: workers.WorkersService.GetManifest:input_type -> workers.GetManifestRequest
+	15, // 40: workers.WorkersService.Storage:input_type -> workers.StorageRequest
+	18, // 41: workers.WorkersService.ConnectInternalNetwork:input_type -> workers.ConnectInternalNetworkRequest
+	20, // 42: workers.WorkersService.BuiltinToolRegistry:input_type -> workers.BuiltinToolRegistryRequest
+	22, // 43: workers.WorkersService.RemoteExecuteSubscribe:input_type -> workers.RemoteExecuteSubscribeRequest
+	26, // 44: workers.WorkersService.RemoteExecuteResult:input_type -> workers.RemoteExecuteResultStream
+	42, // 45: workers.WorkersService.ReportEgressHttpLogs:input_type -> workers.EgressHttpLogBatch
+	34, // 46: workers.WorkersService.Connect:input_type -> workers.WorkerToCore
+	10, // 47: workers.WorkersService.Join:output_type -> workers.JoinResponse
+	12, // 48: workers.WorkersService.Alive:output_type -> workers.AliveResponse
+	33, // 49: workers.WorkersService.WorkerTelemetry:output_type -> workers.WorkerTelemetryResponse
+	14, // 50: workers.WorkersService.GetManifest:output_type -> workers.GetManifestResponse
+	16, // 51: workers.WorkersService.Storage:output_type -> workers.StorageResponse
+	19, // 52: workers.WorkersService.ConnectInternalNetwork:output_type -> workers.ConnectInternalNetworkResponse
+	21, // 53: workers.WorkersService.BuiltinToolRegistry:output_type -> workers.BuiltinToolRegistryResponse
+	24, // 54: workers.WorkersService.RemoteExecuteSubscribe:output_type -> workers.RemoteExecuteSubscribeResponse
+	27, // 55: workers.WorkersService.RemoteExecuteResult:output_type -> workers.RemoteExecuteResultAck
+	45, // 56: workers.WorkersService.ReportEgressHttpLogs:output_type -> workers.EgressHttpLogAck
+	35, // 57: workers.WorkersService.Connect:output_type -> workers.CoreToWorker
+	47, // [47:58] is the sub-list for method output_type
+	36, // [36:47] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_workers_proto_init() }
@@ -3617,26 +3685,26 @@ func file_workers_proto_init() {
 	file_workers_proto_msgTypes[1].OneofWrappers = []any{}
 	file_workers_proto_msgTypes[15].OneofWrappers = []any{}
 	file_workers_proto_msgTypes[16].OneofWrappers = []any{}
-	file_workers_proto_msgTypes[21].OneofWrappers = []any{}
-	file_workers_proto_msgTypes[25].OneofWrappers = []any{
+	file_workers_proto_msgTypes[22].OneofWrappers = []any{}
+	file_workers_proto_msgTypes[26].OneofWrappers = []any{
 		(*WorkerToCore_Register)(nil),
 		(*WorkerToCore_Heartbeat)(nil),
 	}
-	file_workers_proto_msgTypes[26].OneofWrappers = []any{
+	file_workers_proto_msgTypes[27].OneofWrappers = []any{
 		(*CoreToWorker_RegisterResp)(nil),
 		(*CoreToWorker_HeartbeatAck)(nil),
 		(*CoreToWorker_Cancel)(nil),
 		(*CoreToWorker_JobsAvailable)(nil),
 	}
-	file_workers_proto_msgTypes[28].OneofWrappers = []any{}
-	file_workers_proto_msgTypes[32].OneofWrappers = []any{}
+	file_workers_proto_msgTypes[29].OneofWrappers = []any{}
+	file_workers_proto_msgTypes[33].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_workers_proto_rawDesc), len(file_workers_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   37,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

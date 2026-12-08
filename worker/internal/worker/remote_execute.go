@@ -302,13 +302,13 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				// Next() overwrites handler ids before the goroutine sends.
 				cmdID := resp.Id
 				cmdWorkerID := resp.WorkerId
-				intercept := resp.GetInterceptTls()
+				eg := commandEgressOf(resp)
 				send := commandSender{h: handler, sessionID: sessionID, cmdID: cmdID}
 				select {
 				case remoteSem <- struct{}{}:
 					go func() {
 						defer func() { <-remoteSem }()
-						executeRemoteCommand(ctx, send, sessionID, command, sb, events, toolPath, proxy, intercept)
+						executeRemoteCommand(ctx, send, sessionID, command, sb, events, toolPath, proxy, eg)
 					}()
 				default:
 					log.Warning("remote exec concurrency limit reached")
@@ -392,7 +392,7 @@ func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecut
 		go func() {
 			defer func() { <-remoteSem }()
 			defer sbSessions.end(sessionID)
-			executeRemoteCommand(ctx, send, sessionID, command, sb, events, toolPath, nil, false)
+			executeRemoteCommand(ctx, send, sessionID, command, sb, events, toolPath, nil, commandEgress{})
 		}()
 	default:
 		sbSessions.end(sessionID)
@@ -429,7 +429,7 @@ func browserCommandLine(command string) (string, bool) {
 	return strings.CutPrefix(command, "browser ")
 }
 
-func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool) {
+func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, eg commandEgress) {
 	log := NewTuiLogger(events, "RemoteExec")
 	log.Info("Executing in session %s: %s", sessionID, loggableCommand(command))
 
@@ -448,7 +448,7 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 	cmd := exec.CommandContext(ctx, "sh", "-c", wrappedCmd)
 	cmd.Dir = sandbox.rootPath
 	cmd.SysProcAttr = newSysProcAttr()
-	env, runID, release := proxy.commandEnv(toolPath, sessionID, intercept, log)
+	env, runID, release := proxy.commandEnv(toolPath, sessionID, eg, log)
 	defer release()
 	cmd.Env = env
 
