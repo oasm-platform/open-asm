@@ -20,7 +20,13 @@ import type {
   WorkersControllerGetWorkersParams,
 } from '@/services/apis/gen/queries';
 import { useNavigate } from '@tanstack/react-router';
-import { Loader2Icon, Search, SearchX, Server } from 'lucide-react';
+import {
+  CircleAlert,
+  Loader2Icon,
+  Search,
+  SearchX,
+  Server,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { isWorkerOnline, WorkerStatus } from './worker-status';
 import { useT } from '@/lib/i18n-dictionary';
@@ -61,7 +67,7 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
 
   // Global workers run every workspace's jobs, so the API serves them to
   // admins only; the /admin route already guards that.
-  const { data, isLoading, refetch } = useWorkersControllerGetWorkers(
+  const { data, isLoading, isError, refetch } = useWorkersControllerGetWorkers(
     {
       ...COMMON_PARAMS,
       scope,
@@ -146,6 +152,22 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
       </div>
     );
   };
+
+  // A failed request must not read as "no workers": the global list, for one,
+  // is refused while no workspace is selected.
+  const renderError = () => (
+    <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+        <CircleAlert className="h-6 w-6 text-muted-foreground" />
+      </div>
+      <h3 className="m-4 text-lg font-medium text-muted-foreground">
+        {t('workers.list.loadError.title')}
+      </h3>
+      <p className="text-sm text-muted-foreground">
+        {t('workers.list.loadError.description')}
+      </p>
+    </div>
+  );
 
   const renderNoMatch = () => (
     <div className="flex flex-col items-center justify-center py-12 text-center gap-3">
@@ -248,6 +270,8 @@ const ListWorkers = ({ scope }: { scope: WorkerListScope }) => {
 
   const renderContent = () => {
     if (isLoading) return renderSkeleton();
+    // A failed refetch keeps the last list on screen.
+    if (isError && !data) return renderError();
     if (!data?.data?.length) return renderEmpty();
     if (!filteredWorkers.length) return renderNoMatch();
     return renderWorkerGrid(filteredWorkers);

@@ -32,6 +32,8 @@
   "list.pending": "Ожидание подключения воркеров...",
   "list.noMatch.title": "Подходящих воркеров нет",
   "list.noMatch.description": "Попробуйте другой запрос или фильтр.",
+  "list.loadError.title": "Не удалось загрузить воркеры",
+  "list.loadError.description": "При загрузке воркеров произошла ошибка. Повторите попытку позже.",
   "list.activeJobs.one": "{count} активная задача",
   "list.activeJobs.few": "{count} активные задачи",
   "list.activeJobs.many": "{count} активных задач",

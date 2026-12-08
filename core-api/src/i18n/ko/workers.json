@@ -32,6 +32,8 @@
   "list.pending": "워커 연결 대기 중...",
   "list.noMatch.title": "일치하는 워커가 없습니다",
   "list.noMatch.description": "다른 검색어나 필터를 사용해 보세요.",
+  "list.loadError.title": "워커를 불러올 수 없습니다",
+  "list.loadError.description": "워커를 불러오는 중 오류가 발생했습니다. 잠시 후 다시 시도하세요.",
   "list.activeJobs.other": "실행 중인 작업 {count}개",
   "list.noActiveJobs": "실행 중인 작업 없음",
   "list.created": "{time} 생성됨",

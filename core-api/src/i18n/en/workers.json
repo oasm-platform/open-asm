@@ -32,6 +32,8 @@
   "list.pending": "Pending connect workers...",
   "list.noMatch.title": "No matching workers",
   "list.noMatch.description": "Try a different search or filter.",
+  "list.loadError.title": "Couldn't load workers",
+  "list.loadError.description": "Something went wrong while loading the workers. Try again later.",
   "list.activeJobs.one": "{count} active job",
   "list.activeJobs.other": "{count} active jobs",
   "list.noActiveJobs": "No active jobs",

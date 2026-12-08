@@ -32,6 +32,8 @@
   "list.pending": "In attesa della connessione dei worker...",
   "list.noMatch.title": "Nessun worker corrispondente",
   "list.noMatch.description": "Prova una ricerca o un filtro diverso.",
+  "list.loadError.title": "Impossibile caricare i worker",
+  "list.loadError.description": "Si è verificato un errore durante il caricamento dei worker. Riprova più tardi.",
   "list.activeJobs.one": "{count} job attivo",
   "list.activeJobs.other": "{count} job attivi",
   "list.noActiveJobs": "Nessun job attivo",

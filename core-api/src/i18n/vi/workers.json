@@ -32,6 +32,8 @@
   "list.pending": "Đang chờ kết nối worker...",
   "list.noMatch.title": "Không có worker phù hợp",
   "list.noMatch.description": "Hãy thử từ khóa hoặc bộ lọc khác.",
+  "list.loadError.title": "Không thể tải danh sách worker",
+  "list.loadError.description": "Đã xảy ra lỗi khi tải danh sách worker. Vui lòng thử lại sau.",
   "list.activeJobs.other": "{count} job đang chạy",
   "list.noActiveJobs": "Không có job đang chạy",
   "list.created": "Tạo {time}",

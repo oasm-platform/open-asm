@@ -4776,6 +4776,8 @@ export type I18nTranslations = {
         "list.pending": string;
         "list.noMatch.title": string;
         "list.noMatch.description": string;
+        "list.loadError.title": string;
+        "list.loadError.description": string;
         "list.activeJobs.one": string;
         "list.activeJobs.other": string;
         "list.noActiveJobs": string;
