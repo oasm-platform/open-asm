@@ -1,6 +1,7 @@
 import {
   EVENT_BUS_READ_BLOCK_MS,
   EVENT_BUS_STREAM,
+  USER_EVENT_CHANNEL_PREFIX,
 } from '@/common/constants/app.constants';
 import { RedisService } from '@/services/redis/redis.service';
 import type { StreamEntry } from '@/services/redis/redis.service';
@@ -14,6 +15,7 @@ import {
   isClientEvent,
   NOTIFICATION_CREATED,
   OWNER_ONLY_EVENTS,
+  toUserPushEvent,
 } from './client-events';
 
 type Listener = (event: ClientEvent) => void;
@@ -28,10 +30,12 @@ export const HEARTBEAT_MS = 25_000;
 /**
  * Live fan-out behind `GET /events/stream`.
  *
- * Two sources, merged per connection:
+ * Three sources, merged per connection:
  *  - the event bridge stream, filtered to the connection's workspace (only
  *    when it has one — a user without a workspace still gets notifications);
- *  - the user's notification pub/sub channel (`NotificationsSink.deliver`).
+ *  - the user's notification pub/sub channel (`NotificationsSink.deliver`);
+ *  - the user's own pushes (`events:user:<userId>`), for events with no
+ *    workspace, such as a global worker joining with that admin's key.
  *
  * The stream is read with ONE plain `XREAD` loop per replica, never a consumer
  * group: a group hands each entry to a single replica, while the SSE client
@@ -39,9 +43,10 @@ export const HEARTBEAT_MS = 25_000;
  * least one workspace connection is open, and starts at the newest entry — a
  * UI has no use for events that happened while nobody was listening.
  *
- * Notifications use ONE pattern subscription per replica, routed through
- * {@link users}: per-user channel subscriptions would put one listener per
- * connected user on the shared subscriber, each run for every message.
+ * Notifications and user pushes each use ONE pattern subscription per
+ * replica, routed through {@link users}: per-user channel subscriptions would
+ * put one listener per connected user on the shared subscriber, each run for
+ * every message.
  */
 @Injectable()
 export class EventsService implements OnModuleDestroy {
@@ -52,6 +57,8 @@ export class EventsService implements OnModuleDestroy {
   private readonly owners = new Map<string, Set<Listener>>();
   /** Pending or established pattern subscription; cleared on failure. */
   private notifications?: Promise<void>;
+  /** Same as {@link notifications}, for `events:user:*`. */
+  private userEvents?: Promise<void>;
   private reading = false;
   private stopped = false;
 
@@ -79,6 +86,7 @@ export class EventsService implements OnModuleDestroy {
       );
 
       this.listenToNotifications();
+      this.listenToUserEvents();
       if (workspaceId) this.startReading();
 
       return () => {
@@ -144,6 +152,30 @@ export class EventsService implements OnModuleDestroy {
       resourceType: 'notification',
       resourceId: notificationId,
     });
+  }
+
+  /** Same retry rule as {@link listenToNotifications}. */
+  private listenToUserEvents(): void {
+    this.userEvents ??= this.redis
+      .psubscribe(`${USER_EVENT_CHANNEL_PREFIX}*`, (channel, message) =>
+        this.dispatchUserEvent(channel, message),
+      )
+      .catch((error: unknown) => {
+        this.userEvents = undefined;
+        this.logFailure('subscribe', error);
+      });
+  }
+
+  private dispatchUserEvent(channel: string, message: string): void {
+    // The shared subscriber hands every message to every callback.
+    if (!channel.startsWith(USER_EVENT_CHANNEL_PREFIX)) return;
+    const listeners = this.users.get(
+      channel.slice(USER_EVENT_CHANNEL_PREFIX.length),
+    );
+    if (!listeners) return;
+
+    const event = toUserPushEvent(message);
+    if (event) this.emit(listeners, event);
   }
 
   /** Starts the tail loop unless it is already running. */

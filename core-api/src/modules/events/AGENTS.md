@@ -1,12 +1,12 @@
 # events module
 
-`GET /events/stream`: the single Server-Sent Events connection the console keeps open. It merges the caller's notification pushes with allowlisted event-bus events of one workspace. Registered in `combine.module.ts`. No entities, no exports.
+`GET /events/stream`: the single Server-Sent Events connection the console keeps open. It merges the caller's notification pushes and user pushes with allowlisted event-bus events of one workspace. Registered in `combine.module.ts`. No entities, no exports.
 
 ## Layout
 
 - `events.controller.ts`: the route and the workspace resolution.
 - `events.service.ts`: per-replica fan-out (`EventsService.stream`), heartbeat, Redis read loop and pattern subscription.
-- `client-events.ts`: `CLIENT_EVENTS` allowlist, `OWNER_ONLY_EVENTS`, the `ClientEvent` shape, `isClientEvent`, `NOTIFICATION_CREATED`.
+- `client-events.ts`: `CLIENT_EVENTS` allowlist, `OWNER_ONLY_EVENTS`, `USER_PUSH_EVENTS`, the `ClientEvent` shape, `isClientEvent`, `toUserPushEvent`, `NOTIFICATION_CREATED`.
 
 ## Public surface
 
@@ -26,10 +26,12 @@
 - **Owner-only events.** A name in `OWNER_ONLY_EVENTS` (today `agent.http_requests.recorded`, published by agents ingest) goes only to connections registered under `${workspaceId}:${userId}` (`owners`, joined in `stream()` only with a workspace header) whose user equals `data.actor.id` and whose workspace equals `data.workspaceId`; no `actor.id` means it is dropped. It is checked before `CLIENT_EVENTS`, needs no allowlist entry and is never broadcast even if its domain gets allowlisted. Still ids only (no actor, no metadata). Conversations are private, so another member must not even see the id.
 - The bus is read with ONE plain `XREAD` loop per replica (connection name `events:live`), never a consumer group, because the SSE client may be connected to any replica. The loop runs only while at least one workspace connection is open and starts at `XLAST`: no backlog, no replay of what was missed while disconnected.
 - Notifications use ONE `PSUBSCRIBE notification:*` per replica, routed in memory by user id; the push becomes `type: notification.created`, `resourceType: 'notification'`, `resourceId = notificationId`. A failed subscribe is forgotten and retried on the next connection.
+- **User pushes** (`events:user:<userId>`, `USER_EVENT_CHANNEL_PREFIX`) carry events that have no workspace and so cannot use the bus: today `worker.joined` / `worker.rejoined` of a global worker, sent by `WorkersService.notifyJoinKeyCreator` to the admin who issued the join key. ONE `PSUBSCRIBE events:user:*` per replica, same retry rule, routed by user id, delivered with or without a workspace header. `toUserPushEvent` forwards only names in `USER_PUSH_EVENTS` and only the string `ClientEvent` fields (`id`, `type`, `time`, `resourceType`, `resourceId`, `joinKeyId`).
 
 ## Coupling
 
 - Uses the global `WorkspacesService.getMembershipWithPermissions` and `RedisService` (`xlast`, `xread`, `psubscribe`); the module imports nothing.
+- The user-push format is shared with its only publisher, `WorkersService.notifyJoinKeyCreator` (workers module); the channel prefix is `USER_EVENT_CHANNEL_PREFIX` in `common/constants/app.constants.ts`.
 - Imports `NOTIFICATION_CHANNEL_PREFIX` from `event-bridge/sinks/notifications/notifications.sink.ts` (the publisher is `NotificationsSink.deliver`) and `parseData` from `event-bridge/transport/stream-codec.ts`. A change to either side's format breaks this stream.
 - `workflow.*` covers the `workflow.run.*` events published by jobs-registry.
 
@@ -41,4 +43,4 @@
 
 ## Testing
 
-`events.service.spec.ts` (allowlist, ids-only forwarding, owner-only routing, single read loop, subscription retry, disconnect) and `events.controller.spec.ts`.
+`events.service.spec.ts` (allowlist, ids-only forwarding, owner-only routing, user pushes, single read loop, subscription retry, disconnect), `client-events.spec.ts` (`toUserPushEvent`) and `events.controller.spec.ts`.
