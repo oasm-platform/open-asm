@@ -25,6 +25,12 @@ export const WORKER_JOIN_KEY_TTL_SECONDS = 300;
 export const WORKER_JOIN_KEY_PREFIX = 'workers:api:';
 /** Redis alias from a join key's public id to the key: `workers:api-id:<id>`. */
 export const WORKER_JOIN_KEY_ID_PREFIX = 'workers:api-id:';
+/**
+ * Redis channel prefix for live events meant for one user's own connections:
+ * `events:user:<userId>`. Carries events that have no workspace, so they
+ * cannot travel on the event bus (a global worker joining with an admin's key).
+ */
+export const USER_EVENT_CHANNEL_PREFIX = 'events:user:';
 export const LIMIT_WORKSPACE_CREATE = 5;
 export const API_KEY_LENGTH = 36;
 export const MCP_API_KEY_HEADER = 'x-oasm-api-key';
