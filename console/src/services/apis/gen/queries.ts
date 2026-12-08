@@ -669,14 +669,23 @@ export type UpdateWorkspaceConfigsDto = {
   isAutoEnableAssetAfterDiscovered: boolean;
 };
 
+export type EgressHeaderDto = {
+  name: string;
+  value: string;
+};
+
 export type WorkspaceAgentSettingsDto = {
   /** Decrypt HTTPS made by agent shell commands in the worker egress proxy so the HTTP request log shows requests and responses instead of CONNECT rows */
   httpLogTlsIntercept: boolean;
+  /** Headers the worker egress proxy sets on requests made by agent shell commands, replacing a value the command sent itself. Applied to plain HTTP, and to HTTPS only when httpLogTlsIntercept is on. Stored unencrypted. */
+  egressHeaders: EgressHeaderDto[];
 };
 
 export type UpdateWorkspaceAgentSettingsDto = {
   /** Decrypt HTTPS made by agent shell commands in the worker egress proxy so the HTTP request log shows requests and responses instead of CONNECT rows */
   httpLogTlsIntercept?: boolean;
+  /** Headers the worker egress proxy sets on requests made by agent shell commands, replacing a value the command sent itself. Applied to plain HTTP, and to HTTPS only when httpLogTlsIntercept is on. Stored unencrypted. */
+  egressHeaders?: EgressHeaderDto[];
 };
 
 /**

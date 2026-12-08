@@ -4,12 +4,14 @@ import { Switch } from '@/components/ui/switch';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import { useT } from '@/lib/i18n-dictionary';
 import {
+  type UpdateWorkspaceAgentSettingsDto,
   useWorkspacesControllerGetAgentSettings,
   useWorkspacesControllerUpdateAgentSettings,
   type WorkspaceAgentSettingsDto,
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { AgentEgressHeaders } from './agent-egress-headers';
 
 export function AgentNetworkSettings() {
   const t = useT();
@@ -42,19 +44,23 @@ export function AgentNetworkSettings() {
   // An unknown value must not render as "off" and be toggled from there.
   const unavailable = isError || !data;
 
-  const onChange = (httpLogTlsIntercept: boolean) =>
+  const save = (patch: UpdateWorkspaceAgentSettingsDto, onSaved?: () => void) =>
     update(
-      { data: { httpLogTlsIntercept } },
+      { data: patch },
       {
         onSuccess: () => {
-          queryClient.setQueryData<WorkspaceAgentSettingsDto>(queryKey, {
-            httpLogTlsIntercept,
-          });
+          // Merge: the PATCH leaves the other settings as they are.
+          queryClient.setQueryData<WorkspaceAgentSettingsDto>(queryKey, (prev) =>
+            prev ? { ...prev, ...patch } : prev,
+          );
+          onSaved?.();
           return refetch();
         },
         onError: () => toast.error(t('settings.workspace.updateFailed')),
       },
     );
+  const onChange = (httpLogTlsIntercept: boolean) => save({ httpLogTlsIntercept });
+  const egressHeaders = data?.egressHeaders ?? [];
 
   return (
     <div className="space-y-2">
@@ -83,6 +89,19 @@ export function AgentNetworkSettings() {
           {t('settings.agentNetwork.loadFailed')}
         </p>
       )}
+      <AgentEgressHeaders
+        // Remount on a workspace switch or a saved change: edits start over
+        // from what is stored.
+        key={`${selectedWorkspaceId}:${JSON.stringify(egressHeaders)}`}
+        headers={egressHeaders}
+        disabled={unavailable}
+        isPending={isPending}
+        onSave={(headers) =>
+          save({ egressHeaders: headers }, () =>
+            toast.success(t('settings.agentNetwork.headers.saved')),
+          )
+        }
+      />
     </div>
   );
 }

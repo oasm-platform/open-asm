@@ -4,7 +4,10 @@ import { AgentNetworkSettings } from './agent-network-settings';
 
 const patch = vi.fn();
 let query: {
-  data?: { httpLogTlsIntercept: boolean };
+  data?: {
+    httpLogTlsIntercept: boolean;
+    egressHeaders: { name: string; value: string }[];
+  };
   isLoading: boolean;
   isError?: boolean;
 };
@@ -32,7 +35,10 @@ describe('AgentNetworkSettings', () => {
   beforeEach(() => {
     patch.mockReset();
     selectedWorkspaceId = 'ws-1';
-    query = { data: { httpLogTlsIntercept: false }, isLoading: false };
+    query = {
+      data: { httpLogTlsIntercept: false, egressHeaders: [] },
+      isLoading: false,
+    };
   });
 
   it('renders a skeleton while loading', async () => {
@@ -104,5 +110,89 @@ describe('AgentNetworkSettings', () => {
     expect(text).toMatch(/for about an hour after that/);
     expect(text).toMatch(/from any agent command on that worker use the plain tunnel/);
     expect(text).not.toMatch(/same command/);
+  });
+
+  describe('egress headers', () => {
+    const names = () => screen.getAllByRole('textbox', { name: 'Header name' });
+    const values = () => screen.getAllByRole('textbox', { name: 'Header value' });
+    const save = () => screen.getByRole('button', { name: 'Save headers' });
+
+    it('shows the stored headers', async () => {
+      query.data!.egressHeaders = [{ name: 'X-Bug-Bounty', value: 'alice' }];
+      renderWithProviders(<AgentNetworkSettings />);
+      await screen.findByRole('switch');
+      expect(names()[0]).toHaveValue('X-Bug-Bounty');
+      expect(values()[0]).toHaveValue('alice');
+      expect(save()).toBeDisabled(); // nothing changed yet
+    });
+
+    it('adds a header and saves the whole list', async () => {
+      query.data!.egressHeaders = [{ name: 'X-A', value: '1' }];
+      const { user } = renderWithProviders(<AgentNetworkSettings />);
+      await screen.findByRole('switch');
+      await user.click(screen.getByRole('button', { name: 'Add header' }));
+      await user.type(names()[1], 'X-Bug-Bounty');
+      await user.type(values()[1], 'alice');
+      await user.click(save());
+      expect(patch).toHaveBeenCalledWith(
+        {
+          data: {
+            egressHeaders: [
+              { name: 'X-A', value: '1' },
+              { name: 'X-Bug-Bounty', value: 'alice' },
+            ],
+          },
+        },
+        expect.anything(),
+      );
+    });
+
+    it('removes a header', async () => {
+      query.data!.egressHeaders = [
+        { name: 'X-A', value: '1' },
+        { name: 'X-B', value: '2' },
+      ];
+      const { user } = renderWithProviders(<AgentNetworkSettings />);
+      await screen.findByRole('switch');
+      await user.click(screen.getAllByRole('button', { name: 'Remove header' })[0]);
+      await user.click(save());
+      expect(patch).toHaveBeenCalledWith(
+        { data: { egressHeaders: [{ name: 'X-B', value: '2' }] } },
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      ['Host', 'Use a valid HTTP header name'],
+      ['Bad Name', 'Use a valid HTTP header name'],
+      ['proxy-authorization', 'Use a valid HTTP header name'],
+      ['x-a', 'This header is already listed.'],
+    ])('blocks saving an invalid name (%s)', async (name, message) => {
+      query.data!.egressHeaders = [{ name: 'X-A', value: '1' }];
+      const { user } = renderWithProviders(<AgentNetworkSettings />);
+      await screen.findByRole('switch');
+      await user.click(screen.getByRole('button', { name: 'Add header' }));
+      await user.type(names()[1], name);
+      await user.type(values()[1], 'v');
+      expect(screen.getByText(new RegExp(message))).toBeInTheDocument();
+      expect(save()).toBeDisabled();
+    });
+
+    it('stops adding at 20 headers', async () => {
+      query.data!.egressHeaders = Array.from({ length: 20 }, (_, i) => ({
+        name: `X-H${i}`,
+        value: 'v',
+      }));
+      renderWithProviders(<AgentNetworkSettings />);
+      await screen.findByRole('switch');
+      expect(screen.getByRole('button', { name: 'Add header' })).toBeDisabled();
+    });
+
+    it('says the headers reach HTTPS only while decryption is on', async () => {
+      renderWithProviders(<AgentNetworkSettings />);
+      await screen.findByRole('switch');
+      expect(document.body.textContent).toMatch(/HTTPS only while/);
+      expect(document.body.textContent).toMatch(/stored unencrypted/);
+    });
   });
 });
