@@ -1,3 +1,4 @@
+import { JOB_MAX_RETRIES } from '@/common/constants/app.constants';
 import { BullMQName, DataKind, JobStatus, TargetType, ToolCategory, WorkerType } from '@/common/enums/enum';
 import { getQueueToken } from '@nestjs/bullmq';
 
@@ -981,12 +982,14 @@ describe('JobsRegistryService', () => {
   // ── SCREENSHOT live asset-service filter ─────────────────────────────
 
   describe('failUndispatchableJob', () => {
-    it('fails the job only while it is still in progress and logs why', async () => {
+    it('fails the job for good only while it is still in progress and logs why', async () => {
       await service.failUndispatchableJob('job-1', 'Not dispatched: reason');
 
+      // Retries exhausted: the stale-worker sweep requeues FAILED jobs below
+      // JOB_MAX_RETRIES, and a refused dispatch would be refused again.
       expect(mockJobRepository.update).toHaveBeenCalledWith(
         { id: 'job-1', status: JobStatus.IN_PROGRESS },
-        { status: JobStatus.FAILED },
+        { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES },
       );
       expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({
