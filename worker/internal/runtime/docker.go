@@ -1328,12 +1328,14 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 		if err != nil {
 			host, port = egress.Addr, "26277"
 		}
-		// url.User escapes the token for the userinfo slot: a legacy secret
-		// carrying @ or : would otherwise corrupt the proxy URL and silently
-		// break proxied egress.
+		// Token in the password slot, fixed user: with a user and no
+		// password git asks for the proxy password and, prompts disabled,
+		// aborts the clone (#944). The proxy accepts the token in either
+		// slot. url.UserPassword escapes a legacy secret carrying @ or :.
 		proxyHost := net.JoinHostPort(host, port)
-		httpProxy := (&url.URL{Scheme: "http", User: url.User(workerToken), Host: proxyHost}).String()
-		socksProxy := (&url.URL{Scheme: "socks5h", User: url.User(workerToken), Host: proxyHost}).String()
+		proxyUser := url.UserPassword("oasm", workerToken)
+		httpProxy := (&url.URL{Scheme: "http", User: proxyUser, Host: proxyHost}).String()
+		socksProxy := (&url.URL{Scheme: "socks5h", User: proxyUser, Host: proxyHost}).String()
 		env = append(env,
 			"HTTP_PROXY="+httpProxy,
 			"HTTPS_PROXY="+httpProxy,

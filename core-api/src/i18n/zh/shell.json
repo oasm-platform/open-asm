@@ -107,6 +107,8 @@
   "route.userAdmin": "用户 · 管理",
   "route.workspacesAdmin": "工作区 · 管理",
   "route.workspaceAdmin": "工作区 · 管理",
+  "route.workersAdmin": "Worker · 管理",
+  "route.workerAdmin": "Worker · 管理",
   "route.brandAdmin": "品牌 · 管理",
   "route.mailServerAdmin": "邮件服务器 · 管理",
   "route.authenticationAdmin": "身份验证 · 管理",
@@ -130,5 +132,14 @@
   "workspace.invite": "邀请成员",
   "workspace.add": "添加工作区",
   "workspace.all": "所有工作区",
+  "workspace.banned.title": "此工作区已被封禁",
+  "workspace.banned.reason": "原因：{reason}",
+  "workspace.banned.ends": "封禁将于 {date} 结束（{distance}）。",
+  "workspace.banned.noEnd": "封禁没有结束日期。",
+  "workspace.banned.effect": "工作流不会运行，新的扫描会被拒绝。你的数据会被保留。",
+  "workspace.banned.contact": "如果你认为这是误判，请联系平台管理员。",
+  "workspace.banned.reference": "参考编号：{id}",
+  "workspace.banned.badge": "已封禁",
+  "workspace.banned.runDisabled": "此工作区已被封禁：{reason}",
   "github.open": "打开 GitHub 仓库"
 }

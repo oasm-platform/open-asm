@@ -121,6 +121,23 @@ describe('TriggerWorkflowService', () => {
       });
     });
 
+    it('starts nothing, quietly, when the workspace is banned', async () => {
+      const mockQb = (mockDataSource.getRepository() as {
+        createQueryBuilder: () => { getOne: jest.Mock };
+      }).createQueryBuilder();
+      mockQb.getOne.mockResolvedValue({
+        ...mockWorkflow,
+        workspace: { id: 'workspace-uuid', banned: true, banReason: 'abuse', banExpires: null },
+      });
+      service.onModuleInit();
+
+      const result = await service.trigger('target.domain.create', mockTarget);
+
+      expect(result).toEqual({ workflowId: 'workflow-uuid', success: true });
+      expect(mockWorkflowRunner.startRun).not.toHaveBeenCalled();
+      expect(mockWorkflowRunner.findUnfinishedRun).not.toHaveBeenCalled();
+    });
+
     it('records a run as scheduled when the event says the schedule started it', async () => {
       service.onModuleInit();
       await invokeHandler('target.domain.re-scan', mockTarget, {

@@ -29,6 +29,9 @@ vi.mock('@/services/apis/gen/queries', () => ({
   workersControllerCreateJoinKey: vi.fn(),
   workersControllerRotateJoinKey: vi.fn(),
   workersControllerRevokeJoinKey: vi.fn(),
+  adminWorkersControllerCreateJoinKey: vi.fn(),
+  adminWorkersControllerRotateJoinKey: vi.fn(),
+  adminWorkersControllerRevokeJoinKey: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
@@ -45,7 +48,11 @@ const {
   workersControllerCreateJoinKey,
   workersControllerRotateJoinKey,
   workersControllerRevokeJoinKey,
+  adminWorkersControllerCreateJoinKey,
+  adminWorkersControllerRevokeJoinKey,
 } = await import('@/services/apis/gen/queries');
+const mockCreateGlobal = vi.mocked(adminWorkersControllerCreateJoinKey);
+const mockRevokeGlobal = vi.mocked(adminWorkersControllerRevokeJoinKey);
 const mockCreate = vi.mocked(workersControllerCreateJoinKey);
 const mockRotate = vi.mocked(workersControllerRotateJoinKey);
 const mockRevoke = vi.mocked(workersControllerRevokeJoinKey);
@@ -68,9 +75,13 @@ const revealKey = async (key: RegExp) => {
 describe('ConnectWorkerDialog', () => {
   const mockCloseDialog = vi.fn();
 
-  const setOpen = (isOpen: boolean, networkId?: string) =>
+  const setOpen = (
+    isOpen: boolean,
+    networkId?: string,
+    scope: 'workspace' | 'cloud' = 'workspace',
+  ) =>
     mockUseConnectWorkerState.mockReturnValue({
-      state: { isOpen, networkId },
+      state: { isOpen, networkId, scope },
       openDialog: vi.fn(),
       setState: vi.fn(),
       closeDialog: mockCloseDialog,
@@ -111,6 +122,25 @@ describe('ConnectWorkerDialog', () => {
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/expires in/i)).toBeInTheDocument();
     expect(screen.getByText(/0[45]:\d\d/)).toBeInTheDocument();
+  });
+
+  it('issues a global key from the admin API without a workspace, and no network flag', async () => {
+    mockUseWorkspaceState.mockReturnValue({
+      state: { selectedWorkspaceId: undefined },
+      setState: vi.fn(),
+      setSelectedWorkspace: vi.fn(),
+      clearSelectedWorkspace: vi.fn(),
+    } as unknown as ReturnType<typeof useWorkspaceState>);
+    mockCreateGlobal.mockResolvedValue(joinKey('gk-1', 'global-key-789'));
+    mockRevokeGlobal.mockResolvedValue({ message: 'Join key revoked' });
+    setOpen(true, 'network-456', 'cloud');
+    renderWithProviders(<ConnectWorkerDialog />);
+
+    await revealKey(/global-key-789/);
+    expect(mockCreateGlobal).toHaveBeenCalledTimes(1);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(screen.getByText('Connect global worker')).toBeInTheDocument();
+    expect(screen.queryByText(/network=/)).not.toBeInTheDocument();
   });
 
   it('includes networkId in command when provided', async () => {

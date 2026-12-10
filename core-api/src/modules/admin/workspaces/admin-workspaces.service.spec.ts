@@ -6,7 +6,7 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AdminWorkspacesService } from './admin-workspaces.service';
 import { GetManyAdminWorkspacesDto } from './dto/admin-workspaces.dto';
-import { NotFoundError } from '@/common/errors/domain.errors';
+import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
 const owner = {
   id: 'user-1',
@@ -103,6 +103,9 @@ describe('AdminWorkspacesService', () => {
         targetCount: 3,
         memberCount: 2,
         archivedAt: null,
+        banned: null,
+        banReason: null,
+        banExpires: null,
         createdAt: workspaceRow.createdAt,
         updatedAt: workspaceRow.updatedAt,
       });
@@ -249,5 +252,152 @@ describe('AdminWorkspacesService', () => {
       await expect(service.setArchived('missing', true)).rejects.toBeInstanceOf(NotFoundError,
       );
     });
+  });
+
+  describe('setBanned', () => {
+    const bannedRow = {
+      ...workspaceRow,
+      banned: true,
+      banReason: 'abuse',
+      banExpires: null,
+    } as unknown as Workspace;
+
+    it('bans with the reason and no expiry when no duration is given', async () => {
+      await service.setBanned('ws-1', { isBanned: true, banReason: 'abuse' });
+
+      expect(workspacesRepository.update).toHaveBeenCalledWith(
+        { id: 'ws-1' },
+        { banned: true, banReason: 'abuse', banExpires: null },
+      );
+    });
+
+    it('sets banExpires so the ban lasts at least banExpiresIn seconds', async () => {
+      const before = Date.now();
+
+      await service.setBanned('ws-1', {
+        isBanned: true,
+        banReason: 'abuse',
+        banExpiresIn: 86_400,
+      });
+
+      // A `date` column: a YYYY-MM-DD string, never earlier than asked.
+      const changes = workspacesRepository.update.mock.calls[0][1] as {
+        banExpires: string;
+      };
+      expect(changes.banExpires).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(new Date(changes.banExpires).getTime()).toBeGreaterThanOrEqual(
+        before + 86_400_000,
+      );
+    });
+
+    it('does not let a short ban expire the moment it is written', async () => {
+      await service.setBanned('ws-1', {
+        isBanned: true,
+        banReason: 'abuse',
+        banExpiresIn: 60,
+      });
+
+      const changes = workspacesRepository.update.mock.calls[0][1] as {
+        banExpires: string;
+      };
+      expect(new Date(changes.banExpires).getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it('trims the reason', async () => {
+      await service.setBanned('ws-1', { isBanned: true, banReason: '  abuse  ' });
+
+      expect(workspacesRepository.update).toHaveBeenCalledWith(
+        { id: 'ws-1' },
+        expect.objectContaining({ banReason: 'abuse' }),
+      );
+    });
+
+    it('rejects a ban without a reason', async () => {
+      await expect(
+        service.setBanned('ws-1', { isBanned: true, banReason: '   ' }),
+      ).rejects.toBeInstanceOf(InvalidInputError);
+      await expect(
+        service.setBanned('ws-1', { isBanned: true }),
+      ).rejects.toBeInstanceOf(InvalidInputError);
+      expect(workspacesRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('keeps the original ban when already banned', async () => {
+      workspacesRepository.findOneBy.mockResolvedValue(bannedRow);
+
+      await service.setBanned('ws-1', { isBanned: true, banReason: 'other' });
+
+      expect(workspacesRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('bans again once the previous ban has expired', async () => {
+      workspacesRepository.findOneBy.mockResolvedValue({
+        ...bannedRow,
+        banExpires: '2020-01-01',
+      });
+
+      await service.setBanned('ws-1', { isBanned: true, banReason: 'again' });
+
+      expect(workspacesRepository.update).toHaveBeenCalledWith(
+        { id: 'ws-1' },
+        { banned: true, banReason: 'again', banExpires: null },
+      );
+    });
+
+    it('unban clears banned, banReason and banExpires', async () => {
+      workspacesRepository.findOneBy.mockResolvedValue(bannedRow);
+
+      await service.setBanned('ws-1', { isBanned: false });
+
+      expect(workspacesRepository.update).toHaveBeenCalledWith(
+        { id: 'ws-1' },
+        { banned: false, banReason: null, banExpires: null },
+      );
+    });
+
+    it('unban of a workspace that is not banned writes nothing', async () => {
+      await service.setBanned('ws-1', { isBanned: false });
+
+      expect(workspacesRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFound for an unknown id', async () => {
+      workspacesRepository.findOneBy.mockResolvedValue(null);
+
+      await expect(
+        service.setBanned('missing', { isBanned: true, banReason: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
+  describe('getWorkspaces ban filter', () => {
+    it('lists banned workspaces only for isBanned=true', async () => {
+      await service.getWorkspaces(query({ isBanned: true }));
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        'workspace.banned = true',
+      );
+    });
+
+    it('lists unbanned workspaces for isBanned=false', async () => {
+      await service.getWorkspaces(query({ isBanned: false }));
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        '(workspace.banned IS NULL OR workspace.banned = false)',
+      );
+    });
+  });
+
+  it('exposes the ban fields to the admin', async () => {
+    workspacesRepository.findOne.mockResolvedValue({
+      ...workspaceRow,
+      banned: true,
+      banReason: 'abuse',
+      banExpires: null,
+    });
+
+    const dto = await service.getWorkspace('ws-1');
+
+    expect(dto).toMatchObject({ banned: true, banReason: 'abuse', banExpires: null });
   });
 });

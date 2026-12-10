@@ -8,11 +8,13 @@ import { AdminGuard } from './admin.guard';
 import { SystemConfigsController } from './system-configs/system-configs.controller';
 import type { SystemConfigsService } from './system-configs/system-configs.service';
 import { AdminUsersController } from './users/admin-users.controller';
+import { AdminWorkersController } from './workers/admin-workers.controller';
 import { AdminWorkspacesController } from './workspaces/admin-workspaces.controller';
 
 describe.each([
   AdminController,
   AdminUsersController,
+  AdminWorkersController,
   AdminWorkspacesController,
   SystemConfigsController,
 ])('%p', (controller) => {

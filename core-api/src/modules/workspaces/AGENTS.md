@@ -30,7 +30,7 @@ Tenants: workspaces, their members, permission groups and invitations. It also o
 | Route | Permission |
 |---|---|
 | `POST /workspaces` | session only; max `LIMIT_WORKSPACE_CREATE` (5) owned workspaces |
-| `GET /workspaces` | session only; lists the user's memberships and sets the `wid` cookie |
+| `GET /workspaces` | session only; lists the user's memberships and sets the `wid` cookie. Each row carries `isBanned`, `banReason` and `banExpires`, derived with `isWorkspaceBanned` (`banReason`/`banExpires` are null unless the ban is live), so every member sees the reason; the console reads them for the ban banner, the switcher icon and the locked run buttons |
 | `GET /workspaces/current-permission` | `@WorkspaceAccess()` |
 | `GET api-key`, `POST :id/api-key/rotate` | `workspace.apikey` |
 | `GET/PATCH configs` | `workspace.config` |
@@ -47,7 +47,7 @@ Tenants: workspaces, their members, permission groups and invitations. It also o
 
 Events (via `@PublishEvent`): `workspace.created`, `workspace.updated` (update and archive), `workspace.config.updated`, `workspace.api_key.rotated`, `member.invited`, `member.invitation.cancelled`. Workspace delete, member update/remove and permission group CRUD do not publish. They write audit rows with `AuditService.recordInTx` in the same transaction.
 
-Service methods other modules call: `getMembershipWithPermissions` (guard, events, storage, agent tools), `getWorkspaceByIdAndOwner` (targets, internal-networks, agents skills), `getWorkspaceConfigValue`, `getAgentSettings` (agents' `execute_remote_command`), `getWorkspacesByIds` (loads `owner`), `getMemberOfWorkspaceByJobId`.
+Service methods other modules call: `getMembershipWithPermissions` (guard, events, storage, agent tools), `getWorkspaceByIdAndOwner` (targets, internal-networks, agents skills), `getWorkspaceConfigValue`, `getAgentSettings` (agents' `execute_remote_command`), `getWorkspacesByIds` (loads `owner`), `getMemberOfWorkspaceByJobId`, `isBanned` and `assertNotBanned` (the workflow-run gate, see Invariants).
 
 ## Data model
 
@@ -55,6 +55,7 @@ Service methods other modules call: `getMembershipWithPermissions` (guard, event
 - `dek` / `dekAt`: a wrapped per-workspace data key, generated at create with `WorkspaceEncryptionService.generateWrappedDEK()` (`src/services/workspace-encryption/`). That service caches unwrapped DEKs and backfills missing ones at boot. Never write `dek` yourself.
 - `settings` (jsonb, keyed by section). Only `settings.agents.httpLogTlsIntercept` (default `false`, a missing key reads as `false`) is used, through `getAgentSettings` / `updateAgentSettings`. The update is a single `UPDATE … SET settings = coalesce(settings,'{}') || jsonb_build_object('agents', … || :patch)`, never a read-modify-write and never `repo.update({id}, dto)`, so other sections and keys survive concurrent writes. Both answer `NotFoundError('Workspace not found')` for an unknown id.
 - `Workspace` declares inverse relations only for its own tables (`workspaceMembers`, `permissions`). Workers, tools, statistics, workflows and internal networks point at it one-way.
+- `banned` (boolean), `banReason` (text), `banExpires` (`date`), all nullable: the three columns a banned user has, set by a platform admin through `PATCH admin/workspaces/:id/banned`. Unban clears all three. `banned = true` with no `banExpires` is permanent. Not the same as `archivedAt`, which only filters workspace lists and makes invitations refuse.
 - `apiKey` is a one-to-one relation (`apiKeyId`) that is set on rotate. Lookups go through `ApiKeysService.getCurrentApiKey(WORKSPACE, workspaceId)`, not this column. `GET api-key` creates a key on first call.
 - `workspace_members`: the unique `(workspaceId, userId)` index `IDX_wm_workspace_user_unique` exists only in migration `1786002229271`, not on the entity. A generated migration may try to drop it.
 - `workspace_permissions`: unique `(workspace, name)`. The service also checks names case-insensitively. `permissions` is a `text[]`. `isSystem` marks the `Admin` group (`OWNER_PERMISSION_GROUP_NAME`, holds `['*']`).
@@ -70,13 +71,14 @@ Service methods other modules call: `getMembershipWithPermissions` (guard, event
 - `assertMemberMutable`: you cannot change your own membership, the owner, or any holder of a system group.
 - Invitations go only to emails that already have accounts and are not yet members. The response returns counts only, so it never reveals which emails exist. System groups cannot be assigned by invite. Accept is a conditional `PENDING → ACCEPTED` update, so it consumes the token once, and it only adds groups. Archived workspaces refuse invite and accept.
 - `getWorkspaceByIdAndOwner` checks ownership, not permissions. Routes behind it reject non-owner members even when they hold the key.
+- **A banned workspace runs no workflows.** `isWorkspaceBanned` (`workspace-ban.ts`, pure) is the one rule: `banned` and either no `banExpires` or not yet past it (`banExpires` comes back from Postgres as a `YYYY-MM-DD` string). Gates: `WorkflowRunnerService.startRun` (`assertNotBanned`, `ForbiddenError` carrying the reason), `advance` (cancels the run), `JobDispatchService` claim, project cron/event triggers, `TriggerWorkflowService`. `isBanned` / `assertNotBanned` clear the three columns of an expired ban on the way, as better-auth does for a user. `banExpires` is a `date`, read as UTC midnight (the SQL gates cast it with `AT TIME ZONE 'UTC'`); `banExpiresOn` stores the first UTC midnight at or after now + the requested seconds, so a ban never ends early. The clear of an expired ban is conditional on the `banned`/`banExpires` that were read. Member API access is **not** blocked by a ban.
 
 ## Coupling
 
 - No dependency on the workflows module: `createWorkspace` emits `WORKSPACE_INITIALIZING_EVENT` (`workspace.events.ts`) with `emitAsync` after the transaction commits and awaits it. `WorkflowTemplateService` creates the default workflows on it; its failure fails the creation (`suppressErrors: false`).
 - Imports `NotificationsModule` for `NotificationsService` (used by `WorkspaceInvitationsService` only); uses the global `AuditService` and `WorkspaceEncryptionService`.
 - The controller calls each service directly. Only `WorkspacesService` is exported; other modules reach membership through its `getMembershipWithPermissions`.
-- These write the `workspaces` table directly: `admin/workspaces` (name, description, configs, `archivedAt`), `WorkspaceEncryptionService` (`dek`), plus reads in reports, statistic, artifact quota and workflow-template. `admin/users` and `artifacts` read `workspace_members`.
+- These write the `workspaces` table directly: `admin/workspaces` (name, description, configs, `archivedAt`, the ban columns), `WorkspaceEncryptionService` (`dek`), plus reads in reports, statistic, artifact quota and workflow-template. `admin/users` and `artifacts` read `workspace_members`.
 - Writes no other module's table. `deleteWorkspace` emits `WORKSPACE_DELETING_EVENT` (`workspace.events.ts`) with `emitAsync` before the workspace row goes; `TargetsService.onWorkspaceDeleting` (`suppressErrors: false`) removes the targets, and a failure there keeps the workspace. It still reads `targets` (`getWorkspaceIdByTargetId`) and `jobs` (`getMemberOfWorkspaceByJobId`).
 
 ## Testing

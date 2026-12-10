@@ -107,6 +107,8 @@
   "route.userAdmin": "Пользователь · Администрирование",
   "route.workspacesAdmin": "Рабочие пространства · Администрирование",
   "route.workspaceAdmin": "Рабочее пространство · Администрирование",
+  "route.workersAdmin": "Воркеры · Админ",
+  "route.workerAdmin": "Воркер · Админ",
   "route.brandAdmin": "Бренд · Администрирование",
   "route.mailServerAdmin": "Почтовый сервер · Администрирование",
   "route.authenticationAdmin": "Аутентификация · Администрирование",
@@ -133,5 +135,14 @@
   "workspace.invite": "Пригласить участников",
   "workspace.add": "Добавить рабочее пространство",
   "workspace.all": "Все рабочие пространства",
+  "workspace.banned.title": "Это рабочее пространство заблокировано",
+  "workspace.banned.reason": "Причина: {reason}",
+  "workspace.banned.ends": "Блокировка закончится {date} ({distance}).",
+  "workspace.banned.noEnd": "У блокировки нет даты окончания.",
+  "workspace.banned.effect": "Воркфлоу не запускаются, новые сканирования отклоняются. Ваши данные сохраняются.",
+  "workspace.banned.contact": "Если вы считаете это ошибкой, свяжитесь с администратором платформы.",
+  "workspace.banned.reference": "Идентификатор: {id}",
+  "workspace.banned.badge": "Заблокировано",
+  "workspace.banned.runDisabled": "Это рабочее пространство заблокировано: {reason}",
   "github.open": "Открыть репозиторий GitHub"
 }

@@ -15,6 +15,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { AdminWorkspacesService } from './admin-workspaces.service';
 import {
   AdminWorkspaceDto,
+  BanWorkspaceDto,
   GetManyAdminWorkspacesDto,
   UpdateAdminWorkspaceDto,
 } from './dto/admin-workspaces.dto';
@@ -129,6 +130,32 @@ export class AdminWorkspacesController {
     @Body() { isArchived }: ArchiveWorkspaceDto,
   ) {
     return this.adminWorkspacesService.setArchived(id, isArchived);
+  }
+
+  @Doc({
+    summary: 'Ban or unban workspace',
+    description:
+      'Bans a workspace with a reason (and an optional expiry, in seconds) or lifts the ban. A banned workspace runs no workflows. Data is kept.',
+    response: {
+      serialization: AdminWorkspaceDto,
+    },
+  })
+  @PublishEvent(EVENT_CATALOG.workspace.updated, {
+    ...auditTarget,
+    changes: (body) => {
+      const { isBanned, banReason } = (body ?? {}) as Partial<BanWorkspaceDto>;
+      return {
+        isBanned: { after: isBanned },
+        ...(isBanned && banReason ? { banReason: { after: banReason } } : {}),
+      };
+    },
+  })
+  @Patch(':id/banned')
+  setBanned(
+    @Param() { id }: IdQueryParamDto,
+    @Body() dto: BanWorkspaceDto,
+  ) {
+    return this.adminWorkspacesService.setBanned(id, dto);
   }
 
   @Doc({

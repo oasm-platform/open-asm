@@ -129,10 +129,18 @@ func TestSocks5UpstreamCloseReachesClient(t *testing.T) {
 	}
 }
 
-// rawhttp (nuclei raw/unsafe templates) CONNECTs with base64("http://<token>")
-// and peeks 5 bytes after the status line; both must work or every raw
-// request fails and nuclei marks the target unresponsive (issue #909).
+// rawhttp (nuclei raw/unsafe templates) CONNECTs with base64 of everything
+// before "@" in the proxy URL and peeks 5 bytes after the status line; both
+// must work or every raw request fails and nuclei marks the target
+// unresponsive (issue #909). Connector containers get http://oasm:<token>@
+// (#944), older workers http://<token>@.
 func TestConnectRawhttpClient(t *testing.T) {
+	for _, userinfo := range []string{"http://tok", "http://oasm:tok"} {
+		t.Run(userinfo, func(t *testing.T) { testConnectRawhttp(t, userinfo) })
+	}
+}
+
+func testConnectRawhttp(t *testing.T, userinfo string) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +160,7 @@ func TestConnectRawhttpClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	auth := base64.StdEncoding.EncodeToString([]byte("http://tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(userinfo))
 	fmt.Fprintf(c, "CONNECT localhost:%s HTTP/1.1\r\nProxy-Authorization: Basic %s\r\n\r\n", port, auth)
 	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
 	br := bufio.NewReader(c)

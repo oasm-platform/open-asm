@@ -132,11 +132,17 @@ func (p *httpProxy) authenticate(r *http.Request) (identity, bool) {
 		}
 	}
 	// rawhttp (nuclei raw/unsafe templates) splits the proxy URL at "@" with
-	// the scheme still on, sending base64("http://<token>"): user "http",
-	// pass "//<token>".
+	// the scheme still on, sending base64("http://<userinfo>"): user "http",
+	// pass "//<token>" or "//oasm:<token>" (connector URLs since #944).
 	if (user == "http" || user == "https") && strings.HasPrefix(pass, "//") {
-		if id, ok := p.lookup(pass[2:]); ok {
+		rest := pass[2:]
+		if id, ok := p.lookup(rest); ok {
 			return id, true
+		}
+		if _, tok, found := strings.Cut(rest, ":"); found && tok != "" {
+			if id, ok := p.lookup(tok); ok {
+				return id, true
+			}
 		}
 	}
 	return identity{}, false

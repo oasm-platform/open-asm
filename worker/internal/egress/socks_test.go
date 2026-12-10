@@ -15,8 +15,18 @@ import (
 )
 
 // Valid SOCKS5 credential dials a TCP echo server through the same
-// listener that also serves HTTP.
+// listener that also serves HTTP. Connector containers send oasm/<token>
+// (#944), older workers <token> as the username.
 func TestSocks5ValidTokenDials(t *testing.T) {
+	for name, auth := range map[string]*proxy.Auth{
+		"token-as-user":     {User: "tok-s5"},
+		"token-as-password": {User: "oasm", Password: "tok-s5"},
+	} {
+		t.Run(name, func(t *testing.T) { testSocks5Dials(t, auth) })
+	}
+}
+
+func testSocks5Dials(t *testing.T, auth *proxy.Auth) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +48,7 @@ func TestSocks5ValidTokenDials(t *testing.T) {
 	}()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	srv := startEgress(t, testAuth("tok-s5"), localDialer())
-	dialer, err := proxy.SOCKS5("tcp", srv.Addr().String(), &proxy.Auth{User: "tok-s5"}, proxy.Direct)
+	dialer, err := proxy.SOCKS5("tcp", srv.Addr().String(), auth, proxy.Direct)
 	if err != nil {
 		t.Fatal(err)
 	}

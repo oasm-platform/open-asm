@@ -204,6 +204,8 @@
   "connectWorker.rotated": "API 密钥轮换成功",
   "connectWorker.descriptionTabs": "选择您的环境并复制命令以连接 Worker：",
   "connectWorker.description": "复制命令以连接 Worker：",
+  "connectWorker.globalTitle": "连接全局 Worker",
+  "connectWorker.globalDescription": "全局 Worker 为本平台上的所有工作区运行任务。",
   "connectWorker.expired": "API 密钥已过期，正在生成新密钥…",
   "connectWorker.expiresIn": "一次性 API 密钥，剩余有效期",
   "connectWorker.rotate": "轮换 API 密钥",

@@ -368,6 +368,24 @@ describe('ProjectTriggersService', () => {
     });
   });
 
+  describe('onTriggerEvent in a banned workspace', () => {
+    it('only listens to triggers of workspaces that are not banned', async () => {
+      const ctx = setup();
+      const builder = qb([]);
+      ctx.triggerRepo.createQueryBuilder.mockReturnValue(builder);
+
+      await ctx.service.onTriggerEvent(assetsAdded(['a-1']));
+
+      expect(builder.innerJoin).toHaveBeenCalledWith('project.workspace', 'workspace');
+      const predicates = builder.andWhere.mock.calls.map((call) => String(call[0]));
+      expect(
+        predicates.some(
+          (sql) => sql.includes('workspace.banned') && sql.includes('workspace.banExpires'),
+        ),
+      ).toBe(true);
+    });
+  });
+
   describe('fireEvent', () => {
     it('drains the batch and starts one event run per maxAssets of project assets', async () => {
       const ctx = setup();
@@ -441,6 +459,22 @@ describe('ProjectTriggersService', () => {
 
       await ctx.service.fireEvent('t-1');
 
+      expect(ctx.workflows.startBindingRun).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing for a banned workspace', async () => {
+      const ctx = setup();
+      ctx.multi.exec.mockResolvedValue([[null, ['a-1']], [null, 1]]);
+      ctx.triggerRepo.findOne.mockResolvedValue(eventTrigger());
+      ctx.workflows.findBinding.mockResolvedValue({
+        projectId: PROJECT_ID,
+        project: {},
+        workflow: { workspace: { id: 'ws', banned: true, banReason: 'abuse', banExpires: null } },
+      });
+
+      await ctx.service.fireEvent('t-1');
+
+      expect(ctx.dataSource.query).not.toHaveBeenCalled();
       expect(ctx.workflows.startBindingRun).not.toHaveBeenCalled();
     });
 
@@ -527,6 +561,42 @@ describe('ProjectTriggersService', () => {
         'project-trigger:t-1',
       );
       expect(ctx.workflows.startBindingRun).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for a banned workspace and keeps its scheduler', async () => {
+      const ctx = setup();
+      ctx.triggerRepo.findOne.mockResolvedValue(cronTrigger());
+      ctx.workflows.findBinding.mockResolvedValue({
+        id: BINDING_ID,
+        projectId: PROJECT_ID,
+        project: {},
+        workflow: { workspace: { id: 'ws', banned: true, banReason: 'abuse', banExpires: null } },
+      });
+
+      await ctx.service.fireCron({ triggerId: 't-1' }, 'project-trigger:t-1');
+
+      expect(ctx.workflows.startBindingRun).not.toHaveBeenCalled();
+      expect(ctx.workflows.findUnfinishedRun).not.toHaveBeenCalled();
+      // Unbanning needs no re-registration: the scheduler stays.
+      expect(ctx.scheduleQueue.removeJobScheduler).not.toHaveBeenCalled();
+      expect(ctx.triggerRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('runs again once the ban has expired', async () => {
+      const ctx = setup();
+      ctx.triggerRepo.findOne.mockResolvedValue(cronTrigger());
+      ctx.workflows.findBinding.mockResolvedValue({
+        id: BINDING_ID,
+        projectId: PROJECT_ID,
+        project: {},
+        workflow: {
+          workspace: { id: 'ws', banned: true, banReason: 'abuse', banExpires: '2020-01-01' },
+        },
+      });
+
+      await ctx.service.fireCron({ triggerId: 't-1' }, 'project-trigger:t-1');
+
+      expect(ctx.workflows.startBindingRun).toHaveBeenCalledTimes(1);
     });
 
     it('does not start a run while the previous run of the trigger is unfinished', async () => {

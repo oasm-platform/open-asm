@@ -107,6 +107,8 @@
   "route.userAdmin": "ユーザー · 管理",
   "route.workspacesAdmin": "ワークスペース · 管理",
   "route.workspaceAdmin": "ワークスペース · 管理",
+  "route.workersAdmin": "ワーカー · 管理",
+  "route.workerAdmin": "ワーカー · 管理",
   "route.brandAdmin": "ブランド · 管理",
   "route.mailServerAdmin": "メールサーバー · 管理",
   "route.authenticationAdmin": "認証 · 管理",
@@ -130,5 +132,14 @@
   "workspace.invite": "メンバーを招待",
   "workspace.add": "ワークスペースを追加",
   "workspace.all": "すべてのワークスペース",
+  "workspace.banned.title": "このワークスペースは停止されています",
+  "workspace.banned.reason": "理由：{reason}",
+  "workspace.banned.ends": "停止は {date} に終了します（{distance}）。",
+  "workspace.banned.noEnd": "停止に終了日はありません。",
+  "workspace.banned.effect": "ワークフローは実行されず、新しいスキャンは拒否されます。データは保持されます。",
+  "workspace.banned.contact": "誤りだと思われる場合は、プラットフォーム管理者にお問い合わせください。",
+  "workspace.banned.reference": "参照ID：{id}",
+  "workspace.banned.badge": "停止中",
+  "workspace.banned.runDisabled": "このワークスペースは停止されています：{reason}",
   "github.open": "GitHub リポジトリを開く"
 }

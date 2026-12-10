@@ -1,3 +1,4 @@
+import { BanLock } from '@/components/common/ban-lock';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -214,14 +215,16 @@ export function RunWorkflowDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button disabled={!canRun || isPending} onClick={run}>
-            {isPending ? (
-              <LoaderCircle className="size-4 animate-spin" />
-            ) : (
-              <Play className="size-4" />
-            )}
-            {t('projects.detail.run')}
-          </Button>
+          <BanLock>
+            <Button disabled={!canRun || isPending} onClick={run}>
+              {isPending ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <Play className="size-4" />
+              )}
+              {t('projects.detail.run')}
+            </Button>
+          </BanLock>
         </DialogFooter>
       </DialogContent>
     </Dialog>

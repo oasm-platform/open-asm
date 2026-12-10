@@ -15,6 +15,7 @@ import { useRef, type ReactNode } from 'react';
 import { AiStudioSidebar } from './ai-studio-sidebar';
 import { HeaderBar } from './header-bar';
 import { AppSidebar } from './menu-bar';
+import { WorkspaceBanBanner } from './workspace-ban-banner';
 
 interface ProtectedLayoutProps {
   children: ReactNode;
@@ -60,6 +61,7 @@ export default function ProtectedLayout({ children }: ProtectedLayoutProps) {
           ) : (
             <HeaderBar />
           )}
+          <WorkspaceBanBanner />
           <main
             className={cn(
               'flex flex-1 flex-col gap-4 p-4 md:p-6',

@@ -35,6 +35,7 @@ import {
 } from './dto/workspaces.dto';
 import { WorkspaceMembers } from './entities/workspace-members.entity';
 import { WorkspaceMembershipService } from './workspace-membership.service';
+import { isWorkspaceBanned } from './workspace-ban';
 import {
   WILDCARD_PERMISSION,
   WorkspacePermissionGroupsService,
@@ -205,6 +206,9 @@ export class WorkspacesService implements OnModuleInit {
         w."createdAt",
         w."updatedAt",
         w."archivedAt",
+        w."banned",
+        w."banReason",
+        w."banExpires",
         w."isAssetsDiscovery",
         w."isAutoEnableAssetAfterDiscovered",
         w."ownerId",
@@ -241,20 +245,30 @@ export class WorkspacesService implements OnModuleInit {
     const total = parseInt(rawData[0].total as string, 10);
 
     // Map data — column aliases already match response field names
-    const mappedData = rawData.map((row) => ({
-      id: row.id as string,
-      name: row.name as string,
-      description: row.description as string | null,
-      createdAt: row.createdAt as Date,
-      updatedAt: row.updatedAt as Date,
-      archivedAt: row.archivedAt as Date | null,
-      isAssetsDiscovery: row.isAssetsDiscovery as boolean,
-      isAutoEnableAssetAfterDiscovered:
-        row.isAutoEnableAssetAfterDiscovered as boolean,
-      ownerId: row.ownerId as string,
-      targetCount: row.targetCount as number,
-      memberCount: row.memberCount as number,
-    }));
+    const mappedData = rawData.map((row) => {
+      // One rule decides; the client never reads the date. An expired ban
+      // shows nothing of its reason.
+      const isBanned = isWorkspaceBanned(row);
+      return {
+        id: row.id as string,
+        name: row.name as string,
+        description: row.description as string | null,
+        createdAt: row.createdAt as Date,
+        updatedAt: row.updatedAt as Date,
+        archivedAt: row.archivedAt as Date | null,
+        isBanned,
+        banReason: isBanned ? ((row.banReason as string | null) ?? null) : null,
+        banExpires: isBanned
+          ? ((row.banExpires as string | null) ?? null)
+          : null,
+        isAssetsDiscovery: row.isAssetsDiscovery as boolean,
+        isAutoEnableAssetAfterDiscovered:
+          row.isAutoEnableAssetAfterDiscovered as boolean,
+        ownerId: row.ownerId as string,
+        targetCount: row.targetCount as number,
+        memberCount: row.memberCount as number,
+      };
+    });
 
     const defaultWorkspace = mappedData[0].id;
     const workspaceId = getWorkspaceIdFromRequest(req);
@@ -473,6 +487,62 @@ export class WorkspacesService implements OnModuleInit {
     }
 
     return workspace;
+  }
+
+  /**
+   * Whether the workspace is banned right now (see `isWorkspaceBanned`).
+   * @throws NotFoundError if the workspace does not exist.
+   */
+  public async isBanned(workspaceId: string): Promise<boolean> {
+    return (await this.readBan(workspaceId)).banned;
+  }
+
+  /**
+   * Gate for anything that would run work in a workspace.
+   * @throws ForbiddenError (with the ban reason) when the workspace is banned.
+   */
+  public async assertNotBanned(workspaceId: string): Promise<void> {
+    const { banned, reason } = await this.readBan(workspaceId);
+    if (banned) {
+      const banReason = reason || 'No reason';
+      throw new ForbiddenError(`Workspace is banned: ${banReason}`);
+    }
+  }
+
+  /**
+   * Reads the ban columns. Like better-auth does for a user, a ban that has
+   * run out is cleared on the way: the three columns are reset the first time
+   * anything looks at the workspace.
+   */
+  private async readBan(
+    workspaceId: string,
+  ): Promise<{ banned: boolean; reason?: string | null }> {
+    // TypeORM drops an undefined `where` key, which would read any workspace.
+    if (!workspaceId) {
+      throw new NotFoundError('Workspace not found');
+    }
+    const workspace = await this.repo.findOne({
+      where: { id: workspaceId },
+      select: { id: true, banned: true, banReason: true, banExpires: true },
+    });
+    if (!workspace) {
+      throw new NotFoundError('Workspace not found');
+    }
+    if (isWorkspaceBanned(workspace)) {
+      return { banned: true, reason: workspace.banReason };
+    }
+    if (workspace.banned) {
+      // Conditional on the ban that was read, so a ban set in between is kept.
+      await this.repo.update(
+        {
+          id: workspaceId,
+          banned: true,
+          banExpires: workspace.banExpires as Date,
+        },
+        { banned: false, banReason: null, banExpires: null },
+      );
+    }
+    return { banned: false };
   }
 
   /**

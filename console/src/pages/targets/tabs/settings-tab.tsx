@@ -1,4 +1,5 @@
 import { useT } from '@/lib/i18n-dictionary';
+import { BanLock } from '@/components/common/ban-lock';
 import { ScanScheduleSelect } from '@/components/scan-schedule-select';
 import { Button } from '@/components/ui/button';
 import {
@@ -142,10 +143,12 @@ export function TargetSettingsTab({
               description={t('targets.settingsTab.rediscoverConfirm')}
               onConfirm={() => rescan({ id: target.id })}
               trigger={
-                <Button variant="outline" disabled={busy || rescanning}>
-                  <RefreshCw className={rescanning ? 'size-4 animate-spin' : 'size-4'} />
-                  {t('targets.settingsTab.rediscover')}
-                </Button>
+                <BanLock>
+                  <Button variant="outline" disabled={busy || rescanning}>
+                    <RefreshCw className={rescanning ? 'size-4 animate-spin' : 'size-4'} />
+                    {t('targets.settingsTab.rediscover')}
+                  </Button>
+                </BanLock>
               }
             />
           </Row>

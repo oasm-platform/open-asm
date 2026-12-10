@@ -45,6 +45,29 @@ export class WorkspaceResponseDto {
   })
   archivedAt?: Date | null;
 
+  @ApiProperty({
+    description:
+      'Whether a platform admin has banned the workspace right now. A banned workspace runs no workflows',
+  })
+  isBanned: boolean;
+
+  @ApiProperty({
+    type: String,
+    description: 'Why the workspace is banned; null unless it is banned',
+    required: false,
+    nullable: true,
+  })
+  banReason?: string | null;
+
+  @ApiProperty({
+    type: String,
+    description:
+      'The date the ban ends (YYYY-MM-DD, UTC midnight); null for a permanent ban or when not banned',
+    required: false,
+    nullable: true,
+  })
+  banExpires?: string | null;
+
   @ApiProperty({ description: 'Whether asset discovery is enabled' })
   isAssetsDiscovery: boolean;
 

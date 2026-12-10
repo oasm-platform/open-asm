@@ -1,4 +1,5 @@
 import { useT } from '@/lib/i18n-dictionary';
+import { BanLock } from '@/components/common/ban-lock';
 import { ScanScheduleSelect } from '@/components/scan-schedule-select';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -232,6 +233,7 @@ const SettingTarget = ({
                       setIsSheetOpen(false);
                     }}
                     trigger={
+                      <BanLock wrapperClassName="w-full">
                       <Button
                         variant="ghost"
                         className="w-full justify-start h-12 text-left p-2"
@@ -260,6 +262,7 @@ const SettingTarget = ({
                           )}
                         </div>
                       </Button>
+                      </BanLock>
                     }
                   />
                 </div>

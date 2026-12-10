@@ -5,6 +5,7 @@ import { useAdminWorkspacesControllerGetWorkspace } from '@/services/apis/gen/qu
 import { Link, useParams } from '@tanstack/react-router';
 import {
   Archive,
+  Ban,
   Briefcase,
   CircleCheck,
   Crosshair,
@@ -52,16 +53,24 @@ export default function WorkspaceDetail() {
           subtitle={workspace.description || t('admin.detail.noDescription')}
           badges={
             <>
+              {workspace.banned && (
+                <Badge variant="destructive" className="gap-1">
+                  <Ban />
+                  {t('admin.detail.status.banned')}
+                </Badge>
+              )}
               {workspace.archivedAt ? (
                 <Badge variant="outline" className="gap-1">
                   <Archive />
                   {t('admin.detail.status.archived')}
                 </Badge>
               ) : (
-                <Badge variant="secondary" className="gap-1">
-                  <CircleCheck />
-                  {t('admin.detail.status.active')}
-                </Badge>
+                !workspace.banned && (
+                  <Badge variant="secondary" className="gap-1">
+                    <CircleCheck />
+                    {t('admin.detail.status.active')}
+                  </Badge>
+                )
               )}
               <Badge variant="secondary" className="gap-1">
                 <Crosshair />
@@ -130,6 +139,18 @@ export default function WorkspaceDetail() {
                 <DetailField label={t('admin.detail.status.archived')}>
                   {formatDetailDate(workspace.archivedAt)}
                 </DetailField>
+              )}
+              {workspace.banned && (
+                <>
+                  <DetailField label={t('admin.userInfo.banReason')}>
+                    {workspace.banReason || '—'}
+                  </DetailField>
+                  <DetailField label={t('admin.userInfo.banExpires')}>
+                    {workspace.banExpires
+                      ? formatDetailDate(workspace.banExpires)
+                      : t('admin.userInfo.never')}
+                  </DetailField>
+                </>
               )}
             </DetailFields>
           </TabsContent>

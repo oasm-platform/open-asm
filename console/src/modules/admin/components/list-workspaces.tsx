@@ -56,7 +56,11 @@ const buildWorkspaceColumns = (
     accessorKey: 'archivedAt',
     header: t('common.status'),
     cell: ({ row }) =>
-      row.original.archivedAt ? (
+      row.original.banned ? (
+        <Badge variant="destructive">
+          {t('admin.detail.status.banned')}
+        </Badge>
+      ) : row.original.archivedAt ? (
         <Badge variant="outline">
           {t('admin.detail.status.archived')}
         </Badge>

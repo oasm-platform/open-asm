@@ -1,5 +1,6 @@
 import { formatDate, fromNow } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
+import { BanLock } from '@/components/common/ban-lock';
 import { Badge } from '@/components/ui/badge';
 import { StatCard } from '@/components/common/stat-card';
 import { Button } from '@/components/ui/button';
@@ -384,10 +385,12 @@ export function TargetOverviewTab({ target }: { target: Target }) {
                     )}
                   </span>
                 </div>
-                <Button size="sm" variant="outline" onClick={onRescan} disabled={rescanning}>
-                  <RefreshCw className={cn('size-4', rescanning && 'animate-spin')} />
-                  {t('targets.insights.rediscover')}
-                </Button>
+                <BanLock>
+                  <Button size="sm" variant="outline" onClick={onRescan} disabled={rescanning}>
+                    <RefreshCw className={cn('size-4', rescanning && 'animate-spin')} />
+                    {t('targets.insights.rediscover')}
+                  </Button>
+                </BanLock>
               </div>
             )}
           </CardContent>
