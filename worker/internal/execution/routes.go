@@ -1,6 +1,8 @@
 package execution
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -52,27 +54,39 @@ func (m *Manager) RouteFor(label string) (Route, bool) {
 	return r, true
 }
 
+// fingerprintKey keys routeFingerprint. It is random per process and never
+// leaves it, so a fingerprint only ever answers "same route as in this
+// process" and cannot be used to test guesses at the credentials.
+var fingerprintKey = func() []byte {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		panic("execution: no randomness for route fingerprints: " + err.Error())
+	}
+	return key
+}()
+
 // routeFingerprint identifies a route for warm-pool reuse: "" for direct,
-// else a sha256 over the proxies sorted by id (id, protocol, host, port and
-// a hash of the credentials and CONNECT headers, in order). The egress proxy checks the route only when a
-// tunnel is dialled, so a connector's keep-alive tunnels outlive its job; a
-// container is handed only to a job whose route would dial the same tunnels.
-// Order is ignored: it only moves the round-robin start.
+// else an HMAC-SHA256 over the proxies sorted by id (id, protocol, host,
+// port, credentials and CONNECT headers, in order). The egress proxy checks
+// the route only when a tunnel is dialled, so a connector's keep-alive
+// tunnels outlive its job; a container is handed only to a job whose route
+// would dial the same tunnels. Order is ignored: it only moves the
+// round-robin start.
 func routeFingerprint(proxies []upstream.Proxy) string {
 	if len(proxies) == 0 {
 		return ""
 	}
 	sorted := slices.Clone(proxies)
 	slices.SortFunc(sorted, func(a, b upstream.Proxy) int { return strings.Compare(a.ID, b.ID) })
-	h := sha256.New()
+	h := hmac.New(sha256.New, fingerprintKey)
 	for _, p := range sorted {
 		secrets := []string{p.Username, p.Password}
 		for _, hd := range p.Headers {
 			secrets = append(secrets, hd.Name, hd.Value)
 		}
-		creds := sha256.Sum256(lengthPrefixed(secrets...))
 		h.Write(lengthPrefixed(p.ID, string(p.Protocol), p.Host, strconv.Itoa(p.Port)))
-		h.Write(creds[:])
+		// The count delimits the variable-length secrets group.
+		h.Write(lengthPrefixed(append([]string{strconv.Itoa(len(secrets))}, secrets...)...))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
