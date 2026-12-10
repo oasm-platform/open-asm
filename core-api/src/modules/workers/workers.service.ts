@@ -1,5 +1,6 @@
 import {
   LAST_SEEN_WRITE_INTERVAL_MS,
+  USER_EVENT_CHANNEL_PREFIX,
   WORKER_TIMEOUT,
 } from '@/common/constants/app.constants';
 import type { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
@@ -49,7 +50,10 @@ import {
   MAX_RUNNING_JOBS_PER_WORKER,
 } from '@/common/constants/app.constants';
 import { AliveStreamManager } from './alive-stream-manager.service';
-import { WorkerJoinKeyService } from './worker-join-key.service';
+import {
+  type GlobalJoinKeyRecord,
+  WorkerJoinKeyService,
+} from './worker-join-key.service';
 import { WorkerTelemetryService } from './worker-telemetry.service';
 import {
   GetManyWorkersDto,
@@ -166,36 +170,31 @@ export class WorkersService {
   }
 
   /**
-   * Releases jobs held by workers offline for at least 60 seconds. Workspace
-   * registrations survive an outage so their persisted tokens can resume them;
-   * ephemeral cloud workers are removed as before.
+   * Releases jobs held by workers offline for at least 60 seconds. Every
+   * registration, workspace or global, survives an outage so its persisted
+   * token can resume it.
    *
    * - Worker has active gRPC stream → SKIP (connected)
    * - Worker has no stream BUT lastSeenAt not expired → SKIP (grace period)
-   * - Worker has no stream AND lastSeenAt expired → release jobs, then remove
-   *   only non-workspace registrations
+   * - Worker has no stream AND lastSeenAt expired → release its jobs
    */
   @Interval(WORKER_TIMEOUT)
   async autoCleanupWorkersAndJobs() {
     const staleSince = LessThan(new Date(Date.now() - WORKER_TIMEOUT));
-    // A retained workspace worker is revisited only while it still holds a
-    // running job, so the sweep does not touch every offline identity on
-    // every tick. The EXISTS runs on IDX_jobs_workerId_status. CAST, not
+    // A retained worker is revisited only while it still holds a running
+    // job, so the sweep does not touch every offline identity on every tick.
+    // The EXISTS runs on IDX_jobs_workerId_status. CAST, not
     // `::text`: TypeORM quotes the column alias only when a space or `)`
     // follows it.
     const staleWorkers = await this.repo.find({
-      where: [
-        { lastSeenAt: staleSince, scope: Not(WorkerScope.WORKSPACE) },
-        {
-          lastSeenAt: staleSince,
-          scope: WorkerScope.WORKSPACE,
-          id: Raw(
-            (id) =>
-              `EXISTS (SELECT 1 FROM jobs j WHERE j."workerId" = CAST(${id} AS text) AND j.status = :runningJobStatus)`,
-            { runningJobStatus: JobStatus.IN_PROGRESS },
-          ),
-        },
-      ],
+      where: {
+        lastSeenAt: staleSince,
+        id: Raw(
+          (id) =>
+            `EXISTS (SELECT 1 FROM jobs j WHERE j."workerId" = CAST(${id} AS text) AND j.status = :runningJobStatus)`,
+          { runningJobStatus: JobStatus.IN_PROGRESS },
+        ),
+      },
     });
 
     for (const worker of staleWorkers) {
@@ -217,23 +216,16 @@ export class WorkersService {
   }
 
   /**
-   * Releases a timed-out worker's jobs, retaining workspace join identities.
+   * Releases a timed-out worker's jobs. The registration itself is kept, of
+   * every scope: a join key is single-use, so deleting the worker here would
+   * revoke the token it resumes with and make a routine restart need a new
+   * key. Rows go only through `removeWorker` / `removeGlobalWorker`, or with
+   * their workspace or internal network.
    *
-   * @param worker - The worker instance to be removed.
+   * @param worker - The timed-out worker.
    */
   private async workerLeave(worker: WorkerInstance) {
     await this.releaseWorkerJobs(worker.id);
-    // A workspace join key is single-use. Deleting its worker here also
-    // revokes the persisted token and makes routine restarts require pairing.
-    if (worker.scope === WorkerScope.WORKSPACE) {
-      return;
-    }
-    const { affected } = await this.repo.delete(worker.id);
-    // Every replica runs this sweep; only the one that removed the row
-    // announces it.
-    if (affected) {
-      await this.publishWorkerEvent(EVENT_CATALOG.worker.timed_out, worker);
-    }
   }
 
   /**
@@ -251,6 +243,30 @@ export class WorkersService {
   ): Promise<DefaultMessageResponseDto> {
     const worker = await this.repo.findOne({
       where: { id: workerId, workspaceId, scope: WorkerScope.WORKSPACE },
+    });
+    if (!worker) {
+      throw new NotFoundError('Worker not found');
+    }
+
+    await this.releaseWorkerJobs(worker.id);
+    await this.repo.delete(worker.id);
+    return { message: 'Worker removed' };
+  }
+
+  /**
+   * Removes a global worker on an admin's request: releases its running jobs
+   * and deletes the row, which revokes its token. Covers every cloud-scoped
+   * row (global and legacy PROVIDER workers); the sweep keeps them offline,
+   * so this is how they go away.
+   *
+   * @throws NotFoundError when no cloud-scoped worker has this id, so a
+   *         workspace worker's id answers like an unknown one.
+   */
+  public async removeGlobalWorker(
+    workerId: string,
+  ): Promise<DefaultMessageResponseDto> {
+    const worker = await this.repo.findOne({
+      where: { id: workerId, scope: WorkerScope.CLOUD },
     });
     if (!worker) {
       throw new NotFoundError('Worker not found');
@@ -301,6 +317,37 @@ export class WorkersService {
       } satisfies EventEnvelopeData,
       { subject: `workspace:${worker.workspaceId}/worker:${worker.id}` },
     );
+  }
+
+  /**
+   * Tells the admin who issued a global join key that a worker used it. A
+   * global worker has no workspace, so the event cannot travel on the bus;
+   * it goes to the admin's own connections over `events:user:<userId>`,
+   * with ids only. A failed push never fails the join: the dialog just
+   * misses the live update.
+   */
+  private async notifyJoinKeyCreator(
+    event: CatalogEvent,
+    workerId: string,
+    joinKey: GlobalJoinKeyRecord,
+  ): Promise<void> {
+    try {
+      await this.redisService.publish(
+        USER_EVENT_CHANNEL_PREFIX + joinKey.createdBy,
+        JSON.stringify({
+          id: randomUUID(),
+          type: event.name,
+          time: new Date().toISOString(),
+          resourceType: 'worker',
+          resourceId: workerId,
+          joinKeyId: joinKey.id,
+        }),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Failed to notify admin ${joinKey.createdBy} of worker ${workerId} joining with join key ${joinKey.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**
@@ -840,6 +887,8 @@ export class WorkersService {
    *   token of a worker already in that workspace resumes it; otherwise a new
    *   worker is created and the worker adopts the new token it gets back.
    *   Either way the event carries `joinKeyId` for the dialog that issued it.
+   *   A global key does the same for a global worker, and the event goes to
+   *   the admin who issued the key.
    * - Without one, a known worker token resumes that worker — the usual
    *   restart, whose join key is long gone.
    * - Else `OASM_CLOUD_APIKEY` creates a cloud worker.
@@ -880,6 +929,46 @@ export class WorkersService {
     const joinKey = isCloudKey
       ? null
       : await this.workerJoinKeyService.consume(apiKey);
+    if (joinKey?.scope === WorkerScope.CLOUD) {
+      // Global = cloud scope + built-in, as `isGlobalWorker` in
+      // remote-execute-subscribe.service.ts (importing it here is a cycle).
+      if (
+        existingWorker?.scope === WorkerScope.CLOUD &&
+        existingWorker.type === WorkerType.BUILT_IN
+      ) {
+        const worker = await this.rejoinWorker(
+          existingWorker,
+          ipAddress,
+          runMode,
+          name,
+          { joinKeyId: joinKey.id, encryptionPublicKey, stillRunning },
+        );
+        this.logger.log(
+          `Global worker ${worker.id} rejoined with join key ${joinKey.id} issued by ${joinKey.createdBy}`,
+        );
+        await this.notifyJoinKeyCreator(
+          EVENT_CATALOG.worker.rejoined,
+          worker.id,
+          joinKey,
+        );
+        return worker;
+      }
+      const worker = await this.createCloudWorker(
+        { ...metadata, name },
+        ipAddress,
+        runMode,
+        encryptionPublicKey,
+      );
+      this.logger.log(
+        `Global worker ${worker.id} joined with join key ${joinKey.id} issued by ${joinKey.createdBy}`,
+      );
+      await this.notifyJoinKeyCreator(
+        EVENT_CATALOG.worker.joined,
+        worker.id,
+        joinKey,
+      );
+      return worker;
+    }
     if (joinKey) {
       if (
         existingWorker?.scope === WorkerScope.WORKSPACE &&

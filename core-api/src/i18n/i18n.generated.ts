@@ -54,6 +54,7 @@ export type I18nTranslations = {
         "nav.platform": string;
         "nav.users": string;
         "nav.workspaces": string;
+        "nav.workers": string;
         "nav.system": string;
         "nav.brand": string;
         "nav.authentication": string;
@@ -332,6 +333,16 @@ export type I18nTranslations = {
         "about.viewRelease": string;
         "about.releaseNotes": string;
         "about.releaseNotesVersion": string;
+        "workers.title": string;
+        "workers.description": string;
+        "workers.connect": string;
+        "workers.remove.action": string;
+        "workers.remove.title": string;
+        "workers.remove.description": string;
+        "workers.remove.confirm": string;
+        "workers.remove.rowDescription": string;
+        "workers.remove.success": string;
+        "workers.remove.failed": string;
         "detail.targetCount.few": string;
         "detail.targetCount.many": string;
         "detail.memberCount.few": string;
@@ -1681,6 +1692,8 @@ export type I18nTranslations = {
         "connectWorker.rotated": string;
         "connectWorker.descriptionTabs": string;
         "connectWorker.description": string;
+        "connectWorker.globalTitle": string;
+        "connectWorker.globalDescription": string;
         "connectWorker.expired": string;
         "connectWorker.expiresIn": string;
         "connectWorker.rotate": string;
@@ -3775,6 +3788,8 @@ export type I18nTranslations = {
         "route.userAdmin": string;
         "route.workspacesAdmin": string;
         "route.workspaceAdmin": string;
+        "route.workersAdmin": string;
+        "route.workerAdmin": string;
         "route.brandAdmin": string;
         "route.mailServerAdmin": string;
         "route.authenticationAdmin": string;
@@ -4774,8 +4789,6 @@ export type I18nTranslations = {
         "type.builtIn": string;
         "list.title": string;
         "list.description": string;
-        "list.tabs.workspace": string;
-        "list.tabs.global": string;
         "list.searchPlaceholder": string;
         "list.typePlaceholder": string;
         "list.allTypes": string;
@@ -4786,6 +4799,8 @@ export type I18nTranslations = {
         "list.pending": string;
         "list.noMatch.title": string;
         "list.noMatch.description": string;
+        "list.loadError.title": string;
+        "list.loadError.description": string;
         "list.activeJobs.one": string;
         "list.activeJobs.other": string;
         "list.noActiveJobs": string;

@@ -1,5 +1,6 @@
 import {
   LAST_SEEN_WRITE_INTERVAL_MS,
+  USER_EVENT_CHANNEL_PREFIX,
   WORKER_TIMEOUT,
 } from '@/common/constants/app.constants';
 import { JobStatus, WorkerScope, WorkerType } from '@/common/enums/enum';
@@ -254,8 +255,57 @@ describe('WorkersService', () => {
     });
   });
 
+  describe('removeGlobalWorker', () => {
+    const worker = {
+      id: 'worker-1',
+      token: 'worker-token',
+      scope: WorkerScope.CLOUD,
+      type: WorkerType.BUILT_IN,
+      workspaceId: null,
+    } as unknown as WorkerInstance;
+
+    it('removeGlobalWorker releases jobs and deletes a cloud-scope worker', async () => {
+      (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue(worker);
+      (mockWorkerInstanceRepository.delete as jest.Mock).mockResolvedValue({
+        affected: 1,
+      });
+
+      await expect(service.removeGlobalWorker('worker-1')).resolves.toEqual({
+        message: 'Worker removed',
+      });
+
+      expect(mockWorkerInstanceRepository.findOne).toHaveBeenCalledWith({
+        where: { id: 'worker-1', scope: WorkerScope.CLOUD },
+      });
+      expect(mockJobsRegistryService.repo.where).toHaveBeenCalledWith(
+        'jobs."workerId" = :id',
+        { id: 'worker-1' },
+      );
+      expect(mockWorkerInstanceRepository.delete).toHaveBeenCalledWith('worker-1');
+      expect(
+        mockJobsRegistryService.repo.execute.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        (mockWorkerInstanceRepository.delete as jest.Mock).mock
+          .invocationCallOrder[0],
+      );
+    });
+
+    it('removeGlobalWorker throws NotFoundError for a workspace worker or an unknown id', async () => {
+      // The lookup is restricted to cloud scope, so a workspace worker's id
+      // finds nothing, exactly like an unknown one.
+      (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.removeGlobalWorker('worker-1')).rejects.toThrow(
+        NotFoundError,
+      );
+
+      expect(mockJobsRegistryService.repo.execute).not.toHaveBeenCalled();
+      expect(mockWorkerInstanceRepository.delete).not.toHaveBeenCalled();
+    });
+  });
+
   describe('autoCleanupWorkersAndJobs', () => {
-    it('revisits a retained workspace worker only while it still holds running jobs', async () => {
+    it('sweeps stale workers of every scope only while they hold a running job', async () => {
       (mockWorkerInstanceRepository.find as jest.Mock).mockResolvedValue([]);
       (mockWorkerInstanceRepository.manager as any) = {
         query: jest.fn().mockResolvedValue(undefined),
@@ -264,11 +314,11 @@ describe('WorkersService', () => {
       await service.autoCleanupWorkersAndJobs();
 
       const [{ where }] = (mockWorkerInstanceRepository.find as jest.Mock).mock
-        .calls[0] as [{ where: Array<Record<string, unknown>> }];
-      expect(where).toHaveLength(2);
-      expect(where[0].scope).toEqual(Not(WorkerScope.WORKSPACE));
-      expect(where[1].scope).toBe(WorkerScope.WORKSPACE);
-      const runningJobs = where[1].id as FindOperator<string>;
+        .calls[0] as [{ where: Record<string, unknown> }];
+      expect(Array.isArray(where)).toBe(false);
+      expect(where).not.toHaveProperty('scope');
+      expect(where).toHaveProperty('lastSeenAt');
+      const runningJobs = where.id as FindOperator<string>;
       expect(runningJobs.type).toBe('raw');
       expect(runningJobs.getSql?.('"w"."id"')).toContain(
         'j."workerId" = CAST("w"."id" AS text)',
@@ -336,11 +386,41 @@ describe('WorkersService', () => {
       );
     });
 
-    it('should delete stale workers without active streams', async () => {
+    it('resumes a retained global worker with its saved token after the timeout', async () => {
+      const worker = {
+        id: 'global-worker',
+        token: 'global-token',
+        scope: WorkerScope.CLOUD,
+        type: WorkerType.BUILT_IN,
+        workspaceId: null,
+        runMode: null,
+        lastSeenAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      } as unknown as WorkerInstance;
+      (mockWorkerInstanceRepository.find as jest.Mock).mockResolvedValue([worker]);
+      (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue(worker);
+      (mockWorkerInstanceRepository.manager as any) = {
+        query: jest.fn().mockResolvedValue(undefined),
+      };
+
+      await service.autoCleanupWorkersAndJobs();
+
+      expect(mockWorkerInstanceRepository.delete).not.toHaveBeenCalled();
+      const resumed = await service.join({
+        apiKey: 'already-consumed-join-key',
+        token: worker.token,
+      });
+      expect(resumed).toMatchObject({ id: worker.id, token: worker.token });
+      expect(mockWorkerInstanceRepository.save).not.toHaveBeenCalled();
+    });
+
+    it("releases a stale global worker's jobs and keeps its row", async () => {
       const staleWorker = {
         id: 'worker-1',
+        scope: WorkerScope.CLOUD,
+        type: WorkerType.BUILT_IN,
+        workspaceId: null,
         lastSeenAt: new Date(Date.now() - 120000),
-      } as WorkerInstance;
+      } as unknown as WorkerInstance;
 
       (mockWorkerInstanceRepository.find as jest.Mock).mockResolvedValue([
         staleWorker,
@@ -360,9 +440,11 @@ describe('WorkersService', () => {
       await service.autoCleanupWorkersAndJobs();
 
       expect(mockAliveStreamManager.isActive).toHaveBeenCalledWith('worker-1');
-      expect(mockWorkerInstanceRepository.delete).toHaveBeenCalledWith(
-        'worker-1',
+      expect(mockJobsRegistryService.repo.where).toHaveBeenCalledWith(
+        'jobs."workerId" = :id',
+        { id: 'worker-1' },
       );
+      expect(mockWorkerInstanceRepository.delete).not.toHaveBeenCalled();
     });
 
     it('should skip stale workers that have active streams', async () => {
@@ -417,10 +499,12 @@ describe('WorkersService', () => {
 
       await service.autoCleanupWorkersAndJobs();
 
-      expect(mockWorkerInstanceRepository.delete).toHaveBeenCalledTimes(1);
-      expect(mockWorkerInstanceRepository.delete).toHaveBeenCalledWith(
-        'worker-2',
+      expect(mockJobsRegistryService.repo.where).toHaveBeenCalledTimes(1);
+      expect(mockJobsRegistryService.repo.where).toHaveBeenCalledWith(
+        'jobs."workerId" = :id',
+        { id: 'worker-2' },
       );
+      expect(mockWorkerInstanceRepository.delete).not.toHaveBeenCalled();
     });
 
     it('should handle no stale workers', async () => {
@@ -979,6 +1063,160 @@ describe('WorkersService', () => {
       );
     });
 
+    describe('global keys', () => {
+      const globalKey = {
+        id: 'gk-1',
+        scope: WorkerScope.CLOUD,
+        createdBy: 'admin-1',
+        createdAt: '2026-12-08T00:00:00.000Z',
+      };
+      const publishedPushes = () =>
+        (mockRedisService.publish as jest.Mock).mock.calls.map(
+          ([channel, message]: [string, string]) => ({
+            channel,
+            event: JSON.parse(message) as Record<string, unknown>,
+          }),
+        );
+
+      it('creates a global worker for a global join key and pushes worker.joined with joinKeyId to the key creator', async () => {
+        mockJoinKeyService.consume.mockResolvedValue(globalKey);
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-global',
+          workspaceId: null,
+          scope: WorkerScope.CLOUD,
+          type: WorkerType.BUILT_IN,
+        });
+
+        await service.join({ apiKey: 'global-key-1' });
+
+        const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock
+          .calls[0][0];
+        expect(saved).toMatchObject({
+          type: WorkerType.BUILT_IN,
+          scope: WorkerScope.CLOUD,
+        });
+        expect(saved).not.toHaveProperty('workspace');
+        expect(publishedPushes()).toEqual([
+          {
+            channel: USER_EVENT_CHANNEL_PREFIX + 'admin-1',
+            event: expect.objectContaining({
+              type: EVENT_CATALOG.worker.joined.name,
+              resourceType: 'worker',
+              resourceId: 'w-global',
+              joinKeyId: 'gk-1',
+            }),
+          },
+        ]);
+      });
+
+      it('resumes a known global worker token sent with a global key and pushes worker.rejoined with joinKeyId to the key creator', async () => {
+        mockJoinKeyService.consume.mockResolvedValue(globalKey);
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-global',
+          token: 'tok-global',
+          workspaceId: null,
+          scope: WorkerScope.CLOUD,
+          type: WorkerType.BUILT_IN,
+          runMode: null,
+        });
+
+        await service.join({ apiKey: 'global-key-1', token: 'tok-global' });
+
+        expect(mockJoinKeyService.consume).toHaveBeenCalledWith('global-key-1');
+        expect(mockWorkerInstanceRepository.save).not.toHaveBeenCalled();
+        expect(publishedPushes()).toEqual([
+          {
+            channel: USER_EVENT_CHANNEL_PREFIX + 'admin-1',
+            event: expect.objectContaining({
+              type: EVENT_CATALOG.worker.rejoined.name,
+              resourceId: 'w-global',
+              joinKeyId: 'gk-1',
+            }),
+          },
+        ]);
+      });
+
+      it('creates a new global worker when a workspace worker token is sent with a global key', async () => {
+        mockJoinKeyService.consume.mockResolvedValue(globalKey);
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockImplementation(
+          (opts: { where: Record<string, unknown> }) =>
+            opts.where.token
+              ? {
+                  id: 'w-ws',
+                  token: 'tok-ws',
+                  workspaceId: 'ws-1',
+                  scope: WorkerScope.WORKSPACE,
+                  type: WorkerType.BUILT_IN,
+                }
+              : { id: 'w-new', workspaceId: null, scope: WorkerScope.CLOUD },
+        );
+
+        await service.join({ apiKey: 'global-key-1', token: 'tok-ws' });
+
+        const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock
+          .calls[0][0];
+        expect(saved).toMatchObject({ scope: WorkerScope.CLOUD });
+        expect(saved.token).not.toBe('tok-ws');
+        expect(publishedPushes()[0].event).toMatchObject({
+          type: EVENT_CATALOG.worker.joined.name,
+          resourceId: 'w-new',
+        });
+      });
+
+      it('a workspace key never produces a global worker', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'jk-1',
+          scope: WorkerScope.WORKSPACE,
+          workspaceId: 'ws-1',
+          createdBy: 'u-1',
+          createdAt: '2026-12-08T00:00:00.000Z',
+        });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-1',
+          workspaceId: 'ws-1',
+        });
+
+        await service.join({ apiKey: 'join-key-1' });
+
+        const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock
+          .calls[0][0];
+        expect(saved).toMatchObject({
+          scope: WorkerScope.WORKSPACE,
+          workspace: { id: 'ws-1' },
+        });
+        expect(mockRedisService.publish).not.toHaveBeenCalled();
+      });
+
+      it('still joins when the creator push fails', async () => {
+        mockJoinKeyService.consume.mockResolvedValue(globalKey);
+        (mockRedisService.publish as jest.Mock).mockRejectedValue(
+          new Error('redis down'),
+        );
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-global',
+          workspaceId: null,
+          scope: WorkerScope.CLOUD,
+        });
+
+        await expect(
+          service.join({ apiKey: 'global-key-1' }),
+        ).resolves.toMatchObject({ id: 'w-global' });
+      });
+
+      it('never publishes a global-key join on the event bus', async () => {
+        mockJoinKeyService.consume.mockResolvedValue(globalKey);
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-global',
+          workspaceId: null,
+          scope: WorkerScope.CLOUD,
+        });
+
+        await service.join({ apiKey: 'global-key-1' });
+
+        expect(mockEventBridge.publishSafely).not.toHaveBeenCalled();
+      });
+    });
+
     it('rejects an unknown token with no live key', async () => {
       mockJoinKeyService.consume.mockResolvedValue(null);
       (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue(
@@ -998,37 +1236,24 @@ describe('WorkersService', () => {
       };
     });
 
-    it('publishes worker.timed_out when a stale worker is removed', async () => {
+    it('never deletes a worker or publishes worker.timed_out from the sweep', async () => {
       (mockWorkerInstanceRepository.find as jest.Mock).mockResolvedValue([
-        { id: 'worker-1', workspaceId: 'ws-1' } as WorkerInstance,
-      ]);
-      (mockWorkerInstanceRepository.delete as jest.Mock).mockResolvedValue({
-        affected: 1,
-      });
-
-      await service.autoCleanupWorkersAndJobs();
-
-      expect(mockEventBridge.publishSafely).toHaveBeenCalledWith(
-        EVENT_CATALOG.worker.timed_out,
-        expect.objectContaining({
+        {
+          id: 'worker-1',
           workspaceId: 'ws-1',
-          resourceType: 'worker',
-          resourceId: 'worker-1',
-        }),
-        { subject: 'workspace:ws-1/worker:worker-1' },
-      );
-    });
-
-    it('does not publish worker.timed_out when another replica removed it first', async () => {
-      (mockWorkerInstanceRepository.find as jest.Mock).mockResolvedValue([
-        { id: 'worker-1', workspaceId: 'ws-1' } as WorkerInstance,
+          scope: WorkerScope.WORKSPACE,
+        } as WorkerInstance,
+        {
+          id: 'worker-2',
+          workspaceId: null,
+          scope: WorkerScope.CLOUD,
+          type: WorkerType.BUILT_IN,
+        },
       ]);
-      (mockWorkerInstanceRepository.delete as jest.Mock).mockResolvedValue({
-        affected: 0,
-      });
 
       await service.autoCleanupWorkersAndJobs();
 
+      expect(mockWorkerInstanceRepository.delete).not.toHaveBeenCalled();
       expect(mockEventBridge.publishSafely).not.toHaveBeenCalled();
     });
 

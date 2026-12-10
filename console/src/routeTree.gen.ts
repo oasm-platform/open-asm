@@ -56,6 +56,8 @@ import { Route as AuthedWorkspacesIndexRouteImport } from './routes/_authed/work
 import { Route as AuthedWorkspacesCreateRouteImport } from './routes/_authed/workspaces/create'
 import { Route as AdminUsersIndexRouteImport } from './routes/admin/users/index'
 import { Route as AdminUsersIdRouteImport } from './routes/admin/users/$id'
+import { Route as AdminWorkersIndexRouteImport } from './routes/admin/workers/index'
+import { Route as AdminWorkersIdRouteImport } from './routes/admin/workers/$id'
 import { Route as AdminWorkspacesIndexRouteImport } from './routes/admin/workspaces/index'
 import { Route as AdminWorkspacesIdRouteImport } from './routes/admin/workspaces/$id'
 import { Route as AuthedAgentsIdIndexRouteImport } from './routes/_authed/agents/$id/index'
@@ -314,6 +316,16 @@ const AdminUsersIdRoute = AdminUsersIdRouteImport.update({
   path: '/users/$id',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminWorkersIndexRoute = AdminWorkersIndexRouteImport.update({
+  id: '/workers/',
+  path: '/workers/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminWorkersIdRoute = AdminWorkersIdRouteImport.update({
+  id: '/workers/$id',
+  path: '/workers/$id',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminWorkspacesIndexRoute = AdminWorkspacesIndexRouteImport.update({
   id: '/workspaces/',
   path: '/workspaces/',
@@ -438,6 +450,7 @@ export interface FileRoutesByFullPath {
   '/workers/$id': typeof AuthedWorkersIdRoute
   '/workspaces/create': typeof AuthedWorkspacesCreateRoute
   '/admin/users/$id': typeof AdminUsersIdRoute
+  '/admin/workers/$id': typeof AdminWorkersIdRoute
   '/admin/workspaces/$id': typeof AdminWorkspacesIdRoute
   '/aistudio/': typeof AuthedAistudioIndexRoute
   '/assets/': typeof AuthedAssetsIndexRoute
@@ -453,6 +466,7 @@ export interface FileRoutesByFullPath {
   '/workers/': typeof AuthedWorkersIndexRoute
   '/workspaces/': typeof AuthedWorkspacesIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
+  '/admin/workers/': typeof AdminWorkersIndexRoute
   '/admin/workspaces/': typeof AdminWorkspacesIndexRoute
   '/agents/$id/edit': typeof AuthedAgentsIdEditRoute
   '/agents/providers/connect': typeof AuthedAgentsProvidersConnectRoute
@@ -501,6 +515,7 @@ export interface FileRoutesByTo {
   '/workers/$id': typeof AuthedWorkersIdRoute
   '/workspaces/create': typeof AuthedWorkspacesCreateRoute
   '/admin/users/$id': typeof AdminUsersIdRoute
+  '/admin/workers/$id': typeof AdminWorkersIdRoute
   '/admin/workspaces/$id': typeof AdminWorkspacesIdRoute
   '/aistudio': typeof AuthedAistudioIndexRoute
   '/assets': typeof AuthedAssetsIndexRoute
@@ -516,6 +531,7 @@ export interface FileRoutesByTo {
   '/workers': typeof AuthedWorkersIndexRoute
   '/workspaces': typeof AuthedWorkspacesIndexRoute
   '/admin/users': typeof AdminUsersIndexRoute
+  '/admin/workers': typeof AdminWorkersIndexRoute
   '/admin/workspaces': typeof AdminWorkspacesIndexRoute
   '/agents/$id/edit': typeof AuthedAgentsIdEditRoute
   '/agents/providers/connect': typeof AuthedAgentsProvidersConnectRoute
@@ -568,6 +584,7 @@ export interface FileRoutesById {
   '/_authed/workers/$id': typeof AuthedWorkersIdRoute
   '/_authed/workspaces/create': typeof AuthedWorkspacesCreateRoute
   '/admin/users/$id': typeof AdminUsersIdRoute
+  '/admin/workers/$id': typeof AdminWorkersIdRoute
   '/admin/workspaces/$id': typeof AdminWorkspacesIdRoute
   '/_authed/aistudio/': typeof AuthedAistudioIndexRoute
   '/_authed/assets/': typeof AuthedAssetsIndexRoute
@@ -583,6 +600,7 @@ export interface FileRoutesById {
   '/_authed/workers/': typeof AuthedWorkersIndexRoute
   '/_authed/workspaces/': typeof AuthedWorkspacesIndexRoute
   '/admin/users/': typeof AdminUsersIndexRoute
+  '/admin/workers/': typeof AdminWorkersIndexRoute
   '/admin/workspaces/': typeof AdminWorkspacesIndexRoute
   '/_authed/agents/$id/edit': typeof AuthedAgentsIdEditRoute
   '/_authed/agents/providers/connect': typeof AuthedAgentsProvidersConnectRoute
@@ -635,6 +653,7 @@ export interface FileRouteTypes {
     | '/workers/$id'
     | '/workspaces/create'
     | '/admin/users/$id'
+    | '/admin/workers/$id'
     | '/admin/workspaces/$id'
     | '/aistudio/'
     | '/assets/'
@@ -650,6 +669,7 @@ export interface FileRouteTypes {
     | '/workers/'
     | '/workspaces/'
     | '/admin/users/'
+    | '/admin/workers/'
     | '/admin/workspaces/'
     | '/agents/$id/edit'
     | '/agents/providers/connect'
@@ -698,6 +718,7 @@ export interface FileRouteTypes {
     | '/workers/$id'
     | '/workspaces/create'
     | '/admin/users/$id'
+    | '/admin/workers/$id'
     | '/admin/workspaces/$id'
     | '/aistudio'
     | '/assets'
@@ -713,6 +734,7 @@ export interface FileRouteTypes {
     | '/workers'
     | '/workspaces'
     | '/admin/users'
+    | '/admin/workers'
     | '/admin/workspaces'
     | '/agents/$id/edit'
     | '/agents/providers/connect'
@@ -764,6 +786,7 @@ export interface FileRouteTypes {
     | '/_authed/workers/$id'
     | '/_authed/workspaces/create'
     | '/admin/users/$id'
+    | '/admin/workers/$id'
     | '/admin/workspaces/$id'
     | '/_authed/aistudio/'
     | '/_authed/assets/'
@@ -779,6 +802,7 @@ export interface FileRouteTypes {
     | '/_authed/workers/'
     | '/_authed/workspaces/'
     | '/admin/users/'
+    | '/admin/workers/'
     | '/admin/workspaces/'
     | '/_authed/agents/$id/edit'
     | '/_authed/agents/providers/connect'
@@ -1139,6 +1163,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminUsersIdRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/workers/': {
+      id: '/admin/workers/'
+      path: '/workers'
+      fullPath: '/admin/workers/'
+      preLoaderRoute: typeof AdminWorkersIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/workers/$id': {
+      id: '/admin/workers/$id'
+      path: '/workers/$id'
+      fullPath: '/admin/workers/$id'
+      preLoaderRoute: typeof AdminWorkersIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/workspaces/': {
       id: '/admin/workspaces/'
       path: '/workspaces'
@@ -1364,8 +1402,10 @@ interface AdminRouteChildren {
   AdminMailServerRoute: typeof AdminMailServerRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminUsersIdRoute: typeof AdminUsersIdRoute
+  AdminWorkersIdRoute: typeof AdminWorkersIdRoute
   AdminWorkspacesIdRoute: typeof AdminWorkspacesIdRoute
   AdminUsersIndexRoute: typeof AdminUsersIndexRoute
+  AdminWorkersIndexRoute: typeof AdminWorkersIndexRoute
   AdminWorkspacesIndexRoute: typeof AdminWorkspacesIndexRoute
 }
 
@@ -1376,8 +1416,10 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminMailServerRoute: AdminMailServerRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminUsersIdRoute: AdminUsersIdRoute,
+  AdminWorkersIdRoute: AdminWorkersIdRoute,
   AdminWorkspacesIdRoute: AdminWorkspacesIdRoute,
   AdminUsersIndexRoute: AdminUsersIndexRoute,
+  AdminWorkersIndexRoute: AdminWorkersIndexRoute,
   AdminWorkspacesIndexRoute: AdminWorkspacesIndexRoute,
 }
 

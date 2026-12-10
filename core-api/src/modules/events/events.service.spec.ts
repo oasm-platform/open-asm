@@ -54,8 +54,13 @@ describe('EventsService', () => {
     psubscribe: jest.Mock;
   };
 
+  const subscriptionsTo = (pattern: string) =>
+    (redis.psubscribe.mock.calls as [string, OnMessage][]).filter(
+      ([subscribed]) => subscribed === pattern,
+    );
   const onNotification = (): OnMessage =>
-    (redis.psubscribe.mock.calls[0] as [string, OnMessage])[1];
+    subscriptionsTo('notification:*')[0][1];
+  const onUserEvent = (): OnMessage => subscriptionsTo('events:user:*')[0][1];
 
   beforeEach(() => {
     redis = {
@@ -206,19 +211,132 @@ describe('EventsService', () => {
     const b = service.stream('ws-1', 'user-2').subscribe();
     const c = service.stream(undefined, 'user-1').subscribe();
 
-    expect(redis.psubscribe).toHaveBeenCalledTimes(1);
+    expect(subscriptionsTo('notification:*')).toHaveLength(1);
     [a, b, c].forEach((subscription) => subscription.unsubscribe());
   });
 
   it('retries a failed notification subscription on the next connection', async () => {
-    redis.psubscribe.mockRejectedValueOnce(new Error('redis down'));
+    redis.psubscribe.mockImplementation((pattern: string) =>
+      pattern === 'notification:*' &&
+      subscriptionsTo('notification:*').length === 1
+        ? Promise.reject(new Error('redis down'))
+        : Promise.resolve(undefined),
+    );
 
     service.stream(undefined, 'user-1').subscribe().unsubscribe();
     await flush();
     const subscription = service.stream(undefined, 'user-1').subscribe();
 
-    expect(redis.psubscribe).toHaveBeenCalledTimes(2);
+    expect(subscriptionsTo('notification:*')).toHaveLength(2);
     subscription.unsubscribe();
+  });
+
+  describe('user pushes', () => {
+    it("forwards a worker.joined user push only to that user's connections, with joinKeyId", () => {
+      const mine: MessageEvent[] = [];
+      const theirs: MessageEvent[] = [];
+      const a = service
+        .stream('ws-1', 'admin-1')
+        .subscribe((event) => mine.push(event));
+      const b = service
+        .stream('ws-1', 'admin-2')
+        .subscribe((event) => theirs.push(event));
+
+      onUserEvent()(
+        'events:user:admin-1',
+        JSON.stringify({
+          id: 'e-1',
+          type: 'worker.joined',
+          time: '2026-12-08T00:00:00.000Z',
+          resourceType: 'worker',
+          resourceId: 'w-1',
+          joinKeyId: 'gk-1',
+          token: 'never-forwarded',
+        }),
+      );
+      a.unsubscribe();
+      b.unsubscribe();
+
+      expect(mine).toEqual([
+        {
+          data: {
+            id: 'e-1',
+            type: 'worker.joined',
+            time: '2026-12-08T00:00:00.000Z',
+            resourceType: 'worker',
+            resourceId: 'w-1',
+            joinKeyId: 'gk-1',
+          },
+        },
+      ]);
+      expect(theirs).toHaveLength(0);
+    });
+
+    it('delivers a user push to a connection without a workspace header', () => {
+      const received: MessageEvent[] = [];
+      const subscription = service
+        .stream(undefined, 'admin-1')
+        .subscribe((event) => received.push(event));
+
+      expect(redis.psubscribe).toHaveBeenCalledWith(
+        'events:user:*',
+        expect.any(Function),
+      );
+      onUserEvent()(
+        'events:user:admin-1',
+        JSON.stringify({ id: 'e-1', type: 'worker.rejoined', resourceId: 'w-1' }),
+      );
+      subscription.unsubscribe();
+
+      expect(received).toEqual([
+        {
+          data: expect.objectContaining({
+            id: 'e-1',
+            type: 'worker.rejoined',
+            resourceId: 'w-1',
+          }),
+        },
+      ]);
+    });
+
+    it('ignores messages on channels other than events:user:*', () => {
+      const received: MessageEvent[] = [];
+      const subscription = service
+        .stream(undefined, 'admin-1')
+        .subscribe((event) => received.push(event));
+
+      onUserEvent()(
+        'notification:admin-1',
+        JSON.stringify({ id: 'e-1', type: 'worker.joined' }),
+      );
+      subscription.unsubscribe();
+
+      expect(received).toHaveLength(0);
+    });
+
+    it('retries the user-event subscription on the next connection after a failure', async () => {
+      redis.psubscribe.mockImplementation((pattern: string) =>
+        pattern === 'events:user:*' &&
+        subscriptionsTo('events:user:*').length === 1
+          ? Promise.reject(new Error('redis down'))
+          : Promise.resolve(undefined),
+      );
+
+      service.stream(undefined, 'admin-1').subscribe().unsubscribe();
+      await flush();
+      const subscription = service.stream(undefined, 'admin-1').subscribe();
+
+      expect(subscriptionsTo('events:user:*')).toHaveLength(2);
+      subscription.unsubscribe();
+    });
+
+    it('subscribes to user events once for all connections', () => {
+      const a = service.stream('ws-1', 'admin-1').subscribe();
+      const b = service.stream(undefined, 'admin-2').subscribe();
+
+      expect(subscriptionsTo('events:user:*')).toHaveLength(1);
+      [a, b].forEach((subscription) => subscription.unsubscribe());
+    });
   });
 
   it('stops delivering to a tab once it disconnects', () => {

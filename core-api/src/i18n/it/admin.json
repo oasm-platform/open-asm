@@ -47,6 +47,7 @@
   "nav.platform": "Piattaforma",
   "nav.users": "Utenti",
   "nav.workspaces": "Workspace",
+  "nav.workers": "Worker",
   "nav.system": "Sistema",
   "nav.brand": "Nome del brand e logo",
   "nav.authentication": "Autenticazione",
@@ -324,5 +325,15 @@
   "about.notAvailable": "N/D",
   "about.viewRelease": "Vedi release",
   "about.releaseNotes": "Note di rilascio",
-  "about.releaseNotesVersion": "Note di rilascio — v{version}"
+  "about.releaseNotesVersion": "Note di rilascio — v{version}",
+  "workers.title": "Worker globali",
+  "workers.description": "Worker condivisi da tutti i workspace. Eseguono i job di tutti i workspace di questa piattaforma.",
+  "workers.connect": "Connetti worker globale",
+  "workers.remove.action": "Rimuovi worker",
+  "workers.remove.title": "Rimuovere questo worker globale?",
+  "workers.remove.description": "I suoi job in esecuzione tornano in coda e il suo token smette di funzionare. Per usare di nuovo questa macchina, collegala con una nuova chiave di accesso.",
+  "workers.remove.confirm": "Rimuovi",
+  "workers.remove.rowDescription": "Revoca il suo token e rimette in coda i job in esecuzione.",
+  "workers.remove.success": "Worker rimosso",
+  "workers.remove.failed": "Impossibile rimuovere il worker"
 }

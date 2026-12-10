@@ -11,6 +11,7 @@ import (
 // fakeRT is a minimal ExecutionRuntime for token-lifetime tests.
 type fakeEgressRT struct {
 	createFn func(ctx context.Context, spec runtime.JobSpec, opts runtime.RuntimeOpts) (runtime.Handle, error)
+	startFn  func(ctx context.Context, h runtime.Handle) error
 }
 
 func (f *fakeEgressRT) Create(ctx context.Context, spec runtime.JobSpec, opts runtime.RuntimeOpts) (runtime.Handle, error) {
@@ -19,7 +20,12 @@ func (f *fakeEgressRT) Create(ctx context.Context, spec runtime.JobSpec, opts ru
 	}
 	return runtime.Handle{ID: "c-1", Name: "c-1"}, nil
 }
-func (f *fakeEgressRT) Start(ctx context.Context, h runtime.Handle) error   { return nil }
+func (f *fakeEgressRT) Start(ctx context.Context, h runtime.Handle) error {
+	if f.startFn != nil {
+		return f.startFn(ctx, h)
+	}
+	return nil
+}
 func (f *fakeEgressRT) Stop(ctx context.Context, h runtime.Handle) error    { return nil }
 func (f *fakeEgressRT) Cancel(ctx context.Context, h runtime.Handle) error  { return nil }
 func (f *fakeEgressRT) Cleanup(ctx context.Context, h runtime.Handle) error { return nil }

@@ -47,6 +47,7 @@
   "nav.platform": "Plataforma",
   "nav.users": "Usuarios",
   "nav.workspaces": "Workspaces",
+  "nav.workers": "Workers",
   "nav.system": "Sistema",
   "nav.brand": "Nombre de marca y logotipo",
   "nav.authentication": "Autenticación",
@@ -324,5 +325,15 @@
   "about.notAvailable": "N/D",
   "about.viewRelease": "Ver versión",
   "about.releaseNotes": "Notas de la versión",
-  "about.releaseNotesVersion": "Notas de la versión — v{version}"
+  "about.releaseNotesVersion": "Notas de la versión — v{version}",
+  "workers.title": "Workers globales",
+  "workers.description": "Workers compartidos por todos los espacios de trabajo. Ejecutan los trabajos de todos los espacios de trabajo de esta plataforma.",
+  "workers.connect": "Conectar worker global",
+  "workers.remove.action": "Eliminar worker",
+  "workers.remove.title": "¿Eliminar este worker global?",
+  "workers.remove.description": "Sus trabajos en curso vuelven a la cola y su token deja de funcionar. Para volver a usar esta máquina, conéctala con una nueva clave de unión.",
+  "workers.remove.confirm": "Eliminar",
+  "workers.remove.rowDescription": "Revoca su token y devuelve sus trabajos en curso a la cola.",
+  "workers.remove.success": "Worker eliminado",
+  "workers.remove.failed": "No se pudo eliminar el worker"
 }

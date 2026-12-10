@@ -204,6 +204,8 @@
   "connectWorker.rotated": "API キーをローテーションしました",
   "connectWorker.descriptionTabs": "環境を選択し、コマンドをコピーしてワーカーを接続します:",
   "connectWorker.description": "コマンドをコピーしてワーカーを接続します:",
+  "connectWorker.globalTitle": "グローバルワーカーを接続",
+  "connectWorker.globalDescription": "グローバルワーカーは、このプラットフォーム上のすべてのワークスペースのジョブを実行します。",
   "connectWorker.expired": "API キーの有効期限が切れました。新しいキーを生成中…",
   "connectWorker.expiresIn": "ワンタイム API キー、有効期限まで",
   "connectWorker.rotate": "API キーをローテーション",

@@ -45,6 +45,7 @@
   "nav.platform": "Nền tảng",
   "nav.users": "Người dùng",
   "nav.workspaces": "Workspace",
+  "nav.workers": "Worker",
   "nav.system": "Hệ thống",
   "nav.brand": "Tên thương hiệu và logo",
   "nav.authentication": "Xác thực",
@@ -322,5 +323,15 @@
   "about.notAvailable": "Không có",
   "about.viewRelease": "Xem bản phát hành",
   "about.releaseNotes": "Ghi chú phát hành",
-  "about.releaseNotesVersion": "Ghi chú phát hành — v{version}"
+  "about.releaseNotesVersion": "Ghi chú phát hành — v{version}",
+  "workers.title": "Worker global",
+  "workers.description": "Worker dùng chung cho mọi workspace. Chúng chạy job của tất cả workspace trên nền tảng này.",
+  "workers.connect": "Kết nối worker global",
+  "workers.remove.action": "Xoá worker",
+  "workers.remove.title": "Xoá worker global này?",
+  "workers.remove.description": "Các job đang chạy sẽ quay lại hàng đợi và token của worker không còn dùng được. Muốn dùng lại máy này, hãy kết nối bằng một key join mới.",
+  "workers.remove.confirm": "Xoá",
+  "workers.remove.rowDescription": "Thu hồi token và đưa các job đang chạy về lại hàng đợi.",
+  "workers.remove.success": "Đã xoá worker",
+  "workers.remove.failed": "Không thể xoá worker"
 }

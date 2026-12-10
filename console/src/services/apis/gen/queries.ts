@@ -9083,6 +9083,24 @@ export type AdminUsersControllerGetUsersParams = {
   workspaceId?: string;
 };
 
+export type AdminWorkersControllerGetWorkersParams = {
+  search?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  sortOrder?: string;
+  runMode?: AdminWorkersControllerGetWorkersRunMode;
+  enabledAgentMode?: boolean;
+};
+
+export type AdminWorkersControllerGetWorkersRunMode =
+  (typeof AdminWorkersControllerGetWorkersRunMode)[keyof typeof AdminWorkersControllerGetWorkersRunMode];
+
+export const AdminWorkersControllerGetWorkersRunMode = {
+  cli: 'cli',
+  node: 'node',
+} as const;
+
 export type AdminWorkspacesControllerGetWorkspacesParams = {
   search?: string;
   page?: number;
@@ -49523,6 +49541,894 @@ export function useAdminUsersControllerGetUser<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * Lists the global (cloud) workers, online or not, with the same filters as GET /workers.
+ * @summary List global workers
+ */
+export const adminWorkersControllerGetWorkers = (
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GetManyWorkerListItemDtoDto>(
+    { url: `/api/admin/workers`, method: 'GET', params, signal },
+    options,
+  );
+};
+
+export const getAdminWorkersControllerGetWorkersInfiniteQueryKey = (
+  params?: AdminWorkersControllerGetWorkersParams,
+) => {
+  return [
+    'infinite',
+    `/api/admin/workers`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminWorkersControllerGetWorkersQueryKey = (
+  params?: AdminWorkersControllerGetWorkersParams,
+) => {
+  return [`/api/admin/workers`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminWorkersControllerGetWorkersInfiniteQueryOptions = <
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    AdminWorkersControllerGetWorkersParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkersControllerGetWorkersParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminWorkersControllerGetWorkersInfiniteQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    QueryKey,
+    AdminWorkersControllerGetWorkersParams['page']
+  > = ({ signal, pageParam }) =>
+    adminWorkersControllerGetWorkers(
+      { ...params, page: pageParam ?? params?.['page'] },
+      requestOptions,
+      signal,
+    );
+
+  return { queryKey, queryFn, ...queryOptions } as UseInfiniteQueryOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    TError,
+    TData,
+    QueryKey,
+    AdminWorkersControllerGetWorkersParams['page']
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkersControllerGetWorkersInfiniteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>
+>;
+export type AdminWorkersControllerGetWorkersInfiniteQueryError = unknown;
+
+export function useAdminWorkersControllerGetWorkersInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    AdminWorkersControllerGetWorkersParams['page']
+  >,
+  TError = unknown,
+>(
+  params: undefined | AdminWorkersControllerGetWorkersParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkersControllerGetWorkersParams['page']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkersControllerGetWorkersInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    AdminWorkersControllerGetWorkersParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkersControllerGetWorkersParams['page']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkersControllerGetWorkersInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    AdminWorkersControllerGetWorkersParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkersControllerGetWorkersParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List global workers
+ */
+
+export function useAdminWorkersControllerGetWorkersInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    AdminWorkersControllerGetWorkersParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkersControllerGetWorkersParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminWorkersControllerGetWorkersInfiniteQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminWorkersControllerGetWorkersQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminWorkersControllerGetWorkersQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>
+  > = ({ signal }) =>
+    adminWorkersControllerGetWorkers(params, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkersControllerGetWorkersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>
+>;
+export type AdminWorkersControllerGetWorkersQueryError = unknown;
+
+export function useAdminWorkersControllerGetWorkers<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+  TError = unknown,
+>(
+  params: undefined | AdminWorkersControllerGetWorkersParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkersControllerGetWorkers<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkersControllerGetWorkers<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List global workers
+ */
+
+export function useAdminWorkersControllerGetWorkers<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+  TError = unknown,
+>(
+  params?: AdminWorkersControllerGetWorkersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorkers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminWorkersControllerGetWorkersQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Issues a one-time API key a global worker joins with. It expires after a few minutes and is consumed by the first successful join; the `worker.joined` live event, pushed to the calling admin only, carries its id as `joinKeyId`.
+ * @summary Create a global worker join key
+ */
+export const adminWorkersControllerCreateJoinKey = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkerJoinKeyResponseDto>(
+    { url: `/api/admin/workers/join-keys`, method: 'POST', signal },
+    options,
+  );
+};
+
+export const getAdminWorkersControllerCreateJoinKeyMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerCreateJoinKey>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkersControllerCreateJoinKey>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['adminWorkersControllerCreateJoinKey'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerCreateJoinKey>>,
+    void
+  > = () => {
+    return adminWorkersControllerCreateJoinKey(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkersControllerCreateJoinKeyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerCreateJoinKey>>
+>;
+
+export type AdminWorkersControllerCreateJoinKeyMutationError = unknown;
+
+/**
+ * @summary Create a global worker join key
+ */
+export const useAdminWorkersControllerCreateJoinKey = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkersControllerCreateJoinKey>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkersControllerCreateJoinKey>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkersControllerCreateJoinKeyMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Deletes the global join key `id` and issues a new one. An already expired or used key is simply replaced.
+ * @summary Rotate a global worker join key
+ */
+export const adminWorkersControllerRotateJoinKey = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkerJoinKeyResponseDto>(
+    {
+      url: `/api/admin/workers/join-keys/${id}/rotate`,
+      method: 'POST',
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminWorkersControllerRotateJoinKeyMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerRotateJoinKey>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkersControllerRotateJoinKey>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['adminWorkersControllerRotateJoinKey'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerRotateJoinKey>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return adminWorkersControllerRotateJoinKey(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkersControllerRotateJoinKeyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerRotateJoinKey>>
+>;
+
+export type AdminWorkersControllerRotateJoinKeyMutationError = unknown;
+
+/**
+ * @summary Rotate a global worker join key
+ */
+export const useAdminWorkersControllerRotateJoinKey = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkersControllerRotateJoinKey>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkersControllerRotateJoinKey>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkersControllerRotateJoinKeyMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Deletes the global join key `id` before it expires, e.g. when the connect dialog closes.
+ * @summary Revoke a global worker join key
+ */
+export const adminWorkersControllerRevokeJoinKey = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    { url: `/api/admin/workers/join-keys/${id}`, method: 'DELETE', signal },
+    options,
+  );
+};
+
+export const getAdminWorkersControllerRevokeJoinKeyMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerRevokeJoinKey>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkersControllerRevokeJoinKey>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['adminWorkersControllerRevokeJoinKey'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerRevokeJoinKey>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return adminWorkersControllerRevokeJoinKey(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkersControllerRevokeJoinKeyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerRevokeJoinKey>>
+>;
+
+export type AdminWorkersControllerRevokeJoinKeyMutationError = unknown;
+
+/**
+ * @summary Revoke a global worker join key
+ */
+export const useAdminWorkersControllerRevokeJoinKey = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkersControllerRevokeJoinKey>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkersControllerRevokeJoinKey>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkersControllerRevokeJoinKeyMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Returns a global worker with its connected tools. A workspace worker answers 404.
+ * @summary Get a global worker
+ */
+export const adminWorkersControllerGetWorker = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GetWorkerResponseDto>(
+    { url: `/api/admin/workers/${id}`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getAdminWorkersControllerGetWorkerQueryKey = (id: string) => {
+  return [`/api/admin/workers/${id}`] as const;
+};
+
+export const getAdminWorkersControllerGetWorkerQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getAdminWorkersControllerGetWorkerQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>
+  > = ({ signal }) =>
+    adminWorkersControllerGetWorker(id, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkersControllerGetWorkerQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>
+>;
+export type AdminWorkersControllerGetWorkerQueryError = unknown;
+
+export function useAdminWorkersControllerGetWorker<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+  TError = unknown,
+>(
+  id: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkersControllerGetWorker<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkersControllerGetWorker<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get a global worker
+ */
+
+export function useAdminWorkersControllerGetWorker<
+  TData = Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkersControllerGetWorker>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminWorkersControllerGetWorkerQueryOptions(
+    id,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Removes a global worker and revokes its token: its running jobs go back to the queue, and it can only join again with a new join key. Offline global workers are kept until removed.
+ * @summary Remove a global worker
+ */
+export const adminWorkersControllerRemoveWorker = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    { url: `/api/admin/workers/${id}`, method: 'DELETE', signal },
+    options,
+  );
+};
+
+export const getAdminWorkersControllerRemoveWorkerMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkersControllerRemoveWorker>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkersControllerRemoveWorker>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['adminWorkersControllerRemoveWorker'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkersControllerRemoveWorker>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return adminWorkersControllerRemoveWorker(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkersControllerRemoveWorkerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkersControllerRemoveWorker>>
+>;
+
+export type AdminWorkersControllerRemoveWorkerMutationError = unknown;
+
+/**
+ * @summary Remove a global worker
+ */
+export const useAdminWorkersControllerRemoveWorker = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkersControllerRemoveWorker>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkersControllerRemoveWorker>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkersControllerRemoveWorkerMutationOptions(options),
+    queryClient,
+  );
+};
 
 /**
  * Lists every workspace on the platform with its owner, target count and member count. `search` matches the workspace name or the owner name/email.

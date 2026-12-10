@@ -47,6 +47,7 @@
   "nav.platform": "Platform",
   "nav.users": "Users",
   "nav.workspaces": "Workspaces",
+  "nav.workers": "Workers",
   "nav.system": "System",
   "nav.brand": "Brand name and logo",
   "nav.authentication": "Authentication",
@@ -324,5 +325,15 @@
   "about.notAvailable": "N/A",
   "about.viewRelease": "View release",
   "about.releaseNotes": "Release notes",
-  "about.releaseNotesVersion": "Release notes — v{version}"
+  "about.releaseNotesVersion": "Release notes — v{version}",
+  "workers.title": "Global workers",
+  "workers.description": "Workers shared by every workspace. They run jobs for all workspaces on this platform.",
+  "workers.connect": "Connect global worker",
+  "workers.remove.action": "Remove worker",
+  "workers.remove.title": "Remove this global worker?",
+  "workers.remove.description": "Its running jobs go back to the queue and its token stops working. To use this machine again, connect it with a new join key.",
+  "workers.remove.confirm": "Remove",
+  "workers.remove.rowDescription": "Revoke its token and send its running jobs back to the queue.",
+  "workers.remove.success": "Worker removed",
+  "workers.remove.failed": "Could not remove the worker"
 }
