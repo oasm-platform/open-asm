@@ -44,13 +44,41 @@ const mapConfigStrings = (value: unknown, reencrypt: Reencrypt) =>
     : value;
 
 /** Every column that stores encrypted credentials */
-const SECRET_COLUMNS: SecretColumn[] = [
+export const SECRET_COLUMNS: SecretColumn[] = [
   {
     table: 'agent_llm_configs',
     column: 'apiKey',
     jsonb: false,
     map: (value, reencrypt) =>
       typeof value === 'string' ? reencrypt(value) : value,
+  },
+  {
+    table: 'workspace_proxies',
+    column: 'username',
+    jsonb: false,
+    map: (value, reencrypt) =>
+      typeof value === 'string' ? reencrypt(value) : value,
+  },
+  {
+    table: 'workspace_proxies',
+    column: 'password',
+    jsonb: false,
+    map: (value, reencrypt) =>
+      typeof value === 'string' ? reencrypt(value) : value,
+  },
+  {
+    table: 'workspace_proxies',
+    column: 'headers',
+    jsonb: true,
+    map: (value, reencrypt) =>
+      Array.isArray(value)
+        ? value.map((header: unknown) => {
+            const secret = (header as { value?: unknown } | null)?.value;
+            return typeof secret === 'string'
+              ? { ...(header as object), value: reencrypt(secret) }
+              : header;
+          })
+        : value,
   },
   {
     table: 'agent_configs',

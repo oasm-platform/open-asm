@@ -66,6 +66,13 @@
     ]
   },
   {
+    "resource": "proxy",
+    "actions": [
+      { "action": "read", "description": "View upstream proxies" },
+      { "action": "write", "description": "Manage upstream proxies (whoever runs a proxy sees the scan traffic routed through it)" }
+    ]
+  },
+  {
     "resource": "integration",
     "actions": [
       { "action": "read", "description": "View integrations" },

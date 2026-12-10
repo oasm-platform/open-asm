@@ -64,6 +64,8 @@ const CONTROLLER_FILES: Record<string, string> = {
   AdminWorkspacesController: '@/modules/admin/workspaces/admin-workspaces.controller',
   ToolsController: '@/modules/tools/tools.controller',
   WorkersController: '@/modules/workers/workers.controller',
+  WorkspaceProxiesController:
+    '@/modules/workspace-proxies/workspace-proxies.controller',
 };
 
 /**

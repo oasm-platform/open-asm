@@ -102,5 +102,9 @@ export class WorkerInstance extends BaseEntity {
   encryptionPublicKey: string | null;
 
   @ApiProperty({ required: false })
+  @Column({ default: false })
+  upstreamProxyCapable: boolean;
+
+  @ApiProperty({ required: false })
   isOnline?: boolean;
 }

@@ -25,6 +25,7 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { WorkersModule } from './workers/workers.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
+import { WorkspaceProxiesModule } from './workspace-proxies/workspace-proxies.module';
 import { AgentsModule } from './agents/agents.module';
 import { RemoteExecuteModule } from './remote-execute/remote-execute.module';
 import { ReportsModule } from './reports/reports.module';
@@ -41,6 +42,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     }),
     TargetsModule,
     WorkspacesModule,
+    WorkspaceProxiesModule,
     UsersModule,
     RootModule,
     JobsRegistryModule,

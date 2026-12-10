@@ -81,6 +81,8 @@ export class WebFetchTools {
     // Fetches a public URL: no workspace data. Not read-only: a URL it
     // fetches can carry data out.
     permissions: [],
+    // core-api fetches it directly
+    networkEgress: true,
   })
   async retrieveWebPage(
     { url: rawUrl }: z.infer<typeof webFetchSchema>,

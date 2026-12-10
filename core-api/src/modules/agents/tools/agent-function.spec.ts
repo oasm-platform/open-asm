@@ -160,6 +160,21 @@ describe('validateAgentFunctions', () => {
     expect(() => validateAgentFunctions([Writes])).toThrow('readOnly');
   });
 
+  it('refuses an MCP function with network egress', () => {
+    class Egress {
+      @AgentFunction({
+        name: 'egress',
+        description: 'x',
+        permissions: [],
+        readOnly: true,
+        mcp: true,
+        networkEgress: true,
+      })
+      run() {}
+    }
+    expect(() => validateAgentFunctions([Egress])).toThrow('networkEgress');
+  });
+
   it('refuses an MCP function whose schema is built per run', () => {
     class PerRun {
       @AgentFunction({

@@ -388,6 +388,7 @@ export class ConnectorTools {
     // Starts a scan job on a worker
     permissions: ['job.write'],
     modes: [AgentMode.AGENT],
+    networkEgress: true,
     // Runs on the conversation's pinned worker, so none without a conversation
     available: (ctx, self: ConnectorTools) =>
       !!ctx.conversationId &&

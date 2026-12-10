@@ -197,6 +197,19 @@ export const EVENT_CATALOG = {
     created: { name: 'network.created', summary: 'Internal network created' },
     deleted: { name: 'network.deleted', summary: 'Internal network deleted' },
   },
+  proxy: {
+    created: { name: 'proxy.created', summary: 'Upstream proxy created' },
+    updated: { name: 'proxy.updated', summary: 'Upstream proxy changed' },
+    enabled: {
+      name: 'proxy.enabled',
+      summary: 'Upstream proxy enabled for workspace scans',
+    },
+    disabled: {
+      name: 'proxy.disabled',
+      summary: 'Upstream proxy disabled for workspace scans',
+    },
+    deleted: { name: 'proxy.deleted', summary: 'Upstream proxy deleted' },
+  },
   vulnerability: {
     status: {
       updated: {

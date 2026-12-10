@@ -31,7 +31,7 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 
 ## Invariants
 
-- **Only catalog names travel.** `publish` logs and returns null for a name not in `EVENT_CATALOG`; consumers ack unknown types. A new event needs a catalog leaf **and** an `EVENT_POLICY` entry (`Record<EventName, …>` fails the build without it), and `event-catalog.spec.ts` asserts the leaf count (117 today).
+- **Only catalog names travel.** `publish` logs and returns null for a name not in `EVENT_CATALOG`; consumers ack unknown types. A new event needs a catalog leaf **and** an `EVENT_POLICY` entry (`Record<EventName, …>` fails the build without it), and `event-catalog.spec.ts` asserts the leaf count.
 - **Every entry needs `data.workspaceId` and `data.outcome`.** `parseData` drops anything else, so every lane acks it unread and `/events/stream` does not forward it. The interceptor fills both. Direct `publish` / `publishSafely` callers must set `outcome` themselves (usually `AuditOutcome.Success`) and an `actor` (`AuditActorType.System` for background work).
 - **Redaction happens only in the interceptor** (and again in `AuditSink`). `EventBridgeService.publish` does not redact, so direct callers must keep secrets out of `payload` / `metadata`.
 - Interceptor rules: no session user and no MCP API key header → no event. No workspace (request `workspaceId` or `config.workspaceId(result)`) → skipped, never a sentinel. A throwing extractor skips the publish. A failed handler still publishes, with `outcome: failure` and the route `:id` as `resourceId`. `persist: true` events are awaited with `publish`, the rest use `publishSafely`. The response is never changed by the event path.
@@ -47,7 +47,7 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 - The integrations, projects and issues lanes are providers of `IntegrationsModule`, `ProjectsModule` and `IssuesModule`. They import from this module (`EventSink`, idempotency, contracts, `SUBSCRIPTIONS`), never the other way round. A new domain lane is an `@EventLane()` provider in its own module plus its `EventBusGroup` and `SUBSCRIPTIONS` entry.
 - The events module imports `NOTIFICATION_CHANNEL_PREFIX` and `parseData`; the notifications module injects `NotificationsSink.deliver`.
 - Over a dozen services publish directly (projects, vulnerabilities, data-adapter, workers, issues, comments, agents tools, …) and over a dozen controllers use `@PublishEvent`. Grep `publishSafely(` and `@PublishEvent` before changing an envelope field.
-- The 47 persisted names mirror the audit module's action catalog; `event-catalog.spec.ts` asserts parity. Some audit rows bypass the bus entirely: `AuditService` writes them inside the caller's transaction (workspace delete, member removal/permissions, permission groups, `audit.exported`). Do not also decorate those handlers, or the action gets two rows.
+- The persisted names mirror the audit module's action catalog; `event-catalog.spec.ts` asserts parity. Some audit rows bypass the bus entirely: `AuditService` writes them inside the caller's transaction (workspace delete, member removal/permissions, permission groups, `audit.exported`). Do not also decorate those handlers, or the action gets two rows.
 - In-process `EventEmitter2` events (`EventTriggerType.WORKFLOW_END`, `project.deleting`, target events for `TriggerWorkflowService`) are a separate mechanism and never reach the stream.
 
 ## Gotchas

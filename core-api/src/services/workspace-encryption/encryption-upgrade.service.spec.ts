@@ -1,7 +1,10 @@
 import { encrypt } from '@/common/utils/encryption.util';
 import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import type { DataSource } from 'typeorm';
-import { EncryptionUpgradeService } from './encryption-upgrade.service';
+import {
+  EncryptionUpgradeService,
+  SECRET_COLUMNS,
+} from './encryption-upgrade.service';
 import type { WorkspaceEncryptionService } from './workspace-encryption.service';
 
 describe('EncryptionUpgradeService', () => {
@@ -36,5 +39,43 @@ describe('EncryptionUpgradeService', () => {
     const update = query.mock.calls.find(([sql]) => sql.startsWith('UPDATE "jobs"'));
     expect(update).toBeDefined();
     expect(counts?.reencrypted).toBe(1);
+  });
+
+  it('rotates workspace proxy credentials', () => {
+    for (const name of ['username', 'password']) {
+      const column = SECRET_COLUMNS.find(
+        (c) => c.table === 'workspace_proxies' && c.column === name,
+      );
+      expect(column).toMatchObject({ jsonb: false });
+
+      const reencrypt = jest.fn((v: string) => `${v}:new`);
+      expect(column?.map('v2:old', reencrypt)).toBe('v2:old:new');
+      expect(reencrypt).toHaveBeenCalledTimes(1);
+
+      reencrypt.mockClear();
+      expect(column?.map(null, reencrypt)).toBeNull();
+      expect(reencrypt).not.toHaveBeenCalled();
+    }
+  });
+
+  it('rotates each workspace proxy header value', () => {
+    const column = SECRET_COLUMNS.find(
+      (c) => c.table === 'workspace_proxies' && c.column === 'headers',
+    );
+    expect(column).toMatchObject({ jsonb: true });
+    const reencrypt = jest.fn((v: string) => `${v}:new`);
+    expect(
+      column?.map(
+        [
+          { name: 'X-A', value: 'v2:a' },
+          { name: 'X-B', value: 'v2:b' },
+        ],
+        reencrypt,
+      ),
+    ).toEqual([
+      { name: 'X-A', value: 'v2:a:new' },
+      { name: 'X-B', value: 'v2:b:new' },
+    ]);
+    expect(column?.map(null, reencrypt)).toBeNull();
   });
 });

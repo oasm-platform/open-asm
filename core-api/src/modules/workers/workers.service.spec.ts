@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { IsNull, MoreThan, Not } from 'typeorm';
 import type { FindOperator, Repository } from 'typeorm';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
@@ -182,6 +183,30 @@ describe('WorkersService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('countUpstreamEligible', () => {
+    it('counts capable, keyed, recently seen non-provider workers of the workspace or the cloud', async () => {
+      const now = new Date('2026-12-07T12:00:00Z').getTime();
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      mockWorkerInstanceRepository.count = jest.fn().mockResolvedValue(4);
+
+      await expect(service.countUpstreamEligible('ws-1')).resolves.toBe(4);
+
+      const { where } = (mockWorkerInstanceRepository.count as jest.Mock).mock
+        .calls[0][0];
+      const common = {
+        type: Not(WorkerType.PROVIDER),
+        upstreamProxyCapable: true,
+        encryptionPublicKey: Not(IsNull()),
+        lastSeenAt: MoreThan(new Date(now - 5 * 60_000)),
+      };
+      expect(where).toEqual([
+        { workspaceId: 'ws-1', ...common },
+        { scope: WorkerScope.CLOUD, ...common },
+      ]);
+      (Date.now as jest.Mock).mockRestore();
+    });
   });
 
   describe('removeWorker', () => {

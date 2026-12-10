@@ -23,7 +23,15 @@ import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { randomUUID } from 'crypto';
-import { LessThan, Raw, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+  IsNull,
+  LessThan,
+  MoreThan,
+  Not,
+  Raw,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import {
   type CatalogEvent,
@@ -74,6 +82,9 @@ function normalizeWorkerName(name: string | undefined): string | undefined {
  * concurrency; it only bounds what an untrusted list can make us process.
  */
 export const MAX_REPORTED_RUNNING_JOBS = 10_000;
+
+// Proxy eligibility counts workers seen within this window
+const UPSTREAM_ELIGIBLE_SEEN_MS = 5 * 60_000;
 
 /** The reported running job ids that are UUIDs, deduplicated and capped. */
 function sanitizeRunningJobIds(ids: readonly string[] | undefined): string[] {
@@ -375,6 +386,26 @@ export class WorkersService {
     if (lower === 'worker_run_mode_cli') return 'cli';
     if (lower === 'worker_run_mode_node') return 'node';
     return null;
+  }
+
+  /**
+   * Workers that could carry a scan of this workspace through its upstream
+   * proxies: they say they can apply them, hold a key to receive the sealed
+   * credentials, and were seen recently. PROVIDER workers run elsewhere.
+   */
+  public async countUpstreamEligible(workspaceId: string): Promise<number> {
+    const common = {
+      type: Not(WorkerType.PROVIDER),
+      upstreamProxyCapable: true,
+      encryptionPublicKey: Not(IsNull()),
+      lastSeenAt: MoreThan(new Date(Date.now() - UPSTREAM_ELIGIBLE_SEEN_MS)),
+    };
+    return this.repo.count({
+      where: [
+        { workspaceId, ...common },
+        { scope: WorkerScope.CLOUD, ...common },
+      ],
+    });
   }
 
   /**

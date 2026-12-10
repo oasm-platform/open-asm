@@ -54,6 +54,7 @@ describe('JobDispatchService', () => {
         innerJoinAndSelect: jest.fn().mockReturnThis(),
         leftJoinAndSelect: jest.fn().mockReturnThis(),
         leftJoin: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         orderBy: jest.fn().mockReturnThis(),
@@ -211,6 +212,141 @@ describe('JobDispatchService', () => {
             sql.includes('jobWorkspace.banExpires'),
         ),
       ).toBe(true);
+    });
+
+    describe('upstream proxies', () => {
+      const proxyPredicates = (qb: { andWhere: jest.Mock }): unknown[][] =>
+        (qb.andWhere.mock.calls as unknown[][]).filter(([sql]) =>
+          String(sql).includes('workspace_proxies'),
+        );
+      const capable = {
+        upstreamProxyCapable: true,
+        encryptionPublicKey: 'key',
+      };
+
+      it('excludes proxy workspaces for incapable workers', async () => {
+        // Given: an incapable worker and one direct-egress connector
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([
+          { slug: 'nuclei' },
+          { slug: 'nmap', egress: 'direct' },
+        ]);
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ upstreamProxyCapable: false, encryptionPublicKey: 'key' }),
+          [],
+        );
+
+        // When
+        await service.getNextJobs('worker-uuid', 2);
+
+        // Then: supported jobs of a proxy workspace stay out of the claim;
+        // unsupported ones remain claimable so dispatch fails them promptly
+        const [call] = proxyPredicates(qb);
+        expect(proxyPredicates(qb)).toHaveLength(1);
+        const [sql, params] = call as [string, Record<string, unknown>];
+        expect(sql).toContain('NOT EXISTS');
+        expect(sql).toContain('wp.enabled = true');
+        expect(sql).toContain('jobs.command IS NOT NULL');
+        expect(sql).toContain('tool.name IN (:...directSlugs)');
+        expect(params).toEqual({ directSlugs: ['nmap'] });
+      });
+
+      it('omits the direct-slug clause when no connector is direct', async () => {
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([
+          { slug: 'nuclei' },
+        ]);
+        const { qb } = givenWorkerAndQueue(buildWorker(), []);
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        const [[sql]] = proxyPredicates(qb) as [[string]];
+        expect(sql).toContain('jobs.command IS NOT NULL');
+        expect(sql).not.toContain('directSlugs');
+      });
+
+      it('provider worker claims proxy-workspace jobs so dispatch can fail them', async () => {
+        // Given: a provider worker (canRouteUpstream is always false for it)
+        const provider = buildWorker({
+          ...capable,
+          type: WorkerType.PROVIDER,
+          tool: { id: 'tool-1', name: 'nessus' },
+        });
+        const { qb } = givenWorkerAndQueue(provider, []);
+
+        // When: the gRPC claim
+        await service.getNextJobs('worker-uuid', 2);
+
+        // Then: no exclusion, so mapJobToGrpcJob fails them with a reason
+        // instead of leaving them pending forever
+        expect(proxyPredicates(qb)).toHaveLength(0);
+      });
+
+      it('still excludes proxy workspaces from a provider worker over HTTP', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({
+            ...capable,
+            type: WorkerType.PROVIDER,
+            tool: { id: 'tool-1', name: 'nessus' },
+          }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
+
+        const [[sql]] = proxyPredicates(qb) as [[string]];
+        expect(sql).toContain('NOT EXISTS');
+        expect(sql).not.toContain('command');
+      });
+
+      it('built-in job claimed by a BUILT_IN worker carries workspaceId', async () => {
+        givenWorkerAndQueue(buildWorker(), [
+          {
+            id: 'job-1',
+            command: 'subfinder -d {{value}}',
+            asset: { id: 'a1', value: 'x', target: { workspaceId: 'ws-7' } },
+            tool: { id: 'tool-sub', name: 'subfinder' },
+          },
+        ]);
+
+        const [job] = await service.getNextJobs('worker-uuid', 1);
+
+        expect(job.workspaceId).toBe('ws-7');
+      });
+
+      it('adds no proxy predicate for a capable cloud worker', async () => {
+        const { qb } = givenWorkerAndQueue(buildWorker(capable), []);
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        expect(proxyPredicates(qb)).toHaveLength(0);
+      });
+
+      it('excludes every job of a proxy workspace when upstream is not allowed', async () => {
+        // Given: a capable worker claiming over the HTTP route
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([
+          { slug: 'nmap', egress: 'direct' },
+        ]);
+        const { qb } = givenWorkerAndQueue(buildWorker(capable), []);
+
+        // When
+        await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
+
+        // Then: the NOT EXISTS predicate alone, no unsupported escape hatch
+        const [[sql]] = proxyPredicates(qb) as [[string]];
+        expect(sql).toContain('NOT EXISTS');
+        expect(sql).not.toContain('command');
+        expect(sql).not.toContain('directSlugs');
+      });
+
+      it('carries the run id so a denied job can advance its run', async () => {
+        const { qb } = givenWorkerAndQueue(buildWorker(), [
+          { id: 'job-1', asset: { id: 'a1', value: 'x' }, jobHistory: { id: 'run-1' } },
+        ]);
+
+        const [job] = await service.getNextJobs('worker-uuid', 1);
+
+        expect(qb.leftJoin).toHaveBeenCalledWith('jobs.jobHistory', 'jobHistory');
+        expect(job.jobHistoryId).toBe('run-1');
+      });
     });
 
     it('getNextJob delegates to the batched claim', async () => {

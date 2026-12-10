@@ -85,6 +85,7 @@ export class RemoteExecuteTools {
     permissions: ['worker.write'],
     modes: [AgentMode.AGENT],
     gate: 'self',
+    networkEgress: true,
   })
   async executeRemoteCommand(
     { command }: z.infer<typeof inputSchema>,

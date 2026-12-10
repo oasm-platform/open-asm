@@ -162,6 +162,7 @@ describe('event bus subscriptions', () => {
           'network',
           'notification',
           'permission_group',
+          'proxy',
           'storage',
           'system_config',
           'target',

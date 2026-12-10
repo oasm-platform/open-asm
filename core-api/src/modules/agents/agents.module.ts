@@ -63,6 +63,7 @@ import { VulnerabilityAnalyzerAdapter } from './vulnerability-analyzer.adapter';
 import { IssuesModule } from '../issues/issues.module';
 import { ToolsModule } from '../tools/tools.module';
 import { JobsRegistryModule } from '../jobs-registry/jobs-registry.module';
+import { WorkspaceProxiesModule } from '../workspace-proxies/workspace-proxies.module';
 
 /** Every class with @AgentFunction methods: their names must not collide. */
 export const AGENT_FUNCTION_HOSTS = [
@@ -108,6 +109,7 @@ export const AGENT_FUNCTION_HOSTS = [
     IssuesModule,
     ToolsModule,
     JobsRegistryModule,
+    WorkspaceProxiesModule,
   ],
   controllers: [
     AgentsController,
