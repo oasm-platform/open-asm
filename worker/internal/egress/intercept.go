@@ -209,10 +209,11 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 		return
 	}
 	defer cl.Close()
-	clBR, upBR := bufio.NewReader(cl), bufio.NewReader(up)
+	clLR := &io.LimitedReader{R: cl}
+	clBR, upBR := bufio.NewReader(clLR), bufio.NewReader(up)
 	// OpenSSL clients (curl) verify after the handshake and just close or
 	// reset, with no alert: only the missing first request shows it.
-	req, err := http.ReadRequest(clBR)
+	req, err := readRequestHead(clLR, clBR)
 	if err != nil {
 		p.clientRejected(ev, host, port, err)
 		return
@@ -227,7 +228,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 		if !keep {
 			return
 		}
-		if req, err = nextRequest(cl, clBR, up, upBR); err != nil {
+		if req, err = nextRequest(cl, clLR, clBR, up, upBR); err != nil {
 			// No row can be built without a request, so this line is the
 			// only trace of a client that sent something other than HTTP/1.1.
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
@@ -242,7 +243,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 // while watching the upstream: a server that closes its idle side (or speaks
 // out of turn) must close the client's side too, or the client sends its
 // next request into a dead connection, and a POST is not retried.
-func nextRequest(cl net.Conn, clBR *bufio.Reader, up net.Conn, upBR *bufio.Reader) (*http.Request, error) {
+func nextRequest(cl net.Conn, clLR *io.LimitedReader, clBR *bufio.Reader, up net.Conn, upBR *bufio.Reader) (*http.Request, error) {
 	upDone := make(chan struct{})
 	go func() {
 		defer close(upDone)
@@ -252,7 +253,7 @@ func nextRequest(cl net.Conn, clBR *bufio.Reader, up net.Conn, upBR *bufio.Reade
 			_ = cl.SetReadDeadline(expired)
 		}
 	}()
-	req, err := http.ReadRequest(clBR)
+	req, err := readRequestHead(clLR, clBR)
 	_ = up.SetReadDeadline(expired)
 	<-upDone
 	_ = up.SetReadDeadline(time.Time{})

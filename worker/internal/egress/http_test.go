@@ -152,6 +152,28 @@ func TestHTTPMissingAuth407(t *testing.T) {
 	}
 }
 
+// An oversized request head is refused before auth: ReadRequest has no
+// limit of its own, so an unauthenticated client could fill the worker's
+// memory with one endless header line.
+func TestHTTPOversizedHeadRefused(t *testing.T) {
+	srv := startEgress(t, testAuth("tok-x"), nil)
+	conn, err := net.Dial("tcp", srv.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+	go func() {
+		// Errors are expected once the proxy gives up on the request.
+		fmt.Fprintf(conn, "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nX-Pad: %s\r\n\r\n", strings.Repeat("a", 2<<20))
+	}()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	head := make([]byte, 128)
+	n, _ := conn.Read(head)
+	if strings.Contains(string(head[:n]), "407") {
+		t.Fatalf("a 2 MiB request head must not be parsed, got %q", head[:n])
+	}
+}
+
 func TestHTTPConnectBlockedTarget403(t *testing.T) {
 	srv := startEgress(t, testAuth("tok-conn"), nil)
 	conn, err := net.Dial("tcp", srv.Addr().String())

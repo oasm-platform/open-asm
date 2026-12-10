@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -183,10 +184,17 @@ func (s *Server) dialVetted(ctx context.Context, network, addr string) (net.Conn
 	}
 	// dialErr stays nil only when no answer passed policy; a vetted address
 	// that fails to connect (closed/filtered port) is an upstream error, not a denial.
+	denied, resolved := s.deniedAddrs(ctx)
+	allow := s.allow
+	if !resolved {
+		// A deny host's address is unknown, so any allowlisted private
+		// address could be it: fail closed to public targets only.
+		allow = nil
+	}
 	var dialErr error
 	for _, a := range addrs {
 		ip, err := netip.ParseAddr(a)
-		if err != nil || !allowedAddr(ip, s.allow) {
+		if err != nil || !allowedAddr(ip, allow) || denied[ip.Unmap().WithZone("")] {
 			continue
 		}
 		c, err := s.dialIP(ctx, network, net.JoinHostPort(a, port))
@@ -199,6 +207,36 @@ func (s *Server) dialVetted(ctx context.Context, network, addr string) (net.Conn
 		return nil, dialErr
 	}
 	return nil, &blockedError{target: addr}
+}
+
+// deniedAddrs resolves DenyHosts to the non-public addresses they name: a
+// name-only check misses the same host reached by its IP, by another name,
+// or through SOCKS5, whose library resolves the name itself and dials the
+// IP. Only non-public addresses count: those are reachable solely through an
+// operator allowlist, while a public deny host (a CDN-fronted core-api)
+// shares its IPs with unrelated targets and is reachable from anywhere
+// anyway. Resolved on every dial because a compose service gets a new IP
+// when its container is recreated. resolved is false when a deny name failed
+// to resolve.
+func (s *Server) deniedAddrs(ctx context.Context) (denied map[netip.Addr]bool, resolved bool) {
+	denied, resolved = make(map[netip.Addr]bool), true
+	for _, d := range s.deny {
+		d = strings.Trim(d, "[]")
+		if d == "" {
+			continue
+		}
+		addrs, err := s.lookup(ctx, d)
+		if err != nil {
+			resolved = false
+			continue
+		}
+		for _, a := range addrs {
+			if ip, err := netip.ParseAddr(a); err == nil && !IsPublicAddr(ip) {
+				denied[ip.Unmap().WithZone("")] = true
+			}
+		}
+	}
+	return denied, resolved
 }
 
 func (s *Server) dialRaw(ctx context.Context, network, addr string) (net.Conn, error) {

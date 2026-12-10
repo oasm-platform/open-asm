@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"testing"
 	"time"
@@ -90,6 +91,29 @@ func TestSocks5BlockedTargetRefused(t *testing.T) {
 	if err == nil {
 		c.Close()
 		t.Fatal("socks5 to metadata IP must fail")
+	}
+}
+
+// SOCKS5 to a deny-listed name is refused even when its range is allowed:
+// go-socks5 resolves the name before dialing, so only the address is left.
+func TestSocks5DenyHostRefused(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	srv := startEgress(t, testAuth("tok-s5-d"), nil)
+	srv.deny = []string{"localhost"}
+	srv.allow = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
+	dialer, err := proxy.SOCKS5("tcp", srv.Addr().String(), &proxy.Auth{User: "oasm", Password: "tok-s5-d"}, proxy.Direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := dialer.Dial("tcp", "localhost:"+port)
+	if err == nil {
+		c.Close()
+		t.Fatal("socks5 to a deny-listed host must fail")
 	}
 }
 

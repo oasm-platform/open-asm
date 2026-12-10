@@ -361,6 +361,23 @@ func (p *Proxy) UnregisterConnector(stream pb.ConnectorService_ConnectServer) st
 	return ""
 }
 
+// StreamOwner returns the execution that owns stream now ("" if the stream is
+// not attached). Read per message because warm-pool reuse (AdoptStream) hands
+// a live stream to a later execution.
+func (p *Proxy) StreamOwner(stream pb.ConnectorService_ConnectServer) string {
+	if stream == nil {
+		return ""
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	for _, cs := range p.containers {
+		if cs.stream == stream {
+			return cs.ownerExecID
+		}
+	}
+	return ""
+}
+
 // SendExecute delivers job to the connector stream for execID's container, or
 // queues it as pending until the container's connector registers. Safe to call
 // before the connector connects (container boot race). Returns an error only
