@@ -206,6 +206,8 @@
   "connectWorker.rotated": "Chiave API ruotata correttamente",
   "connectWorker.descriptionTabs": "Seleziona il tuo ambiente e copia il comando per collegare un worker:",
   "connectWorker.description": "Copia il comando per collegare un worker:",
+  "connectWorker.globalTitle": "Connetti worker globale",
+  "connectWorker.globalDescription": "Un worker globale esegue i job di tutti i workspace di questa piattaforma.",
   "connectWorker.expired": "Chiave API scaduta, generazione di una nuova…",
   "connectWorker.expiresIn": "Chiave API monouso, scade tra",
   "connectWorker.rotate": "Ruota chiave API",

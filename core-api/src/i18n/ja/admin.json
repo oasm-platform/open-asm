@@ -45,6 +45,7 @@
   "nav.platform": "プラットフォーム",
   "nav.users": "ユーザー",
   "nav.workspaces": "ワークスペース",
+  "nav.workers": "ワーカー",
   "nav.system": "システム",
   "nav.brand": "ブランド名とロゴ",
   "nav.authentication": "認証",
@@ -322,5 +323,15 @@
   "about.notAvailable": "なし",
   "about.viewRelease": "リリースを表示",
   "about.releaseNotes": "リリースノート",
-  "about.releaseNotesVersion": "リリースノート — v{version}"
+  "about.releaseNotesVersion": "リリースノート — v{version}",
+  "workers.title": "グローバルワーカー",
+  "workers.description": "すべてのワークスペースで共有されるワーカーです。このプラットフォーム上のすべてのワークスペースのジョブを実行します。",
+  "workers.connect": "グローバルワーカーを接続",
+  "workers.remove.action": "ワーカーを削除",
+  "workers.remove.title": "このグローバルワーカーを削除しますか？",
+  "workers.remove.description": "実行中のジョブはキューに戻り、トークンは無効になります。このマシンを再び使うには、新しい参加キーで接続してください。",
+  "workers.remove.confirm": "削除",
+  "workers.remove.rowDescription": "トークンを無効にし、実行中のジョブをキューに戻します。",
+  "workers.remove.success": "ワーカーを削除しました",
+  "workers.remove.failed": "ワーカーを削除できませんでした"
 }

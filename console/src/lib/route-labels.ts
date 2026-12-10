@@ -65,6 +65,8 @@ const ROUTE_LABELS: Record<string, string> = {
   '/admin/users/:id': 'shell.route.userAdmin',
   '/admin/workspaces': 'shell.route.workspacesAdmin',
   '/admin/workspaces/:id': 'shell.route.workspaceAdmin',
+  '/admin/workers': 'shell.route.workersAdmin',
+  '/admin/workers/:id': 'shell.route.workerAdmin',
   '/admin/brand': 'shell.route.brandAdmin',
   '/admin/mail-server': 'shell.route.mailServerAdmin',
   '/admin/authentication': 'shell.route.authenticationAdmin',

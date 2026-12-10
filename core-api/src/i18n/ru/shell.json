@@ -107,6 +107,8 @@
   "route.userAdmin": "Пользователь · Администрирование",
   "route.workspacesAdmin": "Рабочие пространства · Администрирование",
   "route.workspaceAdmin": "Рабочее пространство · Администрирование",
+  "route.workersAdmin": "Воркеры · Админ",
+  "route.workerAdmin": "Воркер · Админ",
   "route.brandAdmin": "Бренд · Администрирование",
   "route.mailServerAdmin": "Почтовый сервер · Администрирование",
   "route.authenticationAdmin": "Аутентификация · Администрирование",

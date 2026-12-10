@@ -223,6 +223,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/admin -> modules/event-bridge',
   'modules/admin -> modules/storage',
   'modules/admin -> modules/tools',
+  'modules/admin -> modules/workers',
   'modules/admin -> modules/workspaces',
   'modules/agents -> modules/artifacts',
   'modules/agents -> modules/attack-surface-query',

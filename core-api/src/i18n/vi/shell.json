@@ -107,6 +107,8 @@
   "route.userAdmin": "Người dùng · Quản trị",
   "route.workspacesAdmin": "Workspace · Quản trị",
   "route.workspaceAdmin": "Workspace · Quản trị",
+  "route.workersAdmin": "Worker · Quản trị",
+  "route.workerAdmin": "Worker · Quản trị",
   "route.brandAdmin": "Thương hiệu · Quản trị",
   "route.mailServerAdmin": "Máy chủ mail · Quản trị",
   "route.authenticationAdmin": "Xác thực · Quản trị",

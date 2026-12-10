@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"strconv"
@@ -35,9 +36,10 @@ func (p *httpProxy) serveConn(conn net.Conn) {
 	// (single-port sniff) with no pipelining support, so a keep-alive
 	// client reusing the socket would block forever on its second request.
 	defer conn.Close()
-	br := bufio.NewReader(conn)
+	lr := &io.LimitedReader{R: conn}
+	br := bufio.NewReader(lr)
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	req, err := http.ReadRequest(br)
+	req, err := readRequestHead(lr, br)
 	_ = conn.SetReadDeadline(time.Time{})
 	if err != nil {
 		return
@@ -53,6 +55,21 @@ func (p *httpProxy) serveConn(conn net.Conn) {
 		return
 	}
 	p.forward(rw, req)
+}
+
+// maxRequestHead matches net/http's default MaxHeaderBytes.
+const maxRequestHead = 1 << 20
+
+// readRequestHead reads one request from br, which must read through lr.
+// http.ReadRequest has no size limit of its own (http.Server adds one), so
+// without the cap a client could make the proxy buffer an endless header
+// line before any auth. The cap is lifted afterwards for the body and
+// tunnelled bytes.
+func readRequestHead(lr *io.LimitedReader, br *bufio.Reader) (*http.Request, error) {
+	lr.N = maxRequestHead
+	req, err := http.ReadRequest(br)
+	lr.N = math.MaxInt64
+	return req, err
 }
 
 // proxyCredentials extracts the Basic username and password from
@@ -319,7 +336,15 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	}
 	p.srv.logInfo("egress allow exec=%s method=%s target=%s", label, r.Method, requestTarget(r))
 
-	uresp, err := http.ReadResponse(bufio.NewReader(upstream), r)
+	upBR := bufio.NewReader(upstream)
+	uresp, err := http.ReadResponse(upBR, r)
+	// Interim responses (103 Early Hints) precede the final one; passed on
+	// as they come, like the intercepted path does.
+	for err == nil && uresp.StatusCode < 200 && uresp.StatusCode != http.StatusSwitchingProtocols {
+		if err = writeHead(w.conn, uresp); err == nil {
+			uresp, err = http.ReadResponse(upBR, r)
+		}
+	}
 	if err != nil {
 		ev.fail(err)
 		http.Error(w, "upstream error", http.StatusBadGateway)
