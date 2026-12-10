@@ -66,6 +66,11 @@ export class WorkerJoinDto {
   /** gRPC Join only: the worker's HPKE public key (see job-secret-sealer.ts). */
   @IsOptional()
   encryptionPublicKey?: Buffer;
+
+  /** gRPC Join only: the worker can route jobs through workspace upstream proxies. */
+  @IsBoolean()
+  @IsOptional()
+  upstreamProxy?: boolean;
 }
 
 export class WorkerAliveDto {

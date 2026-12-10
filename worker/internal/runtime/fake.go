@@ -18,6 +18,8 @@ type FakeRuntime struct {
 	inspectCount int
 	// LogLines is replayed by Logs before the stream holds for ctx cancel.
 	LogLines [][]byte
+	// CreateErr, when set, fails every Create (nothing is recorded).
+	CreateErr error
 }
 
 func NewFakeRuntime() *FakeRuntime {
@@ -45,6 +47,9 @@ func (f *FakeRuntime) InspectCallCount() int {
 func (f *FakeRuntime) Create(_ context.Context, spec JobSpec, _ RuntimeOpts) (Handle, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.CreateErr != nil {
+		return Handle{}, f.CreateErr
+	}
 	f.CreateCount++
 	f.CreateSpecs = append(f.CreateSpecs, spec)
 	h := Handle{ID: fmt.Sprintf("fake-%d", f.CreateCount)}

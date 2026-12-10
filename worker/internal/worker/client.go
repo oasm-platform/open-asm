@@ -180,6 +180,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// agentEgress routes host agent commands through the egress proxy;
 		// nil (no egress server) keeps them on direct egress.
 		agentEgress *agentProxy
+		// upstreamIn/upstreamRT decide the upstream proxy capability, fixed
+		// before Connect for the life of the process.
+		upstreamIn = capabilityInputs{Mode: cfg.Mode, ConnectorNetwork: cfg.ConnectorNetwork}
+		upstreamRT *runtime.DockerRuntime
 	)
 
 	semaphore := make(chan struct{}, cfg.MaxConcurrency)
@@ -490,6 +494,18 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					interceptor, sysBundle := loadInterceptionCA(cfg, log)
 					recorder := newEgressRecorder(grpcClient, log)
 					egressOpts := egress.Options{DenyHosts: []string{egressHostOf(dockerRT.ConnectorAddr()), cfg.GrpcHost}, Allow: allow, Logger: log, Runs: runs, Recorder: recorder}
+					// Every execution's route comes from the Manager: with
+					// Routes set, a label without one is denied, and a routed
+					// one never dials direct.
+					egressOpts.Routes = egressRoutes(mgrInit.RouteFor)
+					ifaces, err := interfaceAddrs()
+					if err != nil {
+						log.Warning("upstream proxy policy: cannot list interface addresses: %v", err)
+					}
+					selfKnown := err == nil
+					resolveCtx, cancelResolve := context.WithTimeout(workerCtx, 10*time.Second)
+					egressOpts.UpstreamPolicy = upstreamAddrPolicy(resolveCtx, cfg.UpstreamProxyAllow, egressOpts.DenyHosts, ifaces, net.DefaultResolver.LookupHost, log.Error)
+					cancelResolve()
 					if interceptor != nil { // a typed nil would read as "interception on"
 						egressOpts.Interceptor = interceptor
 					}
@@ -498,6 +514,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						log.Error("egress proxy init failed (non-fatal) — containers keep direct egress: %v", err)
 					} else {
 						dockerRT.ConfigureEgress(runtime.WithEgressPort(dockerRT.ConnectorAddr(), egressServer.Port()), cfg.GrpcHost, true)
+						// NewServer bound the listener with Routes and the
+						// proxy address policy wired in.
+						upstreamIn.EgressListening = true
+						upstreamIn.SelfAddrsKnown = selfKnown
 						agentEgress = &agentProxy{runs: runs, port: egressServer.Port(), grpcHost: cfg.GrpcHost, recorder: recorder, systemBundle: sysBundle}
 						if interceptor != nil {
 							agentEgress.ca = interceptor
@@ -514,6 +534,16 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					dockerRT.ConfigureEgress("", "", false)
 					log.Info("egress proxy disabled (WORKER_EGRESS_PROXY=off) — containers keep direct egress")
 				}
+				if cfg.ConnectorNetwork != "" {
+					inspectCtx, cancelInspect := context.WithTimeout(workerCtx, 10*time.Second)
+					internal, err := dockerRT.ConnectorNetworkInternal(inspectCtx)
+					cancelInspect()
+					if err != nil {
+						log.Warning("connector network %s: %v", cfg.ConnectorNetwork, err)
+					}
+					upstreamIn.NetworkInternal = internal
+				}
+				upstreamRT = dockerRT
 				// Phase 2 warm pool: idle containers of the same image survive
 				// their execution and are reused for the next job (finished =
 				// idle, next acquire hits). WORKER_POOL_ENABLED=false keeps
@@ -578,6 +608,20 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// Advertise only a sandbox that actually works: core lets a shared global
 	// worker serve every workspace's agents on the strength of this header.
 	grpcClient.SetAgentSandbox(agentSandbox != nil)
+	// Upstream proxy capability: decided once, before Connect starts the
+	// poller and Join advertises it; never changed afterwards.
+	upstreamIn.HasEncryptionKey = grpcClient.EncryptionPublicKey() != nil
+	capable, reason := upstreamCapable(upstreamIn)
+	if capable && (upstreamRT == nil || !upstreamRT.CanRouteUpstream()) {
+		capable, reason = false, "container runtime cannot hold connectors to the egress proxy"
+	}
+	canRouteUpstream = capable
+	grpcClient.SetUpstreamProxy(capable)
+	if capable {
+		log.Success("upstream proxies supported on this worker")
+	} else {
+		log.Info("upstream proxies unsupported on this worker: %s", reason)
+	}
 
 	var telemetryManager telemetry.Manager
 	if mgr != nil {

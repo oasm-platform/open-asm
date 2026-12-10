@@ -2,6 +2,7 @@ package security
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -23,9 +24,10 @@ type SecretMasker struct {
 }
 
 // NewSecretMasker collects the secrets of one job: the string config values
-// under a secret-looking key, and the repository token input.
-func NewSecretMasker(config, inputs map[string]any) *SecretMasker {
-	var secrets []string
+// under a secret-looking key, the repository token input, and extra (values
+// that live outside config and inputs, such as upstream proxy credentials).
+func NewSecretMasker(config, inputs map[string]any, extra ...string) *SecretMasker {
+	secrets := slices.Clone(extra)
 	for key, value := range config {
 		if s, ok := value.(string); ok && sensitiveName.MatchString(key) {
 			secrets = append(secrets, s)

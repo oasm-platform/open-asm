@@ -133,7 +133,8 @@ export class WorkersController {
   @Public()
   @Post('join')
   join(@Body() dto: WorkerJoinDto) {
-    return this.workersService.join(dto);
+    // gRPC-only: an HTTP worker never routes through upstream proxies
+    return this.workersService.join({ ...dto, upstreamProxy: undefined });
   }
 
   @Doc({
@@ -327,6 +328,7 @@ export class WorkersController {
       metadata?: { name?: string; os?: string; mode?: number | string };
       encryptionPublicKey?: Buffer;
       runningJobIds?: string[];
+      upstreamProxy?: boolean;
     },
     grpcMetadata: Metadata,
     call: GrpcCall,
@@ -344,6 +346,7 @@ export class WorkersController {
         token: requests.token,
         metadata: requests.metadata,
         encryptionPublicKey: requests.encryptionPublicKey,
+        upstreamProxy: requests.upstreamProxy,
         ipAddress,
       },
       { runningJobIds: requests.runningJobIds },

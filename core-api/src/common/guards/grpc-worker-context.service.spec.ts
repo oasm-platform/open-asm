@@ -106,3 +106,19 @@ describe('GrpcWorkerContext.getFresh', () => {
     expect(context.requireWorker(metadataWithToken('token-a'))).toBe(worker);
   });
 });
+
+describe('GrpcWorkerContext.forget', () => {
+  it('drops the token so its next call is looked up again', () => {
+    const context = new GrpcWorkerContext();
+    context.setWorker('token-a', { id: 'worker-a' } as WorkerInstance);
+    context.setWorker('token-b', { id: 'worker-b' } as WorkerInstance);
+
+    context.forget('token-a');
+
+    expect(context.getFresh('token-a')).toBeUndefined();
+    expect(() => context.requireWorker(metadataWithToken('token-a'))).toThrow(
+      RpcException,
+    );
+    expect(context.getFresh('token-b')).toEqual({ id: 'worker-b' });
+  });
+});

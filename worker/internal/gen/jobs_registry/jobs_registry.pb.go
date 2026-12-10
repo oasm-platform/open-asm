@@ -150,9 +150,13 @@ type Job struct {
 	// Set for a worker that registered an encryption key: the job's config
 	// and secret inputs, sealed to that key. `config` is then empty and
 	// `inputs` holds only the non-secret fields.
-	Sealed        *SealedSecrets `protobuf:"bytes,15,opt,name=sealed,proto3" json:"sealed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Sealed *SealedSecrets `protobuf:"bytes,15,opt,name=sealed,proto3" json:"sealed,omitempty"`
+	// The job's workspace has enabled upstream proxies: `sealed` then carries
+	// them under "upstream", and the worker must route the connector through
+	// them or fail the job, never go direct.
+	UpstreamRequired bool `protobuf:"varint,16,opt,name=upstream_required,json=upstreamRequired,proto3" json:"upstream_required,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -291,8 +295,18 @@ func (x *Job) GetSealed() *SealedSecrets {
 	return nil
 }
 
+func (x *Job) GetUpstreamRequired() bool {
+	if x != nil {
+		return x.UpstreamRequired
+	}
+	return false
+}
+
 // HPKE (RFC 9180) base mode, one shot. Plaintext is the JSON
-// {"config": {...}, "inputs": {...}}; info is "oasm job secrets v1" and the
+// {"config": {...}, "inputs": {...}, "upstream": {"proxies": [...]}}, with
+// "upstream" present only when Job.upstream_required (each proxy: id, name,
+// protocol http|https|socks5, host, port, optional username and password);
+// info is "oasm job secrets v1" and the
 // AAD is "<job id>|<worker id>", so a sealed blob opens for no other job or
 // worker.
 type SealedSecrets struct {
@@ -2132,7 +2146,7 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\n" +
 	"\x13jobs_registry.proto\x12\rjobs_registry\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cgoogle/protobuf/struct.proto\"\x18\n" +
 	"\x06Worker\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xc4\x04\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xf1\x04\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x05asset\x18\x02 \x01(\v2\x14.jobs_registry.AssetR\x05asset\x12!\n" +
@@ -2149,7 +2163,8 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\rdirect_egress\x18\f \x01(\bR\fdirectEgress\x12!\n" +
 	"\fworkspace_id\x18\r \x01(\tR\vworkspaceId\x12#\n" +
 	"\rconfig_inband\x18\x0e \x01(\bR\fconfigInband\x124\n" +
-	"\x06sealed\x18\x0f \x01(\v2\x1c.jobs_registry.SealedSecretsR\x06sealedB\n" +
+	"\x06sealed\x18\x0f \x01(\v2\x1c.jobs_registry.SealedSecretsR\x06sealed\x12+\n" +
+	"\x11upstream_required\x18\x10 \x01(\bR\x10upstreamRequiredB\n" +
 	"\n" +
 	"\b_commandB\x06\n" +
 	"\x04_cpuB\t\n" +

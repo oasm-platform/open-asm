@@ -11,6 +11,10 @@ import (
 type JobSpec = runtime.JobSpec
 type Handle = runtime.Handle
 
+// ErrUpstreamUnroutable re-exports the runtime's refusal to create a
+// container that could go around its upstream route.
+var ErrUpstreamUnroutable = runtime.ErrUpstreamUnroutable
+
 type State string
 
 const (

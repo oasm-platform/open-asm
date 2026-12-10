@@ -64,10 +64,17 @@ message Job {
   // and secret inputs, sealed to that key. `config` is then empty and
   // `inputs` holds only the non-secret fields.
   SealedSecrets sealed = 15;
+  // The job's workspace has enabled upstream proxies: `sealed` then carries
+  // them under "upstream", and the worker must route the connector through
+  // them or fail the job, never go direct.
+  bool upstream_required = 16;
 }
 
 // HPKE (RFC 9180) base mode, one shot. Plaintext is the JSON
-// {"config": {...}, "inputs": {...}}; info is "oasm job secrets v1" and the
+// {"config": {...}, "inputs": {...}, "upstream": {"proxies": [...]}}, with
+// "upstream" present only when Job.upstream_required (each proxy: id, name,
+// protocol http|https|socks5, host, port, optional username and password);
+// info is "oasm job secrets v1" and the
 // AAD is "<job id>|<worker id>", so a sealed blob opens for no other job or
 // worker.
 message SealedSecrets {

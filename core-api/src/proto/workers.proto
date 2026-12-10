@@ -20,6 +20,10 @@ message JoinRequest {
   // IN_PROGRESS and requeues the worker's other IN_PROGRESS jobs. Older
   // workers send none, so all of their jobs are requeued, as before.
   repeated string running_job_ids = 6;
+  // The worker can route connector jobs through workspace upstream proxies.
+  // Stored on every Join (create and rejoin), so a downgraded build that
+  // stops sending it is no longer counted as capable.
+  optional bool upstream_proxy = 7;
 }
 
 enum WorkerRunMode {

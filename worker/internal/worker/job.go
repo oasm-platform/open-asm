@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,6 +65,26 @@ func findExecutionByJob(jobID string) (string, bool) {
 // (min(30s*2^fails, 10m)); success resets the counter. In-memory only — a
 // worker restart resets all counters (documented trade-off).
 var imageBackoff = execution.NewImageBackoff()
+
+// canRouteUpstream reports whether this worker can route a connector's egress
+// through upstream proxies (upstreamCapable). Set once by the startup wiring
+// before Connect starts the job poller, never changed afterwards; false
+// refuses every job that needs a route.
+var canRouteUpstream bool
+
+// upstreamRefusal is the error for a job that needs an upstream route its
+// execution path cannot give it.
+func upstreamRefusal(job *pb.Job) string {
+	tool := job.GetTool()
+	if tool == "" {
+		if fields := strings.Fields(job.GetCommand()); len(fields) > 0 {
+			tool = fields[0]
+		} else {
+			tool = "this job"
+		}
+	}
+	return tool + " cannot run through upstream proxies"
+}
 
 // Timeout constants live in internal/execution/timeouts.go (single source of
 // truth): ConnectorConnectTimeout bounds how long a connector job may stay up
@@ -209,6 +230,23 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		// The Docker runtime failed at startup (logged there); the legacy path
 		// would only report a missing command and hide that cause.
 		msg := fmt.Sprintf("container engine unavailable on this worker, cannot run %s: check the worker startup log for the Docker error (on native Linux, usually a docker.sock group mismatch)", img)
+		Emit(events, TuiEvent{
+			Type:     EventJobCompleted,
+			JobID:    job.Id,
+			Success:  false,
+			ErrorMsg: msg,
+			Duration: time.Since(startTime),
+		})
+		submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
+		return true, false
+	}
+
+	// Built-in tools and screenshots run on the worker host, outside the
+	// egress proxy, so they can never be routed upstream. The flag alone
+	// decides here: core sets upstream_required exactly when it delivers
+	// proxies, and built-in jobs never carry sealed secrets.
+	if job.GetUpstreamRequired() {
+		msg := upstreamRefusal(job)
 		Emit(events, TuiEvent{
 			Type:     EventJobCompleted,
 			JobID:    job.Id,
@@ -626,21 +664,54 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 
 	// A sealed job carries its config and secret inputs encrypted to this
 	// worker's key (Job.sealed); they are added to the clear fields only here.
-	sealedConfig, sealedInputs, openErr := grpcClient.OpenJobSecrets(job)
+	secrets, openErr := grpcClient.OpenJobSecrets(job)
 	if openErr != nil {
 		return failBackoff(fmt.Sprintf("cannot open the job secrets: %v (a worker that lost its key must rejoin with a new join key)", openErr))
 	}
-	for key, value := range sealedConfig {
+	for key, value := range secrets.Config {
 		if spec.Config == nil {
 			spec.Config = map[string]any{}
 		}
 		spec.Config[key] = value
 	}
-	for key, value := range sealedInputs {
+	for key, value := range secrets.Inputs {
 		if spec.Inputs == nil {
 			spec.Inputs = map[string]any{}
 		}
 		spec.Inputs[key] = value
+	}
+
+	// Upstream routing: decided before any image backoff wait, pull or
+	// container start, so a job that cannot be routed never runs, least of
+	// all direct. Delivered proxies require a route even without the flag.
+	required := job.GetUpstreamRequired() || len(secrets.Upstream) > 0
+	if required {
+		switch {
+		case len(secrets.Upstream) == 0:
+			return failBackoff("upstream proxies required but not delivered")
+		case job.GetDirectEgress():
+			return failBackoff(upstreamRefusal(job))
+		case !canRouteUpstream:
+			return failBackoff("this worker cannot route upstream proxies")
+		case job.GetWorkspaceId() == "":
+			// Egress denies a route without a workspace: the container
+			// would run with every connection refused (a false "nothing found").
+			return failBackoff("upstream proxies require a workspace")
+		}
+		spec.Upstream = secrets.Upstream
+	}
+	// The proxy credentials and header values never reach the connector, but
+	// a tool may still echo them (a proxy error, a dumped header): mask them
+	// like secrets.
+	var proxySecrets []string
+	for _, p := range secrets.Upstream {
+		proxySecrets = append(proxySecrets, p.Username, p.Password)
+		if p.Username != "" || p.Password != "" {
+			proxySecrets = append(proxySecrets, base64.StdEncoding.EncodeToString([]byte(p.Username+":"+p.Password)))
+		}
+		for _, h := range p.Headers {
+			proxySecrets = append(proxySecrets, h.Value)
+		}
 	}
 
 	waitUntil := time.Now().Add(imageBackoffWaitBudget)
@@ -779,7 +850,11 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			execID, err = mgr.Submit(ctx, spec)
 		}
 		if err != nil {
-			imageBackoff.RecordFailure(spec.Image, err.Error())
+			// A routing refusal is this worker's setup, not the image: backing
+			// the image off would delay every other job of it.
+			if !errors.Is(err, execution.ErrUpstreamUnroutable) {
+				imageBackoff.RecordFailure(spec.Image, err.Error())
+			}
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector job", job.Id), err)
 			Emit(events, TuiEvent{
 				Type:     EventJobCompleted,
@@ -805,7 +880,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			category: category,
 			release:  releaseSem,
 			image:    spec.Image,
-			mask:     security.NewSecretMasker(spec.Config, spec.Inputs),
+			mask:     security.NewSecretMasker(spec.Config, spec.Inputs, proxySecrets...),
 		}
 		bridgeMu.Unlock()
 

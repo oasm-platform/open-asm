@@ -2,7 +2,6 @@ package egress
 
 import (
 	"context"
-	"errors"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -48,14 +47,9 @@ func (s *Server) newSocksServer(conn net.Conn) *socks5.Server {
 					}
 				}
 			}
-			c, err := s.dial(ctx, network, addr)
+			c, err := s.dialFor(ctx, identity{label: label}, network, addr)
 			if err != nil {
-				var be *blockedError
-				if errors.As(err, &be) {
-					s.logWarning("egress deny exec=%s method=SOCKS5 target=%s reason=%s", label, addr, be)
-				} else {
-					s.logWarning("egress upstream error exec=%s method=SOCKS5 target=%s err=%v", label, addr, err)
-				}
+				s.logDialFailure(label, "SOCKS5", addr, err)
 				return nil, err
 			}
 			s.logInfo("egress allow exec=%s method=SOCKS5 target=%s", label, addr)

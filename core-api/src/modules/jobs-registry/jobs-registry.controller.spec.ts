@@ -12,6 +12,7 @@ import {
   DhkemP256HkdfSha256,
   HkdfSha256,
 } from '@hpke/core';
+import { Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
@@ -21,6 +22,7 @@ import { IntegrationConfigReader } from '../integrations/integration-config.read
 import { ToolConfigProfilesService } from '../tools/tool-config-profiles.service';
 import type { WorkerInstance } from '../workers/entities/worker.entity';
 import { WorkersService } from '../workers/workers.service';
+import { WorkspaceProxyDispatch } from '../workspace-proxies/workspace-proxy-dispatch';
 import { WorkspaceProxyGate } from '../workspace-proxies/workspace-proxy-gate';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { JobsRegistryController } from './jobs-registry.controller';
@@ -30,12 +32,22 @@ import { JobHistoryQueryService } from './job-history-query.service';
 import { sealJobSecrets } from './job-secret-sealer';
 import type * as SealerModule from './job-secret-sealer';
 import { JobsRegistryService } from './jobs-registry.service';
+import { upstreamDispatchDenial } from './upstream-dispatch.policy';
+import type * as UpstreamPolicyModule from './upstream-dispatch.policy';
 import { WorkflowRunnerService } from './workflow-runner.service';
 
 // Real sealing, observable: the upstream gate must run before any seal.
 jest.mock('./job-secret-sealer', () => {
   const actual = jest.requireActual<typeof SealerModule>('./job-secret-sealer');
   return { ...actual, sealJobSecrets: jest.fn(actual.sealJobSecrets) };
+});
+
+// Real policy, overridable once to test the controller's own fail-closed checks.
+jest.mock('./upstream-dispatch.policy', () => {
+  const actual = jest.requireActual<typeof UpstreamPolicyModule>(
+    './upstream-dispatch.policy',
+  );
+  return { ...actual, upstreamDispatchDenial: jest.fn(actual.upstreamDispatchDenial) };
 });
 
 /** The worker GrpcWorkerTokenGuard / WorkerTokenGuard authenticated. */
@@ -104,10 +116,18 @@ describe('JobsRegistryController', () => {
     let mockIntegrationConfig: { getIntegrationWithDecryptedConfig: jest.Mock };
     let eventBridge: { publishSafely: jest.Mock };
     let mockGate: { hasEnabledProxies: jest.Mock };
+    let mockDispatch: { enabledForDispatch: jest.Mock };
+    let mockWorkers: { validateWorkerToken: jest.Mock; findUpstreamRouting: jest.Mock };
     let mockWorkflowRunner: { retryRun: jest.Mock; onJobTerminal: jest.Mock };
 
     beforeEach(async () => {
       mockGate = { hasEnabledProxies: jest.fn().mockResolvedValue(false) };
+      mockDispatch = { enabledForDispatch: jest.fn().mockResolvedValue([]) };
+      // Fresh row = the cached entity unless a test says otherwise
+      mockWorkers = {
+        validateWorkerToken: jest.fn(),
+        findUpstreamRouting: jest.fn(() => Promise.resolve({ ...authedWorker })),
+      };
       mockWorkflowRunner = {
         retryRun: jest.fn(),
         onJobTerminal: jest.fn().mockResolvedValue(undefined),
@@ -144,10 +164,11 @@ describe('JobsRegistryController', () => {
           { provide: IntegrationConfigReader, useValue: mockIntegrationConfig },
           { provide: WorkflowRunnerService, useValue: mockWorkflowRunner },
           { provide: WorkspacesService, useValue: { getWorkspace: jest.fn() } },
-          { provide: WorkersService, useValue: { validateWorkerToken: jest.fn() } },
+          { provide: WorkersService, useValue: mockWorkers },
           { provide: GrpcWorkerContext, useValue: { requireWorker: () => authedWorker } },
           { provide: EventBridgeService, useValue: { publishSafely: jest.fn() } },
           { provide: WorkspaceProxyGate, useValue: mockGate },
+          { provide: WorkspaceProxyDispatch, useValue: mockDispatch },
         ],
       }).compile();
 
@@ -688,6 +709,238 @@ describe('JobsRegistryController', () => {
         expect(values).toHaveLength(3);
         expect(mockGate.hasEnabledProxies).toHaveBeenCalledTimes(1);
         expect(mockGate.hasEnabledProxies).toHaveBeenCalledWith('ws-1');
+        expect(mockDispatch.enabledForDispatch).toHaveBeenCalledTimes(1);
+        expect(mockDispatch.enabledForDispatch).toHaveBeenCalledWith('ws-1');
+      });
+
+      describe('sealed upstream', () => {
+        const FIXTURE_PRIVATE_KEY =
+          '7585c485a1a72bc3b66395caaa37a1940848a5acba85dfff49a0a2b446792360';
+        const PROXY = {
+          id: 'proxy-1',
+          name: 'egress-eu',
+          protocol: 'socks5' as const,
+          host: '203.0.113.99',
+          port: 1080,
+          username: 'proxy-user-7f3a',
+          password: 'pw',
+        };
+        const openSealed = async (
+          sealed: { enc: Buffer; ciphertext: Buffer },
+          aad: string,
+        ): Promise<Record<string, unknown>> => {
+          const suite = new CipherSuite({
+            kem: new DhkemP256HkdfSha256(),
+            kdf: new HkdfSha256(),
+            aead: new Aes256Gcm(),
+          });
+          const recipient = await suite.createRecipientContext({
+            recipientKey: await suite.kem.deserializePrivateKey(
+              Buffer.from(FIXTURE_PRIVATE_KEY, 'hex'),
+            ),
+            enc: sealed.enc,
+            info: new TextEncoder().encode('oasm job secrets v1'),
+          });
+          const opened = await recipient.open(
+            sealed.ciphertext,
+            new TextEncoder().encode(aad),
+          );
+          return JSON.parse(new TextDecoder().decode(opened)) as Record<string, unknown>;
+        };
+
+        it('seals enabled proxies and sets upstreamRequired', async () => {
+          makeCapable();
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockResolvedValue([PROXY]);
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+          const logSpies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map(
+            (level) => jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
+          );
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(result.upstreamRequired).toBe(true);
+          const opened = await openSealed(
+            result.sealed as { enc: Buffer; ciphertext: Buffer },
+            'job-9|worker-1',
+          );
+          const upstream = opened.upstream as { proxies: (typeof PROXY)[] };
+          expect(upstream.proxies[0].password).toBe('pw');
+          expect(upstream).toEqual({ proxies: [PROXY] });
+          // Nothing of the proxy outside `sealed`: not in config, inputs or any other field
+          const wire = JSON.stringify({ ...result, sealed: undefined });
+          expect(wire).not.toMatch(/upstream"|password|proxy-user-7f3a|203\.0\.113\.99|"pw"/);
+          expect(result.config).toBeUndefined();
+          // ...nor in any log line
+          const logged = JSON.stringify(logSpies.flatMap((spy) => spy.mock.calls));
+          expect(logged).not.toMatch(/proxy-user-7f3a|203\.0\.113\.99|"pw"/);
+          logSpies.forEach((spy) => spy.mockRestore());
+        });
+
+        it('no upstream key when workspace has none', async () => {
+          mockGate.hasEnabledProxies.mockResolvedValue(false);
+          authedWorker.encryptionPublicKey = Buffer.from(
+            '048f2c1839582ec03f19e8d7c573e64ee1b4d53a6f89647491e3ecc54fbe5623cdce67bd25f51b6a46593576ebdfef573b5f4e95cb4ca8874de3e7b413037fd712',
+            'hex',
+          ).toString('base64');
+          useNessusConnector();
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(result.upstreamRequired).toBe(false);
+          expect(mockDispatch.enabledForDispatch).not.toHaveBeenCalled();
+          const opened = await openSealed(
+            result.sealed as { enc: Buffer; ciphertext: Buffer },
+            'job-9|worker-1',
+          );
+          expect(opened).not.toHaveProperty('upstream');
+        });
+
+        it('dispatches without upstream when every proxy was disabled since the gate answered', async () => {
+          // Ruling 3: proxies are evaluated at dispatch; an empty list means none
+          makeCapable();
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockResolvedValue([]);
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(result.id).toBe('job-9');
+          expect(result.upstreamRequired).toBe(false);
+          const opened = await openSealed(
+            result.sealed as { enc: Buffer; ciphertext: Buffer },
+            'job-9|worker-1',
+          );
+          expect(opened).not.toHaveProperty('upstream');
+        });
+
+        it('fails the whole call when the proxies cannot be read', async () => {
+          makeCapable();
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockRejectedValue(new Error('decrypt failed'));
+          mockJobsRegistryService.getNextJobs.mockResolvedValue([
+            connectorJob({ id: 'job-1' }),
+            connectorJob({ id: 'job-2' }),
+          ]);
+
+          await expect(
+            grpc.nextBatch({ id: 'worker-1', limit: 2 }, metadata),
+          ).rejects.toThrow('decrypt failed');
+          expect(sealJobSecrets).not.toHaveBeenCalled();
+        });
+
+        it('dispatch re-reads capability and denies a worker whose cached entity is stale', async () => {
+          // Given: the cached entity is capable, but the worker rejoined downgraded
+          makeCapable();
+          mockWorkers.findUpstreamRouting.mockResolvedValue({
+            ...authedWorker,
+            upstreamProxyCapable: false,
+          });
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockResolvedValue([PROXY]);
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(mockWorkers.findUpstreamRouting).toHaveBeenCalledWith('worker-1');
+          expect(result).toEqual({ id: '', asset: {}, command: '' });
+          expect(mockJobsRegistryService.failUndispatchableJob).toHaveBeenCalledWith(
+            'job-9',
+            NO_WORKER,
+          );
+          expect(mockDispatch.enabledForDispatch).not.toHaveBeenCalled();
+          expectNothingReleased();
+        });
+
+        it('denies when the worker row is gone', async () => {
+          makeCapable();
+          mockWorkers.findUpstreamRouting.mockResolvedValue(null);
+          useNessusConnector();
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(result.id).toBe('');
+          expect(mockJobsRegistryService.failUndispatchableJob).toHaveBeenCalledWith(
+            'job-9',
+            NO_WORKER,
+          );
+          expectNothingReleased();
+        });
+
+        it('fresh row read once per call', async () => {
+          makeCapable();
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockResolvedValue([PROXY]);
+          mockJobsRegistryService.getNextJobs.mockResolvedValue([
+            connectorJob({ id: 'job-1' }),
+            connectorJob({ id: 'job-2' }),
+            connectorJob({ id: 'job-3' }),
+          ]);
+
+          const { values } = await grpc.nextBatch({ id: 'worker-1', limit: 3 }, metadata);
+
+          expect(values).toHaveLength(3);
+          expect(mockWorkers.findUpstreamRouting).toHaveBeenCalledTimes(1);
+        });
+
+        it('seals to the key of the fresh row', async () => {
+          // Given: a worker that enrolled its key after the entity was cached
+          authedWorker.upstreamProxyCapable = true;
+          mockWorkers.findUpstreamRouting.mockResolvedValue({
+            ...authedWorker,
+            encryptionPublicKey: Buffer.from(
+              '048f2c1839582ec03f19e8d7c573e64ee1b4d53a6f89647491e3ecc54fbe5623cdce67bd25f51b6a46593576ebdfef573b5f4e95cb4ca8874de3e7b413037fd712',
+              'hex',
+            ).toString('base64'),
+          });
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockResolvedValue([PROXY]);
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(result.upstreamRequired).toBe(true);
+          const opened = await openSealed(
+            result.sealed as { enc: Buffer; ciphertext: Buffer },
+            'job-9|worker-1',
+          );
+          expect(opened.upstream).toEqual({ proxies: [PROXY] });
+        });
+
+        it('no fresh read when no workspace has proxies', async () => {
+          mockGate.hasEnabledProxies.mockResolvedValue(false);
+          useNessusConnector();
+          mockJobsRegistryService.getNextJobs.mockResolvedValue([
+            connectorJob({ id: 'job-1' }),
+            connectorJob({ id: 'job-2' }),
+          ]);
+
+          const { values } = await grpc.nextBatch({ id: 'worker-1', limit: 2 }, metadata);
+
+          expect(values).toHaveLength(2);
+          expect(mockWorkers.findUpstreamRouting).not.toHaveBeenCalled();
+        });
+
+        it('never falls back to clear config for a worker without a key while proxies are enabled', async () => {
+          // Defense in depth: even if the upstream policy let it through
+          (upstreamDispatchDenial as jest.Mock).mockReturnValueOnce(null);
+          authedWorker.upstreamProxyCapable = true;
+          useNessusConnector();
+          mockDispatch.enabledForDispatch.mockResolvedValue([PROXY]);
+          mockJobsRegistryService.getNextJob.mockResolvedValue(connectorJob());
+
+          const result = await grpc.next({ id: 'worker-1' }, metadata);
+
+          expect(result).toEqual({ id: '', asset: {}, command: '' });
+          expect(mockJobsRegistryService.failUndispatchableJob).toHaveBeenCalledWith(
+            'job-9',
+            NO_WORKER,
+          );
+          expect(mockDispatch.enabledForDispatch).not.toHaveBeenCalled();
+          expectNothingReleased();
+        });
       });
 
       it('denies a job with no workspace id instead of assuming no proxies', async () => {
@@ -794,6 +1047,7 @@ describe('JobsRegistryController', () => {
           { provide: GrpcWorkerContext, useValue: { requireWorker: () => authedWorker } },
           { provide: EventBridgeService, useValue: { publishSafely: jest.fn() } },
           { provide: WorkspaceProxyGate, useValue: { hasEnabledProxies: jest.fn().mockResolvedValue(false) } },
+          { provide: WorkspaceProxyDispatch, useValue: { enabledForDispatch: jest.fn() } },
         ],
       }).compile();
 
@@ -947,6 +1201,7 @@ describe('JobsRegistryController', () => {
           { provide: GrpcWorkerContext, useValue: { requireWorker: () => authedWorker } },
           { provide: EventBridgeService, useValue: { publishSafely: jest.fn() } },
           { provide: WorkspaceProxyGate, useValue: { hasEnabledProxies: jest.fn().mockResolvedValue(false) } },
+          { provide: WorkspaceProxyDispatch, useValue: { enabledForDispatch: jest.fn() } },
         ],
       }).compile();
 

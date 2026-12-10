@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -46,6 +47,9 @@ type DockerRuntime struct {
 	egressAddr string
 	// egressEnabled gates proxy env injection (WORKER_EGRESS_PROXY).
 	egressEnabled bool
+	// connectorNetworkInternal is the engine's Internal flag of
+	// connectorNetwork, recorded at startup by ConnectorNetworkInternal.
+	connectorNetworkInternal bool
 	// egressGrpcHost is core-api's address for NO_PROXY (containers must
 	// reach it directly for callbacks, never via the proxy).
 	egressGrpcHost string
@@ -705,12 +709,22 @@ func applyDefaultIsolation(hc *container.HostConfig) {
 	}
 }
 
+// ErrUpstreamUnroutable is Create's refusal of a routed spec it cannot hold
+// to its route. It is the worker's setup, not the image, that is at fault.
+var ErrUpstreamUnroutable = errors.New("upstream route requires the egress proxy and an internal connector network")
+
 func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error) {
 	if spec.Image == "" {
 		return Handle{}, fmt.Errorf("image required")
 	}
 	if spec.Tool == "" {
 		return Handle{}, fmt.Errorf("tool required")
+	}
+	// The upstream route lives in the egress proxy, so it only holds for a
+	// container that cannot go around it: proxied, on an internal network.
+	// Checked before the engine is touched, so a refused job pulls nothing.
+	if (len(spec.Upstream) > 0 || spec.UpstreamRouted) && (spec.DirectEgress || !d.CanRouteUpstream()) {
+		return Handle{}, ErrUpstreamUnroutable
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")
@@ -1267,6 +1281,38 @@ func WithEgressPort(connectorAddr string, egressPort int) string {
 // the worker (host:port). Used to derive sibling listener addresses.
 func (d *DockerRuntime) ConnectorAddr() string {
 	return d.connectorAddr
+}
+
+// CanRouteUpstream reports whether a proxied container cannot go around the
+// egress proxy: the listener is up at a known dial address and the connector
+// network is internal (no route out but the proxy). If the listener later
+// dies, such a container has no route out at all: it fails closed.
+func (d *DockerRuntime) CanRouteUpstream() bool {
+	return d.egressEnabled && d.egressAddr != "" && d.connectorNetwork != "" && d.connectorNetworkInternal
+}
+
+// ConnectorNetworkInternal inspects the connector network and records
+// whether the engine marks it internal (call once at startup, before
+// Create). An error, or no network, records false.
+func (d *DockerRuntime) ConnectorNetworkInternal(ctx context.Context) (bool, error) {
+	if d.cli == nil {
+		d.connectorNetworkInternal = false
+		return false, errors.New("docker client not initialized")
+	}
+	internal, err := networkInternal(ctx, d.cli, d.connectorNetwork)
+	d.connectorNetworkInternal = internal
+	return internal, err
+}
+
+func networkInternal(ctx context.Context, di dockerInspector, name string) (bool, error) {
+	if name == "" {
+		return false, nil
+	}
+	n, err := di.NetworkInspect(ctx, name, network.InspectOptions{})
+	if err != nil {
+		return false, fmt.Errorf("inspect connector network %q: %w", name, err)
+	}
+	return n.Internal, nil
 }
 
 // ConfigureEgress wires the resolved egress dial address and enable flag

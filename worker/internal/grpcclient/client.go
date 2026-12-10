@@ -89,6 +89,8 @@ type Client struct {
 	// agentSandbox is advertised on RemoteExecuteSubscribe (x-agent-sandbox)
 	// when agent shell commands run in a per-session sandbox container.
 	agentSandbox atomic.Bool
+	// upstreamProxy is advertised on Join (JoinRequest.upstream_proxy).
+	upstreamProxy atomic.Bool
 }
 
 // WithTLS makes NewClient dial core-api over TLS, verified against the system
@@ -177,15 +179,15 @@ func (c *Client) EncryptionPublicKey() []byte {
 	return c.encKey.PublicKey()
 }
 
-// OpenJobSecrets opens a job's sealed config and secret inputs (Job.sealed).
-// Both maps are nil when the job carries no sealed bundle.
-func (c *Client) OpenJobSecrets(job *jobRegistryPb.Job) (config, inputs map[string]any, err error) {
+// OpenJobSecrets opens a job's sealed config, secret inputs and upstream
+// proxies (Job.sealed). All are empty when the job carries no sealed bundle.
+func (c *Client) OpenJobSecrets(job *jobRegistryPb.Job) (security.JobSecrets, error) {
 	sealed := job.GetSealed()
 	if sealed == nil {
-		return nil, nil, nil
+		return security.JobSecrets{}, nil
 	}
 	if c.encKey == nil {
-		return nil, nil, fmt.Errorf("job %s is sealed but this worker holds no encryption key", job.GetId())
+		return security.JobSecrets{}, fmt.Errorf("job %s is sealed but this worker holds no encryption key", job.GetId())
 	}
 	return c.encKey.OpenJobSecrets(sealed.GetEnc(), sealed.GetCiphertext(), job.GetId(), c.WorkerID())
 }

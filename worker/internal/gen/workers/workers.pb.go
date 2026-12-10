@@ -483,6 +483,10 @@ type JoinRequest struct {
 	// IN_PROGRESS and requeues the worker's other IN_PROGRESS jobs. Older
 	// workers send none, so all of their jobs are requeued, as before.
 	RunningJobIds []string `protobuf:"bytes,6,rep,name=running_job_ids,json=runningJobIds,proto3" json:"running_job_ids,omitempty"`
+	// The worker can route connector jobs through workspace upstream proxies.
+	// Stored on every Join (create and rejoin), so a downgraded build that
+	// stops sending it is no longer counted as capable.
+	UpstreamProxy *bool `protobuf:"varint,7,opt,name=upstream_proxy,json=upstreamProxy,proto3,oneof" json:"upstream_proxy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -550,6 +554,13 @@ func (x *JoinRequest) GetRunningJobIds() []string {
 		return x.RunningJobIds
 	}
 	return nil
+}
+
+func (x *JoinRequest) GetUpstreamProxy() bool {
+	if x != nil && x.UpstreamProxy != nil {
+		return *x.UpstreamProxy
+	}
+	return false
 }
 
 type WorkerMetadata struct {
@@ -3172,16 +3183,18 @@ var File_workers_proto protoreflect.FileDescriptor
 
 const file_workers_proto_rawDesc = "" +
 	"\n" +
-	"\rworkers.proto\x12\aworkers\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9e\x02\n" +
+	"\rworkers.proto\x12\aworkers\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdd\x02\n" +
 	"\vJoinRequest\x12\x17\n" +
 	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\x12\x19\n" +
 	"\x05token\x18\x03 \x01(\tH\x00R\x05token\x88\x01\x01\x128\n" +
 	"\bmetadata\x18\x04 \x01(\v2\x17.workers.WorkerMetadataH\x01R\bmetadata\x88\x01\x01\x127\n" +
 	"\x15encryption_public_key\x18\x05 \x01(\fH\x02R\x13encryptionPublicKey\x88\x01\x01\x12&\n" +
-	"\x0frunning_job_ids\x18\x06 \x03(\tR\rrunningJobIdsB\b\n" +
+	"\x0frunning_job_ids\x18\x06 \x03(\tR\rrunningJobIds\x12*\n" +
+	"\x0eupstream_proxy\x18\a \x01(\bH\x03R\rupstreamProxy\x88\x01\x01B\b\n" +
 	"\x06_tokenB\v\n" +
 	"\t_metadataB\x18\n" +
-	"\x16_encryption_public_keyJ\x04\b\x02\x10\x03R\tsignature\"\x88\x01\n" +
+	"\x16_encryption_public_keyB\x11\n" +
+	"\x0f_upstream_proxyJ\x04\b\x02\x10\x03R\tsignature\"\x88\x01\n" +
 	"\x0eWorkerMetadata\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x13\n" +
 	"\x02os\x18\x02 \x01(\tH\x01R\x02os\x88\x01\x01\x12/\n" +

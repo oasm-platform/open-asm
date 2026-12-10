@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"oasm-worker/internal/egress/upstream"
 )
 
 // Logger receives egress proxy lifecycle log lines (proxy dials, denials,
@@ -39,6 +41,11 @@ type Options struct {
 	// Interceptor mints the certificates presented to runs that opted into
 	// HTTPS interception. nil: tunnels are never decrypted.
 	Interceptor LeafSource
+	// Routes returns the route of an execution label. nil: every execution
+	// dials direct. Otherwise a label without a route is denied.
+	Routes func(label string) (Route, bool)
+	// UpstreamPolicy vets the addresses an upstream proxy host resolves to.
+	UpstreamPolicy upstream.AddrPolicy
 }
 
 // Server is the worker-local egress proxy: one listener carrying HTTP
@@ -67,6 +74,15 @@ type Server struct {
 	// upstreamRoots verifies intercepted upstreams; nil (always, outside
 	// tests) means the system roots.
 	upstreamRoots *x509.CertPool
+
+	routes         func(label string) (Route, bool)
+	upstreamPolicy upstream.AddrPolicy
+	breaker        *breaker
+	routeStates    *routeStates
+	attemptTO      time.Duration // upstreamAttemptTimeout; shorter in tests
+	// proxyRoots verifies HTTPS upstream proxies; nil (always, outside
+	// tests) means the system roots.
+	proxyRoots *x509.CertPool
 }
 
 // NewServer creates the egress listener on addr (e.g. ":26277").
@@ -87,6 +103,11 @@ func NewServer(addr string, auth AuthFunc, opts Options) (*Server, error) {
 	s.lookup = net.DefaultResolver.LookupHost
 	s.dialIP = s.dialRaw
 	s.interceptor = opts.Interceptor
+	s.routes = opts.Routes
+	s.upstreamPolicy = opts.UpstreamPolicy
+	s.breaker = newBreaker(time.Now)
+	s.routeStates = newRouteStates(time.Now)
+	s.attemptTO = upstreamAttemptTimeout
 	s.passthrough = newPassthroughSet(time.Now, s.logWarning)
 	s.proxy = newHTTPProxy(s)
 	return s, nil
@@ -165,48 +186,61 @@ func (s *Server) route(conn net.Conn) {
 	s.proxy.serveConn(&peekedConn{Conn: conn, peeked: one[:]})
 }
 
-// dialVetted dials upstream after vetting: literal deny check first, then
-// resolve-then-check so a rebound name is refused at the dialed address.
-// The resolver is the lookup field (net.DefaultResolver.LookupHost in
-// production, injectable in tests) so DNS rebinding stays covered.
+// dialVetted dials a target that passed vetTarget, trying each allowed
+// address in answer order.
 func (s *Server) dialVetted(ctx context.Context, network, addr string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(addr)
+	ips, port, err := s.vetTarget(ctx, addr)
 	if err != nil {
 		return nil, err
 	}
-	if denyTarget(host, s.deny, s.allow) {
-		return nil, &blockedError{target: addr}
-	}
-	// LookupHost returns an IP literal as-is, so literals are vetted below too.
-	addrs, err := s.lookup(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	// dialErr stays nil only when no answer passed policy; a vetted address
-	// that fails to connect (closed/filtered port) is an upstream error, not a denial.
-	denied, resolved := s.deniedAddrs(ctx)
-	allow := s.allow
-	if !resolved {
-		// A deny host's address is unknown, so any allowlisted private
-		// address could be it: fail closed to public targets only.
-		allow = nil
-	}
+	// A vetted address that fails to connect (closed/filtered port) is an
+	// upstream error, not a denial.
 	var dialErr error
-	for _, a := range addrs {
-		ip, err := netip.ParseAddr(a)
-		if err != nil || !allowedAddr(ip, allow) || denied[ip.Unmap().WithZone("")] {
-			continue
-		}
-		c, err := s.dialIP(ctx, network, net.JoinHostPort(a, port))
+	for _, ip := range ips {
+		c, err := s.dialIP(ctx, network, net.JoinHostPort(ip, port))
 		if err == nil {
 			return c, nil
 		}
 		dialErr = err
 	}
-	if dialErr != nil {
-		return nil, dialErr
+	return nil, dialErr
+}
+
+// vetTarget applies the egress policy to addr and returns the addresses it
+// may be dialed at (never empty) and its port: literal deny check first,
+// then resolve-then-check so a rebound name is refused at the dialed
+// address. Both the direct and the upstream path dial only these. The
+// resolver is the lookup field (net.DefaultResolver.LookupHost in
+// production, injectable in tests) so DNS rebinding stays covered.
+func (s *Server) vetTarget(ctx context.Context, addr string) (ips []string, port string, err error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, "", err
 	}
-	return nil, &blockedError{target: addr}
+	if denyTarget(host, s.deny, s.allow) {
+		return nil, "", &blockedError{target: addr}
+	}
+	// LookupHost returns an IP literal as-is, so literals are vetted below too.
+	addrs, err := s.lookup(ctx, host)
+	if err != nil {
+		return nil, "", err
+	}
+	// A deny host's address is unknown when it fails to resolve, so any
+	// allowlisted private address could be it: fail closed to public targets.
+	denied, resolved := s.deniedAddrs(ctx)
+	allow := s.allow
+	if !resolved {
+		allow = nil
+	}
+	for _, a := range addrs {
+		if ip, err := netip.ParseAddr(a); err == nil && allowedAddr(ip, allow) && !denied[ip.Unmap().WithZone("")] {
+			ips = append(ips, a)
+		}
+	}
+	if len(ips) == 0 {
+		return nil, "", &blockedError{target: addr}
+	}
+	return ips, port, nil
 }
 
 // deniedAddrs resolves DenyHosts to the non-public addresses they name: a
@@ -244,7 +278,15 @@ func (s *Server) dialRaw(ctx context.Context, network, addr string) (net.Conn, e
 	return d.DialContext(ctx, network, addr)
 }
 
-// blockedError is a dial refused by egress policy.
-type blockedError struct{ target string }
+// blockedError is a dial refused by egress policy; reason is the log
+// token, "policy" when empty.
+type blockedError struct{ target, reason string }
 
 func (e *blockedError) Error() string { return "egress denied: " + e.target }
+
+func (e *blockedError) why() string {
+	if e.reason == "" {
+		return "policy"
+	}
+	return e.reason
+}

@@ -40,3 +40,19 @@ func TestNilSecretMaskerPassesThrough(t *testing.T) {
 		t.Fatalf("Mask() = %q", got)
 	}
 }
+
+// Extra secrets (a job's upstream proxy credentials) are masked like config
+// secrets: longest first, too-short ones ignored, and a masker exists even
+// when the job has no other secret.
+func TestMaskerExtraSecrets(t *testing.T) {
+	m := NewSecretMasker(nil, nil, "proxy-user", "proxy-pass-1", "", "ab", "cHJveHktdXNlcjpwcm94eS1wYXNzLTE=")
+
+	got := m.Mask("dial proxy-user:proxy-pass-1 auth cHJveHktdXNlcjpwcm94eS1wYXNzLTE= tab")
+	want := "dial ***:*** auth *** tab"
+	if got != want {
+		t.Fatalf("Mask() = %q\nwant      %q", got, want)
+	}
+	if NewSecretMasker(nil, nil, "", "ab") != nil {
+		t.Fatal("a masker with nothing to hide must stay nil")
+	}
+}

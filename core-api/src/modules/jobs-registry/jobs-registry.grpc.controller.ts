@@ -13,6 +13,9 @@ import { ConnectorRegistryService } from '../connectors/connector-registry.servi
 import { IntegrationConfigReader } from '../integrations/integration-config.reader';
 import { ToolConfigProfilesService } from '../tools/tool-config-profiles.service';
 import { WorkerInstance } from '../workers/entities/worker.entity';
+import { WorkersService } from '../workers/workers.service';
+import type { UpstreamProxyWire } from '../workspace-proxies/workspace-proxy-dispatch';
+import { WorkspaceProxyDispatch } from '../workspace-proxies/workspace-proxy-dispatch';
 import { WorkspaceProxyGate } from '../workspace-proxies/workspace-proxy-gate';
 import { Job } from './entities/job.entity';
 import { secretReleaseDenial } from './job-secret-release.policy';
@@ -73,8 +76,26 @@ const VALID_SEVERITIES = new Set<string>(Object.values(Severity));
 /** Decrypted job configs of one claim, keyed by what decides them. */
 type ResolvedConfigs = Map<string, Promise<Record<string, unknown> | undefined>>;
 
-/** Whether each workspace of one claim has an enabled upstream proxy. */
-type ProxyStates = Map<string, Promise<boolean>>;
+/**
+ * Upstream proxy state of each workspace of one claim: whether it has an
+ * enabled proxy, and the decrypted proxies to seal. Dies with the call.
+ */
+interface ProxyStates {
+  enabled: Map<string, Promise<boolean>>;
+  proxies: Map<string, Promise<UpstreamProxyWire[]>>;
+  /** The worker's routing fields read from the database, once per call. */
+  routing?: Promise<UpstreamRouting | null>;
+}
+
+type UpstreamRouting = Pick<
+  WorkerInstance,
+  'type' | 'upstreamProxyCapable' | 'encryptionPublicKey'
+>;
+
+const newProxyStates = (): ProxyStates => ({
+  enabled: new Map(),
+  proxies: new Map(),
+});
 
 /**
  * The gRPC loader is configured with `enums: String`, so the worker delivers
@@ -105,6 +126,8 @@ export class JobsRegistryGrpcController {
     private readonly grpcWorkerContext: GrpcWorkerContext,
     private readonly jobDispatch: JobDispatchService,
     private readonly proxyGate: WorkspaceProxyGate,
+    private readonly proxyDispatch: WorkspaceProxyDispatch,
+    private readonly workersService: WorkersService,
     private readonly workflowRunner: WorkflowRunnerService,
   ) {}
 
@@ -119,7 +142,7 @@ export class JobsRegistryGrpcController {
       authenticatedWorkerId(this.logger, worker, request.id),
     );
     const mapped = job
-      ? await this.mapJobToGrpcJob(job, worker, new Map(), new Map())
+      ? await this.mapJobToGrpcJob(job, worker, new Map(), newProxyStates())
       : null;
 
     return mapped ?? { id: '', asset: {}, command: '' };
@@ -149,7 +172,7 @@ export class JobsRegistryGrpcController {
     // Jobs of one step share their config: resolve (and decrypt) each
     // distinct one once for this call, never beyond it.
     const configs: ResolvedConfigs = new Map();
-    const proxies: ProxyStates = new Map();
+    const proxies = newProxyStates();
     const mapped = await Promise.all(
       jobs.map((job) => this.mapJobToGrpcJob(job, worker, configs, proxies)),
     );
@@ -244,12 +267,43 @@ export class JobsRegistryGrpcController {
     workspaceId: string,
     proxies: ProxyStates,
   ): Promise<boolean> {
-    let enabled = proxies.get(workspaceId);
+    let enabled = proxies.enabled.get(workspaceId);
     if (!enabled) {
       enabled = this.proxyGate.hasEnabledProxies(workspaceId);
-      proxies.set(workspaceId, enabled);
+      proxies.enabled.set(workspaceId, enabled);
     }
     return enabled;
+  }
+
+  /**
+   * The workspace's enabled proxies with their credentials, read once per
+   * workspace per call. Plaintext: only ever sealed, never logged. A read
+   * error rejects the whole call (fail closed).
+   */
+  private upstreamProxies(
+    workspaceId: string,
+    proxies: ProxyStates,
+  ): Promise<UpstreamProxyWire[]> {
+    let list = proxies.proxies.get(workspaceId);
+    if (!list) {
+      list = this.proxyDispatch.enabledForDispatch(workspaceId);
+      proxies.proxies.set(workspaceId, list);
+    }
+    return list;
+  }
+
+  /**
+   * The worker's upstream routing fields, fresh from the database, read once
+   * per call. The authenticated entity is cached (`GrpcWorkerContext`) and
+   * may predate a rejoin that dropped the capability (a downgraded build
+   * that would run the job direct). Null when the worker row is gone.
+   */
+  private upstreamRouting(
+    worker: WorkerInstance,
+    proxies: ProxyStates,
+  ): Promise<UpstreamRouting | null> {
+    proxies.routing ??= this.workersService.findUpstreamRouting(worker.id);
+    return proxies.routing;
   }
 
   /** Fails a claimed job that may not run here and lets its run move on. */
@@ -279,22 +333,31 @@ export class JobsRegistryGrpcController {
 
     // First, for every job: nothing is decrypted, sealed or sent before it.
     const workspaceId = job.workspaceId || job.asset?.target?.workspaceId;
-    const upstreamDenial = workspaceId
-      ? upstreamDispatchDenial(
-          worker,
-          {
-            isBuiltIn: !connectorEntry?.image,
-            toolName: connectorEntry?.slug || job.tool?.name || 'This tool',
-            directEgress: connectorEntry?.egress === 'direct',
-          },
-          await this.proxiesEnabled(workspaceId, proxies),
-        )
-      : NO_ELIGIBLE_WORKER;
-    if (upstreamDenial) {
+    const upstreamEnabled = workspaceId
+      ? await this.proxiesEnabled(workspaceId, proxies)
+      : false;
+    // Only proxied dispatch needs the uncached capability and key.
+    const routing = upstreamEnabled
+      ? await this.upstreamRouting(worker, proxies)
+      : worker;
+    const upstreamDenial =
+      !workspaceId || !routing
+        ? NO_ELIGIBLE_WORKER
+        : upstreamDispatchDenial(
+            routing,
+            {
+              isBuiltIn: !connectorEntry?.image,
+              toolName: connectorEntry?.slug || job.tool?.name || 'This tool',
+              directEgress: connectorEntry?.egress === 'direct',
+            },
+            upstreamEnabled,
+          );
+    if (upstreamDenial || !routing) {
+      const reason = upstreamDenial ?? NO_ELIGIBLE_WORKER;
       this.logger.warn(
-        `job ${job.id} not dispatched to worker ${worker.id}: ${upstreamDenial}`,
+        `job ${job.id} not dispatched to worker ${worker.id}: ${reason}`,
       );
-      await this.failUndispatchable(job, upstreamDenial);
+      await this.failUndispatchable(job, reason);
       return null;
     }
 
@@ -308,6 +371,17 @@ export class JobsRegistryGrpcController {
           job.id,
           `Not dispatched: ${denial}`,
         );
+        return null;
+      }
+
+      // Proxies only ever travel sealed: without a key there is no way to
+      // send them, and dispatching without them would bypass the proxies.
+      const sealKey = routing.encryptionPublicKey;
+      if (upstreamEnabled && !sealKey) {
+        this.logger.error(
+          `job ${job.id} not dispatched to worker ${worker.id}: ${NO_ELIGIBLE_WORKER}`,
+        );
+        await this.failUndispatchable(job, NO_ELIGIBLE_WORKER);
         return null;
       }
 
@@ -349,12 +423,21 @@ export class JobsRegistryGrpcController {
 
       // A worker that registered a key gets every secret sealed to it, and
       // never in the clear: falling back would let a stolen token downgrade.
-      if (worker.encryptionPublicKey) {
+      if (sealKey) {
         const { token, username, ...clearInputs } = inputs;
+        // Evaluated now: proxies all disabled since the gate answered means
+        // the job runs without them. upstreamEnabled implies workspaceId.
+        const upstream = upstreamEnabled
+          ? await this.upstreamProxies(workspaceId, proxies)
+          : [];
         try {
           response.sealed = await sealJobSecrets(
-            Buffer.from(worker.encryptionPublicKey, 'base64'),
-            { config: config ?? {}, inputs: { username, token } },
+            Buffer.from(sealKey, 'base64'),
+            {
+              config: config ?? {},
+              inputs: { username, token },
+              ...(upstream.length > 0 && { upstream: { proxies: upstream } }),
+            },
             job.id,
             worker.id,
           );
@@ -366,6 +449,7 @@ export class JobsRegistryGrpcController {
           return null;
         }
         response.inputs = { fields: packStructFields(clearInputs) };
+        response.upstreamRequired = upstream.length > 0;
         return response;
       }
 
