@@ -582,6 +582,25 @@ describe('Job registry at scale (e2e)', () => {
       expect(byId.get(done.id)).toMatchObject({ status: JobStatus.COMPLETED });
     });
 
+    it('leaves an undispatchable job failed instead of requeueing it', async () => {
+      // Given: a claimed job that dispatch refused (e.g. a built-in tool in a
+      // workspace with upstream proxies), which no retry can change
+      const [refused] = await createPendingJobs(1);
+      const repo = dataSource.getRepository(Job);
+      await repo.update(refused.id, { status: JobStatus.IN_PROGRESS });
+      await app.app
+        .get(JobsRegistryService)
+        .failUndispatchableJob(refused.id, 'Not dispatched: reason');
+
+      // When
+      await app.app.get(WorkersService).autoCleanupWorkersAndJobs();
+
+      // Then
+      expect(await repo.findOneByOrFail({ id: refused.id })).toMatchObject({
+        status: JobStatus.FAILED,
+      });
+    });
+
     it('revisits a retained workspace worker only while it holds running jobs', async () => {
       // Given: two workspace workers offline past the timeout, one still
       // holding a running job

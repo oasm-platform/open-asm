@@ -2481,6 +2481,7 @@ export type WorkerInstance = {
   enabledAgentMode?: boolean;
   /** @nullable */
   runMode?: WorkerInstanceRunMode;
+  upstreamProxyCapable?: boolean;
   isOnline?: boolean;
 };
 
@@ -2775,6 +2776,133 @@ export type GetWorkerResponseDto = {
    */
   tool?: GetWorkerResponseDtoTool;
   tools: WorkerToolDto[];
+};
+
+export type WorkspaceProxyResponseDtoProtocol =
+  (typeof WorkspaceProxyResponseDtoProtocol)[keyof typeof WorkspaceProxyResponseDtoProtocol];
+
+export const WorkspaceProxyResponseDtoProtocol = {
+  http: 'http',
+  https: 'https',
+  socks5: 'socks5',
+} as const;
+
+export type WorkspaceProxyResponseDto = {
+  id: string;
+  name: string;
+  protocol: WorkspaceProxyResponseDtoProtocol;
+  host: string;
+  port: number;
+  enabled: boolean;
+  /** Whether a username and password are stored */
+  hasCredentials: boolean;
+  /** Names of the stored headers; their values are never returned */
+  headerNames: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type GetManyWorkspaceProxyResponseDtoDto = {
+  data: WorkspaceProxyResponseDto[];
+  total: number;
+  page: number;
+  limit: number;
+  hasNextPage: boolean;
+  pageCount: number;
+};
+
+export type WorkspaceProxySupportDto = {
+  /** Number of enabled proxies in the workspace */
+  enabledCount: number;
+  /** Tools that cannot route through the workspace proxies */
+  unsupportedTools: string[];
+  /** Online workers able to apply the workspace proxies */
+  eligibleWorkerCount: number;
+};
+
+export type ProxyHeaderDto = {
+  name: string;
+  /** Required when creating. On update, omit it to keep the stored value of the header with this name */
+  value?: string;
+};
+
+export type CreateWorkspaceProxyDtoProtocol =
+  (typeof CreateWorkspaceProxyDtoProtocol)[keyof typeof CreateWorkspaceProxyDtoProtocol];
+
+export const CreateWorkspaceProxyDtoProtocol = {
+  http: 'http',
+  https: 'https',
+  socks5: 'socks5',
+} as const;
+
+export type CreateWorkspaceProxyDto = {
+  /** @maxLength 100 */
+  name: string;
+  protocol: CreateWorkspaceProxyDtoProtocol;
+  /**
+   * Hostname or IP literal, without brackets, port or path
+   * @maxLength 253
+   */
+  host: string;
+  /**
+   * @minimum 1
+   * @maximum 65535
+   */
+  port: number;
+  /**
+   * Set together with password
+   * @maxLength 255
+   */
+  username?: string;
+  /**
+   * Set together with username
+   * @maxLength 255
+   */
+  password?: string;
+  /**
+   * Headers sent on the CONNECT to an HTTP or HTTPS proxy (not SOCKS5). Replaces the stored list; [] removes them. Values are write-only
+   * @maxItems 20
+   */
+  headers?: ProxyHeaderDto[];
+};
+
+export type UpdateWorkspaceProxyDtoProtocol =
+  (typeof UpdateWorkspaceProxyDtoProtocol)[keyof typeof UpdateWorkspaceProxyDtoProtocol];
+
+export const UpdateWorkspaceProxyDtoProtocol = {
+  http: 'http',
+  https: 'https',
+  socks5: 'socks5',
+} as const;
+
+export type UpdateWorkspaceProxyDto = {
+  /** @maxLength 100 */
+  name?: string;
+  protocol?: UpdateWorkspaceProxyDtoProtocol;
+  /** @maxLength 253 */
+  host?: string;
+  /**
+   * @minimum 1
+   * @maximum 65535
+   */
+  port?: number;
+  /**
+   * Omit to keep the stored credentials
+   * @maxLength 255
+   */
+  username?: string;
+  /**
+   * Omit to keep the stored credentials
+   * @maxLength 255
+   */
+  password?: string;
+  /** Remove the stored username and password */
+  clearCredentials?: boolean;
+  /**
+   * Headers sent on the CONNECT to an HTTP or HTTPS proxy (not SOCKS5). Replaces the stored list; [] removes them. Values are write-only
+   * @maxItems 20
+   */
+  headers?: ProxyHeaderDto[];
 };
 
 /**
@@ -8754,6 +8882,14 @@ export const WorkersControllerGetWorkersRunMode = {
   cli: 'cli',
   node: 'node',
 } as const;
+
+export type WorkspaceProxiesControllerListParams = {
+  search?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  sortOrder?: string;
+};
 
 export type SearchControllerSearchAssetsTargetsParams = {
   search?: string;
@@ -32398,6 +32534,979 @@ export const useWorkersControllerRemoveWorker = <
 > => {
   return useMutation(
     getWorkersControllerRemoveWorkerMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Lists the upstream proxies of the workspace. Credentials are never returned; `hasCredentials` tells whether they are set.
+ * @summary List upstream proxies
+ */
+export const workspaceProxiesControllerList = (
+  params?: WorkspaceProxiesControllerListParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GetManyWorkspaceProxyResponseDtoDto>(
+    { url: `/api/workspace-proxies`, method: 'GET', params, signal },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerListInfiniteQueryKey = (
+  params?: WorkspaceProxiesControllerListParams,
+) => {
+  return [
+    'infinite',
+    `/api/workspace-proxies`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getWorkspaceProxiesControllerListQueryKey = (
+  params?: WorkspaceProxiesControllerListParams,
+) => {
+  return [`/api/workspace-proxies`, ...(params ? [params] : [])] as const;
+};
+
+export const getWorkspaceProxiesControllerListInfiniteQueryOptions = <
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    WorkspaceProxiesControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceProxiesControllerListParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getWorkspaceProxiesControllerListInfiniteQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    QueryKey,
+    WorkspaceProxiesControllerListParams['page']
+  > = ({ signal, pageParam }) =>
+    workspaceProxiesControllerList(
+      { ...params, page: pageParam ?? params?.['page'] },
+      requestOptions,
+      signal,
+    );
+
+  return { queryKey, queryFn, ...queryOptions } as UseInfiniteQueryOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    TError,
+    TData,
+    QueryKey,
+    WorkspaceProxiesControllerListParams['page']
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceProxiesControllerListInfiniteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerList>>
+>;
+export type WorkspaceProxiesControllerListInfiniteQueryError = unknown;
+
+export function useWorkspaceProxiesControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    WorkspaceProxiesControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params: undefined | WorkspaceProxiesControllerListParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceProxiesControllerListParams['page']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceProxiesControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    WorkspaceProxiesControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceProxiesControllerListParams['page']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceProxiesControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    WorkspaceProxiesControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceProxiesControllerListParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List upstream proxies
+ */
+
+export function useWorkspaceProxiesControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    WorkspaceProxiesControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceProxiesControllerListParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getWorkspaceProxiesControllerListInfiniteQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getWorkspaceProxiesControllerListQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getWorkspaceProxiesControllerListQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>
+  > = ({ signal }) =>
+    workspaceProxiesControllerList(params, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceProxiesControllerListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerList>>
+>;
+export type WorkspaceProxiesControllerListQueryError = unknown;
+
+export function useWorkspaceProxiesControllerList<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+  TError = unknown,
+>(
+  params: undefined | WorkspaceProxiesControllerListParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceProxiesControllerList<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceProxiesControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceProxiesControllerList<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List upstream proxies
+ */
+
+export function useWorkspaceProxiesControllerList<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+  TError = unknown,
+>(
+  params?: WorkspaceProxiesControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getWorkspaceProxiesControllerListQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Adds a disabled upstream proxy. Username and password are write-only and stored encrypted.
+ * @summary Create an upstream proxy
+ */
+export const workspaceProxiesControllerCreate = (
+  createWorkspaceProxyDto: CreateWorkspaceProxyDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspaceProxyResponseDto>(
+    {
+      url: `/api/workspace-proxies`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createWorkspaceProxyDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerCreateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerCreate>>,
+    TError,
+    { data: CreateWorkspaceProxyDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceProxiesControllerCreate>>,
+  TError,
+  { data: CreateWorkspaceProxyDto },
+  TContext
+> => {
+  const mutationKey = ['workspaceProxiesControllerCreate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerCreate>>,
+    { data: CreateWorkspaceProxyDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return workspaceProxiesControllerCreate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceProxiesControllerCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerCreate>>
+>;
+export type WorkspaceProxiesControllerCreateMutationBody =
+  CreateWorkspaceProxyDto;
+export type WorkspaceProxiesControllerCreateMutationError = unknown;
+
+/**
+ * @summary Create an upstream proxy
+ */
+export const useWorkspaceProxiesControllerCreate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerCreate>>,
+      TError,
+      { data: CreateWorkspaceProxyDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceProxiesControllerCreate>>,
+  TError,
+  { data: CreateWorkspaceProxyDto },
+  TContext
+> => {
+  return useMutation(
+    getWorkspaceProxiesControllerCreateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Enabled proxy count, tools that cannot route through upstream proxies and online workers able to apply them.
+ * @summary Upstream proxy support
+ */
+export const workspaceProxiesControllerSupport = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspaceProxySupportDto>(
+    { url: `/api/workspace-proxies/support`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerSupportQueryKey = () => {
+  return [`/api/workspace-proxies/support`] as const;
+};
+
+export const getWorkspaceProxiesControllerSupportQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getWorkspaceProxiesControllerSupportQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>
+  > = ({ signal }) => workspaceProxiesControllerSupport(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceProxiesControllerSupportQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>
+>;
+export type WorkspaceProxiesControllerSupportQueryError = unknown;
+
+export function useWorkspaceProxiesControllerSupport<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceProxiesControllerSupport<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceProxiesControllerSupport<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Upstream proxy support
+ */
+
+export function useWorkspaceProxiesControllerSupport<
+  TData = Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceProxiesControllerSupport>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getWorkspaceProxiesControllerSupportQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Changes the given fields. Omitted credentials are kept; `clearCredentials` removes them.
+ * @summary Update an upstream proxy
+ */
+export const workspaceProxiesControllerUpdate = (
+  id: string,
+  updateWorkspaceProxyDto: UpdateWorkspaceProxyDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspaceProxyResponseDto>(
+    {
+      url: `/api/workspace-proxies/${id}`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateWorkspaceProxyDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerUpdateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerUpdate>>,
+    TError,
+    { id: string; data: UpdateWorkspaceProxyDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceProxiesControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateWorkspaceProxyDto },
+  TContext
+> => {
+  const mutationKey = ['workspaceProxiesControllerUpdate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerUpdate>>,
+    { id: string; data: UpdateWorkspaceProxyDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return workspaceProxiesControllerUpdate(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceProxiesControllerUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerUpdate>>
+>;
+export type WorkspaceProxiesControllerUpdateMutationBody =
+  UpdateWorkspaceProxyDto;
+export type WorkspaceProxiesControllerUpdateMutationError = unknown;
+
+/**
+ * @summary Update an upstream proxy
+ */
+export const useWorkspaceProxiesControllerUpdate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerUpdate>>,
+      TError,
+      { id: string; data: UpdateWorkspaceProxyDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceProxiesControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateWorkspaceProxyDto },
+  TContext
+> => {
+  return useMutation(
+    getWorkspaceProxiesControllerUpdateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Deletes the proxy and its stored credentials.
+ * @summary Delete an upstream proxy
+ */
+export const workspaceProxiesControllerRemove = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    { url: `/api/workspace-proxies/${id}`, method: 'DELETE', signal },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerRemoveMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerRemove>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceProxiesControllerRemove>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['workspaceProxiesControllerRemove'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerRemove>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return workspaceProxiesControllerRemove(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceProxiesControllerRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerRemove>>
+>;
+
+export type WorkspaceProxiesControllerRemoveMutationError = unknown;
+
+/**
+ * @summary Delete an upstream proxy
+ */
+export const useWorkspaceProxiesControllerRemove = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerRemove>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceProxiesControllerRemove>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getWorkspaceProxiesControllerRemoveMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Routes the workspace scans through this proxy. At most 10 proxies can be enabled at once.
+ * @summary Enable an upstream proxy
+ */
+export const workspaceProxiesControllerEnable = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspaceProxyResponseDto>(
+    { url: `/api/workspace-proxies/${id}/enable`, method: 'POST', signal },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerEnableMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerEnable>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceProxiesControllerEnable>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['workspaceProxiesControllerEnable'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerEnable>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return workspaceProxiesControllerEnable(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceProxiesControllerEnableMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerEnable>>
+>;
+
+export type WorkspaceProxiesControllerEnableMutationError = unknown;
+
+/**
+ * @summary Enable an upstream proxy
+ */
+export const useWorkspaceProxiesControllerEnable = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerEnable>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceProxiesControllerEnable>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getWorkspaceProxiesControllerEnableMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Stops routing the workspace scans through this proxy.
+ * @summary Disable an upstream proxy
+ */
+export const workspaceProxiesControllerDisable = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspaceProxyResponseDto>(
+    { url: `/api/workspace-proxies/${id}/disable`, method: 'POST', signal },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerDisableMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerDisable>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceProxiesControllerDisable>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['workspaceProxiesControllerDisable'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerDisable>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return workspaceProxiesControllerDisable(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceProxiesControllerDisableMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerDisable>>
+>;
+
+export type WorkspaceProxiesControllerDisableMutationError = unknown;
+
+/**
+ * @summary Disable an upstream proxy
+ */
+export const useWorkspaceProxiesControllerDisable = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerDisable>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceProxiesControllerDisable>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getWorkspaceProxiesControllerDisableMutationOptions(options),
     queryClient,
   );
 };

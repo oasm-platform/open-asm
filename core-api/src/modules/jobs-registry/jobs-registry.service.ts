@@ -1,6 +1,9 @@
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
-import { JOB_INSERT_CHUNK } from '@/common/constants/app.constants';
+import {
+  JOB_INSERT_CHUNK,
+  JOB_MAX_RETRIES,
+} from '@/common/constants/app.constants';
 import { BullMQName, EventTriggerType, JobPriority, JobStatus, ToolCategory, WorkerType } from '@/common/enums/enum';
 import bindingCommand from '@/common/utils/binding-command.util';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
@@ -558,6 +561,8 @@ export class JobsRegistryService {
   /**
    * Fails a job its claimer must not run (see `secretReleaseDenial`). Like
    * `handleJobError`, only an IN_PROGRESS job changes, so a cancel wins.
+   * Retries are spent too: the stale-worker sweep requeues FAILED jobs below
+   * `JOB_MAX_RETRIES`, and a refused dispatch would only be refused again.
    */
   public async failUndispatchableJob(
     jobId: string,
@@ -565,7 +570,7 @@ export class JobsRegistryService {
   ): Promise<void> {
     await this.repo.update(
       { id: jobId, status: JobStatus.IN_PROGRESS },
-      { status: JobStatus.FAILED },
+      { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES },
     );
     await this.jobErrorLogRepo.save({
       job: { id: jobId } as Job,
