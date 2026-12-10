@@ -287,8 +287,6 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 	}
 
 	// Step 2: Read loop — receive results and done messages.
-	// Track execution IDs seen on this stream so we can clean up if the
-	// stream breaks (container crash, network error) without a Done message.
 	//
 	// Phase 2 warm pool: a Done ends the EXECUTION, not the stream. The
 	// connector stays connected and waits for the next ExecuteJob, so the
@@ -296,15 +294,12 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 	// the loop CONTINUES. The stream only tears down on unexpected death
 	// (EOF/error → ContainerDown → sweep), which keeps this handler from
 	// returning until the container is removed.
-	seenExecIDs := make(map[string]bool)
+	//
 	// streamDown tears the container down for the execution that owns it NOW:
 	// after warm-pool reuse that is a later execution than reg.ExecutionId,
 	// whose pool and proxy mappings are already gone. Its result channel is
 	// closed even if it never sent a Result, so its drain cannot hang.
 	streamDown := func(err error) {
-		for execID := range seenExecIDs {
-			s.proxy.OnConnectorDown(execID)
-		}
 		owner := s.proxy.UnregisterConnector(stream)
 		if owner == "" {
 			owner = reg.ExecutionId
@@ -327,9 +322,25 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 			return err
 		}
 
+		// The token only vouched for the stream's owner, and execution IDs are
+		// guessable: a message naming any other execution (possibly another
+		// tenant's on a shared worker) must not reach it.
+		var claimed string
 		switch m := msg.Message.(type) {
 		case *pb.ConnectorMessage_Result:
-			seenExecIDs[m.Result.ExecutionId] = true
+			claimed = m.Result.ExecutionId
+		case *pb.ConnectorMessage_Done:
+			claimed = m.Done.ExecutionId
+		default:
+			continue
+		}
+		if owner := s.proxy.StreamOwner(stream); claimed == "" || claimed != owner {
+			s.logWarning("connector message dropped: exec=%s stream owner=%s", claimed, owner)
+			continue
+		}
+
+		switch m := msg.Message.(type) {
+		case *pb.ConnectorMessage_Result:
 			s.proxy.ForwardResult(m.Result.ExecutionId, m.Result.Data, m.Result.Findings)
 		case *pb.ConnectorMessage_Done:
 			errDetail := m.Done.Error
@@ -340,7 +351,6 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 			if m.Done.Error != "" {
 				s.proxy.SetError(m.Done.ExecutionId, m.Done.Error)
 			}
-			delete(seenExecIDs, m.Done.ExecutionId)
 			s.proxy.MarkDone(m.Done.ExecutionId)
 			s.proxy.OnConnectorDown(m.Done.ExecutionId)
 			// Keep the stream OPEN: the container goes back to the pool idle

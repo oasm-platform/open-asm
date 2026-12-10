@@ -53,6 +53,7 @@ import { WorkerJoinKeyService } from './worker-join-key.service';
     AliveStreamManager,
     WorkerTelemetryService,
     WorkerStreamRegistry,
+    WorkerJoinKeyService,
   ],
 })
 export class WorkersModule {}

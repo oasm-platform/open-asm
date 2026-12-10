@@ -2,6 +2,8 @@ package egress
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -27,6 +29,17 @@ func TestMaskHeadersVendorCredentials(t *testing.T) {
 	}
 }
 
+// Headers carrying a URL get its query and fragment masked, in requests
+// (Referer after an OAuth callback) as well as responses.
+func TestMaskHeadersURLs(t *testing.T) {
+	for _, name := range []string{"Location", "Content-Location", "Referer", "Refresh"} {
+		got := MaskHeaders(http.Header{name: {"https://app/cb?code=c&x=1#access_token=t"}})
+		if want := "https://app/cb?code=***&x=1#access_token=***"; got[0].Value != want {
+			t.Errorf("%s = %q, want %q", name, got[0].Value, want)
+		}
+	}
+}
+
 func TestMaskBody(t *testing.T) {
 	cases := []struct{ ct, in, want string }{
 		{"application/x-www-form-urlencoded", "user=a&password=hunter2&x=1", "user=a&password=***&x=1"},
@@ -40,8 +53,8 @@ func TestMaskBody(t *testing.T) {
 		{"application/vnd.api+json", `{"password":"p"}`, `{"password":"***"}`},
 		// Unchanged JSON keeps its exact bytes.
 		{"application/json", `{ "b":1, "a":2 }`, `{ "b":1, "a":2 }`},
-		// Truncated JSON does not parse: kept as is.
-		{"application/json", `{"access_token":"t","x":`, `{"access_token":"t","x":`},
+		// Truncated JSON does not parse, so its secrets cannot be found: dropped.
+		{"application/json", `{"access_token":"t","x":`, ""},
 		{"text/plain", "password=x", "password=x"},
 	}
 	for _, c := range cases {
@@ -85,6 +98,47 @@ func TestForwardMasksBodiesAndLocation(t *testing.T) {
 	}
 	if v := headerValue(e.ResponseHeaders, "Location"); v != "/cb?code=***&state=z" {
 		t.Fatalf("Location = %q", v)
+	}
+}
+
+// A compressed body cannot be masked byte by byte, so it is not stored:
+// anyone could gunzip a stored copy and read the token.
+func TestForwardDropsCompressedBodies(t *testing.T) {
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write([]byte(`{"access_token":"t"}`))
+	_ = zw.Close()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(gz.Bytes())
+	}))
+	t.Cleanup(backend.Close)
+	srv, runs, sink := startRunEgress(t, Options{})
+	tok, revoke := runs.Issue("sess-gz", false)
+	defer revoke()
+
+	req, _ := http.NewRequest(http.MethodPost, backendURL(t, backend)+"/token", bytes.NewReader(gz.Bytes()))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := proxyClient(srv, tok).Do(req)
+	if err != nil {
+		t.Fatalf("proxied POST: %v", err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !bytes.Equal(got, gz.Bytes()) {
+		t.Fatalf("client must get the compressed body untouched")
+	}
+
+	e := sink.next(t)
+	if len(e.RequestBody) != 0 || len(e.ResponseBody) != 0 {
+		t.Fatalf("compressed bodies must not be stored, got request %q response %q", e.RequestBody, e.ResponseBody)
+	}
+	if e.RequestBytes == 0 || e.ResponseBytes == 0 {
+		t.Fatalf("sizes must still be recorded, got request %d response %d", e.RequestBytes, e.ResponseBytes)
 	}
 }
 

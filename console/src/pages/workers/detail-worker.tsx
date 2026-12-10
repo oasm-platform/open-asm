@@ -1,6 +1,10 @@
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
-import { useWorkersControllerGetWorkerById } from '@/services/apis/gen/queries';
+import {
+  useAdminWorkersControllerGetWorker,
+  useWorkersControllerGetWorkerById,
+} from '@/services/apis/gen/queries';
+import { RemoveGlobalWorkerButton } from '@/modules/admin/components/remove-global-worker-button';
 import { useParams } from '@tanstack/react-router';
 import type { WorkerLocationDto } from '@/services/apis/gen/queries';
 import {
@@ -17,7 +21,8 @@ import { WorkerDetailSkeleton } from './detail-worker-skeleton';
 import { WorkerStatus } from './worker-status';
 import { WorkerToolsGraph } from './components/worker-tools-graph';
 import { WorkerTelemetry } from './components/worker-telemetry';
-import { WorkerSettingsTab } from './tabs/settings-tab';
+import { type WorkerDangerAction, WorkerSettingsTab } from './tabs/settings-tab';
+import { DisconnectWorkerButton } from './components/disconnect-worker-button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePermission } from '@/hooks/usePermission';
 import { t, useT } from '@/lib/i18n-dictionary';
@@ -42,31 +47,57 @@ function formatLocation(location: WorkerLocationDto) {
     .join(', ');
 }
 
-export default function WorkerDetail() {
+/**
+ * Where the detail page is opened from: `workspace` at /workers/$id, `admin`
+ * at /admin/workers/$id. The page looks the same; only what the viewer may do
+ * differs.
+ */
+export type WorkerDetailContext = 'workspace' | 'admin';
+
+export default function WorkerDetail({
+  context = 'workspace',
+}: {
+  context?: WorkerDetailContext;
+}) {
   const t = useT();
   const { id } = useParams({ strict: false });
   const { hasPermission } = usePermission();
 
+  const isAdminContext = context === 'admin';
+  // The graph and telemetry are live views of this page, so polling keeps the
+  // running jobs and worker metrics current. Only the query of this page's
+  // context runs: the admin API needs no workspace.
+  const workspaceQuery = useWorkersControllerGetWorkerById(id || '', {
+    query: {
+      queryKey: ['worker-detail', id],
+      enabled: !isAdminContext && !!id,
+      refetchInterval: 5000,
+    },
+  });
+  const adminQuery = useAdminWorkersControllerGetWorker(id || '', {
+    query: {
+      queryKey: ['admin-worker-detail', id],
+      enabled: isAdminContext && !!id,
+      refetchInterval: 5000,
+    },
+  });
   const {
     data: worker,
     isLoading,
     error,
-  } = useWorkersControllerGetWorkerById(id || '', {
-    query: {
-      queryKey: ['worker-detail', id],
-      // The graph and telemetry are live views of this page, so polling keeps
-      // the running jobs and worker metrics current.
-      refetchInterval: 5000,
-    },
-  });
+  } = isAdminContext ? adminQuery : workspaceQuery;
+
+  // The admin area is guarded by role at the /admin route, not by a
+  // workspace permission.
+  const pagePermission = context === 'workspace' ? 'worker.read' : undefined;
 
   if (isLoading) {
-    return <WorkerDetailSkeleton />;
+    return <WorkerDetailSkeleton permission={pagePermission} />;
   }
 
   if (error || !worker) {
     return (
-      <Page permission="worker.read">
+      <Page permission={pagePermission}>
         <div className="flex h-full items-center justify-center">
           <div className="text-lg text-red-500">
             {t('workers.detail.loadError')}
@@ -76,9 +107,22 @@ export default function WorkerDetail() {
     );
   }
 
-  // Only workspace workers can be disconnected; cloud workers expire on their own.
-  const canDisconnect =
-    worker.scope === 'workspace' && hasPermission('worker.write');
+  // The workspace page disconnects its own workers (worker.write); the admin
+  // page removes global ones. The /admin route already checked the role.
+  let danger: WorkerDangerAction | undefined;
+  if (isAdminContext) {
+    danger = {
+      title: t('admin.workers.remove.action'),
+      description: t('admin.workers.remove.rowDescription'),
+      action: <RemoveGlobalWorkerButton workerId={worker.id} />,
+    };
+  } else if (worker.scope === 'workspace' && hasPermission('worker.write')) {
+    danger = {
+      title: t('workers.disconnect.action'),
+      description: t('workers.disconnect.rowDescription'),
+      action: <DisconnectWorkerButton workerId={worker.id} />,
+    };
+  }
   const tools = worker.tools ?? [];
   // The API omits the IP when it is local/private, so there is nothing to show.
   const location = worker.location ? formatLocation(worker.location) : '';
@@ -169,7 +213,7 @@ export default function WorkerDetail() {
 
   return (
     <Page
-      permission="worker.read"
+      permission={pagePermission}
       documentTitle={worker.name || undefined}
       title={title}
       header={header}
@@ -208,7 +252,7 @@ export default function WorkerDetail() {
           />
         </TabsContent>
         <TabsContent value="settings">
-          <WorkerSettingsTab worker={worker} canDisconnect={canDisconnect} />
+          <WorkerSettingsTab worker={worker} danger={danger} />
         </TabsContent>
       </Tabs>
     </Page>

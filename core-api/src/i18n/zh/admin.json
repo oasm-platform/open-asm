@@ -45,6 +45,7 @@
   "nav.platform": "平台",
   "nav.users": "用户",
   "nav.workspaces": "工作区",
+  "nav.workers": "Worker",
   "nav.system": "系统",
   "nav.brand": "品牌名称和徽标",
   "nav.authentication": "身份验证",
@@ -322,5 +323,15 @@
   "about.notAvailable": "不适用",
   "about.viewRelease": "查看发行版",
   "about.releaseNotes": "发行说明",
-  "about.releaseNotesVersion": "发行说明 — v{version}"
+  "about.releaseNotesVersion": "发行说明 — v{version}",
+  "workers.title": "全局 Worker",
+  "workers.description": "所有工作区共享的 Worker，负责运行本平台上所有工作区的任务。",
+  "workers.connect": "连接全局 Worker",
+  "workers.remove.action": "移除 Worker",
+  "workers.remove.title": "移除此全局 Worker？",
+  "workers.remove.description": "其正在运行的任务将返回队列，令牌将失效。如需再次使用此机器，请使用新的加入密钥连接。",
+  "workers.remove.confirm": "移除",
+  "workers.remove.rowDescription": "撤销其令牌并将正在运行的任务放回队列。",
+  "workers.remove.success": "已移除 Worker",
+  "workers.remove.failed": "无法移除 Worker"
 }

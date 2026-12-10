@@ -9,7 +9,6 @@ import { fromNow } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
 import type { GetWorkerResponseDto } from '@/services/apis/gen/queries';
 import type { ReactNode } from 'react';
-import { DisconnectWorkerButton } from '../components/disconnect-worker-button';
 
 function Row({
   title,
@@ -33,13 +32,23 @@ function Row({
   );
 }
 
-/** Identity of a worker and, for workspace workers, its disconnection. */
+/** The destructive action the viewer may take on the worker, if any. */
+export interface WorkerDangerAction {
+  title: string;
+  description: string;
+  action: ReactNode;
+}
+
+/**
+ * Identity of a worker and the danger zone: disconnecting a workspace worker
+ * on the workspace page, removing a global one on the admin page.
+ */
 export function WorkerSettingsTab({
   worker,
-  canDisconnect,
+  danger,
 }: {
   worker: GetWorkerResponseDto;
-  canDisconnect: boolean;
+  danger?: WorkerDangerAction;
 }) {
   const t = useT();
 
@@ -75,7 +84,7 @@ export function WorkerSettingsTab({
         </CardContent>
       </Card>
 
-      {canDisconnect && (
+      {danger && (
         <Card className="border-destructive/40">
           <CardHeader>
             <CardTitle className="text-destructive">
@@ -83,11 +92,8 @@ export function WorkerSettingsTab({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <Row
-              title={t('workers.disconnect.action')}
-              description={t('workers.disconnect.rowDescription')}
-            >
-              <DisconnectWorkerButton workerId={worker.id} />
+            <Row title={danger.title} description={danger.description}>
+              {danger.action}
             </Row>
           </CardContent>
         </Card>

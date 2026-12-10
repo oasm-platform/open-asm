@@ -131,6 +131,8 @@ func MaskHeaders(h http.Header) []Header {
 			}
 			if mask {
 				v = masked
+			} else if urlHeaders[http.CanonicalHeaderKey(k)] {
+				v = MaskQuery(v)
 			}
 			out = append(out, Header{Name: name, Value: cut(v, maxHeaderValue)})
 		}
@@ -148,16 +150,24 @@ func sensitiveQueryKey(key string) bool {
 	return false
 }
 
-// MaskQuery masks credential-like query values. It edits the raw string
-// instead of round-tripping url.Values, which would reorder and re-encode
-// parameters and make the stored path differ from what was sent.
+// MaskQuery masks credential-like query and fragment values (implicit-grant
+// redirects carry #access_token=). It edits the raw string instead of
+// round-tripping url.Values, which would reorder and re-encode parameters
+// and make the stored path differ from what was sent.
 func MaskQuery(rawPath string) string {
-	path, query, ok := strings.Cut(rawPath, "?")
-	if !ok || query == "" {
-		return rawPath
+	rest, fragment, hasFragment := strings.Cut(rawPath, "#")
+	if path, query, ok := strings.Cut(rest, "?"); ok && query != "" {
+		rest = path + "?" + maskPairs(query)
 	}
-	return path + "?" + maskPairs(query)
+	if hasFragment {
+		return rest + "#" + maskPairs(fragment)
+	}
+	return rest
 }
+
+// urlHeaders carry a URL whose query or fragment can hold an OAuth code or
+// token (Refresh as "0; url=...").
+var urlHeaders = map[string]bool{"Location": true, "Content-Location": true, "Referer": true, "Refresh": true}
 
 func maskPairs(query string) string {
 	parts := strings.Split(query, "&")
@@ -179,8 +189,8 @@ func maskPairs(query string) string {
 
 // MaskBody masks credential-like values in form and JSON bodies (password=,
 // "access_token":...), leaving every other byte as sent. A JSON body that
-// does not parse, e.g. one cut at BodyCap, is kept as is; a form body is
-// masked pair by pair either way.
+// does not parse, e.g. one cut at BodyCap, is dropped, since its secrets
+// cannot be located; a form body is masked pair by pair either way.
 func MaskBody(contentType string, body []byte) []byte {
 	if len(body) == 0 {
 		return body
@@ -200,7 +210,7 @@ func MaskBody(contentType string, body []byte) []byte {
 // reformat the body, so the log would no longer show what was sent.
 func maskJSON(body []byte) []byte {
 	if !json.Valid(body) {
-		return body
+		return nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	var spans [][2]int64

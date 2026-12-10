@@ -5,10 +5,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 /** Full-page skeleton mirroring the title, the header badges, the tab row and
  * the telemetry card of the Overview tab. */
-export function WorkerDetailSkeleton() {
+export function WorkerDetailSkeleton({
+  permission,
+}: {
+  permission?: string;
+}) {
   return (
     <Page
-      permission="worker.read"
+      permission={permission}
       title={
         <div className="flex items-center gap-3">
           <Skeleton className="size-9 shrink-0 rounded-lg" />

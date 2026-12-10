@@ -204,6 +204,8 @@
   "connectWorker.rotated": "Đã xoay vòng API key thành công",
   "connectWorker.descriptionTabs": "Chọn môi trường và sao chép lệnh để kết nối worker:",
   "connectWorker.description": "Sao chép lệnh để kết nối worker:",
+  "connectWorker.globalTitle": "Kết nối worker global",
+  "connectWorker.globalDescription": "Worker global chạy job cho mọi workspace trên nền tảng này.",
   "connectWorker.expired": "API key đã hết hạn, đang tạo key mới…",
   "connectWorker.expiresIn": "API key dùng một lần, hết hạn sau",
   "connectWorker.rotate": "Xoay vòng API key",
