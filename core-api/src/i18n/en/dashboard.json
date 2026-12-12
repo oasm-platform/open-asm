@@ -1,9 +1,9 @@
 {
   "page.title": "Dashboard",
   "page.description": "Workspace security overview",
-  "topAssets.title": "Most vulnerable assets",
+  "topAssets.title": "Most vulnerable hosts",
   "topAssets.loadFailed": "Couldn't load data",
-  "topAssets.empty": "No assets with open vulnerabilities",
+  "topAssets.empty": "No hosts with open vulnerabilities",
   "severity.open": "Open",
   "severity.critical": "Critical",
   "severity.high": "High",

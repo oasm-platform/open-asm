@@ -1,9 +1,9 @@
 {
   "page.title": "대시보드",
   "page.description": "워크스페이스 보안 개요",
-  "topAssets.title": "취약점이 가장 많은 자산",
+  "topAssets.title": "취약점이 가장 많은 호스트",
   "topAssets.loadFailed": "데이터를 불러올 수 없습니다",
-  "topAssets.empty": "미해결 취약점이 있는 자산이 없습니다",
+  "topAssets.empty": "미해결 취약점이 있는 호스트가 없습니다",
   "severity.open": "미해결",
   "severity.critical": "심각",
   "severity.high": "높음",

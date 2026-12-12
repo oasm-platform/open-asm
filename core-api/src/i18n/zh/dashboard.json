@@ -1,9 +1,9 @@
 {
   "page.title": "仪表板",
   "page.description": "工作区安全概览",
-  "topAssets.title": "漏洞最多的资产",
+  "topAssets.title": "漏洞最多的主机",
   "topAssets.loadFailed": "无法加载数据",
-  "topAssets.empty": "没有存在未修复漏洞的资产",
+  "topAssets.empty": "没有存在未修复漏洞的主机",
   "severity.open": "未修复",
   "severity.critical": "严重",
   "severity.high": "高",

@@ -1,9 +1,9 @@
 {
   "page.title": "ダッシュボード",
   "page.description": "ワークスペースのセキュリティ概要",
-  "topAssets.title": "脆弱性の多いアセット",
+  "topAssets.title": "脆弱性の多いホスト",
   "topAssets.loadFailed": "データを読み込めませんでした",
-  "topAssets.empty": "未対応の脆弱性があるアセットはありません",
+  "topAssets.empty": "未対応の脆弱性があるホストはありません",
   "severity.open": "未対応",
   "severity.critical": "重大",
   "severity.high": "高",
