@@ -57,10 +57,29 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
     })),
   }));
 
+/**
+ * With dual themes Shiki returns `fg` as a declaration list
+ * ("#24292e;--shiki-dark:#e1e4e8"), not a colour. Assigned to `color` as is,
+ * the browser drops the whole value and `--shiki-dark` is never defined, so
+ * the `dark:` classes below resolve to nothing. Split it into the light colour
+ * and its CSS variables.
+ */
+export const themeColorStyle = (value: string): CSSProperties => {
+  const [color, ...declarations] = value.split(";");
+  const style: Record<string, string> = { color: color.trim() };
+  for (const declaration of declarations) {
+    const at = declaration.indexOf(":");
+    if (at > 0) {
+      style[declaration.slice(0, at).trim()] = declaration.slice(at + 1).trim();
+    }
+  }
+  return style as CSSProperties;
+};
+
 // Token rendering component
 const TokenSpan = ({ token }: { token: ThemedToken }) => (
   <span
-    className="dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)]"
+    className="dark:!text-[var(--shiki-dark)]"
     style={
       {
         backgroundColor: token.bgColor,
@@ -255,12 +274,11 @@ const CodeBlockBody = memo(
     showLineNumbers: boolean;
     className?: string;
   }) => {
+    // The surface comes from the container (`bg-background`), so the block
+    // follows the app theme instead of a fixed GitHub light/dark fill.
     const preStyle = useMemo(
-      () => ({
-        backgroundColor: tokenized.bg,
-        color: tokenized.fg,
-      }),
-      [tokenized.bg, tokenized.fg]
+      () => themeColorStyle(tokenized.fg),
+      [tokenized.fg]
     );
 
     const keyedLines = useMemo(
@@ -271,7 +289,7 @@ const CodeBlockBody = memo(
     return (
       <pre
         className={cn(
-          "dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-4 text-sm",
+          "dark:!text-[var(--shiki-dark)] m-0 bg-transparent p-4 text-sm",
           className
         )}
         style={preStyle}
