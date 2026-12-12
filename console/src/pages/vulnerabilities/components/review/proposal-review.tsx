@@ -2,7 +2,6 @@ import Page from '@/components/common/page';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   ReviewStatusBadge,
@@ -10,6 +9,7 @@ import {
 } from '@/components/vulnerabilities/lifecycle-badges';
 import { sourceSummaryLabel } from '@/components/vulnerabilities/lifecycle';
 import { usePermission } from '@/hooks/usePermission';
+import { formatDate } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
 import {
   useVulnerabilitiesControllerGetProposalDuplicates,
@@ -18,21 +18,27 @@ import {
   type VulnerabilitySourceDetailDto,
   type VulnerabilityTimelineEventDto,
 } from '@/services/apis/gen/queries';
+import { cn } from '@/lib/utils';
 import { Link } from '@tanstack/react-router';
-import { format } from 'date-fns';
 import {
   Check,
   CircleCheck,
   CircleX,
   Clock,
+  FileSearch,
   GitMerge,
+  Globe,
+  History,
   Sparkles,
   Wrench,
   X,
   XCircle,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { DetailSection, SideCard } from '../../../issues/components/detail-blocks';
+import { SeverityPill, severityOf } from '../detail/detail-hero';
 import { ConversationLink, RunLink } from '../detail/links';
+import { HttpExchange, HttpPane } from './http-exchange';
 import { VulnerabilityOverview, cweHref } from '../detail/overview-content';
 import { VulnerabilityTimeline } from '../detail/timeline';
 import {
@@ -41,6 +47,9 @@ import {
   RejectDialog,
   useMergeProposal,
 } from './review-dialogs';
+
+/** Main-column panel: one bordered card, sections split by rules (as on an approved finding). */
+const PANEL = 'flex min-w-0 flex-col divide-y rounded-xl border bg-card';
 
 type CitationStatus = 'found' | 'not_found' | 'output_expired';
 type EvidenceVerdict = 'evidence_checked' | 'unverified' | 'output_expired';
@@ -137,38 +146,47 @@ export function readEvidence(
   };
 }
 
+/** Label / value line of the proposal card. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 text-sm">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="flex min-w-0 flex-wrap items-center justify-end gap-1 text-right break-all">
+    <div className="flex items-start justify-between gap-4">
+      <span className="shrink-0 text-muted-foreground first-letter:uppercase">
+        {label}
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center justify-end gap-1 text-right break-words">
         {children}
       </span>
     </div>
   );
 }
 
+const caption =
+  'text-[11px] font-medium uppercase tracking-wider text-muted-foreground';
+
 const pre =
-  'whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-xs';
+  'max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed';
 
 function QuotedOutput({ check }: { check: NonNullable<Evidence['check']> }) {
   const t = useT();
   return (
-    <div data-testid="evidence-check">
-      <span className="text-xs font-medium text-muted-foreground">
-        {t('vulnerabilities.prop.quotedOutput')}
-      </span>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {check.citations.length === 0
-          ? t('vulnerabilities.prop.noQuotes')
-          : t(VERDICTS[check.verdict].hint)}
-      </p>
-      <ul className="mt-2 flex flex-col gap-2">
+    <div
+      className="flex flex-col gap-3 border-t pt-4"
+      data-testid="evidence-check"
+    >
+      <div className="flex flex-col gap-1">
+        <span className={caption}>{t('vulnerabilities.prop.quotedOutput')}</span>
+        <p className="text-sm text-muted-foreground">
+          {check.citations.length === 0
+            ? t('vulnerabilities.prop.noQuotes')
+            : t(VERDICTS[check.verdict].hint)}
+        </p>
+      </div>
+      <ul className="flex flex-col gap-3">
         {check.citations.map((c, i) => (
-          <li key={i} className="flex flex-col gap-1">
+          <li key={i} className="flex flex-col gap-1.5">
             <span className="flex flex-wrap items-center gap-1.5 text-xs">
               {CITATION_STATUS[c.status].icon}
-              <span>{t(CITATION_STATUS[c.status].text)}</span>
+              <span className="font-medium">{t(CITATION_STATUS[c.status].text)}</span>
               <span className="font-mono text-muted-foreground" title={c.runId}>
                 {t('vulnerabilities.prop.run', { id: c.runId.slice(0, 8) })}
                 {c.line ? t('vulnerabilities.prop.line', { n: c.line }) : ''}
@@ -182,95 +200,66 @@ function QuotedOutput({ check }: { check: NonNullable<Evidence['check']> }) {
   );
 }
 
-function EvidenceCard({ evidence }: { evidence: Evidence | null }) {
+function EvidenceSection({ evidence }: { evidence: Evidence | null }) {
   const t = useT();
   const verdict = evidence?.check && VERDICTS[evidence.check.verdict];
+  const exchanges = evidence
+    ? Array.from(
+        { length: Math.max(evidence.requests.length, evidence.responses.length) },
+        (_, i) => ({ request: evidence.requests[i], response: evidence.responses[i] }),
+      )
+    : [];
   return (
-    <Card className="gap-3 py-4 shadow-none" data-testid="evidence-card">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 px-4">
-        <CardTitle className="text-sm">
-          {t('vulnerabilities.prop.evidenceTitle')}
-        </CardTitle>
-        {verdict && (
+    <DetailSection
+      testId="evidence-card"
+      title={t('vulnerabilities.prop.evidenceTitle')}
+      icon={<FileSearch />}
+      action={
+        verdict && (
           <Badge variant={verdict.variant} title={t(verdict.hint)}>
             {t(verdict.label)}
           </Badge>
-        )}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 px-4">
-        {!evidence ? (
-          <p className="text-sm text-muted-foreground">
-            {t('vulnerabilities.prop.noEvidence')}
-          </p>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="text-xs text-muted-foreground">
-                  <tr>
-                    <th className="w-1/2 pb-1 pr-2 font-medium">
-                      {t('vulnerabilities.prop.request')}
-                    </th>
-                    <th className="w-1/2 pb-1 font-medium">
-                      {t('vulnerabilities.prop.response')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="align-top">
-                  {evidence.requests.map((req, i) => (
-                    <tr key={i} className="border-t">
-                      <td className="py-2 pr-2">
-                        <pre className={pre}>{req}</pre>
-                      </td>
-                      <td className="py-2">
-                        <pre className={pre}>
-                          {evidence.responses[i] ?? '—'}
-                        </pre>
-                      </td>
-                    </tr>
-                  ))}
-                  {evidence.responses
-                    .slice(evidence.requests.length)
-                    .map((res, i) => (
-                      <tr key={`extra-${i}`} className="border-t">
-                        <td className="py-2 pr-2 text-muted-foreground">—</td>
-                        <td className="py-2">
-                          <pre className={pre}>{res}</pre>
-                        </td>
-                      </tr>
-                    ))}
-                  {evidence.baseline && (
-                    <tr className="border-t">
-                      <td className="py-2 pr-2 text-xs font-medium text-muted-foreground">
-                        {t('vulnerabilities.prop.baseline')}
-                      </td>
-                      <td className="py-2">
-                        <pre className={pre}>{evidence.baseline}</pre>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+        )
+      }
+    >
+      {!evidence ? (
+        <p className="py-4 text-center text-sm text-muted-foreground">
+          {t('vulnerabilities.prop.noEvidence')}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {exchanges.map((x, i) => (
+            <HttpExchange
+              key={i}
+              index={exchanges.length > 1 ? i : undefined}
+              request={x.request}
+              response={x.response}
+              requestLabel={t('vulnerabilities.prop.request')}
+              responseLabel={t('vulnerabilities.prop.response')}
+            />
+          ))}
+          {evidence.baseline && (
+            <HttpPane
+              label={t('vulnerabilities.prop.baseline')}
+              raw={evidence.baseline}
+            />
+          )}
+          {evidence.check && <QuotedOutput check={evidence.check} />}
+          {evidence.notes && (
+            <div className="flex flex-col gap-1.5 border-t pt-4">
+              <span className={caption}>{t('vulnerabilities.prop.agentNotes')}</span>
+              <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed">
+                {evidence.notes}
+              </p>
             </div>
-            {evidence.check && <QuotedOutput check={evidence.check} />}
-            {evidence.notes && (
-              <div>
-                <span className="text-xs font-medium text-muted-foreground">
-                  {t('vulnerabilities.prop.agentNotes')}
-                </span>
-                <p className="mt-1 whitespace-pre-line text-sm">
-                  {evidence.notes}
-                </p>
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+          )}
+        </div>
+      )}
+    </DetailSection>
   );
 }
 
-function ToolCallsCard({
+function ToolCallsSection({
   sources,
 }: {
   sources: VulnerabilitySourceDetailDto[];
@@ -282,55 +271,56 @@ function ToolCallsCard({
     (s) => s.agentConversationId,
   )?.agentConversationId;
   return (
-    <Card className="gap-3 py-4 shadow-none" data-testid="tool-calls-card">
-      <CardHeader className="flex flex-row items-center justify-between px-4">
-        <CardTitle className="text-sm">
-          {t('vulnerabilities.prop.relatedToolCalls')}
-        </CardTitle>
+    <DetailSection
+      testId="tool-calls-card"
+      title={t('vulnerabilities.prop.relatedToolCalls')}
+      icon={<Wrench />}
+      action={
         <ConversationLink
           id={conversationId}
           label={t('vulnerabilities.prop.openConversation')}
           className="text-xs"
         />
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2 px-4 text-sm">
-        {tools.length === 0 && callIds.length === 0 && (
-          <p className="text-muted-foreground">
-            {t('vulnerabilities.prop.noToolCalls')}
-          </p>
-        )}
-        {tools.length > 0 && (
-          <ul className="flex flex-col gap-1.5">
-            {tools.map((x) => (
-              <li key={x.id} className="flex flex-wrap items-center gap-2">
-                <Wrench className="size-3.5 text-primary" />
-                <span className="font-medium">
-                  {x.tool?.name ?? t('vulnerabilities.prop.tool')}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {format(new Date(x.createdAt), 'dd MMM HH:mm')}
-                </span>
-                <RunLink id={x.jobHistoryId} className="text-xs" />
-              </li>
-            ))}
-          </ul>
-        )}
-        {callIds.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {callIds.map((c) => (
-              <Badge
-                key={c}
-                variant="outline"
-                className="font-mono text-xs"
-                title={t('vulnerabilities.prop.toolCallId')}
-              >
-                {c}
-              </Badge>
-            ))}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      }
+    >
+      {tools.length === 0 && callIds.length === 0 && (
+        <p className="py-2 text-sm text-muted-foreground">
+          {t('vulnerabilities.prop.noToolCalls')}
+        </p>
+      )}
+      {tools.length > 0 && (
+        <ul className="flex flex-col divide-y text-sm">
+          {tools.map((x) => (
+            <li
+              key={x.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0 last:pb-0"
+            >
+              <span className="font-medium">
+                {x.tool?.name ?? t('vulnerabilities.prop.tool')}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {formatDate(x.createdAt, 'dd MMM HH:mm')}
+              </span>
+              <RunLink id={x.jobHistoryId} className="text-xs" />
+            </li>
+          ))}
+        </ul>
+      )}
+      {callIds.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {callIds.map((c) => (
+            <Badge
+              key={c}
+              variant="outline"
+              className="font-mono text-xs font-normal text-muted-foreground"
+              title={t('vulnerabilities.prop.toolCallId')}
+            >
+              {c}
+            </Badge>
+          ))}
+        </div>
+      )}
+    </DetailSection>
   );
 }
 
@@ -349,30 +339,25 @@ function DuplicatesCard({
   const { merge, isPending } = useMergeProposal(id, onChange);
   const list = data?.data ?? [];
   return (
-    <Card className="gap-3 py-4 shadow-none" data-testid="duplicates-card">
-      <CardHeader className="px-4">
-        <CardTitle className="text-sm">
-          {t('vulnerabilities.prop.duplicates')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 px-4 text-sm">
-        {isLoading ? (
-          <>
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </>
-        ) : list.length === 0 ? (
-          <p className="text-muted-foreground">
-            {t('vulnerabilities.prop.noDuplicates')}
-          </p>
-        ) : (
-          list.map((d) => (
-            <div
+    <SideCard title={t('vulnerabilities.prop.duplicates')} testId="duplicates-card">
+      {isLoading ? (
+        <>
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </>
+      ) : list.length === 0 ? (
+        <p className="text-muted-foreground">
+          {t('vulnerabilities.prop.noDuplicates')}
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y">
+          {list.map((d) => (
+            <li
               key={d.id}
-              className="flex items-start justify-between gap-2"
+              className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
               data-duplicate-id={d.id}
             >
-              <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Link
                   to="/vulnerabilities/$id"
                   params={{ id: d.id }}
@@ -380,7 +365,7 @@ function DuplicatesCard({
                 >
                   {d.name}
                 </Link>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   <SeverityBadge severity={d.severity} />
                   <span>
                     {t('vulnerabilities.prop.matches', {
@@ -397,15 +382,71 @@ function DuplicatesCard({
                   onClick={() => merge(d.id)}
                   aria-label={t('vulnerabilities.prop.mergeInto', { name: d.name })}
                 >
-                  <GitMerge className="mr-1 size-3.5" />
+                  <GitMerge className="size-3.5" />
                   {t('vulnerabilities.prop.merge')}
                 </Button>
               )}
-            </div>
-          ))
-        )}
-      </CardContent>
-    </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SideCard>
+  );
+}
+
+/** Top of a proposal: what was found, where, how bad, and who proposed it. */
+function ProposalHeader({
+  data,
+  pending,
+  proposedAt,
+}: {
+  data: VulnerabilityDetailDto;
+  pending: boolean;
+  proposedAt: string;
+}) {
+  const t = useT();
+  const severity = severityOf(data.severity);
+  return (
+    <section
+      className="overflow-hidden rounded-xl border bg-card"
+      data-testid="proposal-hero"
+    >
+      <div className="flex">
+        <div
+          className={cn('my-5 ml-5 w-1 shrink-0 rounded-full', severity.bar)}
+          aria-hidden
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 pl-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SeverityPill severity={data.severity} />
+            <ReviewStatusBadge status={data.reviewStatus} className="rounded-md" />
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 text-xs font-medium text-violet-700 dark:text-violet-300">
+              <Sparkles className="size-3" />
+              {t('vulnerabilities.prop.aiProposal')}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
+            {data.asset && (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Globe className="size-3.5 shrink-0" />
+                <span className="truncate font-medium text-foreground">
+                  {data.asset.value}
+                </span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="size-3.5 shrink-0" />
+              {formatDate(proposedAt, 'dd MMM yyyy HH:mm')}
+            </span>
+          </div>
+          {pending && (
+            <p className="border-t pt-3 text-sm text-muted-foreground">
+              {t('vulnerabilities.prop.waiting')}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -442,8 +483,8 @@ export function ProposalReview({
           id={data.id}
           onDone={onChange}
           trigger={
-            <Button variant="outline" size="sm">
-              <X className="mr-1 size-4" />
+            <Button variant="outline">
+              <X className="size-4" />
               {t('vulnerabilities.prop.reject')}
             </Button>
           }
@@ -453,8 +494,8 @@ export function ProposalReview({
           duplicates={duplicates?.data ?? []}
           onDone={onChange}
           trigger={
-            <Button variant="outline" size="sm">
-              <GitMerge className="mr-1 size-4" />
+            <Button variant="outline">
+              <GitMerge className="size-4" />
               {t('vulnerabilities.prop.mergeIntoMenu')}
             </Button>
           }
@@ -464,8 +505,8 @@ export function ProposalReview({
           severity={severity}
           onDone={onChange}
           trigger={
-            <Button size="sm">
-              <Check className="mr-1 size-4" />
+            <Button>
+              <Check className="size-4" />
               {t('vulnerabilities.prop.approve')}
             </Button>
           }
@@ -475,21 +516,16 @@ export function ProposalReview({
 
   return (
     <Page
-      title={
-        <span className="flex flex-wrap items-center gap-2">
-          <SeverityBadge severity={severity} />
-          {data.name}
-        </span>
-      }
-      description={
-        pending
-          ? t('vulnerabilities.prop.waiting')
-          : t('vulnerabilities.prop.aiProposal')
-      }
+      title={data.name}
       permission="vulnerability.read"
-      action={actions}
+      header={actions}
     >
       <div className="flex flex-col gap-4">
+        <ProposalHeader
+          data={data}
+          pending={pending}
+          proposedAt={agentSource?.createdAt ?? data.createdAt}
+        />
         {data.reviewStatus === 'rejected' && (
           <Alert data-testid="rejected-banner">
             <XCircle className="size-4" />
@@ -500,7 +536,7 @@ export function ProposalReview({
                 : ''}
               {data.reviewedAt
                 ? t('vulnerabilities.prop.onDate', {
-                    date: format(new Date(data.reviewedAt), 'dd MMM yyyy'),
+                    date: formatDate(data.reviewedAt, 'dd MMM yyyy'),
                   })
                 : ''}
             </AlertTitle>
@@ -513,105 +549,88 @@ export function ProposalReview({
             </AlertDescription>
           </Alert>
         )}
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-4">
-          <div className="flex min-w-0 flex-col gap-4 lg:col-span-3">
-            <EvidenceCard evidence={evidence} />
-            <ToolCallsCard sources={sources} />
-            <Card className="py-4 shadow-none">
-              <CardContent className="px-4">
-                <VulnerabilityOverview data={data} />
-              </CardContent>
-            </Card>
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className={PANEL}>
+            <EvidenceSection evidence={evidence} />
+            <ToolCallsSection sources={sources} />
+            <VulnerabilityOverview data={data} />
             {!pending && (
-              <Card className="gap-3 py-4 shadow-none">
-                <CardHeader className="px-4">
-                  <CardTitle className="text-sm">
-                    {t('vulnerabilities.prop.timeline')}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-4">
-                  <VulnerabilityTimeline events={events} />
-                </CardContent>
-              </Card>
+              <DetailSection
+                title={t('vulnerabilities.prop.timeline')}
+                icon={<History />}
+              >
+                <VulnerabilityTimeline events={events} />
+              </DetailSection>
             )}
           </div>
-          <div className="flex flex-col gap-4 lg:sticky lg:top-4">
-            <Card
-              className="gap-3 py-4 shadow-none"
-              data-testid="proposal-card"
-            >
-              <CardHeader className="px-4">
-                <CardTitle className="flex items-center gap-1.5 text-sm">
-                  <Sparkles className="size-4 text-amber-500" />
-                  {t('vulnerabilities.prop.proposal')}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2 px-4">
-                <Fact label={t('vulnerabilities.prop.status')}>
-                  <ReviewStatusBadge status={data.reviewStatus} />
+          <aside className="flex flex-col gap-4 xl:sticky xl:top-4">
+            <SideCard title={t('vulnerabilities.prop.proposal')} testId="proposal-card">
+              <Fact label={t('vulnerabilities.prop.status')}>
+                <ReviewStatusBadge status={data.reviewStatus} />
+              </Fact>
+              <Fact label={t('vulnerabilities.prop.severity')}>
+                <SeverityBadge severity={severity} />
+                {pending && (
+                  <span className="text-xs text-muted-foreground">
+                    {t('vulnerabilities.prop.editable')}
+                  </span>
+                )}
+              </Fact>
+              <Fact label={t('vulnerabilities.prop.source')}>
+                {sourceSummaryLabel({
+                  sources: sources.map((s) => ({
+                    kind: s.kind,
+                    toolName: s.tool?.name,
+                    agentName: s.agentName,
+                  })),
+                  discoveredBy: data.discoveredBy,
+                })}
+              </Fact>
+              {!!data.cweId?.length && (
+                <Fact label={t('vulnerabilities.prop.cwe')}>
+                  {data.cweId.map((c) => (
+                    <a
+                      key={c}
+                      href={cweHref(c)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline"
+                    >
+                      {c}
+                    </a>
+                  ))}
                 </Fact>
-                <Fact label={t('vulnerabilities.prop.source')}>
-                  {sourceSummaryLabel({
-                    sources: sources.map((s) => ({
-                      kind: s.kind,
-                      toolName: s.tool?.name,
-                      agentName: s.agentName,
-                    })),
-                    discoveredBy: data.discoveredBy,
-                  })}
+              )}
+              {!!data.cveId?.length && (
+                <Fact label={t('vulnerabilities.prop.cve')}>
+                  {data.cveId.join(', ')}
                 </Fact>
-                {data.asset && <Fact label={t('vulnerabilities.prop.asset')}>{data.asset.value}</Fact>}
-                {data.affectedUrl && (
-                  <Fact label={t('vulnerabilities.prop.url')}>{data.affectedUrl}</Fact>
-                )}
-                {!!data.cweId?.length && (
-                  <Fact label={t('vulnerabilities.prop.cwe')}>
-                    {data.cweId.map((c) => (
-                      <a
-                        key={c}
-                        href={cweHref(c)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary hover:underline"
-                      >
-                        {c}
-                      </a>
-                    ))}
-                  </Fact>
-                )}
-                {!!data.cveId?.length && (
-                  <Fact label={t('vulnerabilities.prop.cve')}>{data.cveId.join(', ')}</Fact>
-                )}
-                <Fact label={t('vulnerabilities.prop.severity')}>
-                  <SeverityBadge severity={severity} />
-                  {pending && (
-                    <span className="text-xs text-muted-foreground">
-                      {t('vulnerabilities.prop.editable')}
-                    </span>
-                  )}
+              )}
+              {agentSource?.agentName && (
+                <Fact label={t('vulnerabilities.prop.agent')}>
+                  {agentSource.agentName}
                 </Fact>
-                {agentSource?.agentName && (
-                  <Fact label={t('vulnerabilities.prop.agent')}>{agentSource.agentName}</Fact>
-                )}
-                {agentSource?.agentConversationId && (
-                  <Fact label={t('vulnerabilities.prop.conversation')}>
-                    <ConversationLink
-                      id={agentSource.agentConversationId}
-                      label={t('vulnerabilities.prop.open')}
-                    />
-                  </Fact>
-                )}
-                {agentSource?.createdBy && (
-                  <Fact label={t('vulnerabilities.prop.runBy')}>{agentSource.createdBy.name}</Fact>
-                )}
-                <Fact label={t('vulnerabilities.prop.proposed')}>
-                  {format(
-                    new Date(agentSource?.createdAt ?? data.createdAt),
-                    'dd MMM yyyy HH:mm',
-                  )}
+              )}
+              {agentSource?.createdBy && (
+                <Fact label={t('vulnerabilities.prop.runBy')}>
+                  {agentSource.createdBy.name}
                 </Fact>
-              </CardContent>
-            </Card>
+              )}
+              {agentSource?.agentConversationId && (
+                <Fact label={t('vulnerabilities.prop.conversation')}>
+                  <ConversationLink
+                    id={agentSource.agentConversationId}
+                    label={t('vulnerabilities.prop.open')}
+                  />
+                </Fact>
+              )}
+              <Fact label={t('vulnerabilities.prop.proposed')}>
+                {formatDate(
+                  agentSource?.createdAt ?? data.createdAt,
+                  'dd MMM yyyy HH:mm',
+                )}
+              </Fact>
+            </SideCard>
             {pending && (
               <DuplicatesCard
                 id={data.id}
@@ -620,23 +639,18 @@ export function ProposalReview({
               />
             )}
             {pending && (
-              <Card className="gap-2 py-4 shadow-none">
-                <CardHeader className="px-4">
-                  <CardTitle className="text-sm">
-                    {t('vulnerabilities.prop.afterApproval')}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="px-4 text-sm text-muted-foreground">
+              <SideCard title={t('vulnerabilities.prop.afterApproval')}>
+                <p className="text-muted-foreground">
                   {slaDays
                     ? t('vulnerabilities.prop.afterWithSla', {
                         severity: t(`vulnerabilities.severity.${severity}`).toLowerCase(),
                         days: slaDays,
                       })
                     : t('vulnerabilities.prop.afterNoSla')}
-                </CardContent>
-              </Card>
+                </p>
+              </SideCard>
             )}
-          </div>
+          </aside>
         </div>
       </div>
     </Page>
