@@ -65,6 +65,17 @@ export function parseDnsKnowledge(raw: unknown): DnsKnowledge {
   return result.data;
 }
 
+/** Knows nothing: records are grouped alphabetically and left unannotated. */
+export const EMPTY_DNS_KNOWLEDGE: DnsKnowledge = {
+  typeOrder: [],
+  geoTypes: [],
+  hostProviders: { types: [], rules: [] },
+  txt: {
+    spf: { prefix: 'v=spf1', qualifiers: {}, defaultMode: 'neutral' },
+    verification: { prefixes: [], genericPatterns: [] },
+  },
+};
+
 let cached: DnsKnowledge | undefined;
 
 /** Reads and validates the shipped knowledge file once per process. */
