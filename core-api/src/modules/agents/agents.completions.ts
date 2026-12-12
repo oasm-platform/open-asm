@@ -1,4 +1,4 @@
-import { ActiveRunRegistry } from './active-run.registry';
+import { RunControl } from './run-control/run-control';
 import { LlmConfigResolver } from './llm-config.resolver';
 import { ConversationTitleService } from './conversation-title.service';
 import { ContextCompactionService } from './context-compaction.service';
@@ -364,11 +364,11 @@ export class AgentsCompletionsService {
    * running subagents, also when the run itself already ended. Returns false
    * if there was nothing to stop. The run stays registered (so `running`
    * stays true) until it has saved its stopped state and cleared itself from
-   * the `ActiveRunRegistry`.
+   * the `RunControl`. The run may be on another API instance.
    */
   async stopRun(conversationId: string): Promise<boolean> {
     // First, so the run queues no subagent after the cancel below
-    const aborted = this.activeRuns.abort(conversationId);
+    const aborted = await this.activeRuns.abort(conversationId);
     if (aborted) {
       // A user stop leaves no step running: reset the in_progress step back
       // to pending so the todo list stops spinning (the live stream is
@@ -411,7 +411,7 @@ export class AgentsCompletionsService {
     private readonly agentsConfig: AgentsConfigService,
     private readonly modelsCatalog: AgentsModelsCatalogService,
     private readonly subagents: AgentsSubagentsService,
-    private readonly activeRuns: ActiveRunRegistry,
+    private readonly activeRuns: RunControl,
     private readonly llmConfigs: LlmConfigResolver,
     private readonly titles: ConversationTitleService,
     private readonly compaction: ContextCompactionService,

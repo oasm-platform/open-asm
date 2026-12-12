@@ -6,7 +6,8 @@ import { AgentSettingsController } from './agent-settings.controller';
 import { ContextCompactionService } from './context-compaction.service';
 import { ConversationTitleService } from './conversation-title.service';
 import { LlmConfigResolver } from './llm-config.resolver';
-import { ActiveRunRegistry } from './active-run.registry';
+import { RedisRunControl } from './run-control/redis-run-control';
+import { RunControl } from './run-control/run-control';
 import { ArtifactsModule } from '@/modules/artifacts/artifacts.module';
 import { AttackSurfaceQueryModule } from '@/modules/attack-surface-query/attack-surface-query.module';
 import { ConnectorsModule } from '@/modules/connectors/connectors.module';
@@ -124,7 +125,7 @@ export const AGENT_FUNCTION_HOSTS = [
   providers: [
     AgentsService,
     AgentsCompletionsService,
-    ActiveRunRegistry,
+    { provide: RunControl, useClass: RedisRunControl },
     LlmConfigResolver,
     ConversationTitleService,
     ContextCompactionService,
