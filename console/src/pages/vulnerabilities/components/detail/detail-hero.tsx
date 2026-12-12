@@ -14,6 +14,7 @@ import {
   labelOf,
 } from '@/components/vulnerabilities/lifecycle';
 import { usePermission } from '@/hooks/usePermission';
+import { formatDate } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import {
@@ -22,25 +23,25 @@ import {
   type VulnerabilityDetailDto,
 } from '@/services/apis/gen/queries';
 import { Link } from '@tanstack/react-router';
-import { differenceInCalendarDays, format, subDays } from 'date-fns';
+import { differenceInCalendarDays, subDays } from 'date-fns';
 import { CalendarClock, ClipboardList, Globe, MapPin } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { CreateIssueDialog } from '../create-issue-dialog';
 import { SEVERITIES } from '../../../projects/project-utils';
 import { SourcesList } from './side-cards';
 
-const fmt = (d?: string | null) =>
-  d ? format(new Date(d), 'dd MMM yyyy') : '—';
+/** Locale-aware day; a missing or malformed date reads as a dash instead of throwing. */
+const fmt = (d?: string | null) => formatDate(d, 'dd MMM yyyy');
 
 type SeverityKey = (typeof SEVERITIES)[number]['key'];
 
 /** The finding's entry in the shared severity scale; unknown values read as info. */
-const severityOf = (severity?: string | null) => {
+export const severityOf = (severity?: string | null) => {
   const key = (severity ?? 'info').toLowerCase();
   return SEVERITIES.find((s) => s.key === key) ?? SEVERITIES[SEVERITIES.length - 1];
 };
 
-function SeverityPill({ severity }: { severity?: string | null }) {
+export function SeverityPill({ severity }: { severity?: string | null }) {
   const s = severityOf(severity);
   return (
     <span
@@ -273,7 +274,7 @@ function IssueMetric({
     >
       <IssueRefLink issue={data.openIssue} />
       <span className="text-sm font-normal capitalize text-muted-foreground">
-        {data.openIssue.status.replace('_', ' ')}
+        {data.openIssue.status.replace(/_/g, ' ')}
       </span>
     </Metric>
   );
@@ -305,67 +306,66 @@ export function DetailHero({
       data-testid="vulnerability-hero"
     >
       <div className="flex">
+        {/* Inset and rounded: a full-height bar would be cut by the card's corners. */}
         <div
-          className={cn('w-1 shrink-0', severity.bar)}
+          className={cn('my-5 ml-5 w-1 shrink-0 rounded-full', severity.bar)}
           aria-hidden
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-3 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-col gap-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <SeverityPill severity={data.severity} />
-                <DetectionStatusBadge
-                  status={data.detectionStatus}
-                  className="rounded-md"
-                />
-                <TriageChip data={data} />
-                {ids.map((id) => (
-                  <Badge
-                    key={id}
-                    variant="outline"
-                    className="h-6 rounded-md font-mono text-[11px]"
-                  >
-                    {id}
-                  </Badge>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                {data.asset && (
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <Globe className="size-3.5 shrink-0" />
-                    <Link
-                      to="/assets"
-                      search={{ tab: 'service', filter: data.asset.value }}
-                      className="truncate font-medium text-foreground hover:underline"
-                    >
-                      {data.asset.value}
-                    </Link>
-                  </span>
-                )}
-                {location && location !== data.asset?.value && (
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <MapPin className="size-3.5 shrink-0" />
-                    <span
-                      className="truncate font-mono text-xs"
-                      title={location}
-                    >
-                      {location}
-                    </span>
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1.5">
-                  <CalendarClock className="size-3.5 shrink-0" />
-                  {t('vulnerabilities.hero.firstSeen', {
-                    age: ageLabel(data.firstDetectedDate),
-                  })}
+        <div className="flex min-w-0 flex-1 flex-col gap-4 p-5 pl-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SeverityPill severity={data.severity} />
+            <DetectionStatusBadge
+              status={data.detectionStatus}
+              className="rounded-md"
+            />
+            <TriageChip data={data} />
+            {ids.length > 0 && (
+              <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+            )}
+            {ids.map((id) => (
+              <Badge
+                key={id}
+                variant="outline"
+                className="h-6 rounded-md font-mono text-[11px] font-normal text-muted-foreground"
+              >
+                {id}
+              </Badge>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
+            {data.asset && (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <Globe className="size-3.5 shrink-0" />
+                <Link
+                  to="/assets"
+                  search={{ tab: 'service', filter: data.asset.value }}
+                  className="truncate font-medium text-foreground hover:underline"
+                >
+                  {data.asset.value}
+                </Link>
+              </span>
+            )}
+            {location && location !== data.asset?.value && (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                <MapPin className="size-3.5 shrink-0" />
+                <span className="truncate font-mono text-xs" title={location}>
+                  {location}
                 </span>
-              </div>
-              <SourcesList data={data} />
-            </div>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5">
+              <CalendarClock className="size-3.5 shrink-0" />
+              {t('vulnerabilities.hero.firstSeen', {
+                age: ageLabel(data.firstDetectedDate),
+              })}
+            </span>
+          </div>
+          <div className="border-t pt-3">
+            <SourcesList data={data} />
           </div>
         </div>
       </div>
-      <div className="grid grid-cols-2 border-t md:grid-cols-5 [&>*]:border-border max-md:[&>*:nth-child(odd)]:border-r max-md:[&>*:nth-child(n+3)]:border-t md:[&>*:not(:first-child)]:border-l">
+      <div className="grid grid-cols-2 border-t bg-muted/30 md:grid-cols-5 [&>*]:border-border max-md:[&>*:nth-child(odd)]:border-r max-md:[&>*:nth-child(n+3)]:border-t md:[&>*:not(:first-child)]:border-l">
         <Metric
           label={t('vulnerabilities.hero.cvss')}
           sub={
@@ -422,7 +422,7 @@ export function DetailHero({
               : ''
           }`}
         >
-          ×{data.timesDetected}
+          {data.timesDetected}
           <span className="text-sm font-normal text-muted-foreground">
             {t('vulnerabilities.hero.scans', { count: data.timesDetected })}
           </span>

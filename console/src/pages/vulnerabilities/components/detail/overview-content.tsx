@@ -25,7 +25,8 @@ import { CodeLocation } from '../code-location';
 export const fieldLabel =
   'block mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground';
 
-export function CopyButton({ text }: { text: string }) {
+/** `label` names what is copied for assistive tech; defaults to the text itself. */
+export function CopyButton({ text, label }: { text: string; label?: string }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
 
@@ -44,7 +45,7 @@ export function CopyButton({ text }: { text: string }) {
       variant="ghost"
       size="sm"
       onClick={handleCopy}
-      aria-label={t('vulnerabilities.overview.copy', { text })}
+      aria-label={t('vulnerabilities.overview.copy', { text: label ?? text })}
       className="h-6 shrink-0 px-1.5 text-muted-foreground"
     >
       {copied ? (
@@ -110,7 +111,7 @@ export const cweHref = (cwe: string) =>
 /** Label / value line of a definition list; the label column has a fixed width. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-center sm:gap-4">
+    <div className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-baseline sm:gap-4">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </dt>

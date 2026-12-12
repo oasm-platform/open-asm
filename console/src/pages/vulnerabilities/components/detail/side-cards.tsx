@@ -10,10 +10,10 @@ import type {
   VulnerabilitySourceDetailDto,
   VulnerabilityTimelineEventDto,
 } from '@/services/apis/gen/queries';
+import { formatDate } from '@/lib/date-locale';
 import { cn } from '@/lib/utils';
 import { parseCVSS } from '@/utils/cvssVectorParser';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { format } from 'date-fns';
 import { ToolLogo } from '@/components/ui/tool-logo';
 import { Bot, Tag, User } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -21,12 +21,12 @@ import { SideCard } from '../../../issues/components/detail-blocks';
 import { cweHref, IdGroup } from './overview-content';
 import { ConversationLink, RunLink } from './links';
 
-const fmt = (d?: string | null) =>
-  d ? format(new Date(d), 'dd MMM yyyy') : '—';
+/** Locale-aware day; a missing or malformed date reads as a dash instead of throwing. */
+const fmt = (d?: string | null) => formatDate(d, 'dd MMM yyyy');
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex items-start justify-between gap-4">
       <span className="shrink-0 text-muted-foreground first-letter:uppercase">
         {label}
       </span>
