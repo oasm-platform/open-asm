@@ -6,8 +6,7 @@ import { AgentApprovalMode } from '@/modules/agents/enums/agent.enums';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import * as request from 'supertest';
-import { wsHeaders } from './helpers/auth';
-import { signIn } from './helpers/auth';
+import { signIn, wsHeaders } from './helpers/auth';
 import {
   cleanupE2eData,
   createUserWithWorkspace,
@@ -39,6 +38,7 @@ describe('Agent run control across two API instances', () => {
   let otherUserHeaders: Record<string, string>;
   let otherUserId: string;
   const conversationId = randomUUID();
+  const cleanupIds = { workspaceIds: [] as string[], userIds: [] as string[] };
 
   const approvalsA = () => appA.app.get(AgentsApprovalsService);
 
@@ -68,8 +68,6 @@ describe('Agent run control across two API instances', () => {
     cleanupIds.workspaceIds.push(workspaceId, other.workspace.id);
     cleanupIds.userIds.push(userId, otherUserId);
   });
-
-  const cleanupIds = { workspaceIds: [] as string[], userIds: [] as string[] };
 
   afterAll(async () => {
     await appA.dataSource.query('DELETE FROM agent_conversations WHERE id = $1', [

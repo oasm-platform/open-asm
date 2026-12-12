@@ -358,6 +358,9 @@ export class AgentsController {
           await this.activeRuns.register(conversationId, abortController);
         } catch (error) {
           abortController.abort();
+          // Not this request's buffer or run to close: another instance may
+          // be streaming the conversation
+          activeConversationId = undefined;
           throw error;
         }
         // Start this run's resumable buffer from empty, discarding any left by

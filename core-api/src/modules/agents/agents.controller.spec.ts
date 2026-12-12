@@ -211,6 +211,8 @@ describe('AgentsController.streamMessage live-only parts', () => {
 describe('AgentsController.streamMessage without run control', () => {
   it('refuses the turn and stops the run it started when no lease can be taken', async () => {
     const reset = jest.fn(() => Promise.resolve());
+    const finish = jest.fn(() => Promise.resolve());
+    const clear = jest.fn(() => Promise.resolve());
     let runSignal: AbortSignal | undefined;
     const streamMessage = jest.fn(
       (_dto: unknown, _w: string, _u: string, signal: AbortSignal) => {
@@ -226,10 +228,10 @@ describe('AgentsController.streamMessage without run control', () => {
       Object.create(AgentsController.prototype) as AgentsController,
       {
         agentsCompletionsService: { streamMessage },
-        agentsStreamBuffer: { reset, finish: jest.fn(() => Promise.resolve()) },
+        agentsStreamBuffer: { reset, finish },
         activeRuns: {
           register: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
-          clear: jest.fn(() => Promise.resolve()),
+          clear,
         },
       },
     );
@@ -251,6 +253,9 @@ describe('AgentsController.streamMessage without run control', () => {
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.flushHeaders).not.toHaveBeenCalled();
     expect(reset).not.toHaveBeenCalled();
+    // The buffer and lease of a run on another instance are left alone
+    expect(finish).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
     expect(runSignal?.aborted).toBe(true);
   });
 });
