@@ -208,10 +208,10 @@ export function HttpExchange({
         </span>
       )}
       <div className="flex flex-col gap-3">
-        <HttpPane label={requestLabel} raw={request ?? '—'} expect="request" />
+        <HttpPane label={requestLabel} raw={request || '—'} expect="request" />
         <HttpPane
           label={responseLabel}
-          raw={response ?? '—'}
+          raw={response || '—'}
           expect="response"
         />
       </div>

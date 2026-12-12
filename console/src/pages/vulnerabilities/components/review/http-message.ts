@@ -25,13 +25,15 @@ export interface HttpMessage {
 }
 
 // Evidence is agent-written text, so every pattern here must stay linear on a
-// long first line: no lazy group followed by `\s*$` or `\s+...$`. The first
-// line is trimmed before matching, so no trailing-space handling is needed.
+// long line. Two things keep it so: no lazy group followed by `\s*$`, and the
+// `s` flag on every pattern that ends in `.`. Without `s`, `.` stops at
+// U+2028/U+2029 but `\s` matches them, so a run of spaces followed by one of
+// those characters makes the engine retry every split point (quadratic).
 const REQUEST_LINE =
-  /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|CONNECT)\s+(.+)$/;
+  /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|CONNECT)\s+(.+)$/s;
 const VERSION_TAIL = /\s(HTTP\/\d(?:\.\d)?)$/;
-const STATUS_LINE = /^(?:(HTTP\/\d(?:\.\d)?)\s+)?([1-5]\d\d)(?:\s+(.*))?$/;
-const HEADER_LINE = /^([!#$%&'*+.^_`|~0-9A-Za-z-]+):[ \t]*(.*)$/;
+const STATUS_LINE = /^(?:(HTTP\/\d(?:\.\d)?)\s+)?([1-5]\d\d)(?:\s+(.*))?$/s;
+const HEADER_LINE = /^([!#$%&'*+.^_`|~0-9A-Za-z-]+):[ \t]*(.*)$/s;
 
 /** Splits header lines off the front, then the body after the blank line. */
 function readHeadersAndBody(lines: string[]): Pick<HttpMessage, 'headers' | 'body'> {
@@ -62,7 +64,11 @@ export function parseHttpMessage(
 }
 
 function parseStructured(raw: string): HttpMessage {
-  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  // Blank lines before the start line (agents often lead with one) are not it.
+  const lines = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/^(?:[ \t]*\n)+/, '')
+    .split('\n');
   const first = (lines[0] ?? '').trim();
   const rest = lines.slice(1);
 
@@ -101,15 +107,83 @@ export interface FormattedBody {
   language: 'json' | 'html' | null;
 }
 
+const isSpace = (ch: string) => /\s/.test(ch);
+
+/**
+ * Indentation grows with depth, so the output of a body nested n levels deep
+ * is O(length × n) characters. Real bodies stay far below this; past it the
+ * body is shown as written rather than blown up.
+ */
+const MAX_JSON_DEPTH = 32;
+
+/**
+ * Re-indents JSON text without parsing it back out. `JSON.parse` followed by
+ * `stringify` would change what a reviewer reads: integers past 2^53 lose
+ * digits, duplicate keys collapse and `<` escapes are rewritten, all of
+ * which matter when the body is evidence. Only whitespace outside strings
+ * changes here. The input must already be valid JSON. Returns null when it
+ * nests deeper than `MAX_JSON_DEPTH`.
+ */
+function indentJson(text: string): string | null {
+  let out = '';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  const pad = () => '  '.repeat(depth);
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    switch (ch) {
+      case '"':
+        inString = true;
+        out += ch;
+        break;
+      case '{':
+      case '[': {
+        let next = i + 1;
+        while (next < text.length && isSpace(text[next])) next++;
+        if (text[next] === (ch === '{' ? '}' : ']')) {
+          out += ch + text[next]; // empty container stays on one line
+          i = next;
+        } else {
+          depth++;
+          if (depth > MAX_JSON_DEPTH) return null;
+          out += `${ch}\n${pad()}`;
+        }
+        break;
+      }
+      case '}':
+      case ']':
+        depth--;
+        out += `\n${pad()}${ch}`;
+        break;
+      case ',':
+        out += `,\n${pad()}`;
+        break;
+      case ':':
+        out += ': ';
+        break;
+      default:
+        if (!isSpace(ch)) out += ch;
+    }
+  }
+  return out;
+}
+
 /** Pretty-prints JSON and flags markup so the viewer can colour it. */
 export function formatBody(body: string): FormattedBody {
   const trimmed = body.trim();
   if (/^[[{]/.test(trimmed)) {
     try {
-      return {
-        text: JSON.stringify(JSON.parse(trimmed), null, 2),
-        language: 'json',
-      };
+      JSON.parse(trimmed); // validity only; the text shown is never re-serialised
+      const indented = indentJson(trimmed);
+      if (indented !== null) return { text: indented, language: 'json' };
     } catch {
       // Not valid JSON (cut off, or a template): show it as written.
     }

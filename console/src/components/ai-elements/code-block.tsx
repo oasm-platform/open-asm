@@ -159,10 +159,24 @@ const tokensCache = new Map<string, TokenizedCode>();
 // Subscribers for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
 
-const getTokensCacheKey = (code: string, language: BundledLanguage) => {
-  const start = code.slice(0, 100);
-  const end = code.length > 100 ? code.slice(-100) : "";
-  return `${language}:${code.length}:${start}:${end}`;
+/**
+ * The whole text is the key. A key from the length plus the first and last
+ * 100 characters let two different bodies share tokens, so a viewer could
+ * show one response's content under another (two near-identical evidence
+ * responses differ only in the middle).
+ */
+export const getTokensCacheKey = (code: string, language: BundledLanguage) =>
+  `${language}:${code}`;
+
+/** Oldest entries go first, so a long session does not keep every body it showed. */
+const TOKENS_CACHE_MAX = 200;
+
+const rememberTokens = (key: string, tokenized: TokenizedCode) => {
+  if (tokensCache.size >= TOKENS_CACHE_MAX) {
+    const oldest = tokensCache.keys().next().value;
+    if (oldest !== undefined) tokensCache.delete(oldest);
+  }
+  tokensCache.set(key, tokenized);
 };
 
 const getHighlighter = (
@@ -241,7 +255,7 @@ export const highlightCode = (
       };
 
       // Cache the result
-      tokensCache.set(tokensCacheKey, tokenized);
+      rememberTokens(tokensCacheKey, tokenized);
 
       // Notify all subscribers
       const subs = subscribers.get(tokensCacheKey);

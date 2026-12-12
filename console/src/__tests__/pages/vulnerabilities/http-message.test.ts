@@ -81,6 +81,22 @@ describe('parseHttpMessage', () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
+  it('stays linear when a run of spaces ends in U+2028 (dot does not match it)', () => {
+    const spaces = ' '.repeat(40_000);
+    const started = performance.now();
+    parseHttpMessage(`GET${spaces}x y`);
+    parseHttpMessage(`200${spaces}x y`);
+    parseHttpMessage(`GET /\nX-A:${spaces}x y`);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('skips blank lines before the start line', () => {
+    expect(parseHttpMessage('\n  \n200 OK')).toMatchObject({
+      kind: 'response',
+      status: 200,
+    });
+  });
+
   it('falls back to text for anything else', () => {
     expect(parseHttpMessage('timed out waiting for the server')).toMatchObject({
       kind: 'text',
@@ -95,6 +111,22 @@ describe('formatBody', () => {
       text: '{\n  "a": 1\n}',
       language: 'json',
     });
+  });
+
+  it('changes only whitespace: big integers, duplicate keys and escapes survive', () => {
+    const body = '{"id":12345678901234567890,"a":1,"a":2,"s":"<\\u003c>{[,:]}\\"","e":[],"o":{}}';
+    const { text } = formatBody(body);
+    // Same tokens in the same order once the added whitespace is removed.
+    expect(text.replace(/\s+(?=(?:[^"]|"(?:\\.|[^"\\])*")*$)/g, '')).toBe(body);
+    expect(text).toContain('12345678901234567890');
+    expect(text.match(/"a": /g)).toHaveLength(2);
+    expect(text).toContain('"e": []');
+    expect(text).toContain('"o": {}');
+  });
+
+  it('shows a body nested past the depth limit as written', () => {
+    const deep = '['.repeat(500) + ']'.repeat(500);
+    expect(formatBody(deep)).toEqual({ text: deep, language: null });
   });
 
   it('keeps invalid JSON as written', () => {
