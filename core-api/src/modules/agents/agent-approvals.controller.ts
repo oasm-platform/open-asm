@@ -92,14 +92,14 @@ export class AgentApprovalsController {
     },
     response: { serialization: DefaultMessageResponseDto },
   })
-  decidePlanApproval(
+  async decidePlanApproval(
     @Param() { id }: IdQueryParamDto,
     @Body() dto: DecidePlanApprovalDto,
     @WorkspaceId() workspaceId: string,
     @UserId() userId: string,
-  ): DefaultMessageResponseDto {
+  ): Promise<DefaultMessageResponseDto> {
     const allowed = dto.status === AgentCommandApprovalStatus.APPROVED;
-    this.agentsApprovalsService.decidePlan(id, workspaceId, userId, {
+    await this.agentsApprovalsService.decidePlan(id, workspaceId, userId, {
       allowed,
       mode: dto.mode,
       feedback: dto.feedback,

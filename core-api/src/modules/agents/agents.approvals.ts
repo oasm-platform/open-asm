@@ -5,7 +5,12 @@ import {
 } from '@/common/dtos/get-many-base.dto';
 import { RedisService } from '@/services/redis/redis.service';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomUUID } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
@@ -140,8 +145,46 @@ export const CONVERSATION_APPROVAL_TTL_S = 7 * 24 * 60 * 60;
 const KEY_PREFIX = 'agents:approval';
 const FORGET_BATCH_SIZE = 500;
 
+/** Carries decisions to the instance whose run is waiting on the prompt */
+export const APPROVAL_SYNC_CHANNEL = `${KEY_PREFIX}:sync`;
+type DistributiveOmit<T, K extends keyof never> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+/** A prompt's record outlives its timeout a little, so a late answer is still recognised */
+const PENDING_META_TTL_MS = APPROVAL_TIMEOUT_MS + 60_000;
+/** Remembers that a prompt was answered, so two simultaneous answers settle it once */
+const DECIDED_TTL_MS = PENDING_META_TTL_MS;
+
+/**
+ * What any instance needs to know about a prompt another instance is waiting
+ * on, to check who may answer it and where the answer goes.
+ */
+interface PendingMeta {
+  kind: 'command' | 'plan';
+  userId: string;
+  workspaceId: string;
+  conversationId: string;
+  rowId?: string;
+  tool?: string;
+}
+
+/** Sent to the other instances when this one decides a prompt they may hold */
+type SyncMessage = { from: string } & (
+  | { type: 'settle'; approvalId: string; decision: UserDecision }
+  | { type: 'settle-plan'; approvalId: string; decision: PlanDecision }
+  | { type: 'row'; rowId: string; decision: UserDecision }
+  | { type: 'queued'; conversationId: string; tool?: string }
+  | { type: 'forget'; conversationIds: string[] }
+);
+
 @Injectable()
-export class AgentsApprovalsService {
+export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
+  /** Tells this instance's messages from the others' on the sync channel */
+  private readonly instanceId = randomUUID();
+  private readonly onSync = (_channel: string, raw: string) =>
+    this.handleSync(raw);
+
   /**
    * approvalId -> blocked tool call. The approvalId is minted per request:
    * the DB row is shared by every request for the same command, so keying
@@ -163,6 +206,141 @@ export class AgentsApprovalsService {
     private readonly repo: Repository<AgentCommandApproval>,
     private readonly redis: RedisService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    await this.redis.subscribe(APPROVAL_SYNC_CHANNEL, this.onSync);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.redis
+      .unsubscribe(APPROVAL_SYNC_CHANNEL, this.onSync)
+      .catch(() => undefined);
+  }
+
+  private static pendingKey(approvalId: string): string {
+    return `${KEY_PREFIX}:pending:${approvalId}`;
+  }
+
+  private static decidedKey(approvalId: string): string {
+    return `${KEY_PREFIX}:decided:${approvalId}`;
+  }
+
+  /** Records a prompt this instance waits on so any instance can answer it. */
+  private async storeMeta(approvalId: string, meta: PendingMeta): Promise<void> {
+    try {
+      await this.redis.cacheClient.set(
+        AgentsApprovalsService.pendingKey(approvalId),
+        JSON.stringify(meta),
+        'PX',
+        PENDING_META_TTL_MS,
+      );
+    } catch (error) {
+      // The prompt can still be answered on this instance
+      this.logger.warn(`Could not store the pending approval: ${String(error)}`);
+    }
+  }
+
+  private dropMeta(approvalId: string): void {
+    void Promise.resolve()
+      .then(() =>
+        this.redis.cacheClient.del(AgentsApprovalsService.pendingKey(approvalId)),
+      )
+      .catch(() => undefined);
+  }
+
+  /** A prompt another instance waits on, if it is one of `kind`. */
+  private async readMeta(
+    approvalId: string,
+    kind: PendingMeta['kind'],
+  ): Promise<PendingMeta | undefined> {
+    try {
+      const raw = await this.redis.cacheClient.get(
+        AgentsApprovalsService.pendingKey(approvalId),
+      );
+      if (!raw) return undefined;
+      const meta = JSON.parse(raw) as PendingMeta;
+      return meta.kind === kind ? meta : undefined;
+    } catch (error) {
+      this.logger.warn(`Could not read the pending approval: ${String(error)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * True for the one answer that gets to settle the prompt. Two people (or two
+   * tabs) answering at once reach here on different instances; only the first
+   * wins. When Redis cannot say, the answer goes ahead on this instance.
+   */
+  private async claimDecision(approvalId: string): Promise<boolean> {
+    try {
+      const claimed = await this.redis.cacheClient.set(
+        AgentsApprovalsService.decidedKey(approvalId),
+        '1',
+        'PX',
+        DECIDED_TTL_MS,
+        'NX',
+      );
+      return claimed === 'OK';
+    } catch (error) {
+      this.logger.warn(`Could not claim the approval: ${String(error)}`);
+      return true;
+    }
+  }
+
+  private async broadcast(
+    message: DistributiveOmit<SyncMessage, 'from'>,
+  ): Promise<void> {
+    try {
+      await this.redis.publish(
+        APPROVAL_SYNC_CHANNEL,
+        JSON.stringify({ ...message, from: this.instanceId }),
+      );
+    } catch (error) {
+      // Instances that missed it keep waiting until the prompt times out
+      this.logger.warn(`Could not sync the approval: ${String(error)}`);
+    }
+  }
+
+  private handleSync(raw: string): void {
+    let message: SyncMessage;
+    try {
+      message = JSON.parse(raw) as SyncMessage;
+    } catch {
+      return;
+    }
+    if (message.from === this.instanceId) return;
+    switch (message.type) {
+      case 'settle':
+        this.pending.get(message.approvalId)?.settle(message.decision);
+        break;
+      case 'settle-plan':
+        this.pendingPlans.get(message.approvalId)?.settle(message.decision);
+        break;
+      case 'row':
+        this.settleRow(message.rowId, message.decision);
+        break;
+      case 'queued': {
+        const { conversationId, tool } = message;
+        void this.approveQueued(
+          (other) =>
+            other.conversationId === conversationId &&
+            (tool === undefined || other.tool === tool),
+        ).catch((error) =>
+          this.logger.warn(`Could not approve queued prompts: ${String(error)}`),
+        );
+        break;
+      }
+      case 'forget': {
+        const deleted = new Set(message.conversationIds);
+        for (const request of [...this.pending.values()]) {
+          if (deleted.has(request.conversationId)) {
+            request.settle({ status: AgentCommandApprovalStatus.REJECTED });
+          }
+        }
+        break;
+      }
+    }
+  }
 
   private static allKey(conversationId: string): string {
     return `${KEY_PREFIX}:all:${conversationId}`;
@@ -285,6 +463,7 @@ export class AgentsApprovalsService {
         if (!this.pending.delete(approvalId)) return;
         clearTimeout(timer);
         abortSignal?.removeEventListener('abort', onAbort);
+        this.dropMeta(approvalId);
         // Settled by something other than this prompt (allow all, allow
         // tool, a timeout): the UI must not keep showing it
         emitter?.emit('approval-resolved', {
@@ -305,6 +484,17 @@ export class AgentsApprovalsService {
         settle,
       });
       abortSignal?.addEventListener('abort', onAbort, { once: true });
+    });
+
+    // Before the user sees the prompt, so an answer sent to another instance
+    // finds it
+    await this.storeMeta(approvalId, {
+      kind: 'command',
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      conversationId: ctx.conversationId,
+      rowId: row.id,
+      tool: meta?.tool,
     });
 
     // Send the user what they review once: the full command for a shell
@@ -360,6 +550,7 @@ export class AgentsApprovalsService {
         if (!this.pendingPlans.delete(approvalId)) return;
         clearTimeout(timer);
         abortSignal?.removeEventListener('abort', onAbort);
+        this.dropMeta(approvalId);
         // Like a command prompt, tell the UI it is done: a client that
         // reconnected mid-run replays the prompt from the stream buffer and
         // would otherwise show a dialog that can never be answered
@@ -378,6 +569,13 @@ export class AgentsApprovalsService {
       abortSignal?.addEventListener('abort', onAbort, { once: true });
     });
 
+    await this.storeMeta(approvalId, {
+      kind: 'plan',
+      userId: ctx.userId,
+      workspaceId: ctx.workspaceId,
+      conversationId: ctx.conversationId,
+    });
+
     emitter.emit('approval-required', {
       approvalId,
       toolCallId,
@@ -393,21 +591,31 @@ export class AgentsApprovalsService {
   }
 
   /** Record the user's answer to a plan prompt and unblock the agent. */
-  decidePlan(
+  async decidePlan(
     id: string,
     workspaceId: string,
     userId: string,
     decision: PlanDecision,
-  ): void {
-    const request = this.pendingPlans.get(id);
-    if (request?.userId !== userId || request.workspaceId !== workspaceId) {
+  ): Promise<void> {
+    // The run may wait on another instance: then only its record is here
+    const local = this.pendingPlans.get(id);
+    const owner = local ?? (await this.readMeta(id, 'plan'));
+    if (owner?.userId !== userId || owner.workspaceId !== workspaceId) {
       throw new NotFoundError('Plan approval not found');
     }
-    request.settle(
-      decision.allowed
-        ? { allowed: true, mode: decision.mode ?? AgentApprovalMode.MANUAL }
-        : { allowed: false, feedback: decision.feedback },
-    );
+    if (!(await this.claimDecision(id))) return;
+    const resolved: PlanDecision = decision.allowed
+      ? { allowed: true, mode: decision.mode ?? AgentApprovalMode.MANUAL }
+      : { allowed: false, feedback: decision.feedback };
+    if (local) {
+      local.settle(resolved);
+    } else {
+      await this.broadcast({
+        type: 'settle-plan',
+        approvalId: id,
+        decision: resolved,
+      });
+    }
   }
 
   /** Upsert the (user, hash) row as pending for this request. */
@@ -473,27 +681,38 @@ export class AgentsApprovalsService {
       feedback?: string;
     } = {},
   ): Promise<AgentCommandApproval> {
+    // The run may wait on another instance: then only its record is here
     const request = this.pending.get(id);
+    const prompt: PendingMeta | PendingRequest | undefined =
+      request ?? (await this.readMeta(id, 'command'));
     const live =
-      request?.userId === userId && request.workspaceId === workspaceId
-        ? request
+      prompt?.userId === userId && prompt.workspaceId === workspaceId
+        ? prompt
         : undefined;
-    const row = live
-      ? await this.repo.findOne({ where: { id: live.rowId, userId } })
-      : await this.findOwned(id, workspaceId, userId);
+    const row =
+      live?.rowId !== undefined
+        ? await this.repo.findOne({ where: { id: live.rowId, userId } })
+        : await this.findOwned(id, workspaceId, userId);
     if (!row) throw new NotFoundError('Approval not found');
+    // Answered a moment ago from somewhere else: nothing left to settle
+    if (live && !(await this.claimDecision(id))) return row;
 
     row.status = status;
     const saved = await this.repo.save(row);
 
     if (status === AgentCommandApprovalStatus.APPROVED) {
       // The command is now remembered as approved, so every request waiting
-      // on it may go ahead
+      // on it may go ahead, on this instance and the others
       this.settleRow(row.id, { status });
+      await this.broadcast({ type: 'row', rowId: row.id, decision: { status } });
     } else if (live) {
-      live.settle({ status, feedback: options.feedback });
+      const decision = { status, feedback: options.feedback };
+      if (request) request.settle(decision);
+      else await this.broadcast({ type: 'settle', approvalId: id, decision });
     } else {
-      this.settleRow(row.id, { status, feedback: options.feedback });
+      const decision = { status, feedback: options.feedback };
+      this.settleRow(row.id, decision);
+      await this.broadcast({ type: 'row', rowId: row.id, decision });
     }
 
     const conversationId = live?.conversationId ?? row.conversationId;
@@ -505,6 +724,7 @@ export class AgentsApprovalsService {
       await this.approveQueued(
         (other) => other.conversationId === conversationId,
       );
+      await this.broadcast({ type: 'queued', conversationId });
     } else if (options.allowTool && live?.tool) {
       const tool = live.tool;
       await this.rememberTool(conversationId, tool);
@@ -512,6 +732,7 @@ export class AgentsApprovalsService {
         (other) =>
           other.conversationId === conversationId && other.tool === tool,
       );
+      await this.broadcast({ type: 'queued', conversationId, tool });
     }
     return saved;
   }
@@ -588,6 +809,7 @@ export class AgentsApprovalsService {
         request.settle({ status: AgentCommandApprovalStatus.REJECTED });
       }
     }
+    await this.broadcast({ type: 'forget', conversationIds });
     // Batched: "delete all" can pass thousands of ids
     for (let i = 0; i < conversationIds.length; i += FORGET_BATCH_SIZE) {
       const batch = conversationIds.slice(i, i + FORGET_BATCH_SIZE);
@@ -612,7 +834,9 @@ export class AgentsApprovalsService {
   /** Revoking removes the remembered decision so the command asks again. */
   async revoke(id: string, workspaceId: string, userId: string): Promise<void> {
     const row = await this.findOwned(id, workspaceId, userId);
-    this.settleRow(row.id, { status: AgentCommandApprovalStatus.REJECTED });
+    const decision = { status: AgentCommandApprovalStatus.REJECTED };
+    this.settleRow(row.id, decision);
+    await this.broadcast({ type: 'row', rowId: row.id, decision });
     await this.repo.remove(row);
   }
 
