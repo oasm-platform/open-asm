@@ -79,16 +79,38 @@ export class FakeRedisServer {
     }
   }
 
+  /**
+   * Like `RedisService.subscribe`, which hangs every callback on the
+   * connection's 'message' event: once a node is subscribed to a channel, ALL
+   * of its callbacks receive the message, whatever channel each registered
+   * for. Callbacks must filter by channel themselves.
+   */
   deliver(channel: string, message: string): number {
-    const set = this.subscribers.get(channel) ?? new Set();
+    const nodes = new Set<FakeRedisNode>();
+    for (const entry of this.subscribers.get(channel) ?? []) {
+      nodes.add(entry.node);
+    }
     let delivered = 0;
-    for (const entry of set) {
-      if (entry.node.dropMessages) continue;
+    for (const node of nodes) {
+      if (node.dropMessages) continue;
       delivered += 1;
-      // Asynchronous like a real socket
-      void Promise.resolve().then(() => entry.callback(channel, message));
+      for (const callback of node.callbacks()) {
+        // Asynchronous like a real socket
+        void Promise.resolve().then(() => callback(channel, message));
+      }
     }
     return delivered;
+  }
+
+  /** Every callback a node registered, across channels */
+  callbacksOf(node: FakeRedisNode): Array<(ch: string, msg: string) => void> {
+    const found = new Set<(ch: string, msg: string) => void>();
+    for (const set of this.subscribers.values()) {
+      for (const entry of set) {
+        if (entry.node === node) found.add(entry.callback);
+      }
+    }
+    return [...found];
   }
 }
 
@@ -172,6 +194,10 @@ export class FakeRedisNode {
   };
 
   constructor(private readonly server: FakeRedisServer) {}
+
+  callbacks(): Array<(ch: string, msg: string) => void> {
+    return this.server.callbacksOf(this);
+  }
 
   publish(channel: string, message: string): Promise<number> {
     this.server.guard();

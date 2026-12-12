@@ -163,6 +163,35 @@ describe('Agent run control across two API instances', () => {
     await expect(decision).resolves.toEqual({ allowed: true });
   });
 
+  it('does not stop the run when "allow all" is chosen for its conversation', async () => {
+    // Real Redis hands every channel's messages to every callback of a
+    // connection; the sync announcement names the conversation of a live run
+    const run = new AbortController();
+    await appA.app.get(RunControl).register(conversationId, run);
+    const emitter = new EventEmitter();
+    const prompt = new Promise<{ approvalId: string }>((resolve) =>
+      emitter.once('approval-required', resolve),
+    );
+    const decision = approvalsA().authorize(
+      `nmap ${randomUUID()}.example.com`,
+      'tool-call-3',
+      { userId, workspaceId, conversationId, mode: AgentApprovalMode.MANUAL },
+      emitter,
+    );
+    const { approvalId } = await prompt;
+
+    await request(appB.server)
+      .patch(`/api/agents/command-approvals/${approvalId}`)
+      .set(headersB)
+      .send({ status: 'approved', allowConversation: true })
+      .expect(200);
+    await expect(decision).resolves.toEqual({ allowed: true });
+    await settle();
+
+    expect(run.signal.aborted).toBe(false);
+    await appA.app.get(RunControl).clear(conversationId, run);
+  });
+
   it('unblocks a plan waiting on A when the plan is answered on B', async () => {
     const emitter = new EventEmitter();
     const prompt = new Promise<{ approvalId: string }>((resolve) =>

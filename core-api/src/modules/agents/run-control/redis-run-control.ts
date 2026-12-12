@@ -25,12 +25,20 @@ interface LocalRun {
   token: string;
   lastRenewedAt: number;
   timer: NodeJS.Timeout;
+  /** A renewal is still waiting on Redis: the next tick must not pile on */
+  renewing: boolean;
 }
 
+/** Stops one run, named by its lease token */
 interface StopMessage {
   conversationId: string;
-  /** Only this run; absent = whatever run the conversation has here */
-  token?: string;
+  token: string;
+}
+
+function isStopMessage(value: unknown): value is StopMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { conversationId, token } = value as Record<string, unknown>;
+  return typeof conversationId === 'string' && typeof token === 'string';
 }
 
 /**
@@ -38,7 +46,8 @@ interface StopMessage {
  * the run's token, renewed while it lives) so any instance can tell a run is
  * in progress and a crashed one disappears after `LEASE_TTL_MS`. A stop from
  * another instance is a pub/sub message, backed by a stop flag the run looks
- * for at every renewal in case the message was lost.
+ * for at every renewal in case the message was lost. Both name the run by its
+ * token, so a stop decided for one run can never hit the next.
  */
 @Injectable()
 export class RedisRunControl
@@ -47,8 +56,11 @@ export class RedisRunControl
 {
   private readonly logger = new Logger(RedisRunControl.name);
   private readonly runs = new Map<string, LocalRun>();
-  private readonly onStopMessage = (_channel: string, message: string) =>
-    this.handleStopMessage(message);
+  // `RedisService.subscribe` hangs the callback on the connection's 'message'
+  // event, so it also hears every other channel: filter by channel
+  private readonly onStopMessage = (channel: string, message: string) => {
+    if (channel === RUN_STOP_CHANNEL) this.handleStopMessage(message);
+  };
 
   constructor(private readonly redis: RedisService) {
     super();
@@ -94,8 +106,6 @@ export class RedisRunControl
       LEASE_TTL_MS,
       'GET',
     );
-    // A stop aimed at the previous run must not hit this one
-    await client.del(stopKey(conversationId));
     if (holder && holder !== previous?.token) {
       // Held by a run on another instance (or one that just crashed)
       await this.publishStop({ conversationId, token: holder }).catch(
@@ -111,6 +121,7 @@ export class RedisRunControl
       token,
       lastRenewedAt: Date.now(),
       timer: setInterval(() => void this.renew(conversationId), LEASE_RENEW_MS),
+      renewing: false,
     };
     run.timer.unref();
     this.runs.set(conversationId, run);
@@ -125,29 +136,47 @@ export class RedisRunControl
     clearInterval(run.timer);
     this.runs.delete(conversationId);
     await this.releaseLease(conversationId, run.token);
-    await this.redis.cacheClient.del(stopKey(conversationId)).catch(() => 0);
+    await this.redis.cacheClient
+      .del(stopKey(conversationId, run.token))
+      .catch(() => 0);
   }
 
   async abort(conversationId: string): Promise<boolean> {
     const local = this.runs.get(conversationId);
-    if (local) {
-      if (local.controller.signal.aborted) return false;
-      local.controller.abort();
-      return true;
+    const client = this.redis.cacheClient;
+
+    let holder: string | null;
+    try {
+      holder = await client.get(leaseKey(conversationId));
+    } catch (error) {
+      // Redis is out of reach, but a run of this instance can still be stopped
+      if (local) return this.abortLocal(local);
+      throw error;
     }
 
-    const client = this.redis.cacheClient;
-    if ((await client.exists(leaseKey(conversationId))) === 0) return false;
+    // The lease says whose run is current. A run of this instance that was
+    // superseded is only winding down: the live one is elsewhere
+    if (local && (holder === null || holder === local.token)) {
+      return this.abortLocal(local);
+    }
+    if (holder === null) return false;
+
     // NX: a second stop of the same run reports "already requested"
     const requested = await client.set(
-      stopKey(conversationId),
+      stopKey(conversationId, holder),
       '1',
       'EX',
       STOP_FLAG_TTL_S,
       'NX',
     );
     if (requested !== 'OK') return false;
-    await this.publishStop({ conversationId });
+    await this.publishStop({ conversationId, token: holder });
+    return true;
+  }
+
+  private abortLocal(run: LocalRun): boolean {
+    if (run.controller.signal.aborted) return false;
+    run.controller.abort();
     return true;
   }
 
@@ -166,6 +195,14 @@ export class RedisRunControl
   private async renew(conversationId: string): Promise<void> {
     const run = this.runs.get(conversationId);
     if (!run || run.controller.signal.aborted) return;
+    // Checked before anything is sent: a Redis call that hangs instead of
+    // failing must not keep a run alive that other instances already see as gone
+    if (Date.now() - run.lastRenewedAt >= LEASE_TTL_MS) {
+      this.stopRun(conversationId, run, 'its lease could not be renewed');
+      return;
+    }
+    if (run.renewing) return;
+    run.renewing = true;
     try {
       const client = this.redis.cacheClient;
       const outcome = Number(
@@ -183,14 +220,16 @@ export class RedisRunControl
         return;
       }
       run.lastRenewedAt = Date.now();
-      if ((await client.exists(stopKey(conversationId))) > 0) {
+      if ((await client.exists(stopKey(conversationId, run.token))) > 0) {
         this.stopRun(conversationId, run, 'a stop was requested');
       }
     } catch (error) {
-      if (Date.now() - run.lastRenewedAt >= LEASE_TTL_MS) {
-        // Other instances already see the run as gone: fail closed
-        this.stopRun(conversationId, run, `Redis is unreachable: ${String(error)}`);
-      }
+      // Not yet: the run is stopped once a full lease period passes unrenewed
+      this.logger.warn(
+        `Could not renew the run lease of ${conversationId}: ${String(error)}`,
+      );
+    } finally {
+      run.renewing = false;
     }
   }
 
@@ -201,15 +240,15 @@ export class RedisRunControl
   }
 
   private handleStopMessage(message: string): void {
-    let parsed: StopMessage;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(message) as StopMessage;
+      parsed = JSON.parse(message);
     } catch {
       return;
     }
+    if (!isStopMessage(parsed)) return;
     const run = this.runs.get(parsed.conversationId);
-    if (!run) return;
-    if (parsed.token && parsed.token !== run.token) return;
+    if (run?.token !== parsed.token) return;
     run.controller.abort();
   }
 

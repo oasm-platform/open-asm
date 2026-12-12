@@ -9,7 +9,10 @@ import {
   type ApprovalContext,
 } from './agents.approvals';
 import type { AgentCommandApproval } from './entities/agent-command-approval.entity';
-import { FakeRedisServer } from './run-control/fake-redis.testing';
+import {
+  type FakeRedisNode,
+  FakeRedisServer,
+} from './run-control/fake-redis.testing';
 
 /**
  * Two API instances share Redis and the database: the run waits for its
@@ -57,13 +60,19 @@ describe('AgentsApprovalsService across instances', () => {
     };
   };
 
+  let repoB: ReturnType<typeof repo>;
+  let redisA: FakeRedisNode;
+  let redisB: FakeRedisNode;
+
   const boot = async () => {
+    const database = repo();
+    const redis = server.connect();
     const service = new AgentsApprovalsService(
-      repo() as never,
-      server.connect() as never,
+      database as never,
+      redis as never,
     );
     await service.onModuleInit();
-    return service;
+    return { service, database, redis };
   };
 
   /** Starts a prompt on node A and resolves with the id the user would answer */
@@ -87,8 +96,13 @@ describe('AgentsApprovalsService across instances', () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     rows = [];
     server = new FakeRedisServer();
-    nodeA = await boot();
-    nodeB = await boot();
+    const a = await boot();
+    const b = await boot();
+    nodeA = a.service;
+    nodeB = b.service;
+    redisA = a.redis;
+    redisB = b.redis;
+    repoB = b.database;
   });
 
   afterEach(async () => {
@@ -186,6 +200,68 @@ describe('AgentsApprovalsService across instances', () => {
       await jest.advanceTimersByTimeAsync(APPROVAL_TIMEOUT_MS);
 
       await expect(decision).resolves.toEqual({ allowed: false });
+    });
+
+    it('lets the user answer again when saving the first answer failed', async () => {
+      const { decision, approvalId } = await askOnA('nmap -sV host');
+      repoB.save.mockRejectedValueOnce(new Error('db down'));
+
+      await expect(
+        nodeB.decide(approvalId, AgentCommandApprovalStatus.APPROVED, 'w1', 'u1'),
+      ).rejects.toThrow('db down');
+      await nodeB.decide(
+        approvalId,
+        AgentCommandApprovalStatus.APPROVED,
+        'w1',
+        'u1',
+      );
+
+      await expect(decision).resolves.toEqual({ allowed: true });
+    });
+
+    it('lets the user answer again when the decision could not be delivered', async () => {
+      const { decision, approvalId } = await askOnA('nmap -sV host');
+      const publish = jest
+        .spyOn(redisB, 'publish')
+        .mockRejectedValueOnce(new Error('ECONNRESET'));
+
+      await expect(
+        nodeB.decide(approvalId, AgentCommandApprovalStatus.REJECTED, 'w1', 'u1'),
+      ).rejects.toThrow('try again');
+      expect(publish).toHaveBeenCalled();
+      await nodeB.decide(
+        approvalId,
+        AgentCommandApprovalStatus.REJECTED,
+        'w1',
+        'u1',
+      );
+
+      await expect(decision).resolves.toEqual({ allowed: false });
+    });
+
+    it('ignores messages that arrive on another channel of the connection', async () => {
+      const { decision, approvalId } = await askOnA('nmap -sV host');
+      // The subscriber connection hands every channel's messages to every callback
+      await redisA.subscribe('agents:run:stop', () => undefined);
+
+      await redisB.publish(
+        'agents:run:stop',
+        JSON.stringify({ type: 'forget', conversationIds: ['c1'], from: 'x' }),
+      );
+      await redisB.publish('agents:run:stop', 'null');
+      await flush();
+
+      const pending = Symbol('pending');
+      await expect(
+        Promise.race([decision, Promise.resolve(pending)]),
+      ).resolves.toBe(pending);
+      await nodeB.decide(
+        approvalId,
+        AgentCommandApprovalStatus.APPROVED,
+        'w1',
+        'u1',
+      );
+      await expect(decision).resolves.toEqual({ allowed: true });
     });
 
     it('answers a prompt on the instance that waits for it without needing Redis to deliver', async () => {

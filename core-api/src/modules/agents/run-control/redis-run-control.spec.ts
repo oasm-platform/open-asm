@@ -131,6 +131,82 @@ describe('RedisRunControl', () => {
     expect(second.signal.aborted).toBe(false);
   });
 
+  it('stops the live run, not a superseded one still winding down on this instance', async () => {
+    const older = new AbortController();
+    const newer = new AbortController();
+    await nodeA.register('c1', older);
+    await nodeB.register('c1', newer);
+    await flush();
+    // `older` is aborted but has not cleared itself yet (it is saving its state)
+
+    await expect(nodeA.abort('c1')).resolves.toBe(true);
+    await flush();
+
+    expect(newer.signal.aborted).toBe(true);
+  });
+
+  it('does not let a stop aimed at a replaced run kill its successor', async () => {
+    const first = new AbortController();
+    await nodeA.register('c1', first);
+    const oldToken = await redisA.cacheClient.get('agents:run:lease:c1');
+    const second = new AbortController();
+    await nodeB.register('c1', second);
+    await flush();
+
+    // A stop that was decided while the first run held the lease arrives late
+    await redisA.cacheClient.set(`agents:run:stop:c1:${oldToken}`, '1');
+    await redisA.publish(
+      'agents:run:stop',
+      JSON.stringify({ conversationId: 'c1', token: oldToken }),
+    );
+    await jest.advanceTimersByTimeAsync(LEASE_RENEW_MS);
+
+    expect(second.signal.aborted).toBe(false);
+  });
+
+  it('can stop the next run right after a stop of the previous one', async () => {
+    const first = new AbortController();
+    await nodeA.register('c1', first);
+    redisA.dropMessages = true;
+    await expect(nodeB.abort('c1')).resolves.toBe(true);
+    await nodeA.clear('c1', first);
+
+    const second = new AbortController();
+    await nodeA.register('c1', second);
+
+    // The earlier stop request must not make this one read "already requested"
+    await expect(nodeB.abort('c1')).resolves.toBe(true);
+  });
+
+  it('ignores messages of other channels, even ones that name its conversation', async () => {
+    const run = new AbortController();
+    await nodeA.register('c1', run);
+    // Another listener of the same connection keeps channels open, like the
+    // approval sync does in the app
+    await redisA.subscribe('agents:approval:sync', () => undefined);
+
+    // What "allow all" announces: a conversation id and no token
+    await redisB.publish(
+      'agents:approval:sync',
+      JSON.stringify({ type: 'queued', conversationId: 'c1', from: 'b' }),
+    );
+    await flush();
+
+    expect(run.signal.aborted).toBe(false);
+  });
+
+  it('survives malformed stop messages', async () => {
+    const run = new AbortController();
+    await nodeA.register('c1', run);
+
+    for (const message of ['null', '"c1"', '[]', '{"conversationId":7}', '{']) {
+      await redisB.publish('agents:run:stop', message);
+    }
+    await flush();
+
+    expect(run.signal.aborted).toBe(false);
+  });
+
   it('keeps the lease alive while the run renews it', async () => {
     const run = new AbortController();
     await nodeA.register('c1', run);

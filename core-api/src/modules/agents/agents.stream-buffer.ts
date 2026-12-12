@@ -289,9 +289,12 @@ export class AgentsStreamBufferService {
           // run that crashed without writing one.
           idleTimer = setInterval(() => {
             if (closed || Date.now() - lastActivityAt < idleCheckMs) return;
-            void Promise.resolve(isRunActive()).then((active) => {
-              if (!closed && !active) close();
-            });
+            void Promise.resolve(isRunActive())
+              .then((active) => {
+                if (!closed && !active) close();
+              })
+              // Could not tell: keep the stream until the next check
+              .catch(() => undefined);
           }, idleCheckMs);
           idleTimer.unref?.();
         } catch (error) {

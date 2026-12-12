@@ -48,8 +48,9 @@ export const RUN_STOP_CHANNEL = 'agents:run:stop';
 
 export const leaseKey = (conversationId: string): string =>
   `agents:run:lease:${conversationId}`;
-export const stopKey = (conversationId: string): string =>
-  `agents:run:stop:${conversationId}`;
+/** A stop request is for one run (its token), never for whatever run comes next */
+export const stopKey = (conversationId: string, token: string): string =>
+  `agents:run:stop:${conversationId}:${token}`;
 
 /**
  * Renews the lease if this run still holds it (1), takes it back if it

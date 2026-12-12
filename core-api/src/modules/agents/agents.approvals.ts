@@ -178,12 +178,56 @@ type SyncMessage = { from: string } & (
   | { type: 'forget'; conversationIds: string[] }
 );
 
+const isString = (value: unknown): value is string =>
+  typeof value === 'string';
+
+/** Anything that reaches the sync channel is checked before it settles a prompt. */
+function isSyncMessage(value: unknown): value is SyncMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const m = value as Record<string, unknown>;
+  if (!isString(m.from)) return false;
+  const decision = m.decision as Record<string, unknown> | undefined;
+  switch (m.type) {
+    case 'settle':
+    case 'row':
+      return (
+        (m.type === 'settle' ? isString(m.approvalId) : isString(m.rowId)) &&
+        typeof decision === 'object' &&
+        decision !== null &&
+        Object.values(AgentCommandApprovalStatus).includes(
+          decision.status as AgentCommandApprovalStatus,
+        )
+      );
+    case 'settle-plan':
+      return (
+        isString(m.approvalId) &&
+        typeof decision === 'object' &&
+        decision !== null &&
+        typeof decision.allowed === 'boolean'
+      );
+    case 'queued':
+      return (
+        isString(m.conversationId) &&
+        (m.tool === undefined || isString(m.tool))
+      );
+    case 'forget':
+      return (
+        Array.isArray(m.conversationIds) && m.conversationIds.every(isString)
+      );
+    default:
+      return false;
+  }
+}
+
 @Injectable()
 export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
   /** Tells this instance's messages from the others' on the sync channel */
   private readonly instanceId = randomUUID();
-  private readonly onSync = (_channel: string, raw: string) =>
-    this.handleSync(raw);
+  // `RedisService.subscribe` hangs the callback on the connection's 'message'
+  // event, so it also hears every other channel: filter by channel
+  private readonly onSync = (channel: string, raw: string) => {
+    if (channel === APPROVAL_SYNC_CHANNEL) this.handleSync(raw);
+  };
 
   /**
    * approvalId -> blocked tool call. The approvalId is minted per request:
@@ -287,27 +331,56 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** False when the message could not be sent */
   private async broadcast(
     message: DistributiveOmit<SyncMessage, 'from'>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       await this.redis.publish(
         APPROVAL_SYNC_CHANNEL,
         JSON.stringify({ ...message, from: this.instanceId }),
       );
+      return true;
     } catch (error) {
-      // Instances that missed it keep waiting until the prompt times out
       this.logger.warn(`Could not sync the approval: ${String(error)}`);
+      return false;
+    }
+  }
+
+  /** Gives the prompt back, so the user can answer it again. */
+  private async releaseClaim(approvalId: string): Promise<void> {
+    try {
+      await this.redis.cacheClient.del(
+        AgentsApprovalsService.decidedKey(approvalId),
+      );
+    } catch (error) {
+      // The claim expires on its own
+      this.logger.warn(`Could not release the approval: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Sends the answer to the one instance waiting on the prompt. Unlike the
+   * best-effort broadcasts, nothing else would settle it: when the message
+   * cannot be sent the answer is refused so the user retries.
+   */
+  private async deliverDecision(
+    message: DistributiveOmit<SyncMessage, 'from'>,
+  ): Promise<void> {
+    if (!(await this.broadcast(message))) {
+      throw new Error('Could not deliver the decision, try again');
     }
   }
 
   private handleSync(raw: string): void {
-    let message: SyncMessage;
+    let parsed: unknown;
     try {
-      message = JSON.parse(raw) as SyncMessage;
+      parsed = JSON.parse(raw);
     } catch {
       return;
     }
+    if (!isSyncMessage(parsed)) return;
+    const message = parsed;
     if (message.from === this.instanceId) return;
     switch (message.type) {
       case 'settle':
@@ -609,12 +682,17 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
       : { allowed: false, feedback: decision.feedback };
     if (local) {
       local.settle(resolved);
-    } else {
-      await this.broadcast({
+      return;
+    }
+    try {
+      await this.deliverDecision({
         type: 'settle-plan',
         approvalId: id,
         decision: resolved,
       });
+    } catch (error) {
+      await this.releaseClaim(id);
+      throw error;
     }
   }
 
@@ -698,21 +776,32 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
     if (live && !(await this.claimDecision(id))) return row;
 
     row.status = status;
-    const saved = await this.repo.save(row);
+    let saved: AgentCommandApproval;
+    try {
+      saved = await this.repo.save(row);
 
-    if (status === AgentCommandApprovalStatus.APPROVED) {
-      // The command is now remembered as approved, so every request waiting
-      // on it may go ahead, on this instance and the others
-      this.settleRow(row.id, { status });
-      await this.broadcast({ type: 'row', rowId: row.id, decision: { status } });
-    } else if (live) {
-      const decision = { status, feedback: options.feedback };
-      if (request) request.settle(decision);
-      else await this.broadcast({ type: 'settle', approvalId: id, decision });
-    } else {
-      const decision = { status, feedback: options.feedback };
-      this.settleRow(row.id, decision);
-      await this.broadcast({ type: 'row', rowId: row.id, decision });
+      if (status === AgentCommandApprovalStatus.APPROVED) {
+        // The command is now remembered as approved, so every request waiting
+        // on it may go ahead, on this instance and the others
+        this.settleRow(row.id, { status });
+        await this.broadcast({
+          type: 'row',
+          rowId: row.id,
+          decision: { status },
+        });
+      } else if (live) {
+        const decision = { status, feedback: options.feedback };
+        if (request) request.settle(decision);
+        else await this.deliverDecision({ type: 'settle', approvalId: id, decision });
+      } else {
+        const decision = { status, feedback: options.feedback };
+        this.settleRow(row.id, decision);
+        await this.broadcast({ type: 'row', rowId: row.id, decision });
+      }
+    } catch (error) {
+      // Not saved or not delivered: the prompt must stay answerable
+      if (live) await this.releaseClaim(id);
+      throw error;
     }
 
     const conversationId = live?.conversationId ?? row.conversationId;
