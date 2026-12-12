@@ -45,11 +45,15 @@ function annotateTxt(
   const text = value.trim().toLowerCase();
 
   if (text.startsWith(spf.prefix.toLowerCase())) {
-    const qualifier = /([+\-~?]?)all\b/.exec(text)?.[1];
-    const mode =
-      qualifier === undefined
-        ? spf.defaultMode
-        : (spf.qualifiers[qualifier] ?? spf.defaultMode);
+    // `all` is its own space-separated term; matching inside a domain such as
+    // include:spf.firewall.example must not count. A bare `all` is `+all` (RFC 7208).
+    const all = text
+      .split(/\s+/)
+      .map((term) => /^([+\-~?]?)all$/.exec(term))
+      .find((match) => match !== null);
+    const mode = all
+      ? (spf.qualifiers[all[1] || '+'] ?? spf.defaultMode)
+      : spf.defaultMode;
     return { kind: 'spf', mode };
   }
 

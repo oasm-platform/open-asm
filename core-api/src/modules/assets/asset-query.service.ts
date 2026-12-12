@@ -34,7 +34,8 @@ import {
   type IpObservationSource,
 } from './entities/ip-observation.entity';
 import { TlsCertificate } from './entities/tls-certificate.entity';
-import { loadDnsKnowledge } from './dns/dns-knowledge';
+import { isIP } from 'net';
+import { EMPTY_DNS_KNOWLEDGE, loadDnsKnowledge } from './dns/dns-knowledge';
 import {
   annotateGeo,
   buildDnsRecordGroups,
@@ -45,6 +46,9 @@ import { findFreshRuns, isFresh } from './fresh-runs';
 
 /** `/bulk/<ips>` is a path segment: keep the lookup (and the URL) bounded. */
 const MAX_GEO_LOOKUP_IPS = 50;
+
+/** Plain address characters only: rules out IPv6 zone ids and URL syntax. */
+const IP_LITERAL = /^[0-9a-fA-F:.]+$/;
 
 /** Longest the asset detail waits for geo data before showing plain IPs. */
 const GEO_LOOKUP_TIMEOUT_MS = 3000;
@@ -422,7 +426,7 @@ export class AssetQueryService {
     asset.tags = tagsResult.map(
       (t) => ({ id: t.id, tag: t.tag }),
     ) as AssetTag[];
-    const knowledge = loadDnsKnowledge();
+    const knowledge = this.dnsKnowledge();
     const ips = asset.ipAddresses ?? [];
     // One lookup serves both the Network IPs and the DNS address records.
     const geoByIp = await this.lookupGeo([
@@ -443,11 +447,30 @@ export class AssetQueryService {
   }
 
   /**
+   * The DNS knowledge base. A missing or invalid file degrades to plain,
+   * unannotated records instead of failing every asset detail request.
+   */
+  private dnsKnowledge() {
+    try {
+      return loadDnsKnowledge();
+    } catch (error) {
+      this.logger.error(
+        `DNS knowledge base unavailable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return EMPTY_DNS_KNOWLEDGE;
+    }
+  }
+
+  /**
    * Geo/ISP info by lower-cased IP. Best effort: a failing geo service yields
    * an empty map, leaving the values plain rather than failing the asset.
+   * DNS values are scanned data, not validated addresses, and the geo client
+   * builds a URL path from them, so only literal IPs are ever sent.
    */
   private async lookupGeo(ips: string[]) {
-    const unique = [...new Set(ips)].slice(0, MAX_GEO_LOOKUP_IPS);
+    const unique = [
+      ...new Set(ips.filter((ip) => isIP(ip) !== 0 && IP_LITERAL.test(ip))),
+    ].slice(0, MAX_GEO_LOOKUP_IPS);
     const geoByIp = new Map<string, DnsGeoInfo>();
     if (unique.length === 0) return geoByIp;
     let timer: NodeJS.Timeout | undefined;
@@ -463,7 +486,9 @@ export class AssetQueryService {
         this.geoIpService.getGeoIp(unique),
         timeout,
       ])) {
-        geoByIp.set(geo.query.toLowerCase(), geo);
+        if (typeof geo?.query === 'string') {
+          geoByIp.set(geo.query.toLowerCase(), geo);
+        }
       }
     } catch (error) {
       this.logger.warn(

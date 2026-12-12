@@ -3,6 +3,8 @@ import type { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import type { StorageService } from '../storage/storage.service';
 import type { TechnologyForwarderService } from '../technology/technology-forwarder.service';
 import { AssetQueryService } from './asset-query.service';
+import { loadDnsKnowledge } from './dns/dns-knowledge';
+import type * as DnsKnowledgeModule from './dns/dns-knowledge';
 import type { GetAssetsQueryDto } from './dto/assets.dto';
 import { freshRunSql } from './fresh-runs';
 import type { AssetService } from './entities/asset-services.entity';
@@ -10,6 +12,14 @@ import type { Asset } from './entities/assets.entity';
 import type { HttpResponseTechnology } from './entities/http-response-technology.entity';
 import type { IpObservation } from './entities/ip-observation.entity';
 import type { TlsCertificate } from './entities/tls-certificate.entity';
+
+// Passes through to the real loader; one test makes it fail.
+jest.mock('./dns/dns-knowledge', () => {
+  const actual: typeof DnsKnowledgeModule = jest.requireActual(
+    './dns/dns-knowledge',
+  );
+  return { ...actual, loadDnsKnowledge: jest.fn(actual.loadDnsKnowledge) };
+});
 
 describe('AssetQueryService', () => {
   let service: AssetQueryService;
@@ -581,6 +591,45 @@ describe('AssetQueryService', () => {
       const result = await service.getAssetById('svc-1', 'workspace-uuid');
 
       expect(result.ipAddressDetails).toEqual([{ value: '9.9.9.9' }]);
+    });
+
+    it('only sends well-formed IP addresses to the geo service', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({ A: ['../../x?a=', '1.1.1.1#', 'a,b', '1.1.1.1', '2606:4700::1'] }),
+      );
+
+      await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(getGeoIp()).toHaveBeenCalledWith(['1.1.1.1', '2606:4700::1']);
+    });
+
+    it('keeps the valid geo entries when one entry has no query', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({ A: ['1.1.1.1', '2.2.2.2'] }),
+      );
+      getGeoIp().mockResolvedValue([
+        { status: 'fail' },
+        { query: '2.2.2.2', org: 'Quad' },
+      ]);
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(result.dnsRecordGroups?.[0].records[0]).toEqual({ value: '1.1.1.1' });
+      expect(result.dnsRecordGroups?.[0].records[1].annotation).toMatchObject({ kind: 'geo', name: 'Quad' });
+    });
+
+    it('still returns plain groups when the DNS knowledge base cannot be loaded', async () => {
+      (loadDnsKnowledge as jest.Mock).mockImplementationOnce(() => {
+        throw new Error('ENOENT');
+      });
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({ NS: ['ns1.example.com'], A: ['1.1.1.1'] }),
+      );
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(result.dnsRecordGroups?.map((g) => g.type)).toEqual(['A', 'NS']);
+      expect(result.dnsRecordGroups?.[1].records[0]).toEqual({ value: 'ns1.example.com' });
     });
 
     it('does not wait on a hanging geo service: values stay plain after the timeout', async () => {

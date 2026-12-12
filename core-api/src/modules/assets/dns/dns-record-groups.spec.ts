@@ -15,7 +15,7 @@ const knowledge: DnsKnowledge = {
   txt: {
     spf: {
       prefix: 'v=spf1',
-      qualifiers: { '-': 'strict', '~': 'soft' },
+      qualifiers: { '-': 'strict', '~': 'soft', '+': 'open' },
       defaultMode: 'neutral',
     },
     verification: {
@@ -101,6 +101,10 @@ describe('buildDnsRecordGroups', () => {
       ['v=spf1 include:_spf.acme.net ~all', 'soft'],
       ['v=spf1 include:_spf.acme.net ?all', 'neutral'],
       ['v=spf1 include:_spf.acme.net', 'neutral'],
+      ['v=spf1 a mx all', 'open'],
+      ['v=spf1 a mx +all', 'open'],
+      ['v=spf1 include:spf.firewall.example ~all', 'soft'],
+      ['v=spf1 include:spf.firewall.example', 'neutral'],
     ])('reads the SPF policy of %s as %s', (value, mode) => {
       expect(annotate(value)).toEqual({ kind: 'spf', mode });
     });
