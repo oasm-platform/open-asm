@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { AssetTag } from '../entities/asset-tags.entity';
 import { HttpResponse } from '../entities/http-response.entity';
+import { DnsRecordDto, DnsRecordGroupDto } from './dns-record-group.dto';
 
 export type PickTechnologyDetailDTO = Pick<
   TechnologyDetailDTO,
@@ -43,8 +44,22 @@ export class GetAssetsResponseDto {
   tags?: AssetTag[];
   @ApiProperty({ required: false })
   dnsRecords?: object;
+  @ApiProperty({
+    required: false,
+    type: () => [DnsRecordGroupDto],
+    description:
+      'The DNS records grouped by type in display order, each value annotated from the DNS knowledge base. Only set on the single-asset endpoint.',
+  })
+  dnsRecordGroups?: DnsRecordGroupDto[];
   @ApiProperty()
   ipAddresses?: string[];
+  @ApiProperty({
+    required: false,
+    type: () => [DnsRecordDto],
+    description:
+      'The IP addresses with their provider and location (annotation kind geo). Only set on the single-asset endpoint.',
+  })
+  ipAddressDetails?: DnsRecordDto[];
   @ApiProperty({ required: false })
   httpResponses?: HttpResponseDTO;
   @ApiProperty({ required: false })

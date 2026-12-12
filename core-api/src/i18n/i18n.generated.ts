@@ -1151,6 +1151,7 @@ export type I18nTranslations = {
         "columns.noDescription": string;
         "columns.numberOfServices": string;
         "columns.port": string;
+        "columns.provider": string;
         "columns.screenshot": string;
         "columns.service": string;
         "columns.serviceCount.one": string;
@@ -1161,6 +1162,7 @@ export type I18nTranslations = {
         "columns.technologies": string;
         "columns.technology": string;
         "columns.time": string;
+        "columns.timezone": string;
         "columns.tlsVersion": string;
         "columns.url": string;
         "columns.validFrom": string;
@@ -1192,6 +1194,14 @@ export type I18nTranslations = {
         "detail.network": string;
         "detail.networkDescription": string;
         "detail.noIpAddresses": string;
+        "detail.dnsRecords": string;
+        "detail.dnsRecordCount.one": string;
+        "detail.dnsRecordCount.other": string;
+        "detail.dnsSpfStrict": string;
+        "detail.dnsSpfSoft": string;
+        "detail.dnsSpfNeutral": string;
+        "detail.dnsSpfOpen": string;
+        "detail.dnsVerification": string;
         "detail.notAvailable": string;
         "detail.notFound": string;
         "detail.notFoundDescription": string;
@@ -1260,7 +1270,6 @@ export type I18nTranslations = {
         "graph.detail.issuerDN": string;
         "graph.detail.lastDiscovered": string;
         "graph.detail.loading": string;
-        "graph.detail.location": string;
         "graph.detail.notAfter": string;
         "graph.detail.notBefore": string;
         "graph.detail.organization": string;
@@ -1342,7 +1351,6 @@ export type I18nTranslations = {
         "hosts.matchingOfTotal.one": string;
         "hosts.matchingOfTotal.other": string;
         "hosts.noServices": string;
-        "ip.noLocation": string;
         "newBadge.count": string;
         "newBadge.partialTitle.one": string;
         "newBadge.partialTitle.other": string;
@@ -1384,6 +1392,8 @@ export type I18nTranslations = {
         "detail.daysAgo.many": string;
         "detail.daysLeft.few": string;
         "detail.daysLeft.many": string;
+        "detail.dnsRecordCount.few": string;
+        "detail.dnsRecordCount.many": string;
         "hosts.matchingOfTotal.few": string;
         "hosts.matchingOfTotal.many": string;
         "newBadge.partialTitle.few": string;

@@ -1,0 +1,181 @@
+{
+  "$comment": "Knowledge base for DNS record presentation. Data only: add providers/prefixes here, no code change needed. hostProviders.rules are matched top-down on the host suffix (lower-case), so list specific suffixes first.",
+  "typeOrder": [
+    "A",
+    "AAAA",
+    "CNAME",
+    "NS",
+    "MX",
+    "TXT",
+    "SOA"
+  ],
+  "geoTypes": [
+    "A",
+    "AAAA"
+  ],
+  "hostProviders": {
+    "types": [
+      "NS",
+      "MX",
+      "CNAME"
+    ],
+    "rules": [
+      {
+        "suffix": "protection.outlook.com",
+        "name": "Microsoft 365"
+      },
+      {
+        "suffix": "outlook.com",
+        "name": "Microsoft 365"
+      },
+      {
+        "suffix": "microsoft.com",
+        "name": "Microsoft"
+      },
+      {
+        "suffix": "azure-dns.com",
+        "name": "Azure DNS"
+      },
+      {
+        "suffix": "azure-dns.net",
+        "name": "Azure DNS"
+      },
+      {
+        "suffix": "cloudflare.com",
+        "name": "Cloudflare"
+      },
+      {
+        "suffix": "cloudflare.net",
+        "name": "Cloudflare"
+      },
+      {
+        "suffix": "awsdns-hostmaster.amazon.com",
+        "name": "Amazon Route 53"
+      },
+      {
+        "suffix": "cloudfront.net",
+        "name": "Amazon CloudFront"
+      },
+      {
+        "suffix": "amazonaws.com",
+        "name": "Amazon Web Services"
+      },
+      {
+        "suffix": "domaincontrol.com",
+        "name": "GoDaddy"
+      },
+      {
+        "suffix": "googlehosted.com",
+        "name": "Google"
+      },
+      {
+        "suffix": "googlemail.com",
+        "name": "Google Workspace"
+      },
+      {
+        "suffix": "google.com",
+        "name": "Google Workspace"
+      },
+      {
+        "suffix": "larksuite.com",
+        "name": "Lark"
+      },
+      {
+        "suffix": "onlarksuite.com",
+        "name": "Lark"
+      },
+      {
+        "suffix": "github.io",
+        "name": "GitHub Pages"
+      },
+      {
+        "suffix": "sendgrid.net",
+        "name": "SendGrid"
+      },
+      {
+        "suffix": "mailgun.org",
+        "name": "Mailgun"
+      },
+      {
+        "suffix": "zoho.com",
+        "name": "Zoho"
+      },
+      {
+        "suffix": "freshdesk.com",
+        "name": "Freshdesk"
+      },
+      {
+        "suffix": "ladipage.com",
+        "name": "Ladipage"
+      },
+      {
+        "suffix": "nsone.net",
+        "name": "NS1"
+      },
+      {
+        "suffix": "vercel-dns.com",
+        "name": "Vercel"
+      },
+      {
+        "suffix": "netlify.app",
+        "name": "Netlify"
+      }
+    ]
+  },
+  "txt": {
+    "spf": {
+      "prefix": "v=spf1",
+      "qualifiers": {
+        "-": "strict",
+        "~": "soft",
+        "?": "neutral",
+        "+": "open"
+      },
+      "defaultMode": "neutral"
+    },
+    "verification": {
+      "prefixes": [
+        {
+          "prefix": "google-site-verification=",
+          "name": "Google"
+        },
+        {
+          "prefix": "facebook-domain-verification=",
+          "name": "Facebook"
+        },
+        {
+          "prefix": "anthropic-domain-verification-",
+          "name": "Anthropic"
+        },
+        {
+          "prefix": "openai-domain-verification=",
+          "name": "OpenAI"
+        },
+        {
+          "prefix": "apple-domain-verification=",
+          "name": "Apple"
+        },
+        {
+          "prefix": "atlassian-domain-verification=",
+          "name": "Atlassian"
+        },
+        {
+          "prefix": "stripe-verification=",
+          "name": "Stripe"
+        },
+        {
+          "prefix": "docusign=",
+          "name": "DocuSign"
+        },
+        {
+          "prefix": "ms=",
+          "name": "Microsoft"
+        }
+      ],
+      "genericPatterns": [
+        "(^|[-_])verification(code)?[-_=]",
+        "site-verification"
+      ]
+    }
+  }
+}

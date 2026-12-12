@@ -3,7 +3,7 @@ import { TargetType } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
@@ -34,7 +34,20 @@ import {
   type IpObservationSource,
 } from './entities/ip-observation.entity';
 import { TlsCertificate } from './entities/tls-certificate.entity';
+import { loadDnsKnowledge } from './dns/dns-knowledge';
+import {
+  annotateGeo,
+  buildDnsRecordGroups,
+  geoLookupIps,
+  type DnsGeoInfo,
+} from './dns/dns-record-groups';
 import { findFreshRuns, isFresh } from './fresh-runs';
+
+/** `/bulk/<ips>` is a path segment: keep the lookup (and the URL) bounded. */
+const MAX_GEO_LOOKUP_IPS = 50;
+
+/** Longest the asset detail waits for geo data before showing plain IPs. */
+const GEO_LOOKUP_TIMEOUT_MS = 3000;
 
 /** IP sources that belong to an asset (its DNS A/AAAA records). */
 const DNS_IP_SOURCES: IpObservationSource[] = ['dns_a', 'dns_aaaa'];
@@ -76,6 +89,8 @@ function toLegacyTls(cert: TlsCertificate): Record<string, unknown> {
  */
 @Injectable()
 export class AssetQueryService {
+  private readonly logger = new Logger(AssetQueryService.name);
+
   constructor(
     @InjectRepository(AssetService)
     private readonly assetServiceRepo: Repository<AssetService>,
@@ -407,7 +422,57 @@ export class AssetQueryService {
     asset.tags = tagsResult.map(
       (t) => ({ id: t.id, tag: t.tag }),
     ) as AssetTag[];
+    const knowledge = loadDnsKnowledge();
+    const ips = asset.ipAddresses ?? [];
+    // One lookup serves both the Network IPs and the DNS address records.
+    const geoByIp = await this.lookupGeo([
+      ...ips,
+      ...geoLookupIps(asset.dnsRecords, knowledge),
+    ]);
+    asset.dnsRecordGroups = buildDnsRecordGroups(
+      asset.dnsRecords,
+      knowledge,
+      geoByIp,
+    );
+    asset.ipAddressDetails = ips.map((value) => {
+      const geo = geoByIp.get(value.toLowerCase());
+      const annotation = geo ? annotateGeo(geo) : undefined;
+      return annotation ? { value, annotation } : { value };
+    });
     return asset;
+  }
+
+  /**
+   * Geo/ISP info by lower-cased IP. Best effort: a failing geo service yields
+   * an empty map, leaving the values plain rather than failing the asset.
+   */
+  private async lookupGeo(ips: string[]) {
+    const unique = [...new Set(ips)].slice(0, MAX_GEO_LOOKUP_IPS);
+    const geoByIp = new Map<string, DnsGeoInfo>();
+    if (unique.length === 0) return geoByIp;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      // The geo client has no timeout of its own; never let it hold the page.
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`timed out after ${GEO_LOOKUP_TIMEOUT_MS}ms`)),
+          GEO_LOOKUP_TIMEOUT_MS,
+        );
+      });
+      for (const geo of await Promise.race([
+        this.geoIpService.getGeoIp(unique),
+        timeout,
+      ])) {
+        geoByIp.set(geo.query.toLowerCase(), geo);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Geo lookup for asset IPs failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+    return geoByIp;
   }
 
   /**

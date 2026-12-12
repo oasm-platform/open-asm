@@ -47,24 +47,6 @@ vi.mock('echarts-for-react/esm/core', () => ({
   default: () => <div />,
 }));
 
-vi.mock('react-leaflet', () => ({
-  MapContainer: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  TileLayer: () => <div />,
-  CircleMarker: ({ children }: { children?: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  Popup: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  GeoJSON: () => <div />,
-}));
-
-vi.mock('leaflet', () => ({
-  default: {},
-}));
-
-vi.mock('leaflet/dist/leaflet.css', () => ({}));
-
 vi.mock('@/components/ui/chart', () => ({
   ChartContainer: ({ children }: { children?: React.ReactNode }) => (
     <div>{children}</div>

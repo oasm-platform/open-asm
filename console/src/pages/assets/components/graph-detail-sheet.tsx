@@ -16,7 +16,6 @@ import {
   useTargetsControllerGetTargetById,
   type Target,
 } from '@/services/apis/gen/queries';
-import IpLocationMap from './ip-location-map';
 import type { GraphNodeData, NodeType } from './graph-types';
 import { NODE_TYPE_COLORS } from './graph-types';
 
@@ -328,14 +327,6 @@ function DetailPanel({ node }: { node: GraphNode }) {
             { label: t('assets.graph.detail.currency'), value: geo?.currency },
           ]}
         />
-        {hasValidLocation && geo && (
-          <div>
-            <span className="text-xs text-muted-foreground">{t('assets.graph.detail.location')}</span>
-            <div className="mt-1">
-              <IpLocationMap geoIp={geo} />
-            </div>
-          </div>
-        )}
       </div>
     );
   }

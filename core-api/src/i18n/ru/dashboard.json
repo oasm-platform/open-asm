@@ -1,9 +1,9 @@
 {
   "page.title": "Панель",
   "page.description": "Обзор безопасности рабочего пространства",
-  "topAssets.title": "Наиболее уязвимые активы",
+  "topAssets.title": "Наиболее уязвимые хосты",
   "topAssets.loadFailed": "Не удалось загрузить данные",
-  "topAssets.empty": "Нет активов с открытыми уязвимостями",
+  "topAssets.empty": "Нет хостов с открытыми уязвимостями",
   "severity.open": "Открытые",
   "severity.critical": "Критическая",
   "severity.high": "Высокая",

@@ -1,9 +1,9 @@
 {
   "page.title": "Bảng điều khiển",
   "page.description": "Tổng quan bảo mật workspace",
-  "topAssets.title": "Tài sản có nhiều lỗ hổng nhất",
+  "topAssets.title": "Host có nhiều lỗ hổng nhất",
   "topAssets.loadFailed": "Không thể tải dữ liệu",
-  "topAssets.empty": "Không có tài sản nào có lỗ hổng đang mở",
+  "topAssets.empty": "Không có host nào có lỗ hổng đang mở",
   "severity.open": "Đang mở",
   "severity.critical": "Nghiêm trọng",
   "severity.high": "Cao",

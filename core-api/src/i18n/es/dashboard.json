@@ -1,9 +1,9 @@
 {
   "page.title": "Panel",
   "page.description": "Resumen de seguridad del espacio de trabajo",
-  "topAssets.title": "Activos más vulnerables",
+  "topAssets.title": "Hosts más vulnerables",
   "topAssets.loadFailed": "No se pudieron cargar los datos",
-  "topAssets.empty": "No hay activos con vulnerabilidades abiertas",
+  "topAssets.empty": "No hay hosts con vulnerabilidades abiertas",
   "severity.open": "Abiertas",
   "severity.critical": "Crítica",
   "severity.high": "Alta",

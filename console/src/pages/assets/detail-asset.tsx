@@ -31,6 +31,7 @@ import HTTPXStatusCode from './components/status-code';
 import { useScreenshotQueryOptions } from '@/hooks/use-screenshot-query-options';
 import { TechnologyTooltip } from './components/technology-tooltip';
 import { asTlsInfo } from './tls-info';
+import { AnnotatedValueList, DnsRecordsTable } from './components/dns-records-table';
 
 
 /** Shared label style so every field label in the page reads the same. */
@@ -102,7 +103,10 @@ export default function DetailAsset() {
     );
   }
 
-  const { value, httpResponses, ipAddresses, tags } = data;
+  const { value, httpResponses, ipAddresses, tags, dnsRecordGroups, ipAddressDetails } = data;
+  // Details carry the geo hint; fall back to the bare addresses if absent.
+  const ipRecords = ipAddressDetails ?? (ipAddresses ?? []).map((ip) => ({ value: ip }));
+  const dnsGroups = dnsRecordGroups ?? [];
   const tls = asTlsInfo(httpResponses?.tls);
 
   // Calculate days left for SSL certificate
@@ -189,33 +193,37 @@ export default function DetailAsset() {
       <div className="space-y-6">
         <Card className="gap-0 overflow-hidden py-0" aria-label={t('assets.detail.ariaLabel')}>
 
-          <section>
-            <CardHeader className="px-6 pt-6 pb-0">
-              <CardTitle>{t('assets.detail.general')}</CardTitle>
-              <CardDescription>
-                {t('assets.detail.generalDescription')}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-x-6 gap-y-4 px-6 pt-4 pb-6 md:grid-cols-[1fr_auto]">
-              <div className="space-y-4">
-                <div>
-                  <span className={fieldLabel}>{t('assets.detail.domain')}</span>
-                  <div className="flex items-center gap-1">
-                    <span className="font-mono text-sm break-all">
-                      {value}
-                    </span>
-                    <CopyButton text={value} />
-                  </div>
-                </div>
-                {httpResponses?.title && (
+          <section className="grid md:grid-cols-[1fr_auto]">
+            <div className="min-w-0">
+              <CardHeader className="px-6 pt-6 pb-0">
+                <CardTitle>{t('assets.detail.general')}</CardTitle>
+                <CardDescription>
+                  {t('assets.detail.generalDescription')}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-6 pt-4 pb-6">
+                <div className="space-y-4">
                   <div>
-                    <span className={fieldLabel}>{t('assets.detail.pageTitle')}</span>
-                    <p className="text-sm break-words">{httpResponses.title}</p>
+                    <span className={fieldLabel}>{t('assets.detail.domain')}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono text-sm break-all">
+                        {value}
+                      </span>
+                      <CopyButton text={value} />
+                    </div>
                   </div>
-                )}
-              </div>
-              <ScreenshotCell asset={data} />
-            </CardContent>
+                  {httpResponses?.title && (
+                    <div>
+                      <span className={fieldLabel}>{t('assets.detail.pageTitle')}</span>
+                      <p className="text-sm break-words">{httpResponses.title}</p>
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </div>
+            <div className="px-6 pb-6 md:w-[28rem] md:box-content md:pt-6 md:pl-0">
+              <ScreenshotCell asset={data} size="lg" />
+            </div>
           </section>
 
           {hasNetwork && (
@@ -232,14 +240,10 @@ export default function DetailAsset() {
                   {ipAddresses && ipAddresses.length > 0 && (
                     <div className="md:col-span-2">
                       <span className={fieldLabel}>{t('assets.detail.ipAddresses')}</span>
-                      <div className="flex flex-col gap-1">
-                        {ipAddresses.map((ip) => (
-                          <div key={ip} className="flex items-center gap-2">
-                            <span className="font-mono text-sm">{ip}</span>
-                            <CopyButton text={ip} />
-                          </div>
-                        ))}
-                      </div>
+                      <AnnotatedValueList
+                        records={ipRecords}
+                        renderValue={(ip) => <CopyButton text={ip} />}
+                      />
                     </div>
                   )}
                   {tls?.host && (
@@ -256,6 +260,23 @@ export default function DetailAsset() {
                       <span className="font-mono text-sm">{tls.port}</span>
                     </div>
                   )}
+                </CardContent>
+              </section>
+            </>
+          )}
+
+          {dnsGroups.length > 0 && (
+            <>
+              <Separator />
+              <section>
+                <CardHeader className="px-6 pt-6 pb-0">
+                  <CardTitle>{t('assets.detail.dnsRecords')}</CardTitle>
+                </CardHeader>
+                <CardContent className="px-6 pt-4 pb-6">
+                  <DnsRecordsTable
+                    groups={dnsGroups}
+                    renderValue={(record) => <CopyButton text={record} />}
+                  />
                 </CardContent>
               </section>
             </>
