@@ -11,6 +11,7 @@ const SPF_MODE_KEYS: Record<string, string> = {
   strict: 'assets.detail.dnsSpfStrict',
   soft: 'assets.detail.dnsSpfSoft',
   neutral: 'assets.detail.dnsSpfNeutral',
+  open: 'assets.detail.dnsSpfOpen',
 };
 
 function Annotation({ annotation }: { annotation: DnsRecordAnnotationDto }) {

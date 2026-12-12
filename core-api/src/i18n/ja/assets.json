@@ -55,6 +55,7 @@
   "detail.dnsSpfStrict": "ハードフェイル",
   "detail.dnsSpfSoft": "ソフトフェイル",
   "detail.dnsSpfNeutral": "ニュートラル",
+  "detail.dnsSpfOpen": "すべて許可",
   "detail.dnsVerification": "ドメイン検証",
   "detail.notAvailable": "該当なし",
   "detail.notFound": "アセットが見つかりません",

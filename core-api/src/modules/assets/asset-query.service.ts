@@ -46,6 +46,9 @@ import { findFreshRuns, isFresh } from './fresh-runs';
 /** `/bulk/<ips>` is a path segment: keep the lookup (and the URL) bounded. */
 const MAX_GEO_LOOKUP_IPS = 50;
 
+/** Longest the asset detail waits for geo data before showing plain IPs. */
+const GEO_LOOKUP_TIMEOUT_MS = 3000;
+
 /** IP sources that belong to an asset (its DNS A/AAAA records). */
 const DNS_IP_SOURCES: IpObservationSource[] = ['dns_a', 'dns_aaaa'];
 
@@ -447,14 +450,27 @@ export class AssetQueryService {
     const unique = [...new Set(ips)].slice(0, MAX_GEO_LOOKUP_IPS);
     const geoByIp = new Map<string, DnsGeoInfo>();
     if (unique.length === 0) return geoByIp;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      for (const geo of await this.geoIpService.getGeoIp(unique)) {
+      // The geo client has no timeout of its own; never let it hold the page.
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`timed out after ${GEO_LOOKUP_TIMEOUT_MS}ms`)),
+          GEO_LOOKUP_TIMEOUT_MS,
+        );
+      });
+      for (const geo of await Promise.race([
+        this.geoIpService.getGeoIp(unique),
+        timeout,
+      ])) {
         geoByIp.set(geo.query.toLowerCase(), geo);
       }
     } catch (error) {
       this.logger.warn(
         `Geo lookup for asset IPs failed: ${error instanceof Error ? error.message : String(error)}`,
       );
+    } finally {
+      clearTimeout(timer);
     }
     return geoByIp;
   }

@@ -123,9 +123,13 @@ export function buildDnsRecordGroups(
   return Object.entries(dnsRecords as Record<string, unknown>)
     .map(([type, raw]) => ({
       type,
-      records: (Array.isArray(raw) ? raw : [raw])
-        .filter((v) => v !== null && v !== undefined && v !== '')
-        .map(String)
+      records: [
+        ...new Set(
+          (Array.isArray(raw) ? raw : [raw])
+            .filter((v) => v !== null && v !== undefined && v !== '')
+            .map(String),
+        ),
+      ]
         .map((value): DnsRecord => {
           const annotation = annotate(type, value, knowledge, geoByIp);
           return annotation ? { value, annotation } : { value };

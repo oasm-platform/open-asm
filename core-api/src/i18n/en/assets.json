@@ -59,6 +59,7 @@
   "detail.dnsSpfStrict": "Hard fail",
   "detail.dnsSpfSoft": "Soft fail",
   "detail.dnsSpfNeutral": "Neutral",
+  "detail.dnsSpfOpen": "Allow all",
   "detail.dnsVerification": "Domain verification",
   "detail.notAvailable": "N/A",
   "detail.notFound": "Asset not found",

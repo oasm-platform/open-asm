@@ -583,6 +583,24 @@ describe('AssetQueryService', () => {
       expect(result.ipAddressDetails).toEqual([{ value: '9.9.9.9' }]);
     });
 
+    it('does not wait on a hanging geo service: values stay plain after the timeout', async () => {
+      jest.useFakeTimers();
+      try {
+        (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+          svcRow({ A: ['1.1.1.1'] }),
+        );
+        getGeoIp().mockReturnValue(new Promise(() => undefined));
+
+        const pending = service.getAssetById('svc-1', 'workspace-uuid');
+        await jest.advanceTimersByTimeAsync(10_000);
+        const result = await pending;
+
+        expect(result.dnsRecordGroups?.[0].records[0]).toEqual({ value: '1.1.1.1' });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('returns an empty list when the asset has no DNS records', async () => {
       (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(svcRow(undefined));
 

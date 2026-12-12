@@ -55,6 +55,7 @@
   "detail.dnsSpfStrict": "硬失败",
   "detail.dnsSpfSoft": "软失败",
   "detail.dnsSpfNeutral": "中性",
+  "detail.dnsSpfOpen": "允许所有",
   "detail.dnsVerification": "域名验证",
   "detail.notAvailable": "不适用",
   "detail.notFound": "未找到资产",

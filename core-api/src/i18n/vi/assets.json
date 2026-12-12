@@ -55,6 +55,7 @@
   "detail.dnsSpfStrict": "Từ chối cứng",
   "detail.dnsSpfSoft": "Từ chối mềm",
   "detail.dnsSpfNeutral": "Trung lập",
+  "detail.dnsSpfOpen": "Cho phép tất cả",
   "detail.dnsVerification": "Xác minh tên miền",
   "detail.notAvailable": "Không có",
   "detail.notFound": "Không tìm thấy tài sản",

@@ -1200,6 +1200,7 @@ export type I18nTranslations = {
         "detail.dnsSpfStrict": string;
         "detail.dnsSpfSoft": string;
         "detail.dnsSpfNeutral": string;
+        "detail.dnsSpfOpen": string;
         "detail.dnsVerification": string;
         "detail.notAvailable": string;
         "detail.notFound": string;

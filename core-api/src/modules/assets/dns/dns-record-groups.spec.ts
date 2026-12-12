@@ -62,6 +62,14 @@ describe('buildDnsRecordGroups', () => {
     ]);
   });
 
+  it('keeps one entry per distinct value within a group', () => {
+    const [group] = buildDnsRecordGroups(
+      { TXT: ['same', 'other', 'same'] },
+      knowledge,
+    );
+    expect(group.records.map((r) => r.value)).toEqual(['same', 'other']);
+  });
+
   describe('provider annotation', () => {
     it('matches host suffixes case-insensitively, tolerating a trailing dot', () => {
       const [group] = buildDnsRecordGroups({ NS: ['NS1.Acme.NET.'] }, knowledge);

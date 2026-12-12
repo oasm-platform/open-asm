@@ -67,6 +67,7 @@
   "detail.dnsSpfStrict": "Жёсткий отказ",
   "detail.dnsSpfSoft": "Мягкий отказ",
   "detail.dnsSpfNeutral": "Нейтрально",
+  "detail.dnsSpfOpen": "Разрешено всем",
   "detail.dnsVerification": "Подтверждение домена",
   "detail.notAvailable": "Н/Д",
   "detail.notFound": "Актив не найден",

@@ -59,6 +59,7 @@
   "detail.dnsSpfStrict": "Fallimento rigido",
   "detail.dnsSpfSoft": "Fallimento morbido",
   "detail.dnsSpfNeutral": "Neutro",
+  "detail.dnsSpfOpen": "Consenti tutto",
   "detail.dnsVerification": "Verifica del dominio",
   "detail.notAvailable": "N/D",
   "detail.notFound": "Asset non trovato",

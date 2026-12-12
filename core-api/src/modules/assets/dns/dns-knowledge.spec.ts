@@ -8,6 +8,10 @@ describe('dns knowledge base', () => {
     expect(knowledge.txt.spf.qualifiers['-']).toBe('strict');
   });
 
+  it('never reads a permissive +all SPF policy as neutral', () => {
+    expect(loadDnsKnowledge().txt.spf.qualifiers['+']).toBe('open');
+  });
+
   it('keeps provider suffixes lower-case, so matching can stay case-insensitive', () => {
     for (const { suffix } of loadDnsKnowledge().hostProviders.rules) {
       expect(suffix).toBe(suffix.toLowerCase());
