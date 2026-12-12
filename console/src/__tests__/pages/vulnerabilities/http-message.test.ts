@@ -73,6 +73,14 @@ describe('parseHttpMessage', () => {
     expect(parseHttpMessage('200 OK', 'request').kind).toBe('text');
   });
 
+  it('stays linear on a very long first line of spaces', () => {
+    const started = performance.now();
+    const m = parseHttpMessage(`GET ${' '.repeat(200_000)}x ${' '.repeat(200_000)}HTTP/1.1`);
+    expect(m.kind).toBe('request');
+    expect(m.version).toBe('HTTP/1.1');
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('falls back to text for anything else', () => {
     expect(parseHttpMessage('timed out waiting for the server')).toMatchObject({
       kind: 'text',

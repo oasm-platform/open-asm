@@ -1,6 +1,7 @@
 import { CodeBlockContent } from '@/components/ai-elements/code-block';
 import { cn } from '@/lib/utils';
 import { ChevronRight } from 'lucide-react';
+import { useMemo } from 'react';
 import { CopyButton } from '../detail/overview-content';
 import {
   formatBody,
@@ -12,23 +13,30 @@ import {
 const chip =
   'inline-flex h-6 shrink-0 items-center rounded-md border px-2 font-mono text-xs font-semibold';
 
-const METHOD_TONES: Record<string, string> = {
-  GET: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  HEAD: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  POST: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  PUT: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  PATCH: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  DELETE: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
+const TONE = {
+  ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  info: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+  warn: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+  bad: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
+  neutral: 'bg-muted text-muted-foreground',
 };
 
-const statusTone = (status: number) =>
-  status >= 500
-    ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
-    : status >= 400
-      ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-      : status >= 300
-        ? 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+const METHOD_TONES: Record<string, string> = {
+  GET: TONE.ok,
+  HEAD: TONE.ok,
+  POST: TONE.info,
+  PUT: TONE.warn,
+  PATCH: TONE.warn,
+  DELETE: TONE.bad,
+};
+
+/** Tone by status class: 5xx and 4xx call attention, 3xx informs, 2xx is calm. */
+const statusTone = (status: number) => {
+  if (status >= 500) return TONE.bad;
+  if (status >= 400) return TONE.warn;
+  if (status >= 300) return TONE.info;
+  return TONE.ok;
+};
 
 const caption =
   'text-[11px] font-medium uppercase tracking-wider text-muted-foreground';
@@ -46,10 +54,7 @@ function StartLine({ message }: { message: HttpMessage }) {
     return (
       <div className="flex min-w-0 items-start gap-2 px-3 py-2.5">
         <span
-          className={cn(
-            chip,
-            METHOD_TONES[message.method] ?? 'bg-muted text-muted-foreground',
-          )}
+          className={cn(chip, METHOD_TONES[message.method] ?? TONE.neutral)}
         >
           {message.method}
         </span>
@@ -121,8 +126,9 @@ function Headers({ headers }: { headers: HttpMessage['headers'] }) {
 }
 
 function Body({ body, fallbackRaw }: { body: string; fallbackRaw?: boolean }) {
+  // Pretty-printing parses and re-serialises the body: keep it off re-renders.
+  const formatted = useMemo(() => formatBody(body), [body]);
   if (!body) return null;
-  const formatted = formatBody(body);
   return (
     <div className={cn('border-t', surface)}>
       {!fallbackRaw && (
@@ -162,7 +168,7 @@ export function HttpPane({
   /** Which side of the exchange this is; text of the other kind reads as a note. */
   expect?: 'request' | 'response';
 }) {
-  const message = parseHttpMessage(raw, expect);
+  const message = useMemo(() => parseHttpMessage(raw, expect), [raw, expect]);
   return (
     <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
       <div className="flex min-h-9 items-center justify-between gap-2 border-b bg-muted/40 pr-1.5 pl-3">

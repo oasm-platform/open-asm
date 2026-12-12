@@ -24,9 +24,12 @@ export interface HttpMessage {
   body: string;
 }
 
+// Evidence is agent-written text, so every pattern here must stay linear on a
+// long first line: no lazy group followed by `\s*$` or `\s+...$`. The first
+// line is trimmed before matching, so no trailing-space handling is needed.
 const REQUEST_LINE =
-  /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|CONNECT)\s+(.+?)\s*$/;
-const VERSION_TAIL = /^(.*?)\s+(HTTP\/\d(?:\.\d)?)$/;
+  /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|CONNECT)\s+(.+)$/;
+const VERSION_TAIL = /\s(HTTP\/\d(?:\.\d)?)$/;
 const STATUS_LINE = /^(?:(HTTP\/\d(?:\.\d)?)\s+)?([1-5]\d\d)(?:\s+(.*))?$/;
 const HEADER_LINE = /^([!#$%&'*+.^_`|~0-9A-Za-z-]+):[ \t]*(.*)$/;
 
@@ -70,8 +73,10 @@ function parseStructured(raw: string): HttpMessage {
       kind: 'request',
       raw,
       method: request[1],
-      target: withVersion ? withVersion[1] : request[2],
-      version: withVersion?.[2],
+      target: withVersion
+        ? request[2].slice(0, withVersion.index).trimEnd()
+        : request[2],
+      version: withVersion?.[1],
       ...readHeadersAndBody(rest),
     };
   }

@@ -136,7 +136,6 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
 interface TokenizedCode {
   tokens: ThemedToken[][];
   fg: string;
-  bg: string;
 }
 
 interface CodeBlockContextType {
@@ -185,7 +184,6 @@ const getHighlighter = (
 
 // Create raw tokens for immediate display while highlighting loads
 const createRawTokens = (code: string): TokenizedCode => ({
-  bg: "transparent",
   fg: "inherit",
   tokens: code.split("\n").map((line) =>
     line === ""
@@ -238,7 +236,6 @@ export const highlightCode = (
       });
 
       const tokenized: TokenizedCode = {
-        bg: result.bg ?? "transparent",
         fg: result.fg ?? "inherit",
         tokens: result.tokens,
       };
