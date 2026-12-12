@@ -14,7 +14,8 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 - `asset-filter.ts`: filter-tree schema for the list (`compileAssetFilter`, `legacyParamsToFilter`, fields `host|port|ip|tech|url|statusCode|tlsHost|tag|project|isNew|hasServices`).
 - `fresh-runs.ts`: the single definition of "new" rows (`findFreshRuns`, `freshRunSql`, `isFresh`, and for set-based queries `latestCoveringRunsCte` + `freshRunInCteSql`, used by attack-surface-query).
 - `http-response-retention.cron.ts`: `HttpResponseRetentionCron`, optional pruning of old `http_responses` (`HTTP_RESPONSE_RETENTION_DAYS`, off by default; never the response a service points at).
-- `entities/`: one file per table (see Data model). `dto/`: query/response DTOs, `graph.dto.ts`, `tls.dto.ts`.
+- `dns/`: how an asset's `dnsRecords` are presented. `dns-knowledge.ts` loads and Zod-validates `resources/knowledge/dns-records.json` (type order, host-suffix providers, SPF and verification rules: extend that file, not the code; read from `process.cwd()`, which is `/app` in the image). `dns-record-groups.ts` builds the ordered, annotated groups. `getAssetById` returns them as `dnsRecordGroups` plus `ipAddressDetails`, with ONE best-effort `GeoIpService` lookup (literal IPs only, max 50, 3 s timeout): a failing geo service or knowledge file degrades to plain values.
+- `entities/`: one file per table (see Data model). `dto/`: query/response DTOs, `dns-record-group.dto.ts`, `graph.dto.ts`, `tls.dto.ts`.
 
 ## Public surface
 

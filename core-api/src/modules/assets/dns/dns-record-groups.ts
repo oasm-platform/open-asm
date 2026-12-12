@@ -37,6 +37,18 @@ function providerOf(host: string, knowledge: DnsKnowledge): string | undefined {
   )?.name;
 }
 
+const compiledPatterns = new Map<string, RegExp>();
+
+/** Case-insensitive regex of a knowledge pattern, compiled once per process. */
+function compiled(pattern: string): RegExp {
+  let regex = compiledPatterns.get(pattern);
+  if (!regex) {
+    regex = new RegExp(pattern, 'i');
+    compiledPatterns.set(pattern, regex);
+  }
+  return regex;
+}
+
 function annotateTxt(
   value: string,
   knowledge: DnsKnowledge,
@@ -45,11 +57,15 @@ function annotateTxt(
   const text = value.trim().toLowerCase();
 
   if (text.startsWith(spf.prefix.toLowerCase())) {
-    const qualifier = /([+\-~?]?)all\b/.exec(text)?.[1];
-    const mode =
-      qualifier === undefined
-        ? spf.defaultMode
-        : (spf.qualifiers[qualifier] ?? spf.defaultMode);
+    // `all` is its own space-separated term; matching inside a domain such as
+    // include:spf.firewall.example must not count. A bare `all` is `+all` (RFC 7208).
+    const all = text
+      .split(/\s+/)
+      .map((term) => /^([+\-~?]?)all$/.exec(term))
+      .find((match) => match !== null);
+    const mode = all
+      ? (spf.qualifiers[all[1] || '+'] ?? spf.defaultMode)
+      : spf.defaultMode;
     return { kind: 'spf', mode };
   }
 
@@ -58,7 +74,7 @@ function annotateTxt(
   );
   if (known) return { kind: 'verification', name: known.name };
 
-  if (verification.genericPatterns.some((p) => new RegExp(p, 'i').test(text))) {
+  if (verification.genericPatterns.some((p) => compiled(p).test(text))) {
     return { kind: 'verification' };
   }
   return undefined;
@@ -91,6 +107,32 @@ function annotate(
   return undefined;
 }
 
+/** Record types in display order, each with its distinct non-empty values. */
+function normalizeGroups(
+  dnsRecords: unknown,
+  knowledge: DnsKnowledge,
+): { type: string; values: string[] }[] {
+  if (!dnsRecords || typeof dnsRecords !== 'object') return [];
+  const rank = (type: string) => {
+    const index = knowledge.typeOrder.indexOf(type);
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
+
+  return Object.entries(dnsRecords as Record<string, unknown>)
+    .map(([type, raw]) => ({
+      type,
+      values: [
+        ...new Set(
+          (Array.isArray(raw) ? raw : [raw])
+            .filter((v) => v !== null && v !== undefined && v !== '')
+            .map(String),
+        ),
+      ],
+    }))
+    .filter((group) => group.values.length > 0)
+    .sort((a, b) => rank(a.type) - rank(b.type) || a.type.localeCompare(b.type));
+}
+
 /** IP values worth a geo lookup, in display order, de-duplicated. */
 export function geoLookupIps(
   dnsRecords: unknown,
@@ -98,9 +140,9 @@ export function geoLookupIps(
 ): string[] {
   return [
     ...new Set(
-      buildDnsRecordGroups(dnsRecords, knowledge)
+      normalizeGroups(dnsRecords, knowledge)
         .filter(({ type }) => knowledge.geoTypes.includes(type))
-        .flatMap(({ records }) => records.map(({ value }) => value)),
+        .flatMap(({ values }) => values),
     ),
   ];
 }
@@ -114,27 +156,11 @@ export function buildDnsRecordGroups(
   knowledge: DnsKnowledge,
   geoByIp: ReadonlyMap<string, DnsGeoInfo> = new Map(),
 ): DnsRecordGroup[] {
-  if (!dnsRecords || typeof dnsRecords !== 'object') return [];
-  const rank = (type: string) => {
-    const index = knowledge.typeOrder.indexOf(type);
-    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-  };
-
-  return Object.entries(dnsRecords as Record<string, unknown>)
-    .map(([type, raw]) => ({
-      type,
-      records: [
-        ...new Set(
-          (Array.isArray(raw) ? raw : [raw])
-            .filter((v) => v !== null && v !== undefined && v !== '')
-            .map(String),
-        ),
-      ]
-        .map((value): DnsRecord => {
-          const annotation = annotate(type, value, knowledge, geoByIp);
-          return annotation ? { value, annotation } : { value };
-        }),
-    }))
-    .filter((group) => group.records.length > 0)
-    .sort((a, b) => rank(a.type) - rank(b.type) || a.type.localeCompare(b.type));
+  return normalizeGroups(dnsRecords, knowledge).map(({ type, values }) => ({
+    type,
+    records: values.map((value): DnsRecord => {
+      const annotation = annotate(type, value, knowledge, geoByIp);
+      return annotation ? { value, annotation } : { value };
+    }),
+  }));
 }
