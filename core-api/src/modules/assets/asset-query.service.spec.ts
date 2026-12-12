@@ -476,6 +476,122 @@ describe('AssetQueryService', () => {
     });
   });
 
+  describe('getAssetById DNS record groups', () => {
+    const svcRow = (dnsRecords: object | undefined) => ({
+      id: 'svc-1',
+      value: 'https',
+      port: 443,
+      screenshotPath: null,
+      createdAt: new Date(),
+      asset: { id: 'asset-1', targetId: 'target-1', dnsRecords },
+      httpResponses: [],
+    });
+    const getGeoIp = () => (mockGeoIpService as any).getGeoIp as jest.Mock;
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      (mockAssetServiceRepository as any).andWhere = jest.fn().mockReturnThis();
+      (mockAssetServiceRepository as any).getOneOrFail = jest.fn();
+      (mockDataSource as any).getRawMany = jest.fn().mockResolvedValue([]);
+      (mockIpObservationRepository.find as jest.Mock).mockResolvedValue([]);
+      (mockHttpResponseTechnologyRepository.find as jest.Mock).mockResolvedValue([]);
+      (mockTlsCertificateRepository.find as jest.Mock).mockResolvedValue([]);
+      (mockTechnologyForwarderService.enrichTechnologies as jest.Mock).mockResolvedValue([]);
+      (mockGeoIpService as any).getGeoIp = jest.fn().mockResolvedValue([]);
+    });
+
+    it('returns ordered, annotated groups with geo for A/AAAA values in one lookup', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({
+          TXT: ['v=spf1 -all'],
+          NS: ['lars.ns.cloudflare.com'],
+          AAAA: ['2606:4700::1'],
+          A: ['104.21.3.251'],
+        }),
+      );
+      getGeoIp().mockResolvedValue([
+        { query: '104.21.3.251', org: 'Cloudflare, Inc.', as: 'AS13335 Cloudflare, Inc.', city: 'Toronto', countryCode: 'CA' },
+      ]);
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(getGeoIp()).toHaveBeenCalledTimes(1);
+      expect(getGeoIp()).toHaveBeenCalledWith(['104.21.3.251', '2606:4700::1']);
+      expect(result.dnsRecordGroups?.map((g) => g.type)).toEqual(['A', 'AAAA', 'NS', 'TXT']);
+      expect(result.dnsRecordGroups?.[0].records[0]).toEqual({
+        value: '104.21.3.251',
+        annotation: { kind: 'geo', name: 'Cloudflare, Inc.', asn: 'AS13335', city: 'Toronto', countryCode: 'CA' },
+      });
+      expect(result.dnsRecordGroups?.[2].records[0].annotation).toEqual({ kind: 'provider', name: 'Cloudflare' });
+      expect(result.dnsRecordGroups?.[3].records[0].annotation).toEqual({ kind: 'spf', mode: 'strict' });
+    });
+
+    it('skips the geo lookup when the asset has no address records', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({ NS: ['ns1.example.com'] }),
+      );
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(getGeoIp()).not.toHaveBeenCalled();
+      expect(result.dnsRecordGroups).toHaveLength(1);
+    });
+
+    it('still returns the groups, without geo, when the geo service fails', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({ A: ['1.1.1.1'], NS: ['x.domaincontrol.com'] }),
+      );
+      getGeoIp().mockRejectedValue(new Error('geo down'));
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(result.dnsRecordGroups?.[0].records[0]).toEqual({ value: '1.1.1.1' });
+      expect(result.dnsRecordGroups?.[1].records[0].annotation).toEqual({ kind: 'provider', name: 'GoDaddy' });
+    });
+
+    it('annotates the Network IPs from the same single geo lookup, covering IPs outside DNS', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(
+        svcRow({ A: ['104.21.3.251'] }),
+      );
+      (mockIpObservationRepository.find as jest.Mock).mockResolvedValue([
+        { assetId: 'asset-1', ip: '104.21.3.251', source: 'dns_a' },
+        { assetId: 'asset-1', ip: '9.9.9.9', source: 'httpx_a' },
+      ]);
+      getGeoIp().mockResolvedValue([
+        { query: '104.21.3.251', org: 'Cloudflare, Inc.', as: 'AS13335 X', city: 'Toronto', countryCode: 'CA' },
+        { query: '9.9.9.9', org: 'Quad9', as: 'AS19281 Quad9', city: 'Berkeley', countryCode: 'US' },
+      ]);
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(getGeoIp()).toHaveBeenCalledTimes(1);
+      expect(result.ipAddressDetails).toEqual([
+        { value: '104.21.3.251', annotation: { kind: 'geo', name: 'Cloudflare, Inc.', asn: 'AS13335', city: 'Toronto', countryCode: 'CA' } },
+        { value: '9.9.9.9', annotation: { kind: 'geo', name: 'Quad9', asn: 'AS19281', city: 'Berkeley', countryCode: 'US' } },
+      ]);
+    });
+
+    it('returns the Network IPs unannotated when the geo service fails', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(svcRow({}));
+      (mockIpObservationRepository.find as jest.Mock).mockResolvedValue([
+        { assetId: 'asset-1', ip: '9.9.9.9', source: 'httpx_a' },
+      ]);
+      getGeoIp().mockRejectedValue(new Error('geo down'));
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(result.ipAddressDetails).toEqual([{ value: '9.9.9.9' }]);
+    });
+
+    it('returns an empty list when the asset has no DNS records', async () => {
+      (mockAssetServiceRepository as any).getOneOrFail.mockResolvedValue(svcRow(undefined));
+
+      const result = await service.getAssetById('svc-1', 'workspace-uuid');
+
+      expect(result.dnsRecordGroups).toEqual([]);
+    });
+  });
+
   describe('getPortAssets', () => {
     beforeEach(() => {
       jest.clearAllMocks();

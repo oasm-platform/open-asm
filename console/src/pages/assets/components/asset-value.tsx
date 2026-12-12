@@ -13,9 +13,7 @@ export default function AssetValue({
 }) {
   const t = useT();
   const [isImageError, setIsImageError] = useState(false);
-  return httpResponse?.failed ? (
-    <span className="text-gray-500 font-bold line-through">{value}</span>
-  ) : (
+  return (
     <OpenLink
       target="_blank"
       href={httpResponse?.url}

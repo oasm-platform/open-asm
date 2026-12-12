@@ -5,9 +5,16 @@ import React, { useCallback, useEffect } from 'react';
 
 interface ScreenshotCellProps {
   asset: GetAssetsResponseDto;
+  /** `lg` is for detail pages, where the screenshot is a primary element. */
+  size?: 'sm' | 'lg';
 }
 
-const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset }) => {
+const THUMBNAIL_SIZE = {
+  sm: { empty: 'w-50 h-30', image: 'w-50 h-[112.5px]' },
+  lg: { empty: 'w-full aspect-video', image: 'w-full aspect-video' },
+} as const;
+
+const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset, size = 'sm' }) => {
   const t = useT();
   const [open, setOpen] = React.useState(false);
 
@@ -24,7 +31,7 @@ const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset }) => {
 
   if (!asset.screenshotPath) {
     return (
-      <div className="w-50 h-30 border-dashed border-2 rounded-lg flex items-center justify-center">
+      <div className={`${THUMBNAIL_SIZE[size].empty} border-dashed border-2 rounded-lg flex items-center justify-center`}>
         <span className="text-gray-500 text-sm">{t('assets.screenshot.none')}</span>
       </div>
     );
@@ -32,7 +39,7 @@ const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset }) => {
 
   return (
     <>
-      <div className="w-50 h-[112.5px] relative overflow-hidden rounded-lg">
+      <div className={`${THUMBNAIL_SIZE[size].image} relative overflow-hidden rounded-lg`}>
         <img
           className="w-full h-full object-cover cursor-pointer transition-transform duration-200 hover:scale-105"
           src={asset.screenshotPath as unknown as string}

@@ -1078,6 +1078,43 @@ export type AssetTag = {
   tool: PickToolIdName;
 };
 
+/**
+ * What the hint is: provider (host belongs to a known provider), spf (policy of an SPF record), verification (domain-ownership token), geo (provider and location of an IP).
+ */
+export type DnsRecordAnnotationDtoKind =
+  (typeof DnsRecordAnnotationDtoKind)[keyof typeof DnsRecordAnnotationDtoKind];
+
+export const DnsRecordAnnotationDtoKind = {
+  provider: 'provider',
+  spf: 'spf',
+  verification: 'verification',
+  geo: 'geo',
+} as const;
+
+export type DnsRecordAnnotationDto = {
+  /** What the hint is: provider (host belongs to a known provider), spf (policy of an SPF record), verification (domain-ownership token), geo (provider and location of an IP). */
+  kind: DnsRecordAnnotationDtoKind;
+  /** Provider, issuer or ISP name. */
+  name?: string;
+  /** SPF policy mode, e.g. strict, soft, neutral. */
+  mode?: string;
+  /** Autonomous system number, e.g. AS13335. */
+  asn?: string;
+  city?: string;
+  countryCode?: string;
+};
+
+export type DnsRecordDto = {
+  value: string;
+  annotation?: DnsRecordAnnotationDto;
+};
+
+export type DnsRecordGroupDto = {
+  /** Record type, e.g. A, NS, TXT. */
+  type: string;
+  records: DnsRecordDto[];
+};
+
 export type KnowledgebaseInfo = {
   PageType: string;
   pHash: number;
@@ -1139,7 +1176,11 @@ export type GetAssetsResponseDto = {
   updatedAt: string;
   tags: AssetTag[];
   dnsRecords?: GetAssetsResponseDtoDnsRecords;
+  /** The DNS records grouped by type in display order, each value annotated from the DNS knowledge base. Only set on the single-asset endpoint. */
+  dnsRecordGroups?: DnsRecordGroupDto[];
   ipAddresses: string[];
+  /** The IP addresses with their provider and location (annotation kind geo). Only set on the single-asset endpoint. */
+  ipAddressDetails?: DnsRecordDto[];
   httpResponses?: HttpResponseDTO;
   port?: number;
   isEnabled: boolean;

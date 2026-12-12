@@ -11,6 +11,7 @@ import {
 import {
   ChartNoAxesGantt,
   Code,
+  Database,
   Globe,
   Layers,
   Loader2Icon,
@@ -28,6 +29,7 @@ import HTTPXStatusCode from './status-code';
 import { TechnologyTooltip } from './technology-tooltip';
 import ViewCode from './view-code';
 import { asTlsInfo } from '../tls-info';
+import { DnsRecordsTable } from './dns-records-table';
 
 export default function AssetDetail({ id }: { id: string }) {
   const t = useT();
@@ -44,7 +46,8 @@ export default function AssetDetail({ id }: { id: string }) {
     );
   }
 
-  const { value, httpResponses, ipAddresses, tags } = data;
+  const { value, httpResponses, ipAddresses, tags, dnsRecordGroups } = data;
+  const dnsGroups = dnsRecordGroups ?? [];
   const tls = asTlsInfo(httpResponses?.tls);
 
   // Calculate days left for SSL certificate
@@ -143,6 +146,17 @@ export default function AssetDetail({ id }: { id: string }) {
           ))}
           <AddTagDialog id={id} tags={tags} refetch={refetch} />
         </div>
+
+        {dnsGroups.length > 0 && (
+          <section>
+            <Separator className="my-5" />
+            <h3 className="font-bold text-orange-500 flex items-center gap-2 sm:gap-3 mb-3 sm:mb-4">
+              <Database size={20} className="text-orange-500" />
+              {t('assets.detail.dnsRecords')}
+            </h3>
+            <DnsRecordsTable groups={dnsGroups} />
+          </section>
+        )}
 
         {tls && (
           <section>
