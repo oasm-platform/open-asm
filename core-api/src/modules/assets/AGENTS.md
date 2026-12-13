@@ -57,10 +57,11 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 
 ## Coupling
 
-- Imports `TechnologyModule` (tech enrichment), `WorkspacesModule`, `StorageModule`, and `WorkflowsModule` + `JobsRegistryModule` (`UrlDiscoveryService`). Uses the global `GeoIpService`, `WorkspaceEncryptionService` and `EventBridgeService`. Imported by `TargetsModule`, `IntegrationsModule` (`RepositoryAssetsService`), `StatisticModule`, `SearchModule` and `AgentsModule`. Registers the `Target` (read only: `reScan` and its target writes live in `TargetsService`), `AgentLLMConfig` and `AgentConfig` repositories itself.
+- Imports `TechnologyModule` (tech enrichment), `WorkspacesModule`, `StorageModule`, and `WorkflowsModule` + `JobsRegistryModule` (`UrlDiscoveryService`). Uses the global `GeoIpService`, `WorkspaceEncryptionService` and `EventBridgeService`. Imported by `TargetsModule`, `IntegrationsModule` (`RepositoryAssetsService`), `StatisticModule`, `SearchModule`, `AgentsModule` and `AgentExplorationModule` (`AssetsService.assetRepo`, read only, to check that an anchor's asset is in the task's workspace and to count coverage). Registers the `Target` (read only: `reScan` and its target writes live in `TargetsService`), `AgentLLMConfig` and `AgentConfig` repositories itself.
 - Users of `AssetsService`: `TargetsService` (including `hasPrimaryAsset` for `reScan`), `projects` (`ProjectAssetsService`, `ProjectsController`), `SearchService`, agents tools.
 - Writers of these tables outside the module: `DataAdapterService` (`data-adapter/`) ingests every scan result into `assets`, `asset_services`, `http_responses` and the child tables. `TargetsService.createMultipleTargets` inserts the primary/CIDR assets. GIT_ORG repository assets are written here, by `RepositoryAssetsService`, for the integrations module's `RepositorySyncService`. `step-scope.loader.ts`, `StatisticService` and the reports read them directly.
 - `project_assets` (projects module) cascades from `assets`.
+- `agent_exploration_anchors` (agent-exploration module) has `assetId` -> `assets.id` ON DELETE CASCADE: deleting an asset silently drops its anchors and lowers that task's coverage. The graph nodes stay.
 - `attack-surface-query` reads every table here directly (compiled SQL) and imports `fresh-runs.ts`.
 
 ## Gotchas
