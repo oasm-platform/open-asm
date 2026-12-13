@@ -55,11 +55,20 @@ export class ExplorationPlannerProcessor extends WorkerHost {
 
   async process(job: Job<PlannerWakeJob>): Promise<PlannerOutcome> {
     const { taskId, workspaceId } = job.data;
-    const outcome = await this.locks.withLock(
-      `agents:exploration:planner:${taskId}`,
-      PLANNER_LEASE_MS,
-      () => this.round(workspaceId, taskId),
-    );
+    let outcome: PlannerOutcome | null;
+    try {
+      outcome = await this.locks.withLock(
+        `agents:exploration:planner:${taskId}`,
+        PLANNER_LEASE_MS,
+        () => this.round(workspaceId, taskId),
+      );
+    } catch (error) {
+      // Nothing else wakes a task whose round died after the model call, so a
+      // failed job must ask for the next round itself
+      this.logger.warn(`Planner round of ${taskId} broke: ${errorMessage(error)}`);
+      await this.scheduler.rewake(taskId, workspaceId);
+      return 'failed_round';
+    }
     if (outcome === null) {
       await this.scheduler.rewake(taskId, workspaceId);
       return 'lease_missed';
@@ -108,13 +117,18 @@ export class ExplorationPlannerProcessor extends WorkerHost {
     });
     if ((task.usage.plannerFailures ?? 0) > 0) await this.exploration.clearPlannerFailures(workspaceId, taskId);
     // What the planner wrote itself is not news to it: only other writers wake the next round
-    await this.exploration.markPlanned(workspaceId, taskId, task.graphVersion + session.ownBumps);
+    const plannedVersion = task.graphVersion + session.ownBumps;
+    await this.exploration.markPlanned(workspaceId, taskId, plannedVersion);
 
     if (session.proven) return 'planned';
     if (session.wrapUp) {
       await this.finisher.finish(finished, 'budget_exhausted', 'The task budget is spent');
       return 'budget_exhausted';
     }
+    // A worker that settled during the round wrote results the model has not
+    // seen: the wake it raised plans from them, so the task is not done yet
+    const current = await this.exploration.getTask(workspaceId, taskId);
+    if (current.graphVersion > plannedVersion) return 'planned';
     if (session.dispatched === 0 && (await this.nothingLeftToDo(workspaceId, taskId))) {
       await this.finisher.finish(finished, 'exhausted', 'No direction is left to explore');
       return 'exhausted';

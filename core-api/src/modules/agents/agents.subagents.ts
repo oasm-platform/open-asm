@@ -38,6 +38,7 @@ import {
 } from './agents.workflow';
 import { AgentFunction, buildAgentFunctions } from './tools/agent-function';
 import { currentToolName } from './tools/helpers';
+import { redactSensitiveOutput } from './tools/sensitive-output';
 import type { BrowserScreenshotEvent } from './tools/remote-execute.tool';
 import type { AgentFunctionContext } from './tools/types';
 import type { AgentDefinitionResponseDto } from './dto/agent-definition.dto';
@@ -212,7 +213,9 @@ export function toTranscriptStep(
       output: null,
       error: null,
     };
-    if (part.type === 'tool-result') call.output = clip(part.output);
+    if (part.type === 'tool-result') {
+      call.output = clip(redactSensitiveOutput(part.toolName, part.output));
+    }
     if (part.type === 'tool-error') call.error = clip(errorMessage(part.error));
     calls.set(part.toolCallId, call);
   }

@@ -71,6 +71,7 @@ import {
 import { DEFAULT_MAX_STEPS, stepLimit } from './shared/step-limit';
 import { streamTimeouts } from './shared/stream-timeouts';
 import type { BrowserScreenshotEvent } from './tools/remote-execute.tool';
+import { redactSensitiveOutput } from './tools/sensitive-output';
 import {
   addSteps,
   addWait,
@@ -1414,7 +1415,10 @@ export class AgentsCompletionsService {
                     toolName: toolCall.toolName,
                     args: toolCall.input as Record<string, unknown>,
                     result:
-                      (toolResult?.output as Record<string, unknown>) ?? null,
+                      (redactSensitiveOutput(
+                        toolCall.toolName,
+                        toolResult?.output,
+                      ) as Record<string, unknown>) ?? null,
                     isError: !toolResult,
                   }),
                 );

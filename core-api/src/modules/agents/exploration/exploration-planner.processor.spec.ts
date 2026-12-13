@@ -88,6 +88,25 @@ describe('ExplorationPlannerProcessor', () => {
     expect(exploration.recordUsage).not.toHaveBeenCalled();
   });
 
+  it('does not end the task while a worker wrote to the graph during the round', async () => {
+    const { run, finisher, exploration } = setup();
+    // The round planned from version 4; a worker moved the graph to 6 meanwhile
+    exploration.getTask.mockResolvedValueOnce(view()).mockResolvedValueOnce(view({ graphVersion: 6 }));
+
+    await expect(run()).resolves.toBe('planned');
+
+    expect(finisher.finish).not.toHaveBeenCalled();
+  });
+
+  it('asks for another round when the bookkeeping after the model call fails', async () => {
+    const { run, scheduler, exploration } = setup();
+    exploration.recordUsage.mockRejectedValueOnce(new Error('db blip'));
+
+    await expect(run()).resolves.toBe('failed_round');
+
+    expect(scheduler.rewake).toHaveBeenCalledWith('t1', 'w1');
+  });
+
   it('runs the first round even though no graph change came after the start', async () => {
     const { run, runner } = setup({ task: { graphVersion: 0, lastPlannedVersion: 0, usage: {} } });
     await run();

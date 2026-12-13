@@ -178,15 +178,26 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
     });
     // Another instance won the claim, or the task ended
     if (!claimed) return;
+    let queued: string | undefined;
     try {
       const detail = await this.exploration.getIntent(task.workspaceId, task.id, intent.id);
       const worker = await this.subagents.enqueueForIntent(
         { conversationId: task.conversationId, workspaceId: task.workspaceId, userId: task.createdBy },
         { taskId: task.id, intentId: intent.id, brief: briefOf(detail), maxSteps: task.budget.intentTurns },
       );
+      queued = worker.id;
       await this.exploration.attachSubagent({ ...ref, subagentId: worker.id });
     } catch (error) {
       this.logger.warn(`No worker for intent ${intent.id}: ${String(error)}`);
+      // A worker that was queued but not linked would run next to the one the
+      // reopened intent gets
+      if (queued) {
+        await this.subagents
+          .cancelOne(task.conversationId, queued)
+          .catch((cancelError) =>
+            this.logger.warn(`Could not cancel worker ${queued}: ${String(cancelError)}`),
+          );
+      }
       // The claim must not strand the intent
       await this.exploration
         .releaseClaim({ ...ref, outcome: claimed.attempts >= MAX_INTENT_ATTEMPTS ? 'failed' : 'open' })
@@ -212,8 +223,9 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
         throw error;
       }
       if (intent.status !== 'claimed') return true;
-      // An older run of an intent that was reopened and claimed again
-      if (intent.subagentId && intent.subagentId !== row.id) return true;
+      // An older run of an intent that was reopened and claimed again: only
+      // the worker the claim is linked to may end it
+      if (intent.subagentId !== row.id) return true;
 
       const stats = row.metadata?.stats;
       const tokens = (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);

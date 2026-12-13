@@ -37,7 +37,7 @@ export class OperatorTools {
   @AgentFunction({
     name: 'ask_operator',
     description:
-      'Ask the person who owns this conversation for something no tool can find: a one-time code, a captcha, a credential, or a decision. It waits for up to five minutes. Answers to codes, captchas and credentials reach you only: they are never stored. Answers to decisions are also shown to the planner. If no answer comes, carry on without it or report that you are blocked; do not ask the same thing again at once.',
+      'Ask the person who owns this conversation for something no tool can find: a one-time code, a captcha, a credential, or a decision. It waits for up to five minutes. Answers to codes, captchas and credentials reach you only: they are never stored, so never repeat one in a fact, a note or your final answer. Answers to decisions are also shown to the planner. If no answer comes, carry on without it or report that you are blocked; do not ask the same thing again at once.',
     inputSchema: askInput,
     permissions: ['agent.read'],
     modes: [AgentMode.AGENT],

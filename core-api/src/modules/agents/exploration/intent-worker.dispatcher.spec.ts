@@ -26,7 +26,8 @@ const detail = (id = 'i1', over: Record<string, unknown> = {}) => ({
   title: 'Probe login',
   summary: 'Check the login form',
   status: 'claimed',
-  subagentId: null,
+  // The worker the claim is linked to
+  subagentId: 'sub-1',
   data: { expectedOutput: 'a verdict', context: 'staging', mustNot: ['no brute force'] },
   assetIds: [],
   ...over,
@@ -55,6 +56,7 @@ function setup(options: { task?: Record<string, unknown>; intents?: unknown[]; c
     enqueueForIntent: jest.fn().mockResolvedValue({ id: 'sub-1' }),
     findByIds: jest.fn().mockResolvedValue([]),
     getOne: jest.fn(),
+    cancelOne: jest.fn().mockResolvedValue(true),
   };
   const scheduler = { wake: jest.fn().mockResolvedValue(undefined) };
   const locks = {
@@ -128,6 +130,16 @@ describe('IntentWorkerDispatcher', () => {
       });
     });
 
+    it('cancels the queued worker when it cannot be linked to the intent, so two never run it', async () => {
+      const { dispatcher, exploration, subagents } = setup({ intents: [open('i1')] });
+      exploration.attachSubagent.mockRejectedValue(new Error('conflict'));
+
+      await dispatcher.dispatchOpenIntents('w1', 't1');
+
+      expect(subagents.cancelOne).toHaveBeenCalledWith('c1', 'sub-1');
+      expect(exploration.releaseClaim).toHaveBeenCalled();
+    });
+
     it('fails an intent whose worker could not be enqueued after too many attempts', async () => {
       const { dispatcher, exploration, subagents } = setup({ intents: [open('i1')] });
       exploration.claimIntent.mockResolvedValue({ id: 'i1', attempts: MAX_INTENT_ATTEMPTS, version: 9 });
@@ -199,6 +211,16 @@ describe('IntentWorkerDispatcher', () => {
       await dispatcher.settle(ref, row() as never);
       exploration.getIntent.mockResolvedValue(detail('i1', { subagentId: 'sub-other' }));
       await dispatcher.settle(ref, row() as never);
+      expect(exploration.endIntent).not.toHaveBeenCalled();
+      expect(exploration.recordUsage).not.toHaveBeenCalled();
+    });
+
+    it('does not let a late worker end an intent that was reopened and claimed again but not linked yet', async () => {
+      const { dispatcher, exploration } = setup();
+      exploration.getIntent.mockResolvedValue(detail('i1', { subagentId: null }));
+
+      await dispatcher.settle(ref, row() as never);
+
       expect(exploration.endIntent).not.toHaveBeenCalled();
       expect(exploration.recordUsage).not.toHaveBeenCalled();
     });
