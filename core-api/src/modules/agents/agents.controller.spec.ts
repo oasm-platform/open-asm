@@ -1,9 +1,5 @@
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
-import {
-  BadRequestException,
-  HttpStatus,
-  NotFoundException,
-} from '@nestjs/common';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AgentApprovalsController } from './agent-approvals.controller';
 import { AgentHttpRequestsController } from './agent-http-requests.controller';
@@ -184,9 +180,9 @@ describe('AgentsController.resumeStream', () => {
       );
       const res = liveRes();
 
-      await controller.resumeStream('c1', 'w1', 'u1', {}, undefined, res as never);
+      await controller.resumeStream('c1', 'w1', 'u1', {}, undefined, res);
 
-      expect(res.write.mock.calls.map(([line]) => line)).toEqual([
+      expect((res.write.mock.calls as string[][]).map(([line]) => line)).toEqual([
         'id: 7-0\ndata: {"n":1}\n\n',
         'data: {"live":1}\n\n',
         'data: [DONE]\n\n',
@@ -205,7 +201,7 @@ describe('AgentsController.resumeStream', () => {
         'u1',
         { starting_after: '12-3' },
         undefined,
-        liveRes() as never,
+        liveRes(),
       );
 
       expect(createResumeStream).toHaveBeenCalledWith(
@@ -221,7 +217,7 @@ describe('AgentsController.resumeStream', () => {
       );
       createResumeStream.mockResolvedValue(streamOf([]));
 
-      await controller.resumeStream('c1', 'w1', 'u1', {}, '5-1', liveRes() as never);
+      await controller.resumeStream('c1', 'w1', 'u1', {}, '5-1', liveRes());
 
       expect(createResumeStream).toHaveBeenCalledWith(
         'c1',
@@ -242,7 +238,7 @@ describe('AgentsController.resumeStream', () => {
         'u1',
         { starting_after: '9-0' },
         '5-1',
-        liveRes() as never,
+        liveRes(),
       );
 
       expect(createResumeStream).toHaveBeenCalledWith(
@@ -257,9 +253,15 @@ describe('AgentsController.resumeStream', () => {
         jest.fn().mockResolvedValue({}),
       );
 
-      await expect(
-        controller.resumeStream('c1', 'w1', 'u1', {}, '$ - nope', liveRes() as never),
-      ).rejects.toThrow(BadRequestException);
+      const json = jest.fn();
+      const res = { ...liveRes(), status: jest.fn(() => ({ json })) };
+
+      await controller.resumeStream('c1', 'w1', 'u1', {}, '$ - nope', res);
+
+      expect(res.status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+      expect(json).toHaveBeenCalledWith(
+        expect.objectContaining({ statusCode: 400 }),
+      );
       expect(createResumeStream).not.toHaveBeenCalled();
     });
   });
@@ -316,7 +318,7 @@ describe('AgentsController.streamMessage live-only parts', () => {
 
     // A buffered chunk goes out with its stream id as the resume cursor; a
     // live-only one has none
-    expect(res.write.mock.calls.map(([line]) => line)).toEqual([
+    expect((res.write.mock.calls as string[][]).map(([line]) => line)).toEqual([
       'id: 2-0\ndata: {"type":"text-delta","delta":"hi"}\n\n',
       'data: {"type":"data-browser-screenshot","data":{},"transient":true}\n\n',
       'data: {"type":"data-http-requests-updated","data":{"requests":[]},"transient":true}\n\n',

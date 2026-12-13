@@ -10,7 +10,7 @@ import {
 import { IdQueryParamDto } from '@/common/dtos/id-query-param.dto';
 import { AuthGuard } from '@/common/guards/auth.guard';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
-import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import type { NodeResponse } from '@nestjs/platform-node';
@@ -585,7 +585,14 @@ export class AgentsController {
     // Query wins; the header is what an EventSource sends on its own reconnect
     const startingAfter = query.starting_after ?? (lastEventId || undefined);
     if (startingAfter !== undefined && !STREAM_ID_PATTERN.test(startingAfter)) {
-      throw new BadRequestException('Last-Event-ID must be a stream id like 1734090000000-0');
+      // Answered here, not thrown: the query parameter has its own validation
+      // message, and a header has no DTO to carry one
+      res.status(HttpStatus.BAD_REQUEST).json({
+        message: 'Last-Event-ID must be a stream id like 1734090000000-0',
+        error: 'Bad Request',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+      return;
     }
 
     // Ownership check. A chat started on the client has no row until its first
