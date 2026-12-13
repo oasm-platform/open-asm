@@ -1,19 +1,18 @@
 import { countryName, useT } from '@/lib/i18n-dictionary';
 import type { IpLocationData } from '@/hooks/useIpLocationData';
+import CountryFlag from '@/components/common/country-flag';
+import { Link } from '@tanstack/react-router';
 import { useMemo } from 'react';
+import { countryAssetsSearch } from '../country-assets-search';
 
 interface IpLocationsTableProps {
   data: IpLocationData[];
   totalIps: number;
-  selectedCountry?: string | null;
-  onCountrySelect?: (countryCode: string | null) => void;
 }
 
 export default function IpLocationsTable({
   data,
   totalIps,
-  selectedCountry,
-  onCountrySelect,
 }: IpLocationsTableProps) {
   const t = useT();
   const sortedData = useMemo(() => {
@@ -35,30 +34,33 @@ export default function IpLocationsTable({
             {sortedData.map((item) => (
               <tr
                 key={item.countryCode}
-                className={`cursor-pointer transition-colors ${
-                  selectedCountry === item.countryCode
-                    ? 'bg-primary/10'
-                    : 'hover:bg-muted/50'
-                }`}
-                onClick={() => {
-                  if (onCountrySelect) {
-                    onCountrySelect(
-                      selectedCountry === item.countryCode
-                        ? null
-                        : item.countryCode,
-                    );
-                  }
-                }}
+                className="transition-colors hover:bg-muted/50"
               >
-                <td className="px-4 py-3">
-                  <span className="font-medium">
-                    {countryName(item.countryCode, item.country)}
-                  </span>
+                {/* Links (not a row click) so the country opens in a new tab too */}
+                <td>
+                  <Link
+                    to="/assets"
+                    search={countryAssetsSearch(item.countryCode)}
+                    className="flex items-center gap-2 px-4 py-3"
+                  >
+                    <CountryFlag code={item.countryCode} />
+                    <span className="font-medium">
+                      {countryName(item.countryCode, item.country)}
+                    </span>
+                  </Link>
                 </td>
-                <td className="px-4 py-3 text-right">
-                  <span className="text-sm text-muted-foreground font-medium">
-                    {formatCount(item.ipCount)}
-                  </span>
+                <td>
+                  <Link
+                    to="/assets"
+                    search={countryAssetsSearch(item.countryCode)}
+                    tabIndex={-1}
+                    aria-hidden
+                    className="block px-4 py-3 text-right"
+                  >
+                    <span className="text-sm text-muted-foreground font-medium">
+                      {formatCount(item.ipCount)}
+                    </span>
+                  </Link>
                 </td>
               </tr>
             ))}

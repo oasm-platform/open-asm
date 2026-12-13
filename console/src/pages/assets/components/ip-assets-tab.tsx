@@ -2,8 +2,12 @@ import { CollapsibleDataTable } from '@/components/ui/collapsible-data-table';
 import { DataTableError } from '@/components/ui/data-table-error-boundary';
 import { useT } from '@/lib/i18n-dictionary';
 import { TabsContent } from '@/components/ui/tabs';
-import { useAssetsControllerGetIpAssets } from '@/services/apis/gen/queries';
+import {
+  useAssetsControllerGetIpAssets,
+  type GetIpAssetsDTO,
+} from '@/services/apis/gen/queries';
 import { useAsset } from '../context/asset-context';
+import GeoIpAttribution from '@/components/common/geo-ip-attribution';
 import { ipAssetsColumn } from './ip-assets-column';
 import { AssetTable } from './asset-table';
 
@@ -24,7 +28,7 @@ export default function IpAssetsTab() {
     },
   });
 
-  const ipAssets = data?.data ?? [];
+  const ipAssets: GetIpAssetsDTO[] = data?.data ?? [];
   const total = data?.total ?? 0;
 
   if (!data && !isLoading)
@@ -56,6 +60,9 @@ export default function IpAssetsTab() {
             />
           )}
         />
+        <div className="mt-2 text-right">
+          <GeoIpAttribution />
+        </div>
       </TabsContent>
     </>
   );

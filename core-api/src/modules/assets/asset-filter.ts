@@ -17,7 +17,7 @@ import { freshRunSql } from './fresh-runs';
 export { parseFilterParam } from '@/common/utils/filter-tree';
 
 export type AssetFilterField =
-  | 'host' | 'port' | 'ip' | 'tech' | 'url' | 'statusCode' | 'tlsHost' | 'tag' | 'project' | 'isNew' | 'hasServices';
+  | 'host' | 'port' | 'ip' | 'country' | 'tech' | 'url' | 'statusCode' | 'tlsHost' | 'tag' | 'project' | 'isNew' | 'hasServices';
 export type AssetFilterOp = FilterOp;
 export type AssetFilterLogic = FilterLogic;
 export type AssetFilterCondition = FilterCondition<AssetFilterField>;
@@ -35,6 +35,7 @@ const OPS: Record<AssetFilterField, readonly FilterOp[]> = {
   host: ['eq', 'neq', 'contains', 'notContains', 'in', 'notIn'],
   port: ['eq', 'neq', 'in', 'notIn'],
   ip: ['eq', 'neq', 'in', 'notIn', 'inSubnet'],
+  country: ['eq', 'neq', 'in', 'notIn'],
   tech: ['eq', 'neq', 'contains', 'in', 'notIn'],
   url: ['eq', 'contains', 'notContains', 'in', 'notIn'],
   statusCode: ['eq', 'neq', 'in', 'notIn'],
@@ -48,6 +49,7 @@ const OPS: Record<AssetFilterField, readonly FilterOp[]> = {
 const CHECKS: Partial<Record<AssetFilterField, FilterFieldSpec['check']>> = {
   ip: (v, op) => (op === 'inSubnet' ? isCidr(v) : isIP(v) && !v.includes('%')), // inet rejects zone ids -> would be a 500
   port: (v) => /^\d{1,5}$/.test(v) && Number(v) <= 65535,
+  country: (v) => /^[A-Z]{2}$/.test(v),
   statusCode: (v) => /^\d{3}$/.test(v),
   project: (v) => isUUID(v),
   isNew: (v) => v === 'true' || v === 'false',
@@ -82,6 +84,10 @@ const FIELD_SQL: Record<Exclude<AssetFilterField, 'isNew'>, Pick<FilterFieldSpec
     // Asset IPs = its DNS A/AAAA records (same source as the IP tab).
     any: (p) => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND io."ip" = ANY(CAST(${p} AS inet[])))`,
     subnet: (p) => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND io."ip" <<= ANY(CAST(${p} AS inet[])))`,
+  },
+  country: {
+    // Assets with at least one DNS IP geolocated in one of the countries (ISO 3166-1 alpha-2).
+    any: (p) => `EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND g.status = 'RESOLVED' AND g."countryCode" = ANY(CAST(${p} AS text[])))`,
   },
   tech: {
     // Match the full "name:version" string when the value carries a version, else the bare name.
@@ -134,6 +140,25 @@ export const compileAssetFilter = (
   prefix: string,
   scope: NewRowsScope = 'service',
 ) => compileFilter(SCHEMAS[scope], filter, prefix);
+
+/**
+ * The country conditions the IP tab also applies to the IP rows themselves:
+ * the `eq` / `in` conditions directly under an AND root. One code list per
+ * condition, ANDed by the caller, so contradicting conditions (`US` and `DE`)
+ * stay distinguishable from "no restriction" (an empty result). `neq` /
+ * `notIn`, conditions inside groups and an OR root keep asset-level
+ * semantics only (the `country` field SQL).
+ */
+export function countryRowFilter(filter: AssetFilter | undefined): string[][] {
+  if (filter?.logic !== 'and') return [];
+  const groups: string[][] = [];
+  for (const item of filter.items) {
+    if ('conditions' in item || item.field !== 'country') continue;
+    if (item.op !== 'eq' && item.op !== 'in') continue;
+    groups.push(Array.isArray(item.value) ? item.value : [item.value]);
+  }
+  return groups;
+}
 
 const LEGACY_KEYS = {
   hosts: 'host',

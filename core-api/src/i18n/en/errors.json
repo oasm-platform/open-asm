@@ -72,6 +72,7 @@
   "fileSizeExceedsMbLimit": "File size exceeds the {value}MB limit",
   "folderNotFound": "Folder not found",
   "forbidden": "Forbidden",
+  "geoIpLookupAcceptsIpAddressesOnly": "Geo IP lookup accepts IP addresses only",
   "gitOrganizationNeedsSourceCodeIntegration": "A Git organization needs a source-code integration: {missing}",
   "giveExactlyOneToolsTemplateCopy": "Give exactly one of tools, template or copyFromProjectWorkflowId",
   "httpRequestNotFound": "HTTP request not found",

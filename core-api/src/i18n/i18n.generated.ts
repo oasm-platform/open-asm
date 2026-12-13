@@ -1229,6 +1229,8 @@ export type I18nTranslations = {
         "errors.url": string;
         "favicon": string;
         "filter.cidrInvalid": string;
+        "filter.country": string;
+        "filter.countryInvalid": string;
         "filter.date": string;
         "filter.hasServices": string;
         "filter.host": string;
@@ -1351,6 +1353,8 @@ export type I18nTranslations = {
         "hosts.matchingOfTotal.one": string;
         "hosts.matchingOfTotal.other": string;
         "hosts.noServices": string;
+        "ip.geoPending": string;
+        "ip.geoUpdatedAt": string;
         "newBadge.count": string;
         "newBadge.partialTitle.one": string;
         "newBadge.partialTitle.other": string;
@@ -1485,6 +1489,7 @@ export type I18nTranslations = {
         "no": string;
         "all": string;
         "none": string;
+        "geoIpAttribution": string;
         "unknown": string;
         "optional": string;
         "required": string;
@@ -1924,6 +1929,7 @@ export type I18nTranslations = {
         "fileSizeExceedsMbLimit": string;
         "folderNotFound": string;
         "forbidden": string;
+        "geoIpLookupAcceptsIpAddressesOnly": string;
         "gitOrganizationNeedsSourceCodeIntegration": string;
         "giveExactlyOneToolsTemplateCopy": string;
         "httpRequestNotFound": string;

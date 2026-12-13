@@ -1,14 +1,14 @@
 import type { Filter, FilterFieldConfig, FilterOp, FilterSuggestion } from '@/components/filter-builder/filter-model';
 import {
-  type GetManyGetHostAssetsDTODto, type GetManyGetIpAssetsDTODto, type GetManyGetPortAssetsDTODto,
+  type AssetLocationDto, type GetManyGetHostAssetsDTODto, type GetManyGetIpAssetsDTODto, type GetManyGetPortAssetsDTODto,
   type GetManyGetStatusCodeAssetsDTODto, type GetManyGetTagAssetsDTODto, type GetManyGetTechnologyAssetsDTODto,
   type GetManyGetTlsResponseDtoDto, type GetManyGetUrlAssetsDTODto, type GetManyProjectListItemDtoDto,
   useAssetsControllerGetHostAssets, useAssetsControllerGetIpAssets,
   useAssetsControllerGetPortAssets, useAssetsControllerGetStatusCodeAssets, useAssetsControllerGetTagAssets,
   useAssetsControllerGetTechnologyAssets, useAssetsControllerGetTlsAssets, useAssetsControllerGetUrlAssets,
-  useProjectsControllerGetMany,
+  useProjectsControllerGetMany, useStatisticControllerGetAssetLocations,
 } from '@/services/apis/gen/queries';
-import { t } from '@/lib/i18n-dictionary';
+import { countryName, t } from '@/lib/i18n-dictionary';
 import { useAsset } from './context/asset-context';
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -33,6 +33,14 @@ const opts = <T,>(enabled: boolean, select: (d: T) => FilterSuggestion[]) => ({ 
 const toOptions = (values: Array<string | number | undefined | null>): FilterSuggestion[] =>
   [...new Set(values.filter((v) => v !== undefined && v !== null && v !== '').map(String))].map((v) => ({ value: v, label: v }));
 
+// Countries the workspace has IPs in (the dashboard's source), matched on the typed name or code.
+const toCountryOptions = (locations: AssetLocationDto[], search: string): FilterSuggestion[] => {
+  const needle = search.trim().toLowerCase();
+  return locations
+    .map((l) => ({ value: l.countryCode, label: countryName(l.countryCode, l.country) }))
+    .filter((o) => !needle || o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle));
+};
+
 const wrap = (r: { data?: FilterSuggestion[]; isFetching: boolean }) => ({ options: r.data ?? [], isFetching: r.isFetching });
 const BOOLEAN_OPTIONS: FilterSuggestion[] = [
   { value: 'true', label: 'true' },
@@ -48,6 +56,10 @@ export const ASSET_FILTER_FIELDS: FilterFieldConfig[] = [
   { key: 'ip', get label() { return t('assets.filter.ip'); }, operators: ['eq', 'neq', 'in', 'notIn', 'inSubnet'],
     useSuggestions: (s, on) => wrap(useAssetsControllerGetIpAssets(useScope(s), opts(on, (d: GetManyGetIpAssetsDTODto) => toOptions(d.data.map((e) => e.ip))))),
     validate: (v, op: FilterOp) => (op === 'inSubnet' ? (isCidr(v) ? null : t('assets.filter.cidrInvalid', { value: v })) : isIp(v) ? null : t('assets.filter.ipInvalid', { value: v })) },
+  { key: 'country', get label() { return t('assets.filter.country'); }, operators: ['eq', 'neq', 'in', 'notIn'],
+    useSuggestions: (s, on) => wrap(useStatisticControllerGetAssetLocations(opts(on, (d: AssetLocationDto[]) => toCountryOptions(d, s)))),
+    // The server only accepts upper-case ISO 3166-1 alpha-2 codes.
+    validate: (v) => (/^[A-Z]{2}$/.test(v) ? null : t('assets.filter.countryInvalid')) },
   { key: 'tech', get label() { return t('assets.filter.technology'); }, operators: ['eq', 'neq', 'contains', 'in', 'notIn'],
     useSuggestions: (s, on) => wrap(useAssetsControllerGetTechnologyAssets(useScope(s), opts(on, (d: GetManyGetTechnologyAssetsDTODto) => toOptions(d.data.map((e) => e.technology.name))))) },
   { key: 'url', get label() { return t('assets.filter.url'); }, operators: ['eq', 'contains', 'notContains', 'in', 'notIn'],

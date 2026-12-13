@@ -4,7 +4,6 @@ import { Severity } from '@/common/enums/enum';
 import type { Statistic } from './entities/statistic.entity';
 import { StatisticService } from './statistic.service';
 import { DataSource } from 'typeorm';
-import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import { RedisService } from '@/services/redis/redis.service';
 import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
 
@@ -41,10 +40,7 @@ describe('StatisticService', () => {
   const mockDataSource = {
     getRepository: jest.fn().mockReturnValue(mockRepository),
     createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
-  };
-
-  const mockGeoIpService = {
-    getGeoIp: jest.fn(),
+    query: jest.fn(),
   };
 
   const mockRedisService = {
@@ -62,7 +58,6 @@ describe('StatisticService', () => {
       providers: [
         StatisticService,
         { provide: DataSource, useValue: mockDataSource },
-        { provide: GeoIpService, useValue: mockGeoIpService },
         { provide: RedisService, useValue: mockRedisService },
         {
           provide: TechnologyForwarderService,
@@ -76,6 +71,98 @@ describe('StatisticService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('getAssetLocations', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockRedisService.get.mockResolvedValue(null);
+      mockRedisService.setex.mockResolvedValue('OK');
+    });
+
+    it('counts IPs per country with one grouped query over the stored geolocations', async () => {
+      mockDataSource.query.mockResolvedValue([
+        { countryCode: 'US', country: 'United States', count: '12' },
+        { countryCode: 'VN', country: 'Vietnam', count: '3' },
+      ]);
+
+      const result = await service.getAssetLocations('workspace-uuid');
+
+      expect(mockDataSource.query).toHaveBeenCalledTimes(1);
+      const [sql, params] = mockDataSource.query.mock.calls[0] as [string, unknown[]];
+      expect(params).toEqual(['workspace-uuid']);
+      expect(sql).toContain('FROM "ip_observations" io');
+      expect(sql).toContain('JOIN "ip_geolocations" g ON g.ip = io.ip');
+      expect(sql).toContain('io."workspaceId" = $1');
+      expect(sql).toContain("io.source IN ('dns_a', 'dns_aaaa')");
+      expect(sql).toContain("g.status = 'RESOLVED'");
+      expect(sql).toContain('g."countryCode" IS NOT NULL');
+      expect(sql).toContain('EXISTS (SELECT 1 FROM "asset_services"');
+      expect(sql).toContain('GROUP BY g."countryCode"');
+      expect(sql).toContain('COUNT(DISTINCT io.ip)');
+      expect(sql).toMatch(/ORDER BY count DESC, g\."countryCode" ASC/);
+      expect(sql).not.toContain('workspace-uuid');
+      expect(result).toEqual([
+        { countryCode: 'US', country: 'United States', count: 12 },
+        { countryCode: 'VN', country: 'Vietnam', count: 3 },
+      ]);
+    });
+
+    it('falls back to "Unknown" when a country has no name', async () => {
+      mockDataSource.query.mockResolvedValue([
+        { countryCode: 'ZZ', country: null, count: '1' },
+      ]);
+
+      await expect(service.getAssetLocations('workspace-uuid')).resolves.toEqual([
+        { countryCode: 'ZZ', country: 'Unknown', count: 1 },
+      ]);
+    });
+
+    it('returns an empty list when nothing is resolved yet', async () => {
+      mockDataSource.query.mockResolvedValue([]);
+
+      await expect(service.getAssetLocations('workspace-uuid')).resolves.toEqual([]);
+    });
+
+    it('caches the breakdown per workspace for 60 seconds', async () => {
+      mockDataSource.query.mockResolvedValue([
+        { countryCode: 'US', country: 'United States', count: '1' },
+      ]);
+
+      await service.getAssetLocations('workspace-uuid');
+
+      expect(mockRedisService.get).toHaveBeenCalledWith(
+        'statistic:asset-locations:workspace-uuid',
+      );
+      expect(mockRedisService.setex).toHaveBeenCalledWith(
+        'statistic:asset-locations:workspace-uuid',
+        60,
+        JSON.stringify([{ countryCode: 'US', country: 'United States', count: 1 }]),
+      );
+    });
+
+    it('serves a cached breakdown without querying', async () => {
+      mockRedisService.get.mockResolvedValue(
+        JSON.stringify([{ countryCode: 'DE', country: 'Germany', count: 4 }]),
+      );
+
+      const result = await service.getAssetLocations('workspace-uuid');
+
+      expect(result).toEqual([{ countryCode: 'DE', country: 'Germany', count: 4 }]);
+      expect(mockDataSource.query).not.toHaveBeenCalled();
+    });
+
+    it('still answers when Redis is down', async () => {
+      mockRedisService.get.mockRejectedValue(new Error('redis down'));
+      mockRedisService.setex.mockRejectedValue(new Error('redis down'));
+      mockDataSource.query.mockResolvedValue([
+        { countryCode: 'FR', country: 'France', count: '2' },
+      ]);
+
+      await expect(service.getAssetLocations('workspace-uuid')).resolves.toEqual([
+        { countryCode: 'FR', country: 'France', count: 2 },
+      ]);
+    });
   });
 
   describe('getTopTechnologies', () => {

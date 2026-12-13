@@ -36,4 +36,29 @@ describe('filter query param', () => {
     const errors = await errorsFor(GetAssetsQueryDto, filter);
     expect(errors.map((e) => e.property)).toContain('filter');
   });
+
+  const countryFilter = (op: string, value: unknown) =>
+    JSON.stringify({ logic: 'and', items: [{ field: 'country', op, value }] });
+
+  it.each([
+    ['eq', 'VN'],
+    ['neq', 'US'],
+    ['in', ['VN', 'US']],
+    ['notIn', ['DE']],
+  ])('accepts a country %s filter', async (op, value) => {
+    const errors = await errorsFor(GetAssetsQueryDto, countryFilter(op, value));
+    expect(errors).toHaveLength(0);
+  });
+
+  it.each([
+    ['contains', 'contains', 'V'],
+    ['a lower-case code', 'eq', 'vn'],
+    ['an alpha-3 code', 'eq', 'VNM'],
+    ['a code with a digit', 'eq', 'V1'],
+    ['an empty value', 'eq', ''],
+    ['a list with an invalid code', 'in', ['VN', 'xx']],
+  ])('rejects a country filter with %s', async (_, op, value) => {
+    const errors = await errorsFor(GetAssetsQueryDto, countryFilter(op, value));
+    expect(errors.map((e) => e.property)).toContain('filter');
+  });
 });

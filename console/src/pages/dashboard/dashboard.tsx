@@ -3,7 +3,6 @@ import Page from '@/components/common/page';
 import { useIpLocationData } from '@/hooks/useIpLocationData';
 import { useWorkspaceSelector } from '@/hooks/useWorkspaceSelector';
 import { useStatisticControllerGetAssetLocations } from '@/services/apis/gen/queries';
-import { useState } from 'react';
 import CreateWorkspace from '../workspaces/create-workspace';
 import { AssetTrends } from './components/asset-trends';
 import IpLocationsCard from './components/ip-locations-card';
@@ -22,7 +21,6 @@ import VulnerabilityLifecycle from './components/vulnerability-lifecycle';
 export default function Dashboard() {
   const t = useT();
   const { workspaces, isLoading: workspacesLoading } = useWorkspaceSelector();
-  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
 
   const { data: locations, isLoading: locationsLoading } =
     useStatisticControllerGetAssetLocations();
@@ -58,8 +56,6 @@ export default function Dashboard() {
                 isLoading={locationsLoading}
                 data={ipLocationData}
                 totalIps={totalIps}
-                selectedCountry={selectedCountry}
-                onCountrySelect={setSelectedCountry}
               />
             </div>
           </div>

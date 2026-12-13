@@ -72,6 +72,7 @@
   "fileSizeExceedsMbLimit": "Kích thước tệp vượt quá giới hạn {value}MB",
   "folderNotFound": "Không tìm thấy thư mục",
   "forbidden": "Bị cấm",
+  "geoIpLookupAcceptsIpAddressesOnly": "Tra cứu geo IP chỉ chấp nhận địa chỉ IP",
   "gitOrganizationNeedsSourceCodeIntegration": "Tổ chức Git cần một tích hợp mã nguồn: {missing}",
   "giveExactlyOneToolsTemplateCopy": "Cung cấp đúng một trong tools, template hoặc copyFromProjectWorkflowId",
   "httpRequestNotFound": "Không tìm thấy yêu cầu HTTP",

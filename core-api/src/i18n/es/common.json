@@ -42,6 +42,7 @@
   "no": "No",
   "all": "Todos",
   "none": "Ninguno",
+  "geoIpAttribution": "IP Geolocation by DB-IP",
   "unknown": "Desconocido",
   "optional": "Opcional",
   "required": "Obligatorio",

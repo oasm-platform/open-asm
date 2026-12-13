@@ -271,6 +271,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/connectors -> modules/tools',
   'modules/data-adapter -> modules/assets',
   'modules/data-adapter -> modules/event-bridge',
+  'modules/data-adapter -> modules/ip-geolocation',
   'modules/data-adapter -> modules/jobs-registry',
   'modules/data-adapter -> modules/storage',
   'modules/data-adapter -> modules/vulnerabilities',

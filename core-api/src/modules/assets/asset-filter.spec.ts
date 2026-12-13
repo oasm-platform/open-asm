@@ -1,5 +1,6 @@
 import {
   compileAssetFilter,
+  countryRowFilter,
   legacyParamsToFilter,
   parseFilterParam,
   validateAssetFilter,
@@ -24,6 +25,10 @@ describe('validateAssetFilter', () => {
     ['isNew false', root(cond('isNew', 'eq', 'false'))],
     ['hasServices true', root(cond('hasServices', 'eq', 'true'))],
     ['hasServices false', root(cond('hasServices', 'eq', 'false'))],
+    ['country eq', root(cond('country', 'eq', 'VN'))],
+    ['country neq', root(cond('country', 'neq', 'US'))],
+    ['country in', root(cond('country', 'in', ['VN', 'US']))],
+    ['country notIn', root(cond('country', 'notIn', ['DE']))],
     ['or group', root(cond('host', 'eq', 'a'), { logic: 'or', conditions: [cond('tech', 'eq', 'nginx'), cond('tag', 'contains', 'prod')] })],
   ])('accepts %s', (_, input) => {
     expect(validateAssetFilter(input)).toBeNull();
@@ -45,6 +50,15 @@ describe('validateAssetFilter', () => {
     ['isNew with a list op', root(cond('isNew', 'in', ['true']))],
     ['hasServices not a boolean', root(cond('hasServices', 'eq', 'yes'))],
     ['hasServices with a list op', root(cond('hasServices', 'in', ['true']))],
+    ['country contains', root(cond('country', 'contains', 'V'))],
+    ['country notContains', root(cond('country', 'notContains', 'V'))],
+    ['country inSubnet', root(cond('country', 'inSubnet', ['10.0.0.0/8']))],
+    ['country lower case', root(cond('country', 'eq', 'vn'))],
+    ['country alpha-3', root(cond('country', 'eq', 'VNM'))],
+    ['country with a digit', root(cond('country', 'eq', 'V1'))],
+    ['country empty string', root(cond('country', 'eq', ''))],
+    ['country one bad entry in a list', root(cond('country', 'in', ['VN', 'usa']))],
+    ['country trailing newline', root(cond('country', 'eq', 'VN\n'))],
     ['bad cidr prefix', root(cond('ip', 'inSubnet', ['10.0.0.0/33']))],
     ['cidr without prefix', root(cond('ip', 'inSubnet', ['10.0.0.0']))],
     ['ipv6 zone id', root(cond('ip', 'eq', 'fe80::1%eth0'))],
@@ -144,9 +158,84 @@ describe('compileAssetFilter', () => {
     expect(r?.params).toEqual({ af0: ['false'] });
   });
 
+  it('country matches assets with a DNS IP located in the country, through a bound parameter', () => {
+    const r = compile(cond('country', 'in', ['VN', 'US']));
+    expect(r?.sql).toBe(
+      `((EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND g.status = 'RESOLVED' AND g."countryCode" = ANY(CAST(:af0 AS text[])))))`,
+    );
+    expect(r?.params).toEqual({ af0: ['VN', 'US'] });
+  });
+
+  it('country neq / notIn negate the asset-level match', () => {
+    expect(compile(cond('country', 'neq', 'VN'))?.sql).toMatch(/^\(NOT \(EXISTS \(SELECT 1 FROM ip_observations io JOIN ip_geolocations g/);
+    expect(compile(cond('country', 'notIn', ['VN']))?.sql).toMatch(/^\(NOT \(EXISTS/);
+  });
+
+  it('country never puts the value into the SQL text', () => {
+    const r = compile(cond('country', 'eq', 'VN'));
+    expect(r?.sql).not.toContain('VN');
+  });
+
   it('never puts values into the SQL text', () => {
     const r = compile(cond('host', 'eq', "x' OR 1=1 --"));
     expect(r?.sql).not.toContain('1=1');
+  });
+});
+
+describe('countryRowFilter', () => {
+  const tree = (...items: unknown[]) => ({ logic: 'and', items }) as never;
+
+  it('returns no restriction for a tree without country conditions', () => {
+    expect(countryRowFilter(tree(cond('host', 'eq', 'a')))).toEqual([]);
+    expect(countryRowFilter(tree())).toEqual([]);
+  });
+
+  it('returns no restriction when there is no filter', () => {
+    expect(countryRowFilter(undefined)).toEqual([]);
+  });
+
+  it('extracts the codes of a top-level AND eq condition', () => {
+    expect(countryRowFilter(tree(cond('host', 'eq', 'a'), cond('country', 'eq', 'VN')))).toEqual([['VN']]);
+  });
+
+  it('extracts the codes of a top-level AND in condition', () => {
+    expect(countryRowFilter(tree(cond('country', 'in', ['VN', 'US'])))).toEqual([['VN', 'US']]);
+  });
+
+  it('keeps one code set per condition so ANDed conditions stay ANDed', () => {
+    expect(
+      countryRowFilter(tree(cond('country', 'eq', 'US'), cond('country', 'in', ['US', 'DE']))),
+    ).toEqual([['US'], ['US', 'DE']]);
+    // Contradicting conditions stay distinguishable from "no restriction".
+    expect(countryRowFilter(tree(cond('country', 'eq', 'US'), cond('country', 'eq', 'DE')))).toEqual([
+      ['US'],
+      ['DE'],
+    ]);
+  });
+
+  it('ignores neq and notIn (asset-level semantics only)', () => {
+    expect(countryRowFilter(tree(cond('country', 'neq', 'VN')))).toEqual([]);
+    expect(countryRowFilter(tree(cond('country', 'notIn', ['VN', 'US'])))).toEqual([]);
+  });
+
+  it('ignores conditions inside a group', () => {
+    expect(
+      countryRowFilter(
+        tree({ logic: 'or', conditions: [cond('country', 'eq', 'VN'), cond('host', 'eq', 'a')] }),
+      ),
+    ).toEqual([]);
+    expect(
+      countryRowFilter(tree({ logic: 'and', conditions: [cond('country', 'eq', 'VN')] })),
+    ).toEqual([]);
+  });
+
+  it('returns nothing when the root logic is OR', () => {
+    expect(
+      countryRowFilter({
+        logic: 'or',
+        items: [cond('country', 'eq', 'VN'), cond('host', 'eq', 'a')],
+      } as never),
+    ).toEqual([]);
   });
 });
 

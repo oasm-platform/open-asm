@@ -72,6 +72,7 @@
   "fileSizeExceedsMbLimit": "Размер файла превышает лимит в {value} МБ",
   "folderNotFound": "Папка не найдена",
   "forbidden": "Доступ запрещён",
+  "geoIpLookupAcceptsIpAddressesOnly": "Поиск геолокации IP принимает только IP-адреса",
   "gitOrganizationNeedsSourceCodeIntegration": "Для Git-организации требуется интеграция с исходным кодом: {missing}",
   "giveExactlyOneToolsTemplateCopy": "Укажите ровно одно из: tools, template или copyFromProjectWorkflowId",
   "httpRequestNotFound": "HTTP-запрос не найден",

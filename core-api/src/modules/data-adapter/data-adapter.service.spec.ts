@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import * as crypto from 'crypto';
@@ -12,6 +13,7 @@ import { HttpStatusCode } from '../assets/entities/http-status-code.entity';
 import { IpObservation } from '../assets/entities/ip-observation.entity';
 import { TlsCertificate } from '../assets/entities/tls-certificate.entity';
 import type { HttpResponse } from '../assets/entities/http-response.entity';
+import { IpGeolocationService } from '../ip-geolocation/ip-geolocation.service';
 import { IssuesService } from '../issues/issues.service';
 import type { Job } from '../jobs-registry/entities/job.entity';
 import { EventBridgeService } from '../event-bridge/publishing/event-bridge.service';
@@ -37,6 +39,7 @@ describe('DataAdapterService', () => {
   let mockDataSource: any;
   let mockWorkspacesService: any;
   let mockEventBridge: any;
+  let mockIpGeolocation: { requestLookup: jest.Mock };
 
   beforeEach(async () => {
     mockQueryRunner = {
@@ -131,11 +134,16 @@ describe('DataAdapterService', () => {
             publishSafely: jest.fn(),
           },
         },
+        {
+          provide: IpGeolocationService,
+          useValue: { requestLookup: jest.fn().mockResolvedValue(undefined) },
+        },
       ],
     }).compile();
 
     service = module.get<DataAdapterService>(DataAdapterService);
     mockEventBridge = module.get(EventBridgeService);
+    mockIpGeolocation = module.get(IpGeolocationService);
 
     // Mock validateData method to return true for valid data and false for invalid data
     jest.spyOn(service, 'validateData').mockImplementation((data, cls) => {
@@ -1176,6 +1184,184 @@ describe('DataAdapterService', () => {
           assetServiceId: 'service-id',
         },
       ]);
+    });
+  });
+
+  describe('IP geolocation enrichment', () => {
+    /** Lets the detached geolocation request (not awaited by the ingest) settle. */
+    const flushPromises = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+    /** The addresses of the one `requestLookup` call, sorted. */
+    const requested = (): string[] => {
+      expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
+      return [...(mockIpGeolocation.requestLookup.mock.calls[0][0] as string[])].sort();
+    };
+
+    describe('DNS ingest (upsertAssetsByTargetId)', () => {
+      const targetId = 'target-id';
+      const assets = [
+        {
+          value: 'a.example.com',
+          dnsRecords: { A: ['8.8.8.8'], AAAA: ['2606:4700::1111'], NS: ['ns.example.net'] },
+        },
+        { value: 'b.example.com', dnsRecords: { A: ['8.8.8.8', '1.1.1.1'] } },
+      ];
+
+      function mockIngest(): void {
+        mockWorkspacesService.getWorkspaceIdByTargetId.mockResolvedValue('workspace-id');
+        mockWorkspacesService.getWorkspaceConfigValue.mockResolvedValue({
+          isAutoEnableAssetAfterDiscovered: true,
+        });
+        mockQueryRunner.manager.createQueryBuilder().execute.mockResolvedValue({
+          identifiers: [{ id: 'id-a' }, { id: 'id-b' }],
+          generatedMaps: [],
+          raw: [],
+        });
+        mockQueryRunner.manager.getRawMany.mockResolvedValue([
+          { id: 'id-a', value: 'a.example.com' },
+          { id: 'id-b', value: 'b.example.com' },
+        ]);
+      }
+
+      it('asks for the geolocation of the written addresses once, after the commit', async () => {
+        mockIngest();
+
+        await service.upsertAssetsByTargetId(targetId, assets);
+
+        expect(requested()).toEqual(['1.1.1.1', '2606:4700::1111', '8.8.8.8']);
+        expect(mockQueryRunner.commitTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+          mockIpGeolocation.requestLookup.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('does not ask when the batch wrote no address', async () => {
+        mockIngest();
+
+        await service.upsertAssetsByTargetId(targetId, [
+          { value: 'a.example.com', dnsRecords: { NS: ['ns.example.net'] } },
+        ]);
+
+        expect(mockIpGeolocation.requestLookup).not.toHaveBeenCalled();
+      });
+
+      it('still succeeds, and only logs a warning, when the request fails', async () => {
+        mockIngest();
+        mockIpGeolocation.requestLookup.mockRejectedValue(new Error('redis down'));
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+        await expect(service.upsertAssetsByTargetId(targetId, assets)).resolves.toBe(2);
+        await flushPromises();
+
+        expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('redis down'));
+        warn.mockRestore();
+      });
+
+      it('does not wait for the request: a stalled queue cannot hold the ingest', async () => {
+        mockIngest();
+        mockIpGeolocation.requestLookup.mockReturnValue(new Promise(() => undefined));
+
+        await expect(service.upsertAssetsByTargetId(targetId, assets)).resolves.toBe(2);
+
+        expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not ask when the transaction rolls back', async () => {
+        mockIngest();
+        mockQueryRunner.manager.createQueryBuilder().execute.mockRejectedValue(new Error('Database error'));
+
+        await expect(service.upsertAssetsByTargetId(targetId, assets)).rejects.toThrow('Database error');
+
+        expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
+        expect(mockIpGeolocation.requestLookup).not.toHaveBeenCalled();
+      });
+
+      it('subdomains() goes through the same path', async () => {
+        mockIngest();
+        mockWorkspacesService.getWorkspaceIdByTargetId.mockResolvedValue('workspace-id');
+        const spy = jest.spyOn(service, 'upsertAssetsByTargetId').mockResolvedValue(0);
+
+        await service.subdomains({
+          data: [{ value: 'a.example.com', dnsRecords: { A: ['8.8.8.8'] } }] as never,
+          job: { asset: { target: { id: targetId } }, jobHistory: { id: 'h' } } as never,
+        });
+
+        expect(spy).toHaveBeenCalled();
+        spy.mockRestore();
+      });
+    });
+
+    describe('HTTP probe ingest (httpResponses)', () => {
+      const job = {
+        asset: { id: 'asset-id', value: 'example.com', targetId: 'target-id' },
+        assetServiceId: 'service-id',
+        jobHistory: { id: 'history-id' },
+        assetService: { id: 'service-id' },
+        category: ToolCategory.HTTP_PROBE,
+      } as unknown as Job;
+
+      const response = (overrides: Record<string, unknown> = {}) =>
+        ({
+          url: 'https://example.com',
+          status_code: 200,
+          failed: false,
+          tech: [],
+          a: ['1.2.3.4', 'not-an-ip', ''],
+          resolvers: ['8.8.8.8', '1.2.3.4'],
+          chain_status_codes: [],
+          ...overrides,
+        }) as unknown as HttpResponse;
+
+      beforeEach(() => {
+        mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+        mockQueryRunner.manager.getRepository.mockReturnValue({
+          save: jest.fn().mockResolvedValue({ id: 'hr-1' }),
+        });
+        mockQueryRunner.manager.createQueryBuilder().execute.mockResolvedValue(undefined);
+      });
+
+      it('asks for the geolocation of the observed addresses once, after the commit', async () => {
+        await service.httpResponses({ data: response(), job });
+
+        expect(requested()).toEqual(['1.2.3.4', '8.8.8.8']);
+        expect(mockQueryRunner.commitTransaction.mock.invocationCallOrder[0]).toBeLessThan(
+          mockIpGeolocation.requestLookup.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('does not ask when the response carries no address', async () => {
+        await service.httpResponses({ data: response({ a: [], resolvers: [] }), job });
+
+        expect(mockIpGeolocation.requestLookup).not.toHaveBeenCalled();
+      });
+
+      it('still succeeds, and only logs a warning, when the request fails', async () => {
+        mockIpGeolocation.requestLookup.mockRejectedValue(new Error('queue unavailable'));
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+        await expect(service.httpResponses({ data: response(), job })).resolves.toBeUndefined();
+        await flushPromises();
+
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('queue unavailable'));
+        warn.mockRestore();
+      });
+
+      it('does not wait for the request: a stalled queue cannot hold the ingest', async () => {
+        mockIpGeolocation.requestLookup.mockReturnValue(new Promise(() => undefined));
+
+        await expect(service.httpResponses({ data: response(), job })).resolves.toBeUndefined();
+
+        expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not ask when the transaction rolls back', async () => {
+        mockQueryRunner.manager.createQueryBuilder().execute.mockRejectedValue(new Error('Database error'));
+
+        await expect(service.httpResponses({ data: response(), job })).rejects.toThrow('Database error');
+
+        expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
+        expect(mockIpGeolocation.requestLookup).not.toHaveBeenCalled();
+      });
     });
   });
 
