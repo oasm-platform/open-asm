@@ -11,6 +11,7 @@ import { ConnectorTools, pageToolOutput } from './tools/connector.tools';
 import { _resetValidatorCache } from '@/modules/tools/validators/tool-config-profiles.validator';
 import { stableStringify } from './tools/helpers';
 import { WorkspaceTools } from './tools/workspace.tools';
+import { FakeRedisServer } from './run-control/fake-redis.testing';
 
 describe('MCP tool metadata', () => {
   afterEach(() => {
@@ -664,7 +665,10 @@ describe('AgentTool upstream proxies', () => {
         waitForToolRun: jest.fn(),
         waitForResult: jest.fn(),
       },
-      redisService: { setex: jest.fn() },
+      // The idempotency record of execute_remote_command needs a real client
+      redisService: Object.assign(new FakeRedisServer().connect(), {
+        setex: jest.fn(),
+      }),
     };
     const tools = agentToolWith(services).getTools(
       'w1',

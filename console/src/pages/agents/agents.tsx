@@ -1,4 +1,6 @@
 import { CommandApprovalPrompt } from './components/command-approval-prompt';
+import { OperatorQuestionCard } from './components/exploration/operator-question-card';
+import { useConversationExploration } from './components/exploration/use-conversation-exploration';
 import {
   Sheet,
   SheetContent,
@@ -134,6 +136,13 @@ export default function AgentsChatPage() {
   const network = useConversationHttpRequests(conversationId, {
     running: isStreaming,
   });
+  // The graph loads only while its tab is on screen; the snapshot always does,
+  // so a question an agent is waiting on shows up whatever tab is open
+  const exploration = useConversationExploration(conversationId, {
+    graphEnabled:
+      panelTab === 'exploration' &&
+      (isLargeScreen ? panelOpen : sheetOpen),
+  });
   // Kept with its conversation, so another chat opens unfiltered
   const [networkFilter, setNetworkFilter] = useState<{
     conversationId?: string;
@@ -173,6 +182,8 @@ export default function AgentsChatPage() {
       metadata: conversationMeta,
       browserScreenshots,
       httpRequestCount: network.requests.length,
+      hasExploration:
+        !!exploration.task || exploration.pendingQuestions.length > 0,
     });
     if (!panelContent[panelTab]) {
       const firstWithContent = SIDE_PANEL_TABS.find((t) => panelContent[t]);
@@ -197,6 +208,7 @@ export default function AgentsChatPage() {
       remoteExecuteEvents={remoteExecuteEvents}
       browserScreenshots={browserScreenshots}
       network={network}
+      exploration={exploration}
       networkToolCallId={networkToolCallId}
       onNetworkToolCallChange={setNetworkToolCallId}
       networkResetKey={networkOpens}
@@ -257,7 +269,7 @@ export default function AgentsChatPage() {
               selectedToolCallId={selectedToolCallId}
               remoteExecuteEvents={remoteExecuteEvents}
               approvalPrompt={
-                pendingApproval && (
+                pendingApproval ? (
                   <CommandApprovalPrompt
                     key={pendingApproval.approvalId}
                     approval={pendingApproval}
@@ -265,7 +277,15 @@ export default function AgentsChatPage() {
                     isSubmitting={isDecidingApproval}
                     onDecide={onDecideApproval}
                   />
-                )
+                ) : exploration.pendingQuestions.length > 0 ? (
+                  // A permission prompt goes first; the next question follows
+                  <OperatorQuestionCard
+                    key={exploration.pendingQuestions[0].id}
+                    question={exploration.pendingQuestions[0]}
+                    queueSize={exploration.pendingQuestions.length}
+                    onSettled={exploration.markAnswered}
+                  />
+                ) : null
               }
             />
           </NetworkLinkProvider>

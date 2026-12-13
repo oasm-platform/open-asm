@@ -1,8 +1,9 @@
-import { RunControl } from './run-control/run-control';
+import { RunControl, isRunInterrupted } from './run-control/run-control';
 import { LlmConfigResolver } from './llm-config.resolver';
 import { ConversationTitleService } from './conversation-title.service';
 import { ContextCompactionService } from './context-compaction.service';
 import { httpLogChannel } from './http-requests/http-log-session';
+import { explorationChannel, parseStreamPart } from './exploration/exploration-stream';
 import {
   Injectable,
   Logger,
@@ -23,6 +24,8 @@ import { Repository } from 'typeorm';
 
 import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
 import { PromptRegistry } from '@/common/utils/prompt-registry.util';
+import { ExplorationService } from '@/modules/agent-exploration/application/exploration.service';
+import { ExplorationTaskFinisher } from './exploration/task-finisher';
 import { RemoteExecuteSubscribeService } from '@/modules/workers/remote-execute-subscribe.service';
 import { WorkersService } from '@/modules/workers/workers.service';
 import { Project } from '@/modules/projects/entities/project.entity';
@@ -381,7 +384,15 @@ export class AgentsCompletionsService {
     }
     const cancelled =
       await this.subagents.cancelForConversation(conversationId);
-    return aborted || cancelled > 0;
+    // Its workers were just cancelled: an exploration left running would
+    // only dispatch more of them
+    const explorationStopped = await this.explorationFinisher
+      .stopConversation(conversationId, 'Stopped by the user')
+      .catch((err) => {
+        this.logger.error('Failed to stop the exploration', err);
+        return false;
+      });
+    return aborted || cancelled > 0 || explorationStopped;
   }
 
   private readonly prompts = PromptRegistry.forDirectory(
@@ -416,6 +427,8 @@ export class AgentsCompletionsService {
     private readonly titles: ConversationTitleService,
     private readonly compaction: ContextCompactionService,
     private readonly redisService: RedisService,
+    private readonly exploration: ExplorationService,
+    private readonly explorationFinisher: ExplorationTaskFinisher,
   ) {}
 
   private getPrompt(fileName: string, data?: Record<string, unknown>): string {
@@ -725,19 +738,24 @@ export class AgentsCompletionsService {
 
   /**
    * Gives a message still marked 'streaming' its final status. Only touches
-   * that status, so a message that did finish keeps what onEnd wrote.
+   * that status (and `interrupted`, when a drain cut the run off), so a
+   * message that did finish keeps what onEnd wrote.
    */
   private async settleStreamingMessage(
     messageId: string,
     status: 'aborted' | 'error',
+    abortSignal?: AbortSignal,
   ): Promise<void> {
+    const withStatus = `jsonb_set(COALESCE(metadata, '{}'::jsonb), '{status}', to_jsonb(CAST(:status AS text)))`;
     try {
       await this.messageRepository
         .createQueryBuilder()
         .update()
         .set({
           metadata: () =>
-            `jsonb_set(COALESCE(metadata, '{}'::jsonb), '{status}', to_jsonb(CAST(:status AS text)))`,
+            isRunInterrupted(abortSignal)
+              ? `jsonb_set(${withStatus}, '{interrupted}', 'true'::jsonb)`
+              : withStatus,
         })
         .setParameter('status', status)
         .where('id = :id', { id: messageId })
@@ -1119,7 +1137,12 @@ export class AgentsCompletionsService {
               ? // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any
                 { parts: parts as any }
               : {}),
-            metadata: { ...assistantMessageMetadata, status },
+            metadata: {
+              ...assistantMessageMetadata,
+              status,
+              // A deploy cut the run off, not the user: the chat offers to continue
+              ...(isRunInterrupted(abortSignal) ? { interrupted: true } : {}),
+            },
           },
         );
       } catch (err) {
@@ -1158,7 +1181,11 @@ export class AgentsCompletionsService {
         todosEmitter,
         finishPromise,
         settle: async (status) => {
-          await this.settleStreamingMessage(assistantMessageId, status);
+          await this.settleStreamingMessage(
+            assistantMessageId,
+            status,
+            abortSignal,
+          );
           return 'none';
         },
         getFinishReason: () => undefined,
@@ -1823,6 +1850,29 @@ export class AgentsCompletionsService {
           ),
         );
 
+      // The exploration engine's parts for this conversation (a question for
+      // the owner, a graph update). Through Redis because the planner and the
+      // workers may run on another instance. Transient: a reload refetches
+      // the snapshot, which lists the pending questions.
+      const explorationChan = explorationChannel(conversationId);
+      const onExploration = (channel: string, message: string) => {
+        if (channel !== explorationChan || controllerClosed) return;
+        const part = parseStreamPart(message);
+        if (!part) return;
+        controller.enqueue({
+          type: part.type,
+          data: part.data,
+          transient: true,
+        });
+      };
+      this.redisService
+        .subscribe(explorationChan, onExploration)
+        .catch((error: unknown) =>
+          this.logger.warn(
+            `Exploration subscribe failed for ${conversationId}: ${String(error)}`,
+          ),
+        );
+
       // Emit initial conversation-created event
       controller.enqueue({
         type: 'data-conversation-created',
@@ -2081,6 +2131,13 @@ export class AgentsCompletionsService {
         unsubscribeSubagents();
         unsubscribeSubagentScreenshots();
         this.redisService
+          .unsubscribe(explorationChan, onExploration)
+          .catch((error: unknown) =>
+            this.logger.warn(
+              `Exploration unsubscribe failed for ${conversationId}: ${String(error)}`,
+            ),
+          );
+        this.redisService
           .unsubscribe(httpLogChan, onHttpRequests)
           .catch((error: unknown) =>
             this.logger.warn(
@@ -2092,7 +2149,16 @@ export class AgentsCompletionsService {
         // 'streaming'
         const endStatus = abortSignal?.aborted ? 'aborted' : 'error';
         await settleIteration?.(endStatus);
-        await this.settleStreamingMessage(currentAssistantMessageId, endStatus);
+        await this.settleStreamingMessage(
+          currentAssistantMessageId,
+          endStatus,
+          abortSignal,
+        );
+        // A user stop resets the in-progress step in `stopRun`; a deploy
+        // interrupts without it, so do it here for a later "continue"
+        if (isRunInterrupted(abortSignal)) {
+          await this.resetTodosOnError(conversationId);
+        }
         // Results injected into a prompt that never completed go back to
         // the queue so the next message delivers them
         await releasePendingDelivery();
@@ -2335,6 +2401,12 @@ export class AgentsCompletionsService {
     // Set by the continuation loop: ties results read by a tool to its iteration
     const subagentHooks: { onResultRead?: (id: string) => void } = {};
 
+    // The exploration engine's chat tool is offered only in Agent mode of a
+    // workspace that switched it on (the flag is read once per turn)
+    const explorationEnabled =
+      agentMode === AgentMode.AGENT &&
+      (await this.exploration.isEngineEnabled(workspaceId));
+
     // Get tools for the current agent mode
     const tools = {
       // Built-in tools below take precedence over colliding external names.
@@ -2347,6 +2419,9 @@ export class AgentsCompletionsService {
         conversation.id,
         approval,
         conversation.projectId,
+        undefined,
+        undefined,
+        { role: 'chat', enabled: explorationEnabled },
       ) as ToolSet),
       ...this.getPlanTools(planning, conversation.id, todosEmitter, {
         workspaceId,

@@ -34,6 +34,10 @@ import type { AgentsMemoriesService } from '../agents.memories';
 import type { SubagentOutput } from '../shared/conversation-metadata';
 import type { AgentConversationTodo } from '../entities/agent-conversation-todo.entity';
 import type { AgentConversation } from '../entities/agent-conversation.entity';
+import type { ExplorationService } from '@/modules/agent-exploration/application/exploration.service';
+import type { OperatorQuestionsService } from '../run-control/operator-questions';
+import type { ExplorationTaskFinisher } from '../exploration/task-finisher';
+import type { PlannerSession } from '../exploration/planner-session';
 import type { AgentHttpRequestsService } from '../http-requests/agent-http-requests.service';
 
 export interface ToolCallOptions {
@@ -47,6 +51,18 @@ export interface PlanSettings {
   approval: ApprovalSettings;
   selfManaged?: boolean;
 }
+
+/**
+ * Where a run stands in the exploration engine; the exploration tools offer
+ * themselves from it (`available`), so a run outside the engine never sees them.
+ */
+export type ExplorationRunContext =
+  /** A chat turn: `start_exploration` is offered when the workspace switched the engine on */
+  | { role: 'chat'; enabled: boolean }
+  /** One planner round of a task */
+  | { role: 'planner'; taskId: string; session: PlannerSession }
+  /** A worker serving one claimed intent */
+  | { role: 'worker'; taskId: string; intentId: string };
 
 /** What a run knows when it builds its tool set. */
 export interface AgentFunctionBuildContext {
@@ -74,6 +90,8 @@ export interface AgentFunctionBuildContext {
   skills?: readonly string[];
   /** submit_result: the subagent run's hand-back, one callback per run. */
   onSubmitResult?: (output: SubagentOutput) => void;
+  /** The exploration engine's part in this run; unset = none. */
+  exploration?: ExplorationRunContext;
 }
 
 /** Second argument of every agent function: the run plus the model's call. */
@@ -129,6 +147,9 @@ export interface ToolServices {
   eventBridge: EventBridgeService;
   templatesService: TemplatesService;
   agentHttpRequestsService: AgentHttpRequestsService;
+  exploration: ExplorationService;
+  explorationFinisher: ExplorationTaskFinisher;
+  operatorQuestions: OperatorQuestionsService;
 }
 
 export type Deps<K extends keyof ToolServices> = Pick<ToolServices, K>;

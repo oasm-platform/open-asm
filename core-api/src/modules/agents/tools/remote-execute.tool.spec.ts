@@ -2,8 +2,14 @@ import { AgentApprovalMode } from '@/modules/agents/enums/agent.enums';
 import { Logger } from '@nestjs/common';
 import { EventEmitter } from 'node:events';
 import { agentFunctionWith } from '../agents.tools.testing';
+import { FakeRedisServer } from '../run-control/fake-redis.testing';
 import type { AgentFunctionBuildContext } from './types';
+import { toolIdempotencyKey } from './idempotency';
 import { RemoteExecuteTools, browserSessionOf } from './remote-execute.tool';
+
+/** A Redis stand-in with the idempotency record's commands, plus the legacy mocks */
+const redisWith = (extra: object = {}) =>
+  Object.assign(new FakeRedisServer().connect(), { setex: jest.fn() }, extra);
 
 const SESSION = `b-${'0123456789abcdef'.repeat(2)}`;
 
@@ -54,7 +60,7 @@ describe('remoteExecuteTool browser screenshots', () => {
             image: '/9j/4AAQ',
           }),
         },
-        redisService: { setex: jest.fn() },
+        redisService: redisWith(),
       },
       {
         workspaceId: 'w1',
@@ -108,7 +114,7 @@ describe('remoteExecuteTool TLS interception flag', () => {
         approvals: { authorize: jest.fn().mockResolvedValue({ allowed: true }) },
         guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
         remoteExecuteService: { waitForResult },
-        redisService: { setex: jest.fn() },
+        redisService: redisWith(),
         workspacesService: { getAgentSettings },
       },
       {
@@ -191,7 +197,7 @@ describe('remoteExecuteTool HTTP log session', () => {
         approvals: { authorize: jest.fn().mockResolvedValue({ allowed: true }) },
         guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
         remoteExecuteService: { waitForResult },
-        redisService: { setex: jest.fn(), setWithExpiry },
+        redisService: redisWith({ setWithExpiry }),
       },
       {
         workspaceId: 'w1',
@@ -273,5 +279,116 @@ describe('remoteExecuteTool HTTP log session', () => {
       jest.fn().mockRejectedValue(new Error('redis down')),
     );
     await expect(failed.beforePush?.('w-9')).resolves.toBe(false);
+  });
+});
+
+describe('remoteExecuteTool retried calls', () => {
+  const setup = (redis = redisWith(), evaluate = jest.fn().mockResolvedValue({ action: 'default' })) => {
+    const waitForResult = jest.fn().mockResolvedValue({
+      stdout: 'ok',
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+    const authorize = jest.fn().mockResolvedValue({ allowed: true });
+    const tool = agentFunctionWith(
+      RemoteExecuteTools,
+      'execute_remote_command',
+      {
+        approvals: { authorize },
+        guard: { evaluate },
+        remoteExecuteService: { waitForResult },
+        redisService: redis,
+      },
+      {
+        workspaceId: 'w1',
+        conversationId: 'c1',
+        userId: 'u1',
+        approval: { userId: 'u1', mode: AgentApprovalMode.AUTO },
+      },
+    );
+    const execute = (toolCallId: string, command = 'rm -rf /tmp/x') =>
+      (
+        tool.execute as (input: unknown, options: unknown) => Promise<{
+          stdout: string;
+          error?: string;
+          exitCode: number | null;
+        }>
+      )({ command }, { toolCallId });
+    return { execute, waitForResult, authorize, evaluate };
+  };
+
+  it('returns the stored result of a retried tool call id without running the command again', async () => {
+    const { execute, waitForResult, authorize } = setup();
+
+    const first = await execute('t1');
+    const retry = await execute('t1');
+
+    expect(retry).toEqual(first);
+    expect(waitForResult).toHaveBeenCalledTimes(1);
+    expect(authorize).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a different tool call id', async () => {
+    const { execute, waitForResult } = setup();
+
+    await execute('t1');
+    await execute('t2');
+
+    expect(waitForResult).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a retry of a call that never stored a result instead of running it twice', async () => {
+    const redis = redisWith();
+    await redis.cacheClient.set(
+      toolIdempotencyKey('c1', 't1', JSON.stringify({ command: 'rm -rf /tmp/x' })),
+      JSON.stringify({ state: 'running' }),
+      'EX',
+      3600,
+    );
+    const { execute, waitForResult } = setup(redis);
+
+    const result = await execute('t1');
+
+    expect(result.exitCode).toBeNull();
+    expect(result.error).toMatch(/already running|interrupted/);
+    expect(waitForResult).not.toHaveBeenCalled();
+  });
+
+  it('fails closed: does not run the command when Redis cannot say whether it ran', async () => {
+    const redis = redisWith();
+    redis.cacheClient.set = () => Promise.reject(new Error('ECONNREFUSED'));
+    const { execute, waitForResult, evaluate } = setup(redis);
+
+    const result = await execute('t1');
+
+    expect(result.exitCode).toBeNull();
+    expect(result.error).toContain('Redis unavailable');
+    expect(waitForResult).not.toHaveBeenCalled();
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it('does not keep a refusal: the same id can be retried after a denial', async () => {
+    const evaluate = jest
+      .fn()
+      .mockResolvedValueOnce({ action: 'deny', message: 'Blocked', policy: {} })
+      .mockResolvedValue({ action: 'default' });
+    const { execute, waitForResult } = setup(redisWith(), evaluate);
+
+    const denied = await execute('t1');
+    const retried = await execute('t1');
+
+    expect(denied.error).toBe('Blocked');
+    expect(retried.exitCode).toBe(0);
+    expect(waitForResult).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs without a record when the call carries no id', async () => {
+    const { execute, waitForResult } = setup();
+
+    await execute('');
+    await execute('');
+
+    expect(waitForResult).toHaveBeenCalledTimes(2);
   });
 });

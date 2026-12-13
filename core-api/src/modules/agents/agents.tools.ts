@@ -23,6 +23,9 @@ import {
 import { ArtifactTools } from './tools/artifact.tools';
 import { AttackSurfaceQueryTools } from './tools/attack-surface-query.tools';
 import { ConnectorTools } from './tools/connector.tools';
+import { ExplorationControlTools } from './tools/exploration-control.tools';
+import { ExplorationPlannerTools } from './tools/exploration-planner.tools';
+import { ExplorationWorkerTools } from './tools/exploration-worker.tools';
 import {
   deniedMessage,
   stableStringify,
@@ -30,12 +33,14 @@ import {
 } from './tools/helpers';
 import { HttpRequestLogTools } from './tools/http-request-log.tools';
 import { MemoryTools } from './tools/memory.tools';
+import { OperatorTools } from './tools/operator.tools';
 import { PlanTools } from './tools/plan.tools';
 import { ProjectBuildTools } from './tools/project-build.tools';
 import { ProjectTools } from './tools/project.tools';
 import { RemoteExecuteTools } from './tools/remote-execute.tool';
 import type {
   AgentFunctionBuildContext,
+  ExplorationRunContext,
   PlanSettings,
   ToolCallOptions,
 } from './tools/types';
@@ -58,6 +63,17 @@ export const BUILTIN_TOOL_CLASSES: readonly Type[] = [
   VulnerabilityProposalTools,
   RemoteExecuteTools,
   HttpRequestLogTools,
+  ExplorationControlTools,
+  ExplorationPlannerTools,
+  ExplorationWorkerTools,
+  OperatorTools,
+];
+
+/** What a planner round may call besides its own tools: reads only */
+export const PLANNER_TOOL_CLASSES: readonly Type[] = [
+  ExplorationPlannerTools,
+  OperatorTools,
+  AttackSurfaceQueryTools,
 ];
 
 /** The tool classes of AgentTool: the built-ins and the per-run families. */
@@ -213,6 +229,7 @@ export class AgentTool {
     projectId?: string | null,
     agentName?: string,
     subagentId?: string,
+    exploration?: ExplorationRunContext,
   ): Record<string, Tool> {
     return this.build(BUILTIN_TOOL_CLASSES, {
       workspaceId,
@@ -224,6 +241,30 @@ export class AgentTool {
       projectId,
       agentName,
       subagentId,
+      exploration,
+    });
+  }
+
+  /**
+   * The tools of one planner round: its own exploration tools and the
+   * read-only attack surface lookups (to find asset ids), nothing that sends
+   * traffic. Runs without approval, like `vulAnalyze`; each call still needs
+   * the member's workspace permission.
+   */
+  getPlannerTools(
+    ctx: {
+      workspaceId: string;
+      userId: string;
+      conversationId: string;
+      projectId?: string | null;
+    },
+    exploration: Extract<ExplorationRunContext, { role: 'planner' }>,
+  ): Record<string, Tool> {
+    return this.build(PLANNER_TOOL_CLASSES, {
+      ...ctx,
+      mode: AgentMode.AGENT,
+      agentName: 'exploration-planner',
+      exploration,
     });
   }
 

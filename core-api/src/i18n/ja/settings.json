@@ -330,5 +330,9 @@
   "proxies.form.headerValueInvalid": "値に改行や制御文字は使用できません",
   "proxies.form.headersLimit": "ヘッダーは最大 {max} 個まで",
   "proxies.form.headersSocks5": "SOCKS5 プロキシはヘッダーを送信できません。",
-  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。"
+  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。",
+  "agentExploration.title": "探索エンジン",
+  "agentExploration.label": "エージェントによる目標指向の探索を許可",
+  "agentExploration.description": "プランナーがバックグラウンドのワーカーにインテントを割り当て、その発見をグラフにまとめます。エージェントモードの会話から開始します。オフにするとツールが非表示になり、新しい探索は拒否され、実行中のものは停止します。",
+  "agentExploration.loadFailed": "探索エンジンの設定を読み込めませんでした。"
 }

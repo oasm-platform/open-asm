@@ -28,6 +28,7 @@ import { WorkflowsModule } from './workflows/workflows.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 import { WorkspaceProxiesModule } from './workspace-proxies/workspace-proxies.module';
 import { AgentsModule } from './agents/agents.module';
+import { AgentExplorationModule } from './agent-exploration/agent-exploration.module';
 import { RemoteExecuteModule } from './remote-execute/remote-execute.module';
 import { ReportsModule } from './reports/reports.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
@@ -66,6 +67,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     AdminModule,
     InternalNetworksModule,
     AgentsModule,
+    AgentExplorationModule,
     RemoteExecuteModule,
     ReportsModule,
     ArtifactsModule,
