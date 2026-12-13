@@ -21,12 +21,13 @@ echarts.registerMap(
 
 const allCountryNames = (
   countriesData as {
-    features: { properties: { NAME?: string; ISO_A2?: string } }[];
+    features: { properties: { NAME?: string; ISO_A2?: string; ISO_A2_EH?: string } }[];
   }
 ).features
   .map((f) => ({
     name: f.properties.NAME,
-    code: f.properties.ISO_A2,
+    // ISO_A2 is -99 (France, Norway, Kosovo) or CN-TW (Taiwan) in this GeoJSON; ISO_A2_EH holds the real code
+    code: f.properties.ISO_A2_EH ?? f.properties.ISO_A2,
   }))
   .filter((c) => c.name) as { name: string; code?: string }[];
 
