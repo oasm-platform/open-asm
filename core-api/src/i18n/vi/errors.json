@@ -190,6 +190,8 @@
   "proxyHeadersInvalid": "Header của proxy phải gồm tối đa 20 tên header HTTP không trùng nhau, khác Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding và các header hop-by-hop, với giá trị dài tối đa 1024 ký tự và không chứa ký tự điều khiển",
   "proxyHeaderValueRequired": "Header proxy không có giá trị phải trùng tên với một header proxy đang có",
   "proxyHostNotAllowed": "Host proxy không được phép",
+  "proxyImportFailed": "Không thể tạo proxy",
+  "proxyImportInvalidFields": "Trường proxy không hợp lệ: {fields}",
   "proxyLimitReached": "Một workspace chỉ có tối đa 50 proxy",
   "proxyNameTaken": "Đã có proxy trùng tên này",
   "proxyNotFound": "Không tìm thấy proxy",

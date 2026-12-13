@@ -4,6 +4,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -26,6 +27,7 @@ import {
   PROXY_HEADER_VALUE,
 } from '../proxy-validation';
 import {
+  MAX_PROXIES_PER_WORKSPACE,
   PROXY_CRED_MAX_BYTES,
   PROXY_HEADERS_MAX,
   PROXY_HOST_MAX,
@@ -236,6 +238,56 @@ export class WorkspaceProxyResponseDto {
 }
 
 export class GetManyWorkspaceProxiesQueryDto extends GetManyBaseQueryParams {}
+
+// Entries are not validated by the pipe: one bad entry must not fail the
+// others, so the service checks each against CreateWorkspaceProxyDto
+export class ImportWorkspaceProxiesDto {
+  @ApiProperty({
+    type: 'array',
+    items: { type: 'object' },
+    minItems: 1,
+    maxItems: MAX_PROXIES_PER_WORKSPACE,
+    description:
+      'Proxies shaped like the create body. Each is created disabled and on its own',
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_PROXIES_PER_WORKSPACE)
+  proxies: unknown[];
+}
+
+export enum ImportProxyStatus {
+  CREATED = 'created',
+  FAILED = 'failed',
+}
+
+export class ImportWorkspaceProxyResultDto {
+  @ApiProperty({ description: 'Position of the entry in the request' })
+  index: number;
+
+  @ApiProperty({ enum: ImportProxyStatus })
+  status: ImportProxyStatus;
+
+  @ApiProperty({ required: false })
+  name?: string;
+
+  @ApiProperty({ required: false, type: WorkspaceProxyResponseDto })
+  proxy?: WorkspaceProxyResponseDto;
+
+  @ApiProperty({ required: false })
+  error?: string;
+}
+
+export class ImportWorkspaceProxiesResultDto {
+  @ApiProperty()
+  createdCount: number;
+
+  @ApiProperty()
+  failedCount: number;
+
+  @ApiProperty({ type: [ImportWorkspaceProxyResultDto] })
+  results: ImportWorkspaceProxyResultDto[];
+}
 
 export class WorkspaceProxySupportDto {
   @ApiProperty({ description: 'Number of enabled proxies in the workspace' })

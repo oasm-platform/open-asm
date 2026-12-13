@@ -190,6 +190,8 @@
   "proxyHeadersInvalid": "Gli header del proxy devono essere al massimo 20 nomi di header HTTP distinti diversi da Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding o header hop-by-hop, con valori di al massimo 1024 caratteri e senza caratteri di controllo",
   "proxyHeaderValueRequired": "Un header del proxy senza valore deve indicare un header che il proxy ha già",
   "proxyHostNotAllowed": "L'host del proxy non è consentito",
+  "proxyImportFailed": "Impossibile creare il proxy",
+  "proxyImportInvalidFields": "Campi del proxy non validi: {fields}",
   "proxyLimitReached": "Uno spazio di lavoro può avere al massimo 50 proxy",
   "proxyNameTaken": "Esiste già un proxy con questo nome",
   "proxyNotFound": "Proxy non trovato",

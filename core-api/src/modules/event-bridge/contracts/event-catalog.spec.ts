@@ -91,11 +91,11 @@ describe('event catalog', () => {
       // issue updated/resolved/assigned/deleted/link.added/link.removed facts),
       // minus `job.secrets.released` (a persisted row per dispatched job),
       // plus the `worker.removed` audit event and the `report.completed` fact,
-      // plus `agent.http_requests.recorded`, plus the 5 `proxy.*` audit
-      // events (created/updated/enabled/disabled/deleted).
+      // plus `agent.http_requests.recorded`, plus the 6 `proxy.*` audit
+      // events (created/updated/enabled/disabled/deleted/imported).
       // Asserting the
       // count means the removal cannot be half-reverted without failing here.
-      expect(EVENT_DEFINITIONS).toHaveLength(122);
+      expect(EVENT_DEFINITIONS).toHaveLength(123);
     });
 
     it('has no worker.alive leaf, so nothing can publish a heartbeat', () => {
@@ -194,8 +194,8 @@ describe('event catalog', () => {
 
     it('carries the audit action count', () => {
       // 47 + vulnerability.review.{approved,rejected,merged} + vulnerability.settings.updated
-      // - job.secrets.released + worker.removed + the 5 proxy.* actions
-      expect(AUDIT_ACTION_CATALOG).toHaveLength(57);
+      // - job.secrets.released + worker.removed + the 6 proxy.* actions
+      expect(AUDIT_ACTION_CATALOG).toHaveLength(58);
     });
   });
 

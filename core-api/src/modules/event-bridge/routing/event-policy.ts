@@ -66,6 +66,8 @@ export const EVENT_POLICY: Record<EventName, EventPolicy> = {
   'proxy.enabled': { persist: true, severity: 'important' },
   'proxy.disabled': { persist: true, severity: 'normal' },
   'proxy.deleted': { persist: true, severity: 'important' },
+  // Imported proxies are created disabled, like proxy.created
+  'proxy.imported': { persist: true, severity: 'normal' },
   'vulnerability.status.updated': { persist: true, severity: 'normal' },
   'vulnerability.bulk_updated': { persist: true, severity: 'normal' },
   'vulnerability.review.approved': { persist: true, severity: 'normal' },

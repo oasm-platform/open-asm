@@ -1,5 +1,6 @@
 import { ConflictError, InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 import { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
@@ -18,6 +19,7 @@ import {
   CLEAR_CREDENTIALS_CONFLICT,
   WorkspaceProxiesService,
 } from './workspace-proxies.service';
+import { PROXY_NAME_MAX } from './workspace-proxy.constants';
 
 const WS = 'ws-1';
 const OTHER_WS = 'ws-2';
@@ -597,6 +599,197 @@ describe('WorkspaceProxiesService', () => {
       for (const tool of builtInTools) {
         expect(res.unsupportedTools).toContain(tool.name);
       }
+    });
+  });
+
+  describe('importMany', () => {
+    const entry = {
+      name: 'A',
+      protocol: 'http',
+      host: 'proxy.example.com',
+      port: 8080,
+    };
+
+    // Saved rows become visible to later entries, as in the database
+    const persistSaves = () =>
+      repo.save.mockImplementation((v: Partial<WorkspaceProxy>) => {
+        const saved = row({ ...v, id: `id-${rows.length}` });
+        rows.push(saved);
+        return Promise.resolve(saved);
+      });
+
+    it('creates valid entries and reports invalid ones', async () => {
+      const res = await service.importMany(
+        WS,
+        [
+          entry,
+          { ...entry, name: 'B', host: '127.0.0.1' },
+          { ...entry, name: 'C', port: 70000 },
+        ],
+        'u-1',
+      );
+
+      expect(res.createdCount).toBe(1);
+      expect(res.failedCount).toBe(2);
+      expect(res.results[0]).toMatchObject({ index: 0, status: 'created', name: 'A' });
+      expect(res.results[0].proxy?.enabled).toBe(false);
+      expect(res.results[1]).toMatchObject({
+        index: 1,
+        status: 'failed',
+        name: 'B',
+        error: 'Invalid proxy fields: host',
+      });
+      expect(res.results[2].error).toBe('Invalid proxy fields: port');
+    });
+
+    it('rejects non-object entries per entry', async () => {
+      const res = await service.importMany(WS, [null, 'x', 1, []], 'u-1');
+
+      expect(res.failedCount).toBe(4);
+      for (const result of res.results) {
+        expect(result.error).toBe('Invalid proxy fields: entry');
+      }
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('ignores extra properties and creates disabled', async () => {
+      const res = await service.importMany(
+        WS,
+        [{ ...entry, enabled: true, id: 'x', createdBy: 'evil' }],
+        'u-1',
+      );
+
+      expect(res.results[0].status).toBe('created');
+      const created = repo.create.mock.calls[0][0];
+      expect(created).not.toHaveProperty('enabled');
+      expect(created).not.toHaveProperty('id');
+      expect(created.createdBy).toBe('u-1');
+    });
+
+    it('reports a duplicate name inside the file', async () => {
+      persistSaves();
+      const res = await service.importMany(WS, [entry, entry], 'u-1');
+
+      expect(res.results[0].status).toBe('created');
+      expect(res.results[1]).toMatchObject({
+        status: 'failed',
+        error: 'A proxy with this name already exists',
+      });
+    });
+
+    it('reports the cap per entry', async () => {
+      rows = Array.from({ length: 49 }, (_, i) =>
+        row({ id: `p-${i}`, name: `P${i}` }),
+      );
+      persistSaves();
+      const res = await service.importMany(
+        WS,
+        [entry, { ...entry, name: 'B' }],
+        'u-1',
+      );
+
+      expect(res.results[0].status).toBe('created');
+      expect(res.results[1].error).toBe(
+        'A workspace can have at most 50 proxies',
+      );
+    });
+
+    it('reports domain errors per entry', async () => {
+      const res = await service.importMany(
+        WS,
+        [{ ...entry, username: 'u' }],
+        'u-1',
+      );
+
+      expect(res.results[0].error).toBe(CREDENTIALS_PAIR_REQUIRED);
+    });
+
+    it('maps unexpected errors to a generic message', async () => {
+      encryption.encrypt.mockRejectedValueOnce(new Error('kms down secret=abc'));
+      const res = await service.importMany(
+        WS,
+        [{ ...entry, username: 'u', password: 'pw-123' }, { ...entry, name: 'B' }],
+        'u-1',
+      );
+
+      expect(res.results[0].error).toBe('Proxy could not be created');
+      expect(res.results[1].status).toBe('created');
+      const text = JSON.stringify(res);
+      expect(text).not.toContain('abc');
+      expect(text).not.toContain('pw-123');
+    });
+
+    it('never returns credentials or header values', async () => {
+      const secret = {
+        username: 'alice',
+        password: 'pw-123',
+        headers: [{ name: 'X-A', value: 'hv-456' }],
+      };
+      const res = await service.importMany(
+        WS,
+        [
+          { ...entry, ...secret },
+          { ...entry, ...secret, name: 'B', port: 0 },
+        ],
+        'u-1',
+      );
+
+      expect(res.createdCount).toBe(1);
+      const text = JSON.stringify(res);
+      for (const value of ['alice', 'pw-123', 'hv-456']) {
+        expect(text).not.toContain(value);
+      }
+    });
+
+    it('logs the kind and code of an unexpected error, never its message', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const dbError = new QueryFailedError('INSERT', ['pw-123'], {
+        code: '57P01',
+        message: 'terminating connection secret=abc',
+      } as never);
+      repo.save.mockRejectedValueOnce(dbError);
+      await service.importMany(WS, [entry], 'u-1');
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(warn.mock.calls[0]);
+      expect(logged).toContain('QueryFailedError');
+      expect(logged).toContain('57P01');
+      expect(logged).not.toContain('abc');
+      expect(logged).not.toContain('pw-123');
+      warn.mockRestore();
+    });
+
+    it.each([
+      ['a null header', [null]],
+      ['a reserved header', [{ name: 'Host', value: 'secret-hv' }]],
+      ['a header value with a newline', [{ name: 'X-A', value: 'secret-hv\n' }]],
+    ])('reports %s as the headers field without its value', async (_, headers) => {
+      const res = await service.importMany(WS, [{ ...entry, headers }], 'u-1');
+
+      expect(res.results[0].error).toBe('Invalid proxy fields: headers');
+      expect(JSON.stringify(res)).not.toContain('secret-hv');
+    });
+
+    it('measures the echoed name like the validator does', async () => {
+      // 100 emoji: 100 characters, 200 UTF-16 code units
+      const name = '🙂'.repeat(PROXY_NAME_MAX);
+      const res = await service.importMany(WS, [{ ...entry, name }], 'u-1');
+
+      expect(res.results[0]).toMatchObject({ status: 'created', name });
+    });
+
+    it('echoes only acceptable names', async () => {
+      const res = await service.importMany(
+        WS,
+        [
+          { ...entry, name: 42 },
+          { ...entry, name: 'x'.repeat(PROXY_NAME_MAX + 1) },
+        ],
+        'u-1',
+      );
+
+      expect(res.results.map((r) => r.name)).toEqual([undefined, undefined]);
+      expect(res.failedCount).toBe(2);
     });
   });
 });

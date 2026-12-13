@@ -1,5 +1,6 @@
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { Reflector } from '@nestjs/core';
+import { I18nContext } from 'nestjs-i18n';
 import {
   PUBLISH_EVENT_KEY,
   type PublishEventConfig,
@@ -29,6 +30,15 @@ const RESULT = {
   hasCredentials: true,
 };
 
+const IMPORT_RESULT = {
+  createdCount: 1,
+  failedCount: 1,
+  results: [
+    { index: 0, status: 'created', name: 'Office egress', proxy: RESULT },
+    { index: 1, status: 'failed', name: 'Other', error: 'Proxy could not be created' },
+  ],
+};
+
 const SECRET_USER = 'secret-user-7f3';
 const SECRET_PASS = 'secret-pass-9c1';
 const BODY = {
@@ -52,6 +62,7 @@ describe('WorkspaceProxiesController', () => {
     ['enable', 'POST /:id/enable', ['proxy.write'], 'proxy.enabled'],
     ['disable', 'POST /:id/disable', ['proxy.write'], 'proxy.disabled'],
     ['remove', 'DELETE /:id', ['proxy.write'], 'proxy.deleted'],
+    ['import', 'POST /import', ['proxy.write'], 'proxy.imported'],
   ];
 
   it.each(cases)('%s (%s) requires %j', (method, _route, keys) => {
@@ -80,7 +91,16 @@ describe('WorkspaceProxiesController', () => {
         expect(json).not.toContain(SECRET_PASS);
         expect(
           Object.keys(changes).every((key) =>
-            ['name', 'protocol', 'host', 'port', 'enabled'].includes(key),
+            [
+              'name',
+              'protocol',
+              'host',
+              'port',
+              'enabled',
+              'createdCount',
+              'failedCount',
+              'names',
+            ].includes(key),
           ),
         ).toBe(true);
       }
@@ -155,6 +175,7 @@ describe('WorkspaceProxiesController', () => {
       update: jest.fn().mockResolvedValue(RESULT),
       setEnabled: jest.fn().mockResolvedValue(RESULT),
       remove: jest.fn().mockResolvedValue(undefined),
+      importMany: jest.fn().mockResolvedValue(IMPORT_RESULT),
     };
     const controller = new WorkspaceProxiesController(service as never);
     const ws = 'ws-1';
@@ -174,5 +195,86 @@ describe('WorkspaceProxiesController', () => {
     expect(service.remove).toHaveBeenCalledWith(ws, id);
     await controller.support(ws);
     expect(service.support).toHaveBeenCalledWith(ws);
+    await controller.import(
+      { proxies: [BODY] },
+      ws,
+      { id: 'user-1' } as never,
+    );
+    expect(service.importMany).toHaveBeenCalledWith(ws, [BODY], 'user-1');
+  });
+
+  describe('import', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('records counts and created names from the result only', () => {
+      const changes = publishConfig('import')?.changes?.(
+        { proxies: [BODY, { ...BODY, name: 'Other', host: 'h.example.com' }] },
+        IMPORT_RESULT,
+      );
+      expect(changes).toEqual({
+        createdCount: { after: 1 },
+        failedCount: { after: 1 },
+        names: { after: ['Office egress'] },
+      });
+    });
+
+    it('records nothing without a result', () => {
+      expect(publishConfig('import')?.changes?.({ proxies: [BODY] }, undefined)).toEqual({});
+    });
+
+    it('translates entry errors', async () => {
+      jest.spyOn(I18nContext, 'current').mockReturnValue({
+        lang: 'vi',
+        service: {
+          getTranslations: () => ({
+            en: { errors: { proxyImportFailed: 'Proxy could not be created' } },
+          }),
+        },
+        t: (key: string) => `vi:${key}`,
+      } as never);
+      const service = { importMany: jest.fn().mockResolvedValue(IMPORT_RESULT) };
+      const controller = new WorkspaceProxiesController(service as never);
+
+      const res = await controller.import(
+        { proxies: [BODY, BODY] },
+        'ws-1',
+        { id: 'user-1' } as never,
+      );
+
+      expect(res.results[1].error).toBe('vi:errors.proxyImportFailed');
+      expect(res.results[0].error).toBeUndefined();
+    });
+
+    it('translates the invalid-fields template with its fields', async () => {
+      const t = jest.fn((key: string) => `vi:${key}`);
+      jest.spyOn(I18nContext, 'current').mockReturnValue({
+        lang: 'vi',
+        service: {
+          getTranslations: () => ({
+            en: { errors: { proxyImportInvalidFields: 'Invalid proxy fields: {fields}' } },
+          }),
+        },
+        t,
+      } as never);
+      const service = {
+        importMany: jest.fn().mockResolvedValue({
+          createdCount: 0,
+          failedCount: 1,
+          results: [
+            { index: 0, status: 'failed', error: 'Invalid proxy fields: host, port' },
+          ],
+        }),
+      };
+      const controller = new WorkspaceProxiesController(service as never);
+
+      const res = await controller.import({ proxies: [BODY] }, 'ws-1', {
+        id: 'user-1',
+      } as never);
+
+      expect(res.results[0].error).toBe('vi:errors.proxyImportInvalidFields');
+      expect(t).toHaveBeenCalledWith('errors.proxyImportInvalidFields', {
+        args: { fields: 'host, port' },
+      });
+    });
   });
 });

@@ -190,6 +190,8 @@
   "proxyHeadersInvalid": "代理请求头最多 20 个互不相同的 HTTP 请求头名称，不能是 Host、Proxy-Authorization、Proxy-Connection、Content-Length、Transfer-Encoding 或逐跳请求头，值最多 1024 个字符且不含控制字符",
   "proxyHeaderValueRequired": "没有值的代理请求头必须是该代理已有的请求头名称",
   "proxyHostNotAllowed": "不允许使用该代理主机",
+  "proxyImportFailed": "无法创建代理",
+  "proxyImportInvalidFields": "无效的代理字段：{fields}",
   "proxyLimitReached": "一个工作区最多可以有 50 个代理",
   "proxyNameTaken": "已存在同名代理",
   "proxyNotFound": "未找到代理",
