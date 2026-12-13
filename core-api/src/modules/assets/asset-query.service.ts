@@ -2,7 +2,7 @@ import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
 import { TargetType } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { containsLikePattern } from '@/common/utils/like-pattern.util';
-import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
+import { GeoIpService, type GeoIp } from '@/services/geo-ip/geo-ip.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
@@ -10,6 +10,7 @@ import { StorageService } from '../storage/storage.service';
 import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
 import {
   compileAssetFilter,
+  countryRowFilter,
   legacyParamsToFilter,
   type NewRowsScope,
 } from './asset-filter';
@@ -55,6 +56,54 @@ const GEO_LOOKUP_TIMEOUT_MS = 3000;
 
 /** IP sources that belong to an asset (its DNS A/AAAA records). */
 const DNS_IP_SOURCES: IpObservationSource[] = ['dns_a', 'dns_aaaa'];
+
+/** One IP-tab row: the grouped IP plus its `ip_geolocations` columns (all null without a row). */
+interface IpAssetRow {
+  ip: string;
+  assetCount: string;
+  geoStatus: string | null;
+  geoCountryCode: string | null;
+  geoCountryName: string | null;
+  geoContinentCode: string | null;
+  geoRegionName: string | null;
+  geoCity: string | null;
+  geoAsn: string | null;
+  geoAsOrg: string | null;
+  geoIsp: string | null;
+  geoUpdatedAt: Date | string | null;
+}
+
+/**
+ * The stored geolocation of a resolved IP in the `GeoIp` shape the IP tab has
+ * always returned. The table keeps no coordinates, timezone or district, so
+ * those are empty (0 for numbers); `null` for an IP without resolved data.
+ */
+function toGeoIp(row: IpAssetRow): GeoIp | null {
+  if (row.geoStatus !== 'RESOLVED') return null;
+  const asOrg = row.geoAsOrg ?? '';
+  return {
+    query: row.ip,
+    status: 'success',
+    continent: '',
+    continentCode: row.geoContinentCode ?? '',
+    country: row.geoCountryName ?? '',
+    countryCode: row.geoCountryCode ?? '',
+    region: '',
+    regionName: row.geoRegionName ?? '',
+    city: row.geoCity ?? '',
+    district: '',
+    zip: '',
+    lat: 0,
+    lon: 0,
+    timezone: '',
+    offset: 0,
+    currency: '',
+    isp: row.geoIsp ?? '',
+    org: asOrg,
+    as: row.geoAsn ? `AS${row.geoAsn}${asOrg ? ` ${asOrg}` : ''}` : '',
+    asname: asOrg,
+  };
+}
 
 /** A tls_certificates row in the legacy HttpResponse.tls payload shape. */
 function toLegacyTls(cert: TlsCertificate): Record<string, unknown> {
@@ -523,8 +572,19 @@ export class AssetQueryService {
       ...filteredServicesQuery.getParameters(),
     };
     if (query.value) {
-      params.ipValue = `%${query.value}%`;
+      params.ipValue = containsLikePattern(query.value);
     }
+
+    // `country eq|in` conditions at the top level also restrict the IP rows,
+    // so an asset with IPs in US and DE does not list its DE IP under US.
+    // One parameter per condition, all ANDed.
+    const countryJoin = countryRowFilter(query.filter)
+      .map((codes, i) => {
+        params[`ipCountry${i}`] = codes;
+        // RESOLVED only, as in the dashboard (getAssetLocations) and the filter
+        return ` AND gf.status = 'RESOLVED' AND gf."countryCode" = ANY(CAST(:ipCountry${i} AS text[]))`;
+      })
+      .join('');
 
     const groupedSql = `
       SELECT host(io."ip") AS ip, COUNT(DISTINCT fs."serviceId") AS "assetCount"
@@ -532,8 +592,24 @@ export class AssetQueryService {
       INNER JOIN ip_observations io
         ON io."assetId" = fs."assetId" AND io.source IN ('dns_a', 'dns_aaaa')${
           query.value ? ' AND host(io."ip") ILIKE :ipValue' : ''
+        }${
+          countryJoin
+            ? ` INNER JOIN ip_geolocations gf ON gf.ip = io."ip"${countryJoin}`
+            : ''
         }
       GROUP BY io."ip"
+    `;
+
+    // The stored geolocation of the grouped IPs (LEFT JOIN: an IP without a
+    // row yet is still listed, with geoIp null).
+    const pageSql = `
+      SELECT p.ip, p."assetCount",
+        g.status AS "geoStatus", g."countryCode" AS "geoCountryCode",
+        g."countryName" AS "geoCountryName", g."continentCode" AS "geoContinentCode",
+        g."regionName" AS "geoRegionName", g.city AS "geoCity", g.asn AS "geoAsn",
+        g."asOrg" AS "geoAsOrg", g.isp AS "geoIsp", g."geoUpdatedAt" AS "geoUpdatedAt"
+      FROM (${groupedSql}) p
+      LEFT JOIN ip_geolocations g ON g.ip = p.ip::inet
     `;
 
     const totalInDb = await this.dataSource
@@ -545,8 +621,8 @@ export class AssetQueryService {
 
     const list = await this.dataSource
       .createQueryBuilder()
-      .select('t.ip AS ip, t."assetCount" AS "assetCount"')
-      .from('(' + groupedSql + ')', 't')
+      .select('t.*')
+      .from('(' + pageSql + ')', 't')
       .setParameters(params)
       // Whitelist: unknown sortBy values fall back to the aggregate column.
       // Addresses sort as inet (numeric, IPv4 before IPv6), not as text
@@ -558,19 +634,18 @@ export class AssetQueryService {
       .addOrderBy('t.ip::inet', query.sortOrder)
       .limit(query.limit)
       .offset(offset)
-      .getRawMany();
+      .getRawMany<IpAssetRow>();
 
     const total = totalInDb?.count ?? 0;
 
-    const ips = list.map((item: { ip: string }) => item.ip);
-    const geoIps = ips.length > 0 ? await this.geoIpService.getGeoIp(ips) : [];
-    const geoIpMap = new Map(geoIps.map((geoIp) => [geoIp.query, geoIp]));
-
-    const data = list.map((item: { ip: string; assetCount: string }) => {
+    const data = list.map((item) => {
       const obj = new GetIpAssetsDTO();
       obj.ip = item.ip;
       obj.assetCount = Number(item.assetCount);
-      obj.geoIp = geoIpMap.get(item.ip) ?? null;
+      obj.geoIp = toGeoIp(item);
+      obj.geoUpdatedAt = item.geoUpdatedAt
+        ? new Date(item.geoUpdatedAt).toISOString()
+        : null;
       return obj;
     });
 

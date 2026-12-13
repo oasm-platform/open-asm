@@ -101,7 +101,7 @@ export class StatisticController {
   @Doc({
     summary: 'Get asset locations',
     description:
-      'Retrieves the top 10 countries by IP count for a workspace. Batches IP lookups to the geo IP service and aggregates results by country.',
+      'Retrieves the number of IP addresses per country for a workspace, most IPs first, from the stored IP geolocations. IPs whose location is not resolved yet are not counted.',
     response: {
       extraModels: [AssetLocationDto],
       dataSchema: {

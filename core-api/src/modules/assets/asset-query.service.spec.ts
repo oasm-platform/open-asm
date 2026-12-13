@@ -770,6 +770,253 @@ describe('AssetQueryService', () => {
     });
   });
 
+  describe('getIpAssets', () => {
+    let repo: any;
+    let ds: any;
+    const baseQuery = (extra: object = {}): GetAssetsQueryDto =>
+      ({ page: 1, limit: 10, sortBy: 'assetCount', sortOrder: 'DESC', ...extra }) as GetAssetsQueryDto;
+    const countryFilter = (op: string, value: string | string[]) => ({
+      logic: 'and',
+      items: [{ field: 'country', op, value }],
+    });
+    const fromSqls = (): string[] =>
+      (ds.from as jest.Mock).mock.calls.map(([sql]: [string]) => String(sql));
+    const paramsSet = (): Record<string, unknown>[] =>
+      (ds.setParameters as jest.Mock).mock.calls.map(
+        ([p]: [Record<string, unknown>]) => p,
+      );
+    const geoRow = (extra: object = {}) => ({
+      ip: '1.1.1.1',
+      assetCount: '2',
+      geoStatus: 'RESOLVED',
+      geoCountryCode: 'AU',
+      geoCountryName: 'Australia',
+      geoContinentCode: 'OC',
+      geoRegionName: 'Queensland',
+      geoCity: 'Brisbane',
+      geoAsn: '13335',
+      geoAsOrg: 'Cloudflare, Inc.',
+      geoIsp: 'Cloudflare',
+      geoUpdatedAt: new Date('2026-12-01T10:00:00.000Z'),
+      ...extra,
+    });
+    const nullGeo = {
+      geoStatus: null,
+      geoCountryCode: null,
+      geoCountryName: null,
+      geoContinentCode: null,
+      geoRegionName: null,
+      geoCity: null,
+      geoAsn: null,
+      geoAsOrg: null,
+      geoIsp: null,
+      geoUpdatedAt: null,
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      repo = mockAssetServiceRepository as any;
+      ds = mockDataSource as any;
+      for (const fn of ['select', 'addSelect', 'innerJoin', 'andWhere', 'groupBy', 'addGroupBy']) {
+        repo[fn] = jest.fn().mockReturnThis();
+      }
+      repo.getQuery = jest.fn().mockReturnValue('SELECT 1');
+      repo.getParameters = jest.fn().mockReturnValue({});
+      for (const fn of ['select', 'from', 'setParameters', 'orderBy', 'addOrderBy', 'limit', 'offset']) {
+        ds[fn] = jest.fn().mockReturnThis();
+      }
+      ds.getRawOne = jest.fn().mockResolvedValue({ count: '0' });
+      ds.getRawMany = jest.fn().mockResolvedValue([]);
+      (mockGeoIpService as any).getGeoIp = jest.fn().mockResolvedValue([]);
+    });
+
+    it('reads geo from ip_geolocations and never calls the geo service', async () => {
+      ds.getRawMany.mockResolvedValue([geoRow()]);
+
+      const result = await service.getIpAssets(baseQuery(), 'workspace-uuid');
+
+      expect((mockGeoIpService as any).getGeoIp).not.toHaveBeenCalled();
+      expect(fromSqls().some((sql) => /LEFT JOIN ip_geolocations g ON g\.ip = p\.ip::inet/.test(sql))).toBe(true);
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0].ip).toBe('1.1.1.1');
+      expect(result.data[0].assetCount).toBe(2);
+      expect(result.data[0].geoUpdatedAt).toBe('2026-12-01T10:00:00.000Z');
+      expect(result.data[0].geoIp).toMatchObject({
+        query: '1.1.1.1',
+        status: 'success',
+        country: 'Australia',
+        countryCode: 'AU',
+        continentCode: 'OC',
+        regionName: 'Queensland',
+        city: 'Brisbane',
+        isp: 'Cloudflare',
+        org: 'Cloudflare, Inc.',
+        as: 'AS13335 Cloudflare, Inc.',
+        asname: 'Cloudflare, Inc.',
+      });
+    });
+
+    it('fills the fields the table does not store with empty values', async () => {
+      ds.getRawMany.mockResolvedValue([geoRow({ geoRegionName: null, geoCity: null, geoIsp: null, geoAsn: null, geoAsOrg: null })]);
+
+      const { data } = await service.getIpAssets(baseQuery(), 'workspace-uuid');
+
+      expect(data[0].geoIp).toMatchObject({
+        region: '',
+        regionName: '',
+        city: '',
+        district: '',
+        zip: '',
+        timezone: '',
+        currency: '',
+        isp: '',
+        org: '',
+        as: '',
+        asname: '',
+      });
+    });
+
+    it('returns geoIp null for an IP without a geolocation row', async () => {
+      ds.getRawMany.mockResolvedValue([{ ip: '9.9.9.9', assetCount: '1', ...nullGeo }]);
+
+      const { data } = await service.getIpAssets(baseQuery(), 'workspace-uuid');
+
+      expect(data[0].geoIp).toBeNull();
+      expect(data[0].geoUpdatedAt).toBeNull();
+    });
+
+    it.each(['PENDING', 'NOT_FOUND', 'NON_PUBLIC'])(
+      'returns geoIp null for a %s row but still reports when it was looked up',
+      async (status) => {
+        ds.getRawMany.mockResolvedValue([
+          { ...geoRow(), ...nullGeo, geoStatus: status, geoUpdatedAt: status === 'PENDING' ? null : new Date('2026-12-02T00:00:00.000Z') },
+        ]);
+
+        const { data } = await service.getIpAssets(baseQuery(), 'workspace-uuid');
+
+        expect(data[0].geoIp).toBeNull();
+        expect(data[0].geoUpdatedAt).toBe(status === 'PENDING' ? null : '2026-12-02T00:00:00.000Z');
+      },
+    );
+
+    it('keeps a resolved row without a country code (shown as unknown)', async () => {
+      ds.getRawMany.mockResolvedValue([geoRow({ geoCountryCode: null, geoCountryName: null })]);
+
+      const { data } = await service.getIpAssets(baseQuery(), 'workspace-uuid');
+
+      expect(data[0].geoIp).toMatchObject({ country: '', countryCode: '' });
+    });
+
+    it('adds no row-level country restriction without a country filter', async () => {
+      await service.getIpAssets(baseQuery(), 'workspace-uuid');
+
+      expect(fromSqls().every((sql) => !sql.includes('ipCountry'))).toBe(true);
+      expect(paramsSet().every((p: Record<string, unknown>) => !('ipCountry0' in p))).toBe(true);
+    });
+
+    it('restricts the IP rows of both the COUNT and the page to the filtered countries', async () => {
+      await service.getIpAssets(
+        baseQuery({ filter: countryFilter('in', ['VN', 'US']) }),
+        'workspace-uuid',
+      );
+
+      const sqls = fromSqls();
+      expect(sqls).toHaveLength(2);
+      for (const sql of sqls) {
+        expect(sql).toContain('INNER JOIN ip_geolocations gf ON gf.ip = io."ip"');
+        expect(sql).toContain('gf."countryCode" = ANY(CAST(:ipCountry0 AS text[]))');
+        // Only a resolved location counts, as in the dashboard and the country filter
+        expect(sql).toContain(`gf.status = 'RESOLVED'`);
+        expect(sql).not.toContain("'VN'");
+      }
+      for (const p of paramsSet()) {
+        expect(p.ipCountry0).toEqual(['VN', 'US']);
+      }
+    });
+
+    it('applies the row restriction for an eq condition next to other conditions', async () => {
+      await service.getIpAssets(
+        baseQuery({
+          filter: {
+            logic: 'and',
+            items: [
+              { field: 'host', op: 'contains', value: 'api' },
+              { field: 'country', op: 'eq', value: 'DE' },
+            ],
+          },
+        }),
+        'workspace-uuid',
+      );
+
+      for (const p of paramsSet()) expect(p.ipCountry0).toEqual(['DE']);
+    });
+
+    it('ANDs several country conditions at row level, one parameter each', async () => {
+      await service.getIpAssets(
+        baseQuery({
+          filter: {
+            logic: 'and',
+            items: [
+              { field: 'country', op: 'eq', value: 'US' },
+              { field: 'country', op: 'in', value: ['US', 'DE'] },
+            ],
+          },
+        }),
+        'workspace-uuid',
+      );
+
+      for (const sql of fromSqls()) {
+        expect(sql).toContain('ANY(CAST(:ipCountry0 AS text[]))');
+        expect(sql).toContain('ANY(CAST(:ipCountry1 AS text[]))');
+      }
+      for (const p of paramsSet()) {
+        expect(p.ipCountry0).toEqual(['US']);
+        expect(p.ipCountry1).toEqual(['US', 'DE']);
+      }
+    });
+
+    it.each([
+      ['neq', 'VN'],
+      ['notIn', ['VN']],
+    ])('keeps %s at asset level only', async (op, value) => {
+      await service.getIpAssets(
+        baseQuery({ filter: countryFilter(op, value) }),
+        'workspace-uuid',
+      );
+
+      expect(fromSqls().every((sql) => !sql.includes('ipCountry'))).toBe(true);
+    });
+
+    it('keeps the IP search value bound as a parameter next to the country restriction', async () => {
+      await service.getIpAssets(
+        baseQuery({ value: '1.1', filter: countryFilter('eq', 'AU') }),
+        'workspace-uuid',
+      );
+
+      for (const p of paramsSet()) {
+        expect(p.ipValue).toBe('%1.1%');
+        expect(p.ipCountry0).toEqual(['AU']);
+      }
+    });
+
+    it('escapes LIKE wildcards in the IP search like the other tabs do', async () => {
+      await service.getIpAssets(baseQuery({ value: '1_1%' }), 'workspace-uuid');
+
+      for (const p of paramsSet()) expect(p.ipValue).toBe('%1\\_1\\%%');
+    });
+
+    it('returns the COUNT of grouped IPs as the total, as a number (pg answers COUNT as text)', async () => {
+      ds.getRawOne.mockResolvedValue({ count: '7' });
+
+      const result = await service.getIpAssets(baseQuery({ limit: 5 }), 'workspace-uuid');
+
+      expect(typeof result.total).toBe('number');
+      expect(result.total).toBe(7);
+      expect(result.pageCount).toBe(2);
+      expect(result.hasNextPage).toBe(true);
+    });
+  });
+
   describe('getHostAssets', () => {
     // The Hosts tab is rooted at `assets`, so it builds on the asset repository.
     let hostQuery: Record<string, jest.Mock>;
