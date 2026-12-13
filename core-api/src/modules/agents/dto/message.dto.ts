@@ -220,3 +220,19 @@ export class GetMessagesResponseDto {
   @Type(() => MessageResponseDto)
   messages: MessageResponseDto[];
 }
+
+export class ResumeStreamQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'Stream id of the last event the client received (the SSE `id:` of a chunk). ' +
+      'Only what came after it is sent. Without it the `Last-Event-ID` header is used, ' +
+      'and without either the run is replayed from its start.',
+    example: '1734090000000-0',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+-\d+$/, {
+    message: 'starting_after must be a stream id like 1734090000000-0',
+  })
+  starting_after?: string;
+}
