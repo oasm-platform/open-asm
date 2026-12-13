@@ -119,6 +119,7 @@ export class RemoteExecuteTools {
       {
         conversationId: ctx.conversationId,
         toolCallId: ctx.toolCallId,
+        fingerprint: JSON.stringify(input),
         store: () => pushed,
       },
       () =>

@@ -29,6 +29,8 @@ services:
 
   core-api:
     container_name: oasm-api
+    # Longer than the agent run drain (60 s + 10 s to save interrupted runs)
+    stop_grace_period: 90s
     image: oasm/oasm-api:latest
     build:
       context: .

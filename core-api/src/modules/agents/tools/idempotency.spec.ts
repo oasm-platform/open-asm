@@ -30,6 +30,20 @@ describe('runOncePerToolCall', () => {
     expect(toolIdempotencyKey('c1', 't1')).toBe('agents:idem:c1:t1');
   });
 
+  it('runs a reused tool call id again when its input differs', async () => {
+    const first = jest.fn().mockResolvedValue('a');
+    const second = jest.fn().mockResolvedValue('b');
+    const ids = { conversationId: 'c1', toolCallId: 'call_0' };
+
+    await runOncePerToolCall(redis as never, { ...ids, fingerprint: 'nmap a' }, first);
+    const other = await runOncePerToolCall(redis as never, { ...ids, fingerprint: 'nmap b' }, second);
+    const again = await runOncePerToolCall(redis as never, { ...ids, fingerprint: 'nmap a' }, first);
+
+    expect(other).toEqual({ kind: 'ran', result: 'b' });
+    expect(again).toEqual({ kind: 'replayed', result: 'a' });
+    expect(first).toHaveBeenCalledTimes(1);
+  });
+
   it('runs the call and stores its result for an hour', async () => {
     const run = jest.fn().mockResolvedValue({ ok: 1 });
 

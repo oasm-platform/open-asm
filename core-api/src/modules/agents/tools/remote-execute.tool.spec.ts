@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { agentFunctionWith } from '../agents.tools.testing';
 import { FakeRedisServer } from '../run-control/fake-redis.testing';
 import type { AgentFunctionBuildContext } from './types';
+import { toolIdempotencyKey } from './idempotency';
 import { RemoteExecuteTools, browserSessionOf } from './remote-execute.tool';
 
 /** A Redis stand-in with the idempotency record's commands, plus the legacy mocks */
@@ -340,7 +341,7 @@ describe('remoteExecuteTool retried calls', () => {
   it('refuses a retry of a call that never stored a result instead of running it twice', async () => {
     const redis = redisWith();
     await redis.cacheClient.set(
-      'agents:idem:c1:t1',
+      toolIdempotencyKey('c1', 't1', JSON.stringify({ command: 'rm -rf /tmp/x' })),
       JSON.stringify({ state: 'running' }),
       'EX',
       3600,

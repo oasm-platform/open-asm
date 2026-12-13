@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 
 import type { RedisService } from '@/services/redis/redis.service';
 
@@ -10,11 +11,21 @@ export const TOOL_IDEMPOTENCY_TTL_S = 60 * 60;
 export const toolIdempotencyKey = (
   conversationId: string,
   toolCallId: string,
-): string => `agents:idem:${conversationId}:${toolCallId}`;
+  fingerprint?: string,
+): string =>
+  `agents:idem:${conversationId}:${toolCallId}${
+    fingerprint ? `:${createHash('sha256').update(fingerprint).digest('hex').slice(0, 16)}` : ''
+  }`;
 
 interface Options<T> {
   conversationId?: string;
   toolCallId?: string;
+  /**
+   * The call's input. Some providers reuse ids like `call_0` across turns, so
+   * the key also covers the input: only the same id with the same input is a
+   * retry.
+   */
+  fingerprint?: string;
   /**
    * What to do when Redis cannot be read: true runs the call without the
    * duplicate check, false (default) refuses it. Fail closed for a call whose
@@ -53,11 +64,12 @@ export async function runOncePerToolCall<T>(
   options: Options<T>,
   run: () => Promise<T>,
 ): Promise<OnceOutcome<T>> {
-  const { conversationId, toolCallId, failOpen = false, store } = options;
+  const { conversationId, toolCallId, fingerprint, failOpen = false, store } =
+    options;
   if (!conversationId || !toolCallId) {
     return { kind: 'ran', result: await run() };
   }
-  const key = toolIdempotencyKey(conversationId, toolCallId);
+  const key = toolIdempotencyKey(conversationId, toolCallId, fingerprint);
   const client = redis.cacheClient;
 
   let claimed: string | null;
