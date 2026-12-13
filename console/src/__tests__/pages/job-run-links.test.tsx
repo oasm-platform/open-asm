@@ -50,13 +50,31 @@ describe('Job run asset links', () => {
     const destination = new URL(hostLink.getAttribute('href')!, 'https://console.example.com');
     expect(destination.pathname.replace(/\/$/, '')).toBe('/assets');
     expect(destination.searchParams.get('tab')).toBe('host');
-    expect(destination.searchParams.get('filter')).toBe('scan-host.example.com');
+    expect(destination.searchParams.get('q')).toBe('host:scan-host.example.com');
 
     await user.click(hostLink);
     await waitFor(() => {
       expect(router.state.location.pathname.replace(/\/$/, '')).toBe('/assets');
-      expect(router.state.location.search).toMatchObject({ tab: 'host', filter: 'scan-host.example.com' });
+      expect(router.state.location.search).toMatchObject({ tab: 'host', q: 'host:scan-host.example.com' });
     });
+  });
+
+  it('quotes a host value that holds a space or a colon, so it stays one equality term', async () => {
+    jobs.value[0].asset = { id: '22222222-2222-4222-8222-222222222222', value: 'weird host:8080' };
+    const { user } = renderWithProviders(<Runs />);
+    await user.click(await screen.findByText('weird host:8080'));
+    const hostLink = await screen.findByRole('link', { name: 'weird host:8080' });
+    const destination = new URL(hostLink.getAttribute('href')!, 'https://console.example.com');
+    expect(destination.searchParams.get('q')).toBe('host:"weird host:8080"');
+  });
+
+  it('renders no link for an asset without a value instead of linking to an empty search', async () => {
+    jobs.value[0].asset = { id: '22222222-2222-4222-8222-222222222222', value: '' };
+    const { user } = renderWithProviders(<Runs />);
+    await user.click(await screen.findByText(String(jobs.value[0].id)));
+    const assetField = (await screen.findByText('Asset')).parentElement!;
+    expect(within(assetField).queryByRole('link')).toBeNull();
+    expect(within(assetField).getByText('—')).toBeInTheDocument();
   });
 
   it('keeps service links addressed by the service ID, distinct from the host ID', async () => {

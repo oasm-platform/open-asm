@@ -16,11 +16,9 @@ describe('IpLocationsTable', () => {
 
     await waitFor(() => expect(screen.getAllByRole('link').length).toBeGreaterThan(0));
     const link = screen.getAllByRole('link').find((a) => a.textContent === 'Vietnam');
-    // The router JSON-encodes the string `where`, so quotes arrive backslash-escaped.
-    const href = decodeURIComponent(link?.getAttribute('href') ?? '').replaceAll('\\', '');
+    const href = decodeURIComponent(link?.getAttribute('href') ?? '');
     expect(href).toContain('/assets');
     expect(href).toContain('tab=ip');
-    expect(href).toContain('"field":"country"');
-    expect(href).toContain('"value":"VN"');
+    expect(href).toContain('q=country:VN');
   });
 });

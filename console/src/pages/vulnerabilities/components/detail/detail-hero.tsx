@@ -23,6 +23,7 @@ import {
   type VulnerabilityDetailDto,
 } from '@/services/apis/gen/queries';
 import { Link } from '@tanstack/react-router';
+import { assetText } from '@/pages/assets/asset-links';
 import { differenceInCalendarDays, subDays } from 'date-fns';
 import { CalendarClock, ClipboardList, Globe, MapPin } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
@@ -338,7 +339,7 @@ export function DetailHero({
                 <Globe className="size-3.5 shrink-0" />
                 <Link
                   to="/assets"
-                  search={{ tab: 'service', filter: data.asset.value }}
+                  search={{ tab: 'service', q: assetText(data.asset.value) }}
                   className="truncate font-medium text-foreground hover:underline"
                 >
                   {data.asset.value}

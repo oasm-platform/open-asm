@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addCondition, conditionError, countConditions, decodeFilter, encodeFilter, filterError,
-  filterToText, groupWithPrevious, removeCondition, toggleLogic, ungroup, updateCondition,
+  filterToText, groupWithPrevious, removeCondition, stripIds, toggleLogic, ungroup, updateCondition, withIds,
   type Filter, type FilterFieldConfig,
 } from './filter-model';
 
@@ -71,5 +71,43 @@ describe('filter-model', () => {
     expect(conditionError({ field: 'host', op: 'in', value: Array(51).fill('a') }, fields)).toMatch(/50/);
     expect(filterError(f, fields)).toBeNull();
     expect(filterError({ logic: 'and', items: Array(21).fill({ field: 'host', op: 'eq', value: 'a' }) }, fields)).toMatch(/20/);
+  });
+});
+
+describe('stable condition ids (client-side only)', () => {
+  const ids = (filter: Filter): string[] =>
+    filter.items.flatMap((i) => ('conditions' in i ? [i.id, ...i.conditions.map((c) => c.id)] : [i.id])).filter((id): id is string => !!id);
+
+  it('withIds gives every condition and group a unique id and keeps the ones it has', () => {
+    const first = withIds(f);
+    const all = ids(first);
+    expect(all).toHaveLength(4); // 1 condition + 1 group + its 2 conditions
+    expect(new Set(all).size).toBe(4);
+    expect(ids(withIds(first))).toEqual(all);
+  });
+
+  it('stripIds returns the wire shape: no id anywhere', () => {
+    expect(stripIds(withIds(f))).toEqual(f);
+    expect(JSON.stringify(stripIds(withIds(f)))).toBe(JSON.stringify(f));
+  });
+
+  it('encodeFilter never writes ids, so the URL and API JSON stay identical', () => {
+    expect(encodeFilter(withIds(f))).toBe(encodeFilter(f));
+    expect(encodeFilter(withIds(f))).not.toContain('"id"');
+  });
+
+  it('decodeFilter drops an id found in a hand-edited URL', () => {
+    const decoded = decodeFilter(JSON.stringify({ logic: 'and', items: [{ id: 'x', field: 'host', op: 'eq', value: 'a' }] }));
+    expect(decoded).toEqual({ logic: 'and', items: [{ field: 'host', op: 'eq', value: 'a' }] });
+  });
+
+  it('the row keeps its id when its field changes, through every edit helper', () => {
+    const tree = withIds(f);
+    const id = (tree.items[0] as { id?: string }).id;
+    expect(updateCondition(tree, [0], { field: 'port' }, fields).items[0]).toMatchObject({ id, field: 'port' });
+    expect(updateCondition(tree, [0], { op: 'in' }, fields).items[0]).toMatchObject({ id });
+    // Removing the first row leaves the id of the other one where it was.
+    const second = (tree.items[1] as { id?: string }).id;
+    expect((removeCondition(tree, [0]).items[0] as { id?: string }).id).toBe(second);
   });
 });

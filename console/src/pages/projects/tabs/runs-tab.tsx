@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { differenceInSeconds } from 'date-fns';
 import { formatDate } from '@/lib/date-locale';
 import { DataTable } from '@/components/ui/data-table';
@@ -124,16 +125,19 @@ export function RunsTab({
         0 ? (
           <span className="text-muted-foreground">—</span>
         ) : (
-          <span className="flex gap-2">
+          <span className="flex items-center gap-2">
             {row.original.newVulnerabilities > 0 && (
               <Link
                 to="/projects/$id/$tab"
                 params={{ id: projectId, tab: 'vulnerabilities' }}
                 search={{ run: row.original.id, provenance: VulnerabilityProvenance.new }}
-                className="text-primary hover:underline"
+                className="inline-flex"
                 onClick={(e) => e.stopPropagation()}
               >
-                {t('projects.list.newBadge', { n: row.original.newVulnerabilities })}
+                <NewBadge
+                  count={row.original.newVulnerabilities}
+                  title={t('components.newBadge.vulnerabilitiesTitle')}
+                />
               </Link>
             )}
             {row.original.recurringVulnerabilities > 0 && (

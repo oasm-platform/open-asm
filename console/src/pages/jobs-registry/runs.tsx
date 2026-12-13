@@ -19,6 +19,7 @@ import {
 import JobStatusBadge from '@/components/ui/job-status';
 import { Progress } from '@/components/ui/progress';
 import { OpenLink } from '@/components/ui/open-link';
+import { assetTerm } from '@/pages/assets/asset-links';
 import ToolLogo from '@/components/ui/tool-logo';
 import RunWorkflowGraph from './components/run-workflow-graph';
 import { useBugReportUrl } from '@/hooks/use-bug-report-url';
@@ -189,16 +190,16 @@ const JobDetailPanel = memo(function JobDetailPanel({
         <Field label={t('jobsRegistry.run.completed')}>{formatDate(job.completedAt)}</Field>
         <Field label={t('jobsRegistry.run.duration')}>{duration ?? '—'}</Field>
         <Field label={t('jobsRegistry.run.asset')}>
-          {job.asset?.id ? (
+          {job.asset?.id && job.asset.value ? (
             <Link
               to="/assets"
-              search={{ tab: 'host', filter: job.asset.value }}
+              search={{ tab: 'host', q: assetTerm('host', job.asset.value) }}
               className="hover:underline"
             >
               {job.asset.value}
             </Link>
           ) : (
-            (job.asset?.value ?? '—')
+            (job.asset?.value || '—')
           )}
         </Field>
         <Field label={t('jobsRegistry.run.assetService')}>

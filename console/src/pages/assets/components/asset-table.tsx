@@ -4,43 +4,48 @@ import { useT } from '@/lib/i18n-dictionary';
 import { useScreenshotQueryOptions } from '@/hooks/use-screenshot-query-options';
 import { useAssetsControllerGetAssetsInWorkspace } from '@/services/apis/gen/queries';
 import { useState } from 'react';
-import { type AssetContextType } from '../context/asset-context';
+import { TOO_MANY_HEAVY_MESSAGE } from '@/components/filter-bar/query-language';
+import { FILTER_LIMITS } from '@/components/filter-builder/filter-model';
+import { useAsset } from '../context/asset-context';
+import { drillDownParams, type DrillDownTerm } from '../drill-down';
 import { assetColumns } from './asset-column';
 import AssetDetailSheet from './asset-detail-sheet';
 
-export function AssetTable({
-  filter,
-}: {
-  // Row drill-downs still deep-link with legacy array params (server accepts them).
-  filter: Partial<AssetContextType['queryParams']> &
-    Partial<Record<'ipAddresses' | 'ports' | 'hosts' | 'techs' | 'statusCodes' | 'tlsHosts' | 'urls', string[]>>;
-}) {
+/**
+ * The services behind one row of a grouped tab. The row is ANDed into the page's own filter (and the free text is
+ * carried), so the list agrees with the count of the row it opens under; see drillDownParams.
+ */
+export function AssetTable({ term }: { term: DrillDownTerm | undefined }) {
   const t = useT();
+  const { filterState, fields, targetId } = useAsset();
   const [isOpen, setIsOpen] = useState(false);
   const [rowID, setRowID] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
 
   const screenshotOptions = useScreenshotQueryOptions();
-  const { data, isLoading, refetch } = useAssetsControllerGetAssetsInWorkspace(
-    {
-      page,
-      limit: pageSize,
-      ...filter,
+  // A row without a value (a TLS row with no host) has nothing to narrow by: it lists the page's own result.
+  const request = drillDownParams(filterState, fields, term, targetId);
+  const params = { page, limit: pageSize, ...request.params };
+  const { data, isLoading, isError, refetch } = useAssetsControllerGetAssetsInWorkspace(params, {
+    query: {
+      queryKey: ['sub-assets-filter', params],
+      enabled: !request.blocked,
+      ...screenshotOptions,
     },
-    {
-      query: {
-        queryKey: ['sub-assets-filter', page, pageSize, filter],
-        ...screenshotOptions,
-      },
-    },
-  );
+  });
 
   const assets = data?.data ?? [];
   const total = data?.total ?? 0;
 
-  if (!data && !isLoading)
-    return <DataTableError message={t('assets.errors.assets')} onRetry={refetch} />;
+  if (request.blocked)
+    return (
+      <p className="px-4 py-3 text-sm text-muted-foreground">
+        {request.blocked === 'too-heavy' ? TOO_MANY_HEAVY_MESSAGE : t('components.filterBar.advancedTooMany', { max: FILTER_LIMITS.conditions })}
+      </p>
+    );
+  // A rejected request (a 400 from the caps) lands here too: the retry button is all there is to offer.
+  if (isError && !data) return <DataTableError message={t('assets.errors.assets')} onRetry={refetch} />;
   return (
     <>
       <DataTable

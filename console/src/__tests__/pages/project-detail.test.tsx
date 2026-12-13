@@ -436,6 +436,25 @@ describe('Project detail page', () => {
     );
   });
 
+  it('marks an asset added in the last 7 days as new and says what that window is', async () => {
+    const original = assets.data[0].addedAt;
+    assets.data[0].addedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      renderWithProviders(<ProjectDetail />, at('assets'));
+      expect(await screen.findByText('api.example.com')).toBeInTheDocument();
+      const badge = screen.getByRole('img', { name: 'New' });
+      expect(badge).toHaveAccessibleDescription('Added to the project in the last 7 days');
+    } finally {
+      assets.data[0].addedAt = original;
+    }
+  });
+
+  it('does not mark an older asset as new', async () => {
+    renderWithProviders(<ProjectDetail />, at('assets'));
+    expect(await screen.findByText('api.example.com')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'New' })).toBeNull();
+  });
+
   it('shows the pipeline steps and triggers of each workflow', async () => {
     renderWithProviders(<ProjectDetail />, at('workflows'));
 

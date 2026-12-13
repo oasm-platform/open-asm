@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { useT } from '@/lib/i18n-dictionary';
 import { Badge } from '@/components/ui/badge';
 import { VulnerabilityProvenance } from '@/services/apis/gen/queries';
@@ -13,7 +14,7 @@ export const ProvenanceBadge = memo(function ProvenanceBadge({
 }) {
   const t = useT();
   if (provenance === VulnerabilityProvenance.new) {
-    return <Badge variant="soft">{t('vulnerabilities.provenance.new')}</Badge>;
+    return <NewBadge isNew size="md" />;
   }
   if (provenance === VulnerabilityProvenance.not_seen) {
     return (

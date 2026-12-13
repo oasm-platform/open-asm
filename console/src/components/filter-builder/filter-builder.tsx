@@ -1,13 +1,13 @@
 import { useT } from '@/lib/i18n-dictionary';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Group, Plus, Trash2, Ungroup } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import {
-  addCondition, conditionError, filterError, groupWithPrevious, isGroup, opLabel, removeCondition,
-  toggleLogic, ungroup, updateCondition, type Filter, type FilterCondition, type FilterFieldConfig,
-  type FilterLogic, type Path,
+  FILTER_LIMITS, addCondition, conditionError, countConditions, filterError, groupWithPrevious, isGroup, isNullaryOp, opLabel,
+  removeCondition, stripIds, toggleLogic, ungroup, updateCondition, withIds, type Filter, type FilterCondition,
+  type FilterFieldConfig, type FilterLogic, type Path,
 } from './filter-model';
 import { ValueInput } from './value-input';
 
@@ -18,20 +18,34 @@ interface Props {
   onCancel: () => void;
   /** AND-only, no groups, each field at most once — for APIs that take one query param per field. */
   flat?: boolean;
+  /**
+   * Extra check of the whole draft (a cap the field list cannot know, e.g. the page's own conditions). Its message shows
+   * inline and keeps Apply disabled while it is set. Gets the draft without the builder's client-side ids.
+   */
+  validate?: (draft: Filter) => string | null;
+  /** Text of the button that applies an empty filter. Say what it clears when that is not everything. */
+  clearLabel?: string;
   className?: string;
 }
 
-export function FilterBuilder({ fields, value, onApply, onCancel, flat = false, className }: Props) {
+export function FilterBuilder({ fields, value, onApply, onCancel, flat = false, validate, clearLabel, className }: Props) {
   const t = useT();
-  const [draft, setDraft] = useState<Filter>(() =>
-    value?.items.length ? value : addCondition({ logic: 'and', items: [] }, fields),
+  const errorId = useId();
+  // Every condition and group carries a stable id (the React key of its row), so a row's local state follows the row
+  // when another one is removed or grouped; ids never leave the builder (see trimmed()).
+  const [draft, setDraftState] = useState<Filter>(() =>
+    withIds(value?.items.length ? value : addCondition({ logic: 'and', items: [] }, fields)),
   );
-  const error = filterError(draft, fields);
+  const setDraft = (next: Filter) => setDraftState(withIds(next));
+  const tooMany = countConditions(draft) > FILTER_LIMITS.conditions;
+  // Row errors show under their value; these two have no row, so they show above the actions.
+  const formError = tooMany ? t('components.filter.error.maxConditions', { max: FILTER_LIMITS.conditions }) : (validate?.(stripIds(draft)) ?? null);
+  const error = filterError(draft, fields) ?? formError;
   const usedFields = new Set(draft.items.flatMap((i) => (isGroup(i) ? [] : [i.field])));
   const addable = flat ? fields.filter((f) => !usedFields.has(f.key)) : fields;
   const trimmed = (): Filter => {
     const trim = (c: FilterCondition): FilterCondition => ({ ...c, value: Array.isArray(c.value) ? c.value.map((s) => s.trim()) : c.value.trim() });
-    return { ...draft, items: draft.items.map((i) => (isGroup(i) ? { ...i, conditions: i.conditions.map(trim) } : trim(i))) };
+    return stripIds({ ...draft, items: draft.items.map((i) => (isGroup(i) ? { ...i, conditions: i.conditions.map(trim) } : trim(i))) });
   };
 
   // Render helpers, not components: a component declared here would remount every render and drop input focus.
@@ -72,8 +86,11 @@ export function FilterBuilder({ fields, value, onApply, onCancel, flat = false, 
             </Button>
           </div>
         </div>
-        <ValueInput key={`${c.field}:${c.op}`} field={field} condition={c} error={conditionError(c, fields)}
-          onChange={(v) => update({ value: v })} />
+        {/* has: / no: take no operand */}
+        {!isNullaryOp(c.op) && (
+          <ValueInput key={`${c.field}:${c.op}`} field={field} condition={c} error={conditionError(c, fields)}
+            onChange={(v) => update({ value: v })} />
+        )}
       </div>
     );
   };
@@ -84,18 +101,22 @@ export function FilterBuilder({ fields, value, onApply, onCancel, flat = false, 
       onSubmit={(e) => {
         e.preventDefault();
         const clean = trimmed();
-        if (!filterError(clean, fields)) onApply(clean);
+        if (!filterError(clean, fields) && !validate?.(clean)) onApply(clean);
       }}
     >
       {/* Conditions scroll; the action bar stays put. px-1 keeps focus rings from being clipped. */}
       <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1 py-0.5">
         {draft.items.map((item, i) => (
-          <div key={i} className="flex flex-col gap-2">
+          <div key={item.id ?? i} className="flex flex-col gap-2">
             {i > 0 && (flat ? <span className="px-2 text-xs text-muted-foreground">AND</span> : renderLogic(draft.logic))}
             {isGroup(item) ? (
-              <div className="flex flex-col gap-2 border-l-2 border-primary pl-2">
+              <div
+                role="group"
+                aria-label={t('components.filter.group', { index: draft.items.slice(0, i + 1).filter(isGroup).length })}
+                className="flex flex-col gap-2 border-l-2 border-primary pl-2"
+              >
                 {item.conditions.map((c, j) => (
-                  <div key={j} className="flex flex-col gap-2">
+                  <div key={c.id ?? j} className="flex flex-col gap-2">
                     {j > 0 && renderLogic(item.logic, i)}
                     {renderRow(c, [i, j],
                       <Button type="button" variant="ghost" size="icon" aria-label={t('components.filter.ungroup')}
@@ -113,15 +134,20 @@ export function FilterBuilder({ fields, value, onApply, onCancel, flat = false, 
           </div>
         ))}
       </div>
+      {formError && (
+        <p id={errorId} role="alert" className="text-xs text-destructive">
+          {formError}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <Button type="button" variant="ghost" size="sm" disabled={addable.length === 0}
           onClick={() => setDraft(addCondition(draft, addable))}>
           <Plus className="size-4" /> {t('components.filter.add')}
         </Button>
         <div className="flex gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => onApply(undefined)}>{t('components.filter.clearAll')}</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => onApply(undefined)}>{clearLabel ?? t('components.filter.clearAll')}</Button>
           <Button type="button" variant="ghost" size="sm" onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button type="submit" size="sm" disabled={!!error}>{t('components.filter.apply')}</Button>
+          <Button type="submit" size="sm" disabled={!!error} aria-describedby={formError ? errorId : undefined}>{t('components.filter.apply')}</Button>
         </div>
       </div>
     </form>
