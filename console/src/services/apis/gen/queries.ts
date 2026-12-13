@@ -1224,8 +1224,16 @@ export type GeoIp = {
 export type GetIpAssetsDTO = {
   ip: string;
   assetCount: number;
-  /** @nullable */
+  /**
+   * Stored geolocation of the IP (ip_geolocations, resolved rows only). Fields the table does not store are empty strings (lat, lon and offset are 0); null while the IP is pending, unknown or not public.
+   * @nullable
+   */
   geoIp: GeoIp | null;
+  /**
+   * When the geolocation was last looked up. null while it has never been looked up (or there is no row yet).
+   * @nullable
+   */
+  geoUpdatedAt?: string | null;
 };
 
 export type GetManyGetIpAssetsDTODto = {
@@ -8482,7 +8490,7 @@ export type AssetsControllerGetAssetsInWorkspaceParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8515,7 +8523,7 @@ export type AssetsControllerGetIpAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8548,7 +8556,7 @@ export type AssetsControllerGetHostAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8581,7 +8589,7 @@ export type AssetsControllerGetPortAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8614,7 +8622,7 @@ export type AssetsControllerGetUrlAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8647,7 +8655,7 @@ export type AssetsControllerGetTechnologyAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8680,7 +8688,7 @@ export type AssetsControllerGetStatusCodeAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -8735,7 +8743,7 @@ export type AssetsControllerGetTagAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
    */
   filter?: string;
   /**
@@ -39365,7 +39373,7 @@ export function useStatisticControllerGetTopTagsAssets<
 }
 
 /**
- * Retrieves the top 10 countries by IP count for a workspace. Batches IP lookups to the geo IP service and aggregates results by country.
+ * Retrieves the number of IP addresses per country for a workspace, most IPs first, from the stored IP geolocations. IPs whose location is not resolved yet are not counted.
  * @summary Get asset locations
  */
 export const statisticControllerGetAssetLocations = (

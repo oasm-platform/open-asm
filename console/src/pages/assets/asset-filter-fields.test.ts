@@ -7,7 +7,7 @@ describe('ASSET_FILTER_FIELDS validation', () => {
     conditionError({ field, op: op as never, value }, ASSET_FILTER_FIELDS);
   it('mirrors the server operator matrix', () => {
     expect(ASSET_FILTER_FIELDS.map((f) => f.key)).toEqual(
-      ['host', 'port', 'ip', 'tech', 'url', 'statusCode', 'tlsHost', 'tag', 'isNew', 'hasServices', 'project']);
+      ['host', 'port', 'ip', 'country', 'tech', 'url', 'statusCode', 'tlsHost', 'tag', 'isNew', 'hasServices', 'project']);
     expect(err('port', 'contains', '80')).toBe('Operator not supported');
   });
   it('validates ip, cidr, port and status code values', () => {
@@ -19,6 +19,14 @@ describe('ASSET_FILTER_FIELDS validation', () => {
     expect(err('ip', 'inSubnet', ['fe80::1%eth0/64'])).toMatch(/CIDR/);
     expect(err('port', 'eq', '70000')).toMatch(/port/i);
     expect(err('statusCode', 'eq', '20')).toMatch(/status/i);
+  });
+  it('accepts upper-case ISO country codes with eq/neq/in/notIn only', () => {
+    expect(err('country', 'eq', 'VN')).toBeNull();
+    expect(err('country', 'in', ['VN', 'US'])).toBeNull();
+    expect(err('country', 'notIn', ['DE'])).toBeNull();
+    expect(err('country', 'eq', 'vn')).toMatch(/country code/);
+    expect(err('country', 'eq', 'VNM')).toMatch(/country code/);
+    expect(err('country', 'contains', 'VN')).toBe('Operator not supported');
   });
   it('allows url in/notIn and requires a project uuid', () => {
     expect(err('url', 'in', ['https://a/x'])).toBeNull();
