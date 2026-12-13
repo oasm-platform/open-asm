@@ -92,11 +92,15 @@ describe('AgentsApprovalsService', () => {
         guard();
         return Promise.resolve(redisSets.get(key)?.has(member) ? 1 : 0);
       }),
+      get: jest.fn((key: string) => {
+        guard();
+        return Promise.resolve(redisStore.get(key) ?? null);
+      }),
       expire: jest.fn(() => Promise.resolve(1)),
     };
     service = new AgentsApprovalsService(
       repo as never,
-      { cacheClient } as never,
+      { cacheClient, publish: jest.fn(() => Promise.resolve(0)) } as never,
     );
   });
 
@@ -273,7 +277,7 @@ describe('AgentsApprovalsService', () => {
       const events: Array<Record<string, unknown>> = [];
       emitter.on('approval-required', (e: { approvalId: string }) => {
         events.push(e);
-        service.decidePlan(e.approvalId, 'w1', 'u1', {
+        void service.decidePlan(e.approvalId, 'w1', 'u1', {
           allowed: true,
           mode: AgentApprovalMode.AUTO,
         });
@@ -296,7 +300,7 @@ describe('AgentsApprovalsService', () => {
     it('defaults an approval to manual mode', async () => {
       const emitter = new EventEmitter();
       emitter.on('approval-required', (e: { approvalId: string }) => {
-        service.decidePlan(e.approvalId, 'w1', 'u1', { allowed: true });
+        void service.decidePlan(e.approvalId, 'w1', 'u1', { allowed: true });
       });
       await expect(ask(emitter)).resolves.toEqual({
         allowed: true,
@@ -307,7 +311,7 @@ describe('AgentsApprovalsService', () => {
     it('passes the rejection message back to the agent', async () => {
       const emitter = new EventEmitter();
       emitter.on('approval-required', (e: { approvalId: string }) => {
-        service.decidePlan(e.approvalId, 'w1', 'u1', {
+        void service.decidePlan(e.approvalId, 'w1', 'u1', {
           allowed: false,
           mode: AgentApprovalMode.AUTO,
           feedback: 'skip the port scan',
@@ -334,23 +338,25 @@ describe('AgentsApprovalsService', () => {
       ).resolves.toEqual({ allowed: false });
     });
 
-    it("does not let another user decide someone else's plan", () => {
+    it("does not let another user decide someone else's plan", async () => {
       const emitter = new EventEmitter();
       let approvalId = '';
       emitter.on('approval-required', (e: { approvalId: string }) => {
         approvalId = e.approvalId;
       });
       void ask(emitter);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(approvalId).not.toBe('');
 
-      expect(() =>
+      await expect(
         service.decidePlan(approvalId, 'w1', 'u2', { allowed: true }),
-      ).toThrow('Plan approval not found');
-      expect(() =>
+      ).rejects.toThrow('Plan approval not found');
+      await expect(
         service.decidePlan(approvalId, 'w2', 'u1', { allowed: true }),
-      ).toThrow('Plan approval not found');
-      expect(() =>
+      ).rejects.toThrow('Plan approval not found');
+      await expect(
         service.decidePlan('unknown', 'w1', 'u1', { allowed: true }),
-      ).toThrow('Plan approval not found');
+      ).rejects.toThrow('Plan approval not found');
     });
 
     it('answers a plan once', async () => {
@@ -360,18 +366,19 @@ describe('AgentsApprovalsService', () => {
         approvalId = e.approvalId;
       });
       const decision = ask(emitter);
-      service.decidePlan(approvalId, 'w1', 'u1', { allowed: true });
+      await new Promise((resolve) => setImmediate(resolve));
+      await service.decidePlan(approvalId, 'w1', 'u1', { allowed: true });
       await decision;
-      expect(() =>
+      await expect(
         service.decidePlan(approvalId, 'w1', 'u1', { allowed: false }),
-      ).toThrow('Plan approval not found');
+      ).rejects.toThrow('Plan approval not found');
     });
 
     it('tells the client an answered prompt is done', async () => {
       const emitter = new EventEmitter();
       const resolved: string[] = [];
       emitter.on('approval-required', (e: { approvalId: string }) => {
-        service.decidePlan(e.approvalId, 'w1', 'u1', { allowed: true });
+        void service.decidePlan(e.approvalId, 'w1', 'u1', { allowed: true });
       });
       emitter.on('approval-resolved', (e: { approvalId: string }) =>
         resolved.push(e.approvalId),
@@ -417,7 +424,10 @@ describe('AgentsApprovalsService', () => {
       );
     });
     await service.authorize('a', 't1', ctx(AgentApprovalMode.MANUAL), emitter);
-    expect([...redisStore.keys()]).toEqual(['agents:approval:all:c1']);
+    // Bookkeeping of the answered prompt expires on its own; "allow all" is what stays
+    expect(
+      [...redisStore.keys()].filter((key) => !key.includes(':decided:')),
+    ).toEqual(['agents:approval:all:c1']);
   });
 
   it('asks again when redis is unavailable', async () => {

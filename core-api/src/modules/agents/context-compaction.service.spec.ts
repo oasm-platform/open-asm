@@ -1,3 +1,4 @@
+import type { RedisLockService } from '@/services/redis/distributed-lock.service';
 import type { Repository } from 'typeorm';
 import type { ResolvedLLMConfig } from './agents.config';
 import type { AgentsModelsCatalogService } from './agents.models-catalog';
@@ -26,7 +27,26 @@ describe('ContextCompactionService', () => {
       update: jest.fn().mockResolvedValue(undefined),
     };
     completeText = jest.fn().mockResolvedValue('summary');
-    service = new ContextCompactionService(
+    heldLocks = new Set();
+    service = newInstance();
+  });
+
+  // One lock table for every instance, like Redis
+  let heldLocks: Set<string>;
+  const locks = {
+    withLock: async <T>(key: string, _ttl: number, action: () => Promise<T>) => {
+      if (heldLocks.has(key)) return null;
+      heldLocks.add(key);
+      try {
+        return await action();
+      } finally {
+        heldLocks.delete(key);
+      }
+    },
+  } as unknown as RedisLockService;
+
+  const newInstance = () =>
+    new ContextCompactionService(
       conversations as unknown as Repository<AgentConversation>,
       messages as unknown as Repository<AgentMessage>,
       {
@@ -36,8 +56,8 @@ describe('ContextCompactionService', () => {
         createLanguageModel: jest.fn().mockResolvedValue({}),
       } as unknown as LlmConfigResolver,
       { completeText } as unknown as ConversationTitleService,
+      locks,
     );
-  });
 
   const big = ['x'.repeat(4_000)];
 
@@ -61,6 +81,27 @@ describe('ContextCompactionService', () => {
     ]);
 
     expect(completeText).toHaveBeenCalledTimes(1);
+  });
+
+  it('compacts once when two instances trigger it together', async () => {
+    const otherInstance = newInstance();
+
+    await Promise.all([
+      service.handlePostStreamCompaction('c1', llmConfig, big, []),
+      otherInstance.handlePostStreamCompaction('c1', llmConfig, big, []),
+    ]);
+
+    expect(completeText).toHaveBeenCalledTimes(1);
+    expect(conversations.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('compacts again once the other instance is done', async () => {
+    const otherInstance = newInstance();
+
+    await otherInstance.handlePostStreamCompaction('c1', llmConfig, big, []);
+    await service.handlePostStreamCompaction('c1', llmConfig, big, []);
+
+    expect(completeText).toHaveBeenCalledTimes(2);
   });
 
   it('never fails the turn when summarizing fails', async () => {

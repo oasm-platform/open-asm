@@ -1,4 +1,5 @@
 import { PromptRegistry } from '@/common/utils/prompt-registry.util';
+import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as path from 'path';
@@ -12,12 +13,16 @@ import { LlmConfigResolver } from './llm-config.resolver';
 import { ContextBudgetManager } from './shared/context-budget-manager';
 import { TokenCounter } from './shared/token-counter';
 
+/** Longer than one summary takes; frees itself if the instance dies mid-way */
+const COMPACTION_LOCK_TTL_MS = 120_000;
+
 /**
  * Keeps a conversation inside its model's context window: prunes the history
  * a turn sends by token budget, and compacts (summarizes into
  * `agent_conversations.summary`) when the budget is exceeded, before a
  * continuation iteration or after the stream. A compaction already running
- * for a conversation is joined, not started twice (in this process).
+ * for a conversation is joined, not started twice (in this process), and one
+ * running on another instance is not repeated (Redis lock).
  */
 @Injectable()
 export class ContextCompactionService {
@@ -37,6 +42,7 @@ export class ContextCompactionService {
     private readonly modelsCatalog: AgentsModelsCatalogService,
     private readonly llmConfigs: LlmConfigResolver,
     private readonly titles: ConversationTitleService,
+    private readonly locks: RedisLockService,
   ) {}
 
   /**
@@ -198,9 +204,21 @@ export class ContextCompactionService {
   ): Promise<void> {
     const running = this.compactions.get(conversationId);
     if (running) return running;
-    const job = this.runCompaction(conversationId, llmConfig).finally(() =>
-      this.compactions.delete(conversationId),
-    );
+    // Another instance already summarizing the conversation does the same
+    // work: this trigger has nothing to add (the lock lapses by itself if
+    // that instance dies)
+    const job = this.locks
+      .withLock(`agents:compaction:${conversationId}`, COMPACTION_LOCK_TTL_MS, () =>
+        this.runCompaction(conversationId, llmConfig),
+      )
+      .then(() => undefined)
+      // Compaction never fails the turn, Redis trouble included
+      .catch((error) =>
+        this.logger.warn(
+          `Skipped compaction of ${conversationId}: ${String(error)}`,
+        ),
+      )
+      .finally(() => this.compactions.delete(conversationId));
     this.compactions.set(conversationId, job);
     return job;
   }

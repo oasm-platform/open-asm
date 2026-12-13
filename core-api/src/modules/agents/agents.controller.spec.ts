@@ -208,6 +208,58 @@ describe('AgentsController.streamMessage live-only parts', () => {
   });
 });
 
+describe('AgentsController.streamMessage without run control', () => {
+  it('refuses the turn and stops the run it started when no lease can be taken', async () => {
+    const reset = jest.fn(() => Promise.resolve());
+    const finish = jest.fn(() => Promise.resolve());
+    const clear = jest.fn(() => Promise.resolve());
+    let runSignal: AbortSignal | undefined;
+    const streamMessage = jest.fn(
+      (_dto: unknown, _w: string, _u: string, signal: AbortSignal) => {
+        runSignal = signal;
+        return Promise.resolve({
+          conversationId: 'c1',
+          settled: Promise.resolve(),
+          stream: new ReadableStream({ start: (c) => c.close() }),
+        });
+      },
+    );
+    const controller = Object.assign(
+      Object.create(AgentsController.prototype) as AgentsController,
+      {
+        agentsCompletionsService: { streamMessage },
+        agentsStreamBuffer: { reset, finish },
+        activeRuns: {
+          register: jest.fn().mockRejectedValue(new Error('ECONNREFUSED')),
+          clear,
+        },
+      },
+    );
+    const json = jest.fn();
+    const res = {
+      on: jest.fn(),
+      off: jest.fn(),
+      setHeader: jest.fn(),
+      flushHeaders: jest.fn(),
+      write: jest.fn(),
+      end: jest.fn(),
+      status: jest.fn(() => ({ json })),
+      writableEnded: false,
+    };
+
+    await controller.streamMessage({}, 'w1', 'u1', res);
+
+    // Nothing was streamed: the error is a plain 500, not an SSE body
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.flushHeaders).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    // The buffer and lease of a run on another instance are left alone
+    expect(finish).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(runSignal?.aborted).toBe(true);
+  });
+});
+
 describe('AgentsController.getConversations', () => {
   it('marks conversations whose run is live here or streams elsewhere', async () => {
     const isRunActive = jest.fn((id: string) => id === 'local');

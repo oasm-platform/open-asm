@@ -1,4 +1,4 @@
-import { ActiveRunRegistry } from './active-run.registry';
+import { RunControl } from './run-control/run-control';
 import { UserId, WorkspaceId } from '@/common/decorators/app.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
@@ -55,7 +55,7 @@ export class AgentsController {
     private readonly agentsService: AgentsService,
     private readonly agentsCompletionsService: AgentsCompletionsService,
     private readonly agentsStreamBuffer: AgentsStreamBufferService,
-    private readonly activeRuns: ActiveRunRegistry,
+    private readonly activeRuns: RunControl,
   ) {}
 
   // ==========================================
@@ -207,7 +207,7 @@ export class AgentsController {
       result.data.map(async (conversation) => ({
         ...conversation,
         running:
-          this.activeRuns.isActive(conversation.id) ||
+          (await this.activeRuns.isActive(conversation.id)) ||
           (await this.agentsStreamBuffer.isStreaming(conversation.id)),
       })),
     );
@@ -298,7 +298,7 @@ export class AgentsController {
     // ends, including the gaps between continuation iterations. Read before
     // the messages: `running: false` then means they were read after the
     // run saved its final state.
-    const running = this.activeRuns.isActive(id);
+    const running = await this.activeRuns.isActive(id);
     const result = await this.agentsService.getMessages(
       id,
       workspaceId,
@@ -352,10 +352,17 @@ export class AgentsController {
       activeConversationId = conversationId;
       runSettled = settled;
       if (conversationId) {
-        this.activeRuns.register(
-          conversationId,
-          abortController,
-        );
+        try {
+          // Redis down: refuse before any byte is sent, and stop the run that
+          // already started, since nobody could stop it from another instance
+          await this.activeRuns.register(conversationId, abortController);
+        } catch (error) {
+          abortController.abort();
+          // Not this request's buffer or run to close: another instance may
+          // be streaming the conversation
+          activeConversationId = undefined;
+          throw error;
+        }
         // Start this run's resumable buffer from empty, discarding any left by
         // a previous run of the conversation.
         await this.agentsStreamBuffer.reset(conversationId);
@@ -473,10 +480,7 @@ export class AgentsController {
         // the resumable buffer so any reconnecting client stops waiting.
         void this.agentsStreamBuffer.finish(conversationId);
         const clear = () =>
-          this.activeRuns.clear(
-            conversationId,
-            abortController,
-          );
+          this.activeRuns.clear(conversationId, abortController);
         // After a stop this request ends before the run has saved its stopped
         // state; keep reporting it as running until then, but not forever
         // (a tool may ignore the abort)
@@ -486,7 +490,7 @@ export class AgentsController {
             afterAbort(abortController.signal, STOP_SETTLE_TIMEOUT_MS),
           ]).finally(clear);
         } else {
-          clear();
+          void clear();
         }
       }
     }

@@ -160,7 +160,7 @@ export class AgentsStreamBufferService {
    */
   async createResumeStream(
     conversationId: string,
-    isRunActive: () => boolean,
+    isRunActive: () => boolean | Promise<boolean>,
   ): Promise<ReadableStream<string> | null> {
     const key = this.key(conversationId);
     const channel = this.channel(conversationId);
@@ -169,7 +169,7 @@ export class AgentsStreamBufferService {
     // answer, and replaying it would append it again onto the client's copy.
     const last = await this.redis.xlast(key);
     if (last?.fields.done === '1') return null;
-    if (!last && !isRunActive()) return null;
+    if (!last && !(await isRunActive())) return null;
     // Trimmed past its beginning: a replay would break the client
     if (last && !(await this.startsAtBegin(key))) return null;
 
@@ -184,10 +184,10 @@ export class AgentsStreamBufferService {
         let lastId = '0-0';
         let closed = false;
         // When the last chunk was delivered. The run that owns the buffer may
-        // live on another instance, so `isRunActive` (per-process) can read
-        // false while chunks still flow over pub/sub: treat the stream as alive
-        // as long as chunks keep arriving, and only drop it once it is both
-        // inactive here and genuinely quiet.
+        // live on another instance, and `isRunActive` can read false (its
+        // lease lapsed, Redis blinked) while chunks still flow over pub/sub:
+        // treat the stream as alive as long as chunks keep arriving, and only
+        // drop it once it is both inactive and genuinely quiet.
         let lastActivityAt = Date.now();
         // Live messages that arrive while the backlog is being read wait here,
         // so none is lost between subscribe and the first live drain.
@@ -288,13 +288,13 @@ export class AgentsStreamBufferService {
           // The done sentinel normally closes the stream; this only catches a
           // run that crashed without writing one.
           idleTimer = setInterval(() => {
-            if (
-              !closed &&
-              !isRunActive() &&
-              Date.now() - lastActivityAt >= idleCheckMs
-            ) {
-              close();
-            }
+            if (closed || Date.now() - lastActivityAt < idleCheckMs) return;
+            void Promise.resolve(isRunActive())
+              .then((active) => {
+                if (!closed && !active) close();
+              })
+              // Could not tell: keep the stream until the next check
+              .catch(() => undefined);
           }, idleCheckMs);
           idleTimer.unref?.();
         } catch (error) {
