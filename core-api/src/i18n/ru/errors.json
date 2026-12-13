@@ -70,6 +70,7 @@
   "fileNotFoundProject": "Файл не найден в этом проекте",
   "fileRemovedDuringUpload": "Файл был удалён во время загрузки",
   "fileSizeExceedsMbLimit": "Размер файла превышает лимит в {value} МБ",
+  "filterTooExpensiveRunNarrowRetry": "Фильтр слишком затратен для выполнения; сузьте его и повторите попытку",
   "folderNotFound": "Папка не найдена",
   "forbidden": "Доступ запрещён",
   "geoIpLookupAcceptsIpAddressesOnly": "Поиск геолокации IP принимает только IP-адреса",

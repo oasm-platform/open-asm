@@ -16,6 +16,17 @@ import type { VulnerabilityDismissal } from './entities/vulnerability-dismissal.
 import type { Vulnerability } from './entities/vulnerability.entity';
 import { VulnerabilitiesService } from './vulnerabilities.service';
 import { NotFoundError } from '@/common/errors/domain.errors';
+import { containsLikePattern } from '@/common/utils/like-pattern.util';
+import type { GetVulnerabilitiesQueryDto } from './dto/get-vulnerability.dto';
+import {
+  VulnerabilityStatus,
+  vulnerabilityStatusCondition,
+} from './vulnerability-status';
+
+jest.mock('@/common/utils/statement-timeout', () => ({
+  // The real wrapper needs a connection; its own spec and the e2e cover it.
+  withStatementTimeout: (_dataSource: unknown, run: (runner: unknown) => unknown) => run({}),
+}));
 
 describe('VulnerabilitiesService', () => {
   let service: VulnerabilitiesService;
@@ -295,5 +306,125 @@ describe('VulnerabilitiesService', () => {
     // honeypot/echo targets with false positives).
     expect(job!.config?.interactsh).toBe(true);
     expect(job!.config?.followRedirects).toBe(false);
+  });
+});
+
+describe('VulnerabilitiesService.getVulnerabilities list query', () => {
+  let service: VulnerabilitiesService;
+  let andWhere: jest.Mock;
+
+  // The legacy `all` status: the base every filter-driven list keeps.
+  const APPROVED_BASE = vulnerabilityStatusCondition(VulnerabilityStatus.ALL, 'vulnerabilities');
+
+  beforeEach(() => {
+    andWhere = jest.fn().mockReturnThis();
+    const qb: Record<string, jest.Mock> = {
+      leftJoin: jest.fn().mockReturnThis(),
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere,
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      setQueryRunner: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    };
+    const repo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+    service = new VulnerabilitiesService(
+      repo as unknown as Repository<Vulnerability>,
+      {} as Repository<VulnerabilityDismissal>,
+      {} as Queue,
+      {} as JobsRegistryService,
+      {} as ToolsService,
+      {} as WorkflowsService,
+      {} as VulnerabilityAnalyzerRegistry,
+      {} as NotificationsService,
+      {} as Repository<Target>,
+      {} as WorkflowRunnerService,
+      {} as DataSource,
+    );
+  });
+
+  const list = (query: Partial<GetVulnerabilitiesQueryDto>) =>
+    service.getVulnerabilities(
+      { page: 1, limit: 10, sortBy: 'severity', status: VulnerabilityStatus.OPEN, ...query },
+      'ws-1',
+    );
+  const predicates = () => andWhere.mock.calls.map(([sql]) => String(sql));
+  const filterOf = (...items: unknown[]) => ({ logic: 'and', items }) as never;
+
+  it('applies the legacy status (default open) when the filter has no status condition', async () => {
+    await list({ filter: filterOf({ field: 'severity', op: 'eq', value: 'high' }) });
+    expect(predicates().some((s) => s.includes("detectionStatus\" IN ('new', 'active', 'resurfaced')"))).toBe(true);
+  });
+
+  it('applies the legacy status when there is no filter at all', async () => {
+    await list({ status: VulnerabilityStatus.FIXED });
+    expect(predicates().some((s) => s.includes("detectionStatus\" = 'fixed'"))).toBe(true);
+  });
+
+  it('drops the default open status when the filter has a status condition (only the approved base stays)', async () => {
+    await list({ filter: filterOf({ field: 'status', op: 'eq', value: 'fixed' }) });
+    const sql = predicates();
+    expect(sql).toContain(APPROVED_BASE);
+    expect(sql.some((s) => s.includes("detectionStatus\" IN ('new', 'active', 'resurfaced')") && !s.includes('= ANY(CAST('))).toBe(false);
+  });
+
+  it('a status condition nested in a group also replaces the default', async () => {
+    await list({
+      filter: filterOf({ logic: 'or', conditions: [{ field: 'status', op: 'eq', value: 'new' }, { field: 'name', op: 'eq', value: 'x' }] }),
+    });
+    expect(predicates()).toContain(APPROVED_BASE);
+  });
+
+  it('even an explicit legacy status is ignored once the filter has a status condition', async () => {
+    await list({ status: VulnerabilityStatus.DISMISSED, filter: filterOf({ field: 'status', op: 'neq', value: 'fixed' }) });
+    expect(predicates()).toContain(APPROVED_BASE);
+    expect(predicates().some((s) => s.includes('vulnerability_dismissals') && !s.includes('= ANY(CAST('))).toBe(false);
+  });
+
+  it('a filter selecting pending_review / rejected lifts the approved base so proposals can show', async () => {
+    await list({ filter: filterOf({ field: 'status', op: 'in', value: ['pending_review', 'rejected'] }) });
+    expect(predicates()).not.toContain(APPROVED_BASE);
+    expect(predicates().some((s) => s.includes('= ANY(CAST('))).toBe(true);
+  });
+
+  it('a negative review-status condition keeps the approved base (proposals stay hidden)', async () => {
+    await list({ filter: filterOf({ field: 'status', op: 'neq', value: 'pending_review' }) });
+    expect(predicates()).toContain(APPROVED_BASE);
+    await list({ filter: filterOf({ field: 'status', op: 'notIn', value: ['pending_review', 'rejected'] }) });
+    expect(predicates().filter((s) => s === APPROVED_BASE)).toHaveLength(2);
+  });
+
+  it('an OR root keeps the approved base even with a positive review status (another branch would leak proposals)', async () => {
+    await list({
+      filter: { logic: 'or', items: [{ field: 'status', op: 'eq', value: 'pending_review' }, { field: 'severity', op: 'eq', value: 'high' }] } as never,
+    });
+    expect(predicates()).toContain(APPROVED_BASE);
+  });
+
+  it('a review status inside a group keeps the approved base', async () => {
+    await list({
+      filter: filterOf({ logic: 'and', conditions: [{ field: 'status', op: 'eq', value: 'rejected' }, { field: 'severity', op: 'eq', value: 'high' }] }),
+    });
+    expect(predicates()).toContain(APPROVED_BASE);
+  });
+
+  it('a top-level positive review status next to other conditions under an AND root lifts the base', async () => {
+    await list({ filter: filterOf({ field: 'severity', op: 'eq', value: 'high' }, { field: 'status', op: 'eq', value: 'pending_review' }) });
+    expect(predicates()).not.toContain(APPROVED_BASE);
+  });
+
+  it('q is a literal substring match: %, _ and \\ are escaped', async () => {
+    await list({ q: '50%_off\\x' });
+    const call = andWhere.mock.calls.find(([sql]) => String(sql).includes('ILIKE :q'));
+    expect(call?.[1]).toEqual({ q: containsLikePattern('50%_off\\x') });
+    expect(call?.[1]).toEqual({ q: '%50\\%\\_off\\\\x%' });
+  });
+
+  it('q without metacharacters stays a plain contains match', async () => {
+    await list({ q: 'xss' });
+    expect(andWhere.mock.calls.find(([sql]) => String(sql).includes('ILIKE :q'))?.[1]).toEqual({ q: '%xss%' });
   });
 });

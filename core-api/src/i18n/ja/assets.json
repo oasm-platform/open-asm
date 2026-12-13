@@ -209,7 +209,6 @@
   "hosts.noServices": "このホストではまだサービスが検出されていません",
   "ip.geoPending": "判定中…",
   "ip.geoUpdatedAt": "位置情報の更新: {date}",
-  "newBadge.count": "新規 {count} 件",
   "newBadge.partialTitle.other": "そのうち {count} 件のサービスが最新の完了済みスキャンで検出されました",
   "newBadge.title": "最新の完了済みスキャンで検出",
   "page.description": "ターゲットから検出されたサービス、ホスト、その他のアセット",

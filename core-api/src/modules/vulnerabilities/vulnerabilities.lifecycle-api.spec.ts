@@ -26,6 +26,11 @@ import { VulnerabilityProvenance } from '../projects/provenance';
 import { vulnerabilityStatusCondition } from './vulnerability-status';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
+jest.mock('@/common/utils/statement-timeout', () => ({
+  // The real wrapper needs a connection; its own spec and the e2e cover it.
+  withStatementTimeout: (_dataSource: unknown, run: (runner: unknown) => unknown) => run({}),
+}));
+
 const WS = 'ws-1';
 const user = { id: 'u-1', name: 'Ana', email: 'ana@x.io' } as User;
 const DAY = 86_400_000;
@@ -42,6 +47,7 @@ function queryBuilder(result: { many?: unknown[]; total?: number; one?: unknown 
     'skip',
     'take',
     'orderBy',
+    'setQueryRunner',
   ]) {
     qb[name] = jest.fn(() => qb);
   }

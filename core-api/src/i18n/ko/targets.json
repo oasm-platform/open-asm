@@ -249,7 +249,6 @@
   "switcher.noneAvailable": "사용 가능한 대상이 없습니다",
   "run.cancelled": "실행을 취소했습니다",
   "run.cancelFailed": "실행을 취소하지 못했습니다",
-  "run.new": "신규 +{count}",
   "run.cancelTitle": "실행 취소",
   "run.cancelDescription": "완료되지 않은 작업은 취소되며 워크플로는 더 이상 단계를 시작하지 않습니다.",
   "run.jobsFinished": "작업 {percent}% 완료",

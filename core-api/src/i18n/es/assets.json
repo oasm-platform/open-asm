@@ -214,7 +214,6 @@
   "hosts.noServices": "Aún no se han descubierto servicios en este host",
   "ip.geoPending": "Resolviendo…",
   "ip.geoUpdatedAt": "Ubicación actualizada el {date}",
-  "newBadge.count": "{count} nuevos",
   "newBadge.partialTitle.one": "{count} de sus servicios fue encontrado por el último escaneo finalizado",
   "newBadge.partialTitle.other": "{count} de sus servicios fueron encontrados por el último escaneo finalizado",
   "newBadge.title": "Encontrado por el último escaneo finalizado",

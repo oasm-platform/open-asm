@@ -70,6 +70,7 @@
   "fileNotFoundProject": "Không tìm thấy tệp trong dự án này",
   "fileRemovedDuringUpload": "Tệp đã bị xóa trong khi tải lên",
   "fileSizeExceedsMbLimit": "Kích thước tệp vượt quá giới hạn {value}MB",
+  "filterTooExpensiveRunNarrowRetry": "Bộ lọc quá tốn tài nguyên để chạy; hãy thu hẹp và thử lại",
   "folderNotFound": "Không tìm thấy thư mục",
   "forbidden": "Bị cấm",
   "geoIpLookupAcceptsIpAddressesOnly": "Tra cứu geo IP chỉ chấp nhận địa chỉ IP",

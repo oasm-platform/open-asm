@@ -1,6 +1,7 @@
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import {
   type GetManyBaseResponseDto,
+  pageWindow,
   SortOrder,
 } from '@/common/dtos/get-many-base.dto';
 import {
@@ -19,6 +20,7 @@ import {
   VulnerabilitySourceKind,
 } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
+import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -63,13 +65,21 @@ import { VulnerabilityDismissal } from './entities/vulnerability-dismissal.entit
 import { VulnerabilityEvent } from './entities/vulnerability-event.entity';
 import { Vulnerability } from './entities/vulnerability.entity';
 import { openVulnerabilityCondition } from './open-vulnerability';
-import { compileVulnerabilityFilter } from './vulnerability-filter';
+import {
+  collectStatusConditions,
+  compileVulnerabilityFilter,
+  filterSelectsReviewStatus,
+} from './vulnerability-filter';
 import {
   insertInChunks,
   loadVulnerabilitySettings,
 } from './vulnerability-lifecycle';
-import { vulnerabilityStatusCondition } from './vulnerability-status';
+import {
+  VulnerabilityStatus,
+  vulnerabilityStatusCondition,
+} from './vulnerability-status';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import { withStatementTimeout } from '@/common/utils/statement-timeout';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -227,8 +237,14 @@ export class VulnerabilitiesService {
   /**
    * Lists the workspace's vulnerabilities. `status` defaults to open; every
    * status but pending_review/rejected implies an approved finding, so AI
-   * proposals never show up as findings. Each row carries its dismissal, a
-   * compact source summary and the issue still tracking it.
+   * proposals never show up as findings. A `status` condition in the filter
+   * tree replaces the legacy param (its default would otherwise silently AND
+   * with the filter): the list then keeps only the approved base. The base is
+   * lifted only when the root is AND and a top-level eq/in `status` condition
+   * selects pending_review/rejected (see `filterSelectsReviewStatus`); in
+   * every other shape those states are unreachable. Each row
+   * carries its dismissal, a compact source summary and the issue still
+   * tracking it.
    */
   async getVulnerabilities(
     query: GetVulnerabilitiesQueryDto,
@@ -266,9 +282,18 @@ export class VulnerabilitiesService {
       .leftJoin('dismissal.user', 'dismissalUser')
       .addSelect(['dismissalUser.id', 'dismissalUser.name', 'dismissalUser.image'])
       .where('targets.workspaceId = :workspaceId', { workspaceId })
-      .andWhere(vulnerabilityStatusCondition(status, 'vulnerabilities'))
       .skip((page - 1) * limit)
       .take(limit);
+
+    const statusInFilter = collectStatusConditions(filter).length > 0;
+    if (!(statusInFilter && filterSelectsReviewStatus(filter))) {
+      queryBuilder.andWhere(
+        vulnerabilityStatusCondition(
+          statusInFilter ? VulnerabilityStatus.ALL : status,
+          'vulnerabilities',
+        ),
+      );
+    }
 
     // Handle severity sorting with proper order
     if (sortBy === 'severity') {
@@ -293,7 +318,7 @@ export class VulnerabilitiesService {
     // Add search query if provided
     if (q) {
       queryBuilder.andWhere('"vulnerabilities"."name" ILIKE :q', {
-        q: `%${q}%`,
+        q: containsLikePattern(q),
       });
     }
 
@@ -367,7 +392,10 @@ export class VulnerabilitiesService {
       );
     }
 
-    const [vulnerabilities, total] = await queryBuilder.getManyAndCount();
+    // A pathological filter is cancelled (400) instead of holding a connection.
+    const [vulnerabilities, total] = await withStatementTimeout(this.dataSource, (runner) =>
+      queryBuilder.setQueryRunner(runner).getManyAndCount(),
+    );
     const ids = vulnerabilities.map((v) => v.id);
     const [sources, openIssues, sightings] = await Promise.all([
       this.sourceSummaries(ids),
@@ -533,8 +561,8 @@ export class VulnerabilitiesService {
          JOIN "assets" a ON a.id = v."assetId"
          JOIN "targets" t ON t.id = a."targetId"`;
     const where = `WHERE e."workspaceId" = $1 AND t."workspaceId" = $1${typeFilter}`;
-    const limit = Number(query.limit);
-    const offset = (Number(query.page) - 1) * limit;
+    // Both go into the SQL text, so they are clamped to safe integers whatever the caller passed.
+    const { limit, offset } = pageWindow(query);
 
     const [[{ total }], rows] = await Promise.all([
       this.dataSource.query<Array<{ total: number }>>(

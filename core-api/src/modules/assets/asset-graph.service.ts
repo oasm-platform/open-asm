@@ -1,7 +1,8 @@
 import { NotFoundError } from '@/common/errors/domain.errors';
+import { withStatementTimeout } from '@/common/utils/statement-timeout';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryRunner, Repository } from 'typeorm';
 import { Target } from '../targets/entities/target.entity';
 import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
 import {
@@ -62,7 +63,6 @@ export class AssetGraphService {
     if (query.targetId) {
       targetQb.andWhere('t.id = :targetId', { targetId: query.targetId });
     }
-    const targetsPromise = targetQb.getMany();
 
     // ── 2. Asset nodes (with DNS IPs) ────────────────────────────────
     const assetQb = this.assetRepo
@@ -77,7 +77,6 @@ export class AssetGraphService {
     if (query.targetId) {
       assetQb.andWhere('target.id = :targetId', { targetId: query.targetId });
     }
-    const assetsPromise = assetQb.getMany();
 
     // ── 4. Service nodes ─────────────────────────────────────────────
     const serviceQb = this.assetServiceRepo
@@ -88,12 +87,11 @@ export class AssetGraphService {
     if (query.targetId) {
       serviceQb.andWhere('target.id = :targetId', { targetId: query.targetId });
     }
-    const servicesPromise = serviceQb.getMany();
 
     // ── 5. Technology nodes (raw query — batch enrichment runs after
     //       the parallel batch resolves, below) ───────────────────────
-    const techRowsPromise: Promise<{ serviceId: string; tech: string }[]> =
-      this.dataSource.query(
+    const techRowsQuery = (runner: QueryRunner): Promise<{ serviceId: string; tech: string }[]> =>
+      runner.query(
         `
         SELECT
           svc.id AS "serviceId",
@@ -115,7 +113,9 @@ export class AssetGraphService {
       );
 
     // ── 6. TLS nodes (normalized table, latest cert per service) ────
-    const tlsRecordsPromise: Promise<
+    const tlsRecordsQuery = (
+      runner: QueryRunner,
+    ): Promise<
       {
         host: string;
         sni: string;
@@ -127,7 +127,8 @@ export class AssetGraphService {
         cipher: string;
         assetServiceId: string;
       }[]
-    > = this.dataSource.query(
+    > =>
+      runner.query(
       `
         SELECT DISTINCT ON (tc."host", tc."assetServiceId")
           tc."host" AS "host",
@@ -152,13 +153,16 @@ export class AssetGraphService {
     );
 
     // ── 7. StatusCode nodes (raw query) ─────────────────────────────
-    const statusServiceRowsPromise: Promise<
+    const statusServiceRowsQuery = (
+      runner: QueryRunner,
+    ): Promise<
       {
         statusCode: number;
         serviceId: string;
         lastScannedAt?: string;
       }[]
-    > = this.dataSource.query(
+    > =>
+      runner.query(
       `
         SELECT
           hsc."statusCode" AS "statusCode",
@@ -183,11 +187,13 @@ export class AssetGraphService {
     );
 
     // ══════════════════════════════════════════════════════════════════
-    // Resolve the six independent workspace-scoped queries concurrently
-    // (targets, assets, services, tech rows, TLS, status codes). The
-    // derived steps below — IP set from assets, batch enrichment from tech
-    // rows, alert ids from status rows — consume these results, so they run
-    // only after the batch settles. Promise.all preserves the input order.
+    // The six workspace-scoped reads (targets, assets, services, tech rows,
+    // TLS, status codes) run one after the other on ONE query runner under
+    // `statement_timeout`: the graph reads the whole workspace (the node caps
+    // apply after the fetch), so a huge one is cancelled (400) instead of
+    // holding six pooled connections at once. The derived steps below — IP set
+    // from assets, batch enrichment from tech rows, alert ids from status
+    // rows — consume these results.
     // ══════════════════════════════════════════════════════════════════
     const [
       targets,
@@ -196,14 +202,15 @@ export class AssetGraphService {
       techRows,
       tlsRecords,
       statusServiceRows,
-    ] = await Promise.all([
-      targetsPromise,
-      assetsPromise,
-      servicesPromise,
-      techRowsPromise,
-      tlsRecordsPromise,
-      statusServiceRowsPromise,
-    ]);
+    ] = await withStatementTimeout(this.dataSource, async (runner) => {
+      const targetRows = await targetQb.setQueryRunner(runner).getMany();
+      const assetRows = await assetQb.setQueryRunner(runner).getMany();
+      const serviceRows = await serviceQb.setQueryRunner(runner).getMany();
+      const tech = await techRowsQuery(runner);
+      const tls = await tlsRecordsQuery(runner);
+      const status = await statusServiceRowsQuery(runner);
+      return [targetRows, assetRows, serviceRows, tech, tls, status] as const;
+    });
 
     // ── 3. IP nodes (collected from normalized dns records) ─────────
     const ipSet = new Set<string>();

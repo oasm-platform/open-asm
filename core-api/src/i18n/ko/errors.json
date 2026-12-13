@@ -70,6 +70,7 @@
   "fileNotFoundProject": "이 프로젝트에서 파일을 찾을 수 없습니다",
   "fileRemovedDuringUpload": "업로드 중에 파일이 삭제되었습니다",
   "fileSizeExceedsMbLimit": "파일 크기가 {value}MB 제한을 초과합니다",
+  "filterTooExpensiveRunNarrowRetry": "필터 실행 비용이 너무 큽니다. 범위를 좁혀 다시 시도하세요",
   "folderNotFound": "폴더를 찾을 수 없습니다",
   "forbidden": "금지됨",
   "geoIpLookupAcceptsIpAddressesOnly": "지리 IP 조회는 IP 주소만 허용합니다",

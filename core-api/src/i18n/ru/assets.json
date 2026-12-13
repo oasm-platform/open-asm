@@ -224,7 +224,6 @@
   "hosts.noServices": "На этом хосте пока не обнаружено сервисов",
   "ip.geoPending": "Определяется…",
   "ip.geoUpdatedAt": "Местоположение обновлено: {date}",
-  "newBadge.count": "Новых: {count}",
   "newBadge.partialTitle.few": "{count} из его сервисов найдены последним завершённым сканированием",
   "newBadge.partialTitle.many": "{count} из его сервисов найдены последним завершённым сканированием",
   "newBadge.partialTitle.one": "{count} из его сервисов найден последним завершённым сканированием",
