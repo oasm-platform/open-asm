@@ -1,4 +1,4 @@
-import { RunControl } from './run-control/run-control';
+import { RunControl, isRunInterrupted } from './run-control/run-control';
 import { LlmConfigResolver } from './llm-config.resolver';
 import { ConversationTitleService } from './conversation-title.service';
 import { ContextCompactionService } from './context-compaction.service';
@@ -725,19 +725,24 @@ export class AgentsCompletionsService {
 
   /**
    * Gives a message still marked 'streaming' its final status. Only touches
-   * that status, so a message that did finish keeps what onEnd wrote.
+   * that status (and `interrupted`, when a drain cut the run off), so a
+   * message that did finish keeps what onEnd wrote.
    */
   private async settleStreamingMessage(
     messageId: string,
     status: 'aborted' | 'error',
+    abortSignal?: AbortSignal,
   ): Promise<void> {
+    const withStatus = `jsonb_set(COALESCE(metadata, '{}'::jsonb), '{status}', to_jsonb(CAST(:status AS text)))`;
     try {
       await this.messageRepository
         .createQueryBuilder()
         .update()
         .set({
           metadata: () =>
-            `jsonb_set(COALESCE(metadata, '{}'::jsonb), '{status}', to_jsonb(CAST(:status AS text)))`,
+            isRunInterrupted(abortSignal)
+              ? `jsonb_set(${withStatus}, '{interrupted}', 'true'::jsonb)`
+              : withStatus,
         })
         .setParameter('status', status)
         .where('id = :id', { id: messageId })
@@ -1119,7 +1124,12 @@ export class AgentsCompletionsService {
               ? // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any
                 { parts: parts as any }
               : {}),
-            metadata: { ...assistantMessageMetadata, status },
+            metadata: {
+              ...assistantMessageMetadata,
+              status,
+              // A deploy cut the run off, not the user: the chat offers to continue
+              ...(isRunInterrupted(abortSignal) ? { interrupted: true } : {}),
+            },
           },
         );
       } catch (err) {
@@ -1158,7 +1168,11 @@ export class AgentsCompletionsService {
         todosEmitter,
         finishPromise,
         settle: async (status) => {
-          await this.settleStreamingMessage(assistantMessageId, status);
+          await this.settleStreamingMessage(
+            assistantMessageId,
+            status,
+            abortSignal,
+          );
           return 'none';
         },
         getFinishReason: () => undefined,
@@ -2092,7 +2106,16 @@ export class AgentsCompletionsService {
         // 'streaming'
         const endStatus = abortSignal?.aborted ? 'aborted' : 'error';
         await settleIteration?.(endStatus);
-        await this.settleStreamingMessage(currentAssistantMessageId, endStatus);
+        await this.settleStreamingMessage(
+          currentAssistantMessageId,
+          endStatus,
+          abortSignal,
+        );
+        // A user stop resets the in-progress step in `stopRun`; a deploy
+        // interrupts without it, so do it here for a later "continue"
+        if (isRunInterrupted(abortSignal)) {
+          await this.resetTodosOnError(conversationId);
+        }
         // Results injected into a prompt that never completed go back to
         // the queue so the next message delivers them
         await releasePendingDelivery();
