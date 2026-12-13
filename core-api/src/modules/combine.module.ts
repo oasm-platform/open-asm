@@ -9,6 +9,7 @@ import { ConnectorsModule } from './connectors/connectors.module';
 import { DataAdapterModule } from './data-adapter/data-adapter.module';
 import { EventsModule } from './events/events.module';
 import { InternalNetworksModule } from './internal-networks/internal-networks.module';
+import { IpGeolocationModule } from './ip-geolocation/ip-geolocation.module';
 import { IssuesModule } from './issues/issues.module';
 import { JobsRegistryModule } from './jobs-registry/jobs-registry.module';
 import { ProvidersModule } from './providers/providers.module';
@@ -53,6 +54,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     ToolsModule,
     VulnerabilitiesModule,
     DataAdapterModule,
+    IpGeolocationModule,
     WorkflowsModule,
     StatisticModule,
     ApiKeysModule,

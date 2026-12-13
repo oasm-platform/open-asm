@@ -33,6 +33,7 @@ import type {
   AssetDiscoveredPayload,
   VulnerabilityDetectedPayload,
 } from '../event-bridge/contracts/event-payloads';
+import { IpGeolocationService } from '../ip-geolocation/ip-geolocation.service';
 import { StorageService } from '../storage/storage.service';
 import { toDetectedVulnerability } from '../vulnerabilities/detected-vulnerability';
 import { VulnerabilityEvent } from '../vulnerabilities/entities/vulnerability-event.entity';
@@ -405,21 +406,45 @@ export class DataAdapterService {
     private workspaceService: WorkspacesService,
     private storageService: StorageService,
     private readonly eventBridge: EventBridgeService,
+    private readonly ipGeolocation: IpGeolocationService,
   ) {}
+
+  /**
+   * Asks for the location of freshly written IPs. Best effort, called after
+   * the commit and not awaited by the ingest: the enrichment is asynchronous
+   * and must never fail or slow down the ingest (a stalled queue must not hold
+   * it either). The promise settles on its own and never rejects: an error is
+   * only logged here.
+   */
+  private async requestGeolocation(ips: Iterable<string>): Promise<void> {
+    const unique = [...new Set(ips)];
+    if (unique.length === 0) return;
+    try {
+      await this.ipGeolocation.requestLookup(unique);
+    } catch (error) {
+      this.logger.warn(
+        `IP geolocation request failed for ${unique.length} addresses: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
 
   /**
    * Makes the DNS facet rows (`dns_records` + DNS-sourced `ip_observations`)
    * of each asset mirror the `dnsRecords` json just written for it: stale
    * rows are deleted, current ones inserted. Batched per call.
+   *
+   * @returns The IPs written, for the geolocation request after the commit.
    */
   private async syncDnsFacets(
     manager: EntityManager,
     recordsByAssetId: Map<string, Record<string, string[]> | null>,
     /** Workspace of the assets; the trigger fills it when unknown. */
     workspaceId?: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const assetIds = [...recordsByAssetId.keys()];
-    if (assetIds.length === 0) return;
+    if (assetIds.length === 0) return [];
 
     await manager
       .createQueryBuilder()
@@ -463,6 +488,7 @@ export class DataAdapterService {
         .orIgnore()
         .execute();
     }
+    return ipRows.map((row) => row.ip);
   }
 
   public async validateData<T extends object>(
@@ -675,9 +701,10 @@ export class DataAdapterService {
           dnsWrites.set(id, asset.dnsRecords);
         }
       }
-      await this.syncDnsFacets(queryRunner.manager, dnsWrites, workspaceId ?? undefined);
+      const dnsIps = await this.syncDnsFacets(queryRunner.manager, dnsWrites, workspaceId ?? undefined);
 
       await queryRunner.commitTransaction();
+      void this.requestGeolocation(dnsIps);
 
       const discoveredIds = uniqueData
         .filter((asset) => !existingValues.has(asset.value))
@@ -719,6 +746,8 @@ export class DataAdapterService {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
+    /** IPs written to ip_observations, for the geolocation request after the commit. */
+    const observedIps: string[] = [];
 
     try {
       const assetServiceId = job.assetService?.id;
@@ -854,6 +883,7 @@ export class DataAdapterService {
           });
         }
       }
+      observedIps.push(...ipRows.map((row) => row.ip));
       if (ipRows.length > 0) {
         tasks.push(
           queryRunner.manager
@@ -917,6 +947,7 @@ export class DataAdapterService {
 
       await Promise.all(tasks);
       await queryRunner.commitTransaction();
+      void this.requestGeolocation(observedIps);
 
       return;
     } catch (err) {
