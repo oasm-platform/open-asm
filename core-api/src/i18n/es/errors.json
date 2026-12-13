@@ -72,6 +72,7 @@
   "fileSizeExceedsMbLimit": "El tamaño del archivo supera el límite de {value} MB",
   "folderNotFound": "Carpeta no encontrada",
   "forbidden": "Prohibido",
+  "geoIpLookupAcceptsIpAddressesOnly": "La búsqueda de geolocalización IP solo acepta direcciones IP",
   "gitOrganizationNeedsSourceCodeIntegration": "Una organización Git necesita una integración de código fuente: {missing}",
   "giveExactlyOneToolsTemplateCopy": "Indica exactamente uno de tools, template o copyFromProjectWorkflowId",
   "httpRequestNotFound": "No se encontró la solicitud HTTP",

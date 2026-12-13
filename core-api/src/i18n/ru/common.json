@@ -42,6 +42,7 @@
   "no": "Нет",
   "all": "Все",
   "none": "Нет",
+  "geoIpAttribution": "IP Geolocation by DB-IP",
   "unknown": "Неизвестно",
   "optional": "Необязательно",
   "required": "Обязательно",

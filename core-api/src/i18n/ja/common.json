@@ -42,6 +42,7 @@
   "no": "いいえ",
   "all": "すべて",
   "none": "なし",
+  "geoIpAttribution": "IP Geolocation by DB-IP",
   "unknown": "不明",
   "optional": "任意",
   "required": "必須",

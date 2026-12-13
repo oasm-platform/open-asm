@@ -72,6 +72,7 @@
   "fileSizeExceedsMbLimit": "文件大小超过 {value}MB 的限制",
   "folderNotFound": "未找到文件夹",
   "forbidden": "禁止访问",
+  "geoIpLookupAcceptsIpAddressesOnly": "Geo IP 查询仅接受 IP 地址",
   "gitOrganizationNeedsSourceCodeIntegration": "Git 组织需要一个源代码集成：{missing}",
   "giveExactlyOneToolsTemplateCopy": "请在 tools、template 和 copyFromProjectWorkflowId 中只提供一个",
   "httpRequestNotFound": "未找到 HTTP 请求",

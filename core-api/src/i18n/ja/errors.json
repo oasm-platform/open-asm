@@ -72,6 +72,7 @@
   "fileSizeExceedsMbLimit": "ファイルサイズが {value}MB の上限を超えています",
   "folderNotFound": "フォルダーが見つかりません",
   "forbidden": "禁止されています",
+  "geoIpLookupAcceptsIpAddressesOnly": "ジオ IP の検索は IP アドレスのみ受け付けます",
   "gitOrganizationNeedsSourceCodeIntegration": "Git 組織にはソースコード連携が必要です: {missing}",
   "giveExactlyOneToolsTemplateCopy": "tools、template、copyFromProjectWorkflowId のいずれか 1 つだけを指定してください",
   "httpRequestNotFound": "HTTP リクエストが見つかりません",
