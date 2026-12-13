@@ -150,8 +150,8 @@ describe('AgentsStreamBufferService', () => {
 
     const stream = await service.createResumeStream('c1', () => true);
     const reader = stream!.getReader();
-    expect((await reader.read()).value).toBe('{"n":1}');
-    expect((await reader.read()).value).toBe('{"n":2}');
+    expect((await reader.read()).value?.data).toBe('{"n":1}');
+    expect((await reader.read()).value?.data).toBe('{"n":2}');
 
     await service.finish('c1');
     await tick();
@@ -167,12 +167,12 @@ describe('AgentsStreamBufferService', () => {
     const reader = stream!.getReader();
 
     // Backlog replayed first
-    expect((await reader.read()).value).toBe('{"n":1}');
+    expect((await reader.read()).value?.data).toBe('{"n":1}');
 
     // A live chunk arrives over pub/sub and is delivered
     await service.append('c1', '{"n":2}');
     await tick();
-    expect((await reader.read()).value).toBe('{"n":2}');
+    expect((await reader.read()).value?.data).toBe('{"n":2}');
 
     // The run ends: the done marker closes the stream and unsubscribes
     await service.finish('c1');
@@ -188,15 +188,15 @@ describe('AgentsStreamBufferService', () => {
 
     const stream = await service.createResumeStream('c1', () => true);
     const reader = stream!.getReader();
-    expect((await reader.read()).value).toBe('{"n":1}');
+    expect((await reader.read()).value?.data).toBe('{"n":1}');
 
     await service.publishLive('c1', '{"type":"data-browser-screenshot"}');
     await service.append('c1', '{"n":2}');
     await tick();
-    expect((await reader.read()).value).toBe(
+    expect((await reader.read()).value?.data).toBe(
       '{"type":"data-browser-screenshot"}',
     );
-    expect((await reader.read()).value).toBe('{"n":2}');
+    expect((await reader.read()).value?.data).toBe('{"n":2}');
 
     // Never replayed to a later resumer
     expect(redis.entries.map((e) => e.fields.chunk)).toEqual([
@@ -218,13 +218,13 @@ describe('AgentsStreamBufferService', () => {
     const stays = await service.createResumeStream('c1', () => true);
     const leftReader = left!.getReader();
     const reader = stays!.getReader();
-    expect((await leftReader.read()).value).toBe('{"n":1}');
-    expect((await reader.read()).value).toBe('{"n":1}');
+    expect((await leftReader.read()).value?.data).toBe('{"n":1}');
+    expect((await reader.read()).value?.data).toBe('{"n":1}');
 
     await leftReader.cancel();
     await service.append('c1', '{"n":2}');
     await tick();
-    expect((await reader.read()).value).toBe('{"n":2}');
+    expect((await reader.read()).value?.data).toBe('{"n":2}');
 
     await service.finish('c1');
     await tick();
@@ -270,12 +270,133 @@ describe('AgentsStreamBufferService', () => {
     const stream = await service.createResumeStream('c1', () => active);
     const reader = stream!.getReader();
     // Force `start` past the backlog, so the idle interval is registered.
-    expect((await reader.read()).value).toBe('{"n":1}');
+    expect((await reader.read()).value?.data).toBe('{"n":1}');
 
     // Run disappears; the idle check closes the stream on its next pass.
     active = false;
     jest.advanceTimersByTime(10_000);
     await tick();
     expect((await reader.read()).done).toBe(true);
+  });
+
+  describe('stream cursor', () => {
+    const drainAll = async (stream: ReadableStream<{ id?: string; data: string }>) => {
+      const reader = stream.getReader();
+      const out: { id?: string; data: string }[] = [];
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return out;
+        out.push(value);
+      }
+    };
+
+    it('returns the stream id of an appended chunk', async () => {
+      const { service } = build();
+      await service.reset('c1');
+      await expect(service.append('c1', '{"n":1}')).resolves.toBe('2-0');
+    });
+
+    it('returns null when the chunk could not be buffered', async () => {
+      const { redis, service } = build();
+      redis.xadd.mockRejectedValueOnce(new Error('down'));
+      await expect(service.append('c1', '{"n":1}')).resolves.toBeNull();
+    });
+
+    it('replays each chunk with its stream id and none for a live-only one', async () => {
+      const { service } = build();
+      await service.reset('c1');
+      await service.append('c1', '{"n":1}');
+
+      const stream = await service.createResumeStream('c1', () => true);
+      const reader = stream!.getReader();
+      expect((await reader.read()).value).toEqual({ id: '2-0', data: '{"n":1}' });
+
+      await service.publishLive('c1', '{"live":1}');
+      await service.append('c1', '{"n":2}');
+      await tick();
+      expect((await reader.read()).value).toEqual({ data: '{"live":1}' });
+      expect((await reader.read()).value).toEqual({ id: '3-0', data: '{"n":2}' });
+      await reader.cancel();
+    });
+
+    it('resumes after the cursor instead of replaying from the start', async () => {
+      const { service } = build();
+      await service.reset('c1');
+      await service.append('c1', '{"n":1}'); // 2-0
+      await service.append('c1', '{"n":2}'); // 3-0
+      await service.append('c1', '{"n":3}'); // 4-0
+
+      const stream = await service.createResumeStream('c1', () => true, '3-0');
+      const reader = stream!.getReader();
+      expect((await reader.read()).value).toEqual({ id: '4-0', data: '{"n":3}' });
+
+      await service.append('c1', '{"n":4}');
+      await tick();
+      expect((await reader.read()).value).toEqual({ id: '5-0', data: '{"n":4}' });
+      await service.finish('c1');
+      await tick();
+      expect((await reader.read()).done).toBe(true);
+    });
+
+    it('compares the cursor numerically, not as text', async () => {
+      const { redis, service } = build();
+      redis.entries.push(
+        { id: '9-0', fields: { begin: '1' } },
+        { id: '9-1', fields: { chunk: '{"n":1}' } },
+        { id: '10-0', fields: { chunk: '{"n":2}' } },
+      );
+
+      const stream = await service.createResumeStream('c1', () => true, '9-1');
+      const reader = stream!.getReader();
+      expect((await reader.read()).value).toEqual({ id: '10-0', data: '{"n":2}' });
+      await reader.cancel();
+    });
+
+    it('still delivers the tail after the cursor of a run that finished meanwhile', async () => {
+      // The client already has everything up to the cursor, so the rest is
+      // safe to send and completes its copy of the answer
+      const { service } = build();
+      await service.reset('c1');
+      await service.append('c1', '{"n":1}'); // 2-0
+      await service.append('c1', '{"n":2}'); // 3-0
+      await service.finish('c1');
+
+      const stream = await service.createResumeStream('c1', () => false, '2-0');
+
+      expect(await drainAll(stream!)).toEqual([{ id: '3-0', data: '{"n":2}' }]);
+    });
+
+    it('has nothing to send for a cursor already at the end of a finished run', async () => {
+      const { service } = build();
+      await service.reset('c1');
+      await service.append('c1', '{"n":1}'); // 2-0
+      await service.finish('c1');
+
+      const stream = await service.createResumeStream('c1', () => false, '2-0');
+
+      expect(await drainAll(stream!)).toEqual([]);
+    });
+
+    it('resumes from a cursor inside a backlog trimmed past the begin marker', async () => {
+      const { redis, service } = build();
+      await service.reset('c1');
+      for (let n = 1; n <= 4; n++) await service.append('c1', `{"n":${n}}`);
+      redis.entries.splice(0, 2); // begin marker and the first chunk trimmed
+
+      const stream = await service.createResumeStream('c1', () => true, '3-0');
+      const reader = stream!.getReader();
+      expect((await reader.read()).value).toEqual({ id: '4-0', data: '{"n":3}' });
+      await reader.cancel();
+    });
+
+    it('has nothing to resume when the cursor fell into the trimmed part', async () => {
+      // Chunks between the cursor and the first one kept are gone
+      const { redis, service } = build();
+      await service.reset('c1');
+      for (let n = 1; n <= 4; n++) await service.append('c1', `{"n":${n}}`);
+      redis.entries.splice(0, 3);
+
+      expect(await service.createResumeStream('c1', () => true, '2-0')).toBeNull();
+    });
   });
 });

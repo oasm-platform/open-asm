@@ -10,13 +10,16 @@ import {
 import { IdQueryParamDto } from '@/common/dtos/id-query-param.dto';
 import { AuthGuard } from '@/common/guards/auth.guard';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import type { NodeResponse } from '@nestjs/platform-node';
 import { AgentsCompletionsService } from './agents.completions';
 import { AgentsService } from './agents.service';
-import { AgentsStreamBufferService } from './agents.stream-buffer';
+import {
+  AgentsStreamBufferService,
+  STREAM_ID_PATTERN,
+} from './agents.stream-buffer';
 import { WorkflowResponseDto } from './dto/workflow.dto';
 import {
   SubagentDetailResponseDto,
@@ -26,7 +29,12 @@ import {
   ConversationResponseDto,
   UpdateConversationDto,
 } from './dto/conversation.dto';
-import { MessageResponseDto, SendMessageDto } from './dto/message.dto';
+import {
+  MessageResponseDto,
+  ResumeStreamQueryDto,
+  SendMessageDto,
+} from './dto/message.dto';
+import { RunDrainingError } from './run-control/run-control';
 import { isInvalidInput, isNotFound } from '@/common/errors/error-checks';
 
 /** Longest a stopped run is still reported as running while it saves */
@@ -37,6 +45,21 @@ const LIVE_ONLY_PARTS = new Set([
   'data-browser-screenshot',
   'data-http-requests-updated',
 ]);
+
+/** One SSE event; `id` is the resume cursor the client sends back after a drop */
+function sseEvent(data: string, id?: string | null): string {
+  return `${id ? `id: ${id}\n` : ''}data: ${data}\n\n`;
+}
+
+/** Tells the client this instance is restarting: nothing was started, retry */
+function sendDraining(res: NodeResponse): void {
+  res.setHeader('Retry-After', '5');
+  res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+    message: new RunDrainingError().message,
+    error: 'Service Unavailable',
+    statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+  });
+}
 
 /** Resolves `ms` after the signal aborts; never resolves while it does not */
 function afterAbort(signal: AbortSignal, ms: number): Promise<void> {
@@ -324,6 +347,13 @@ export class AgentsController {
     @UserId() userId: string,
     @Res() res: NodeResponse,
   ): Promise<void> {
+    // Before the turn starts, so no user message is saved for a run refused
+    // while this instance restarts
+    if (this.activeRuns.isDraining()) {
+      sendDraining(res);
+      return;
+    }
+
     // The run outlives this HTTP request. A client disconnect (navigating to
     // another conversation/tab) must NOT kill it: we keep draining the stream
     // server-side so it finishes and persists, and the user sees the result on
@@ -404,30 +434,35 @@ export class AgentsController {
           if (done) break;
           const chunkJson = JSON.stringify(value);
           // Keep reading even after the client left, so the run reaches its
-          // end and persists; just stop writing to the dead socket. Written
-          // before buffering, so the live client never waits on Redis.
-          if (canWrite()) {
-            res.write(`data: ${chunkJson}\n\n`);
+          // end and persists; just stop writing to the dead socket.
+          if (!activeConversationId) {
+            if (canWrite()) res.write(sseEvent(chunkJson));
+            continue;
           }
-          // Buffer every chunk so a reconnecting client can replay it. Await
-          // to keep Redis order matching the write order; it swallows its own
-          // errors, so it never breaks the live stream. Live-only parts
-          // reach resumers as they come but are never kept: screenshots so
-          // Redis never holds every image of the run, HTTP request pushes
-          // because a resumer refetches the list anyway.
-          if (activeConversationId) {
-            if (LIVE_ONLY_PARTS.has((value as { type?: string }).type ?? '')) {
-              await this.agentsStreamBuffer.publishLive(
-                activeConversationId,
-                chunkJson,
-              );
-            } else {
-              await this.agentsStreamBuffer.append(
-                activeConversationId,
-                chunkJson,
-              );
-            }
+          // Live-only parts reach resumers as they come but are never kept:
+          // screenshots so Redis never holds every image of the run, HTTP
+          // request pushes because a resumer refetches the list anyway. They
+          // carry no id: a client that resumes after one has no use for it.
+          if (LIVE_ONLY_PARTS.has((value as { type?: string }).type ?? '')) {
+            if (canWrite()) res.write(sseEvent(chunkJson));
+            await this.agentsStreamBuffer.publishLive(
+              activeConversationId,
+              chunkJson,
+            );
+            continue;
           }
+          // Buffer every other chunk so a reconnecting client can replay it,
+          // and send its stream id as the SSE id: the cursor the client
+          // resumes from (`starting_after` / `Last-Event-ID`). The id exists
+          // only after the buffer took the chunk, so the write follows it.
+          // Await keeps Redis order matching the write order; it swallows its
+          // own errors (null id: sent without a cursor), so a Redis failure
+          // never breaks the live stream.
+          const eventId = await this.agentsStreamBuffer.append(
+            activeConversationId,
+            chunkJson,
+          );
+          if (canWrite()) res.write(sseEvent(chunkJson, eventId));
         }
         // Send [DONE] marker to properly terminate the SSE stream
         if (canWrite()) {
@@ -458,7 +493,9 @@ export class AgentsController {
       }
     } catch (error) {
       if (clientGone) return;
-      if (isInvalidInput(error)) {
+      if (error instanceof RunDrainingError) {
+        sendDraining(res);
+      } else if (isInvalidInput(error)) {
         res.status(400).json({
           message: error.message,
           error: 'Bad Request',
@@ -529,7 +566,9 @@ export class AgentsController {
     description:
       'Reconnects to a run still producing the conversation\'s answer and ' +
       'streams the rest via SSE, replaying what was produced before the ' +
-      'reconnect. Returns 204 when there is nothing to resume.',
+      'reconnect, or only what came after `starting_after` (or the ' +
+      '`Last-Event-ID` header): the `id` of the last event received. ' +
+      'Returns 204 when there is nothing to resume.',
     request: {
       getWorkspaceId: true,
       params: [{ name: 'id', description: 'Conversation ID' }],
@@ -539,8 +578,16 @@ export class AgentsController {
     @Param('id') id: string,
     @WorkspaceId() workspaceId: string,
     @UserId() userId: string,
+    @Query() query: ResumeStreamQueryDto,
+    @Headers('last-event-id') lastEventId: string | undefined,
     @Res() res: NodeResponse,
   ): Promise<void> {
+    // Query wins; the header is what an EventSource sends on its own reconnect
+    const startingAfter = query.starting_after ?? (lastEventId || undefined);
+    if (startingAfter !== undefined && !STREAM_ID_PATTERN.test(startingAfter)) {
+      throw new BadRequestException('Last-Event-ID must be a stream id like 1734090000000-0');
+    }
+
     // Ownership check. A chat started on the client has no row until its first
     // message is saved, so a missing conversation has nothing to resume: 204,
     // not 404, which the client would report as a stream error.
@@ -552,8 +599,10 @@ export class AgentsController {
       return;
     }
 
-    const stream = await this.agentsStreamBuffer.createResumeStream(id, () =>
-      this.activeRuns.isActive(id),
+    const stream = await this.agentsStreamBuffer.createResumeStream(
+      id,
+      () => this.activeRuns.isActive(id),
+      startingAfter,
     );
     if (!stream) {
       res.status(HttpStatus.NO_CONTENT).end();
@@ -587,7 +636,7 @@ export class AgentsController {
         }
         const { done, value } = await reader.read();
         if (done) break;
-        if (canWrite()) res.write(`data: ${value}\n\n`);
+        if (canWrite()) res.write(sseEvent(value.data, value.id));
       }
       if (canWrite()) {
         res.write('data: [DONE]\n\n');
