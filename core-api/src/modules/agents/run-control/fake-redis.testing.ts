@@ -163,6 +163,27 @@ export class FakeRedisNode {
       return Promise.resolve(this.server.setOf(key).has(member) ? 1 : 0);
     },
     expire: () => Promise.resolve(1),
+    /** MULTI/EXEC over the commands the agents module chains: run together at `exec()` */
+    multi: () => {
+      const queued: Array<() => Promise<unknown>> = [];
+      const chain = {
+        sadd: (key: string, member: string) => {
+          queued.push(() => this.cacheClient.sadd(key, member));
+          return chain;
+        },
+        expire: () => {
+          queued.push(() => this.cacheClient.expire());
+          return chain;
+        },
+        exec: async () => {
+          this.server.guard();
+          return Promise.all(
+            queued.map((run) => run().then((result) => [null, result])),
+          );
+        },
+      };
+      return chain;
+    },
     pexpire: (key: string, ttlMs: number) => {
       this.server.guard();
       const value = this.server.read(key);
