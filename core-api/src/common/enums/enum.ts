@@ -173,6 +173,8 @@ export enum BullMQName {
   REPORT_GENERATE = 'report-generate',
   /** Cron schedules of PDF reports, one job scheduler per `report-schedule:<id>`. */
   REPORT_SCHEDULE = 'report-schedule',
+  /** Debounced planner wake-ups of an exploration task (payload `{ taskId, workspaceId }`); no queue is registered yet. */
+  AGENT_EXPLORATION_PLANNER = 'agent-exploration-planner',
 }
 
 export enum NotificationStatus {

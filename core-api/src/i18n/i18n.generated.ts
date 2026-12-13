@@ -1902,6 +1902,12 @@ export type I18nTranslations = {
         "expiresMustFuture": string;
         "expiresOnlyAppliesRiskAcceptedReason": string;
         "expiresRequiredWhenAcceptingRisk": string;
+        "explorationAlreadyRunningConversation": string;
+        "explorationChangedAnotherRequest": string;
+        "explorationEnded": string;
+        "explorationEngineNotEnabledWorkspace": string;
+        "explorationNodeNotFound": string;
+        "explorationNotFound": string;
         "exportCappedRowsNarrowFiltersRetry": string;
         "failedCreateWorkspace": string;
         "failedDeleteFile": string;
@@ -1937,6 +1943,10 @@ export type I18nTranslations = {
         "integrationNotFoundWorkspace": string;
         "integrationNotTelegramBot": string;
         "integrationSyncAlreadyProgress": string;
+        "intentLimitReached": string;
+        "intentMustBeClaimed": string;
+        "intentNotFound": string;
+        "intentNotOpen": string;
         "internalNetworkNotFound": string;
         "internalServerError": string;
         "invalidBucketAllowedBuckets": string;
@@ -1991,6 +2001,8 @@ export type I18nTranslations = {
         "noNetworkInterfacesFound": string;
         "noProjectTriggerScheduledJob": string;
         "noTargetsFoundWorkspace": string;
+        "nodeDataTooLarge": string;
+        "nodeLimitReached": string;
         "notFound": string;
         "notHostIntegration": string;
         "notOwnerWorkspace": string;
@@ -2011,6 +2023,7 @@ export type I18nTranslations = {
         "onlyOneSearchProviderCanDefault": string;
         "onlyOpenApprovedFindingsCanClaimed": string;
         "onlyOwnerCanChangeFile": string;
+        "onlyPlannerCanCreateIntents": string;
         "organizationsCanOnlyListedIntegrationsSource": string;
         "overlappingCidrRanges": string;
         "permissionGroupNameAlreadyExists": string;
@@ -2093,6 +2106,7 @@ export type I18nTranslations = {
         "templateNotFound": string;
         "templateNotFound2": string;
         "testEmailFailed": string;
+        "titleRequired": string;
         "toolAlreadyExistsWorkspace": string;
         "toolAlreadyInstalledWorkspace": string;
         "toolConfigProfileNotFound": string;

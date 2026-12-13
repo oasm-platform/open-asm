@@ -48,6 +48,7 @@ export interface RequeueStaleInput {
 
 export interface RequeuedTask {
   taskId: string;
+  workspaceId: string;
   graphVersion: number;
   requeued: number;
   failed: number;

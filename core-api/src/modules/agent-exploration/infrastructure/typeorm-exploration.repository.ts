@@ -18,12 +18,7 @@ import {
 import { AgentExplorationEdge } from '../entities/exploration-edge.entity';
 import { AgentExplorationNode } from '../entities/exploration-node.entity';
 import { AgentExplorationTask } from '../entities/exploration-task.entity';
-import {
-  nodeToRow,
-  taskToRow,
-  toSnapshot,
-  type NodeColumns,
-} from './exploration.mapper';
+import { nodeToRow, taskToRow, toSnapshot } from './exploration.mapper';
 
 /**
  * TypeORM's insert/update typings choke on the free-form jsonb columns
@@ -204,7 +199,13 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
 
   async requeueStaleIntents(input: RequeueStaleInput): Promise<RequeuedTask[]> {
     const rows = await this.dataSource.query<
-      Array<{ taskId: string; graphVersion: string; requeued: string; failed: string }>
+      Array<{
+        taskId: string;
+        workspaceId: string;
+        graphVersion: string;
+        requeued: string;
+        failed: string;
+      }>
     >(
       `WITH stale AS (
          UPDATE agent_exploration_nodes n
@@ -225,14 +226,15 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
             SET "graphVersion" = t."graphVersion" + 1, version = t.version + 1, "updatedAt" = now()
            FROM affected a
           WHERE t.id = a."taskId"
-        RETURNING t.id, t."graphVersion"
+        RETURNING t.id, t."workspaceId", t."graphVersion"
        )
-       SELECT b.id AS "taskId", b."graphVersion", a.requeued, a.failed
+       SELECT b.id AS "taskId", b."workspaceId", b."graphVersion", a.requeued, a.failed
          FROM bumped b JOIN affected a ON a."taskId" = b.id`,
       [input.claimedBefore, input.maxAttempts],
     );
     return rows.map((r) => ({
       taskId: r.taskId,
+      workspaceId: r.workspaceId,
       graphVersion: Number(r.graphVersion),
       requeued: Number(r.requeued),
       failed: Number(r.failed),

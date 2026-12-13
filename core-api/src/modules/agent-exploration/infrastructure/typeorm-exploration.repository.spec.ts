@@ -195,10 +195,12 @@ describe('TypeOrmExplorationRepository', () => {
 
   it('requeues stale claims and reports each affected task', async () => {
     const { repo, dataSource } = setup();
-    dataSource.query.mockResolvedValue([{ taskId: 't1', graphVersion: '4', requeued: '2', failed: '1' }]);
+    dataSource.query.mockResolvedValue([
+      { taskId: 't1', workspaceId: 'w1', graphVersion: '4', requeued: '2', failed: '1' },
+    ]);
     const before = new Date();
     expect(await repo.requeueStaleIntents({ claimedBefore: before, maxAttempts: 3 })).toEqual([
-      { taskId: 't1', graphVersion: 4, requeued: 2, failed: 1 },
+      { taskId: 't1', workspaceId: 'w1', graphVersion: 4, requeued: 2, failed: 1 },
     ]);
     expect(dataSource.query.mock.calls[0][1]).toEqual([before, 3]);
   });
