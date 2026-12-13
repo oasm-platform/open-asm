@@ -331,6 +331,7 @@
   "proxies.import.fileLabel": "CSV- или JSON-файл",
   "proxies.import.submit": "Импортировать прокси",
   "proxies.import.tooLarge": "Файл больше 1 МБ.",
+  "proxies.import.unreadable": "Не удалось прочитать файл.",
   "proxies.import.invalidJson": "Файл не является корректным JSON.",
   "proxies.import.notArray": "Файл должен содержать JSON-массив прокси.",
   "proxies.import.invalidCsv": "Файл не является корректным CSV: в каждой строке должно быть по одной ячейке на столбец, а имена столбцов не должны повторяться.",

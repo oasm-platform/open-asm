@@ -472,6 +472,33 @@ describe('ProxiesSettings', () => {
       expect(importProxies).not.toHaveBeenCalled();
     });
 
+    it('shows an error when the file cannot be read', async () => {
+      const { user, dialog } = await openImport();
+      const unreadable = Object.assign(new File(['x'], 'proxies.json'), {
+        text: () => Promise.reject(new Error('NotReadableError')),
+      });
+      await user.upload(within(dialog).getByLabelText('CSV or JSON file'), unreadable);
+      expect(await within(dialog).findByText('The file could not be read.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Import proxies' })).toBeDisabled();
+    });
+
+    it('keeps the last chosen file when an earlier one finishes reading later', async () => {
+      const { user, dialog } = await openImport();
+      let finishSlow: (text: string) => void = () => {};
+      const slow = Object.assign(new File(['x'], 'slow.json'), {
+        text: () => new Promise<string>((resolve) => (finishSlow = resolve)),
+      });
+      const input = within(dialog).getByLabelText('CSV or JSON file');
+      await user.upload(input, slow);
+      await user.upload(input, jsonFile('{"name":'));
+      expect(await within(dialog).findByText('The file is not valid JSON.')).toBeInTheDocument();
+
+      finishSlow('[{"name":"A"}]');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(within(dialog).getByText('The file is not valid JSON.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Import proxies' })).toBeDisabled();
+    });
+
     it('shows a parse error without calling the API', async () => {
       const { user, dialog } = await openImport();
       await user.upload(within(dialog).getByLabelText('CSV or JSON file'), jsonFile('{"name":'));

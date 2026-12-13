@@ -307,6 +307,7 @@
   "proxies.import.fileLabel": "CSV 或 JSON 文件",
   "proxies.import.submit": "导入代理",
   "proxies.import.tooLarge": "文件超过 1 MB。",
+  "proxies.import.unreadable": "无法读取文件。",
   "proxies.import.invalidJson": "文件不是有效的 JSON。",
   "proxies.import.notArray": "文件必须包含代理的 JSON 数组。",
   "proxies.import.invalidCsv": "文件不是有效的 CSV：每行的单元格数必须与列数一致，且列名不能重复。",

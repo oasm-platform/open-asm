@@ -307,6 +307,7 @@
   "proxies.import.fileLabel": "Tệp CSV hoặc JSON",
   "proxies.import.submit": "Import proxy",
   "proxies.import.tooLarge": "Tệp lớn hơn 1 MB.",
+  "proxies.import.unreadable": "Không đọc được tệp.",
   "proxies.import.invalidJson": "Tệp không phải JSON hợp lệ.",
   "proxies.import.notArray": "Tệp phải chứa một mảng JSON các proxy.",
   "proxies.import.invalidCsv": "Tệp không phải CSV hợp lệ: mỗi dòng cần đúng một ô cho mỗi cột và tên cột không được trùng.",

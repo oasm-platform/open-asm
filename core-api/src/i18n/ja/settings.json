@@ -307,6 +307,7 @@
   "proxies.import.fileLabel": "CSV または JSON ファイル",
   "proxies.import.submit": "プロキシをインポート",
   "proxies.import.tooLarge": "ファイルが 1 MB を超えています。",
+  "proxies.import.unreadable": "ファイルを読み込めませんでした。",
   "proxies.import.invalidJson": "ファイルが有効な JSON ではありません。",
   "proxies.import.notArray": "ファイルにはプロキシの JSON 配列が必要です。",
   "proxies.import.invalidCsv": "ファイルが有効な CSV ではありません。各行には列ごとに 1 つのセルが必要で、列名は重複できません。",

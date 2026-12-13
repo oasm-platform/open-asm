@@ -3705,6 +3705,7 @@ export type I18nTranslations = {
         "proxies.import.fileLabel": string;
         "proxies.import.submit": string;
         "proxies.import.tooLarge": string;
+        "proxies.import.unreadable": string;
         "proxies.import.invalidJson": string;
         "proxies.import.notArray": string;
         "proxies.import.invalidCsv": string;

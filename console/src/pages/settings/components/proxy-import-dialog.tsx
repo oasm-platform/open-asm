@@ -14,7 +14,7 @@ import {
   type ImportWorkspaceProxiesResultDto,
   useWorkspaceProxiesControllerImport,
 } from '@/services/apis/gen/queries';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   PROXY_IMPORT_MAX_BYTES,
@@ -36,8 +36,10 @@ export function ProxyImportDialog({ onOpenChange, onImported }: ProxyImportDialo
   const [fileError, setFileError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportWorkspaceProxiesResultDto | null>(null);
   const { mutate, isPending } = useWorkspaceProxiesControllerImport();
+  const lastPick = useRef(0);
 
   const onFile = async (file: File | undefined) => {
+    const pick = ++lastPick.current;
     setProxies(null);
     setFileError(null);
     if (!file) return;
@@ -45,7 +47,16 @@ export function ProxyImportDialog({ onOpenChange, onImported }: ProxyImportDialo
       setFileError(t('settings.proxies.import.tooLarge'));
       return;
     }
-    const parsed = parseProxyImportFile(await file.text(), proxyImportFormat(file));
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      if (pick === lastPick.current) setFileError(t('settings.proxies.import.unreadable'));
+      return;
+    }
+    // A file chosen while this one was being read wins
+    if (pick !== lastPick.current) return;
+    const parsed = parseProxyImportFile(text, proxyImportFormat(file));
     if (parsed.ok) setProxies(parsed.proxies);
     else
       setFileError(

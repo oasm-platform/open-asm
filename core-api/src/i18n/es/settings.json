@@ -315,6 +315,7 @@
   "proxies.import.fileLabel": "Archivo CSV o JSON",
   "proxies.import.submit": "Importar proxies",
   "proxies.import.tooLarge": "El archivo supera 1 MB.",
+  "proxies.import.unreadable": "No se pudo leer el archivo.",
   "proxies.import.invalidJson": "El archivo no es un JSON válido.",
   "proxies.import.notArray": "El archivo debe contener un array JSON de proxies.",
   "proxies.import.invalidCsv": "El archivo no es un CSV válido: cada fila necesita una celda por columna y los nombres de columna deben ser únicos.",
