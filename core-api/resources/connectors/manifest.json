@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T03:52:33.0302264Z",
+  "generatedAt": "2026-12-02T17:01:37.6470956Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -301,6 +301,410 @@
       "logo": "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"
     },
     {
+      "name": "Dalfox - XSS Scanner",
+      "slug": "dalfox",
+      "version": "3.3.0",
+      "image": "ghcr.io/oasm-platform/connector-dalfox:3.3.0",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://dalfox.hahwul.com",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Parameter analysis and XSS scanning (reflected, DOM, stored, blind)",
+      "description": "Analyzes a URL's parameters, mines hidden ones, and tests them for cross-site scripting with context-aware payloads: DOM verification on the parsed response, JavaScript AST source-to-sink analysis for DOM XSS, stored and blind XSS, and WAF fingerprinting with bypass. Optionally reports outdated, known-vulnerable JavaScript libraries.",
+      "capabilities": [
+        {
+          "name": "vulnerabilities",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "url",
+            "web"
+          ],
+          "produces": [
+            "vulnerability"
+          ],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "URL to test, ideally with query parameters (https://example.com/search?q=a). A bare host is prefixed with https://; port, path and query are preserved.",
+                "examples": [
+                  "https://example.com/search?q=a"
+                ],
+                "format": "uri",
+                "title": "Scan target",
+                "type": "string",
+                "ui:placeholder": "https://example.com/search?q=a"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "agentTool": true,
+      "configSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "analyzeExternalJs": {
+            "description": "Also fetch same-origin <script src> bundles for DOM-XSS analysis (dalfox --analyze-external-js).",
+            "title": "Analyze external scripts",
+            "type": "boolean"
+          },
+          "blindCallback": {
+            "description": "Your callback URL for blind XSS payloads (dalfox -b). Hits arrive at your listener; dalfox does not record them as findings.",
+            "format": "uri",
+            "title": "Blind XSS callback",
+            "type": "string",
+            "ui:placeholder": "https://you.xss.ht"
+          },
+          "cookies": {
+            "description": "Cookies sent on every request (dalfox --cookies), e.g. session=abc.",
+            "items": {
+              "maxLength": 4096,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Cookies",
+            "type": "array",
+            "ui:placeholder": "session=abc"
+          },
+          "customPayloads": {
+            "description": "Extra payloads, one per entry, added to the built-in set (dalfox --custom-payload).",
+            "items": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Custom payloads",
+            "type": "array",
+            "ui:placeholder": "<svg onload=alert(1)>"
+          },
+          "data": {
+            "description": "Request body (dalfox -d), e.g. a=b&c=d. Its parameters are tested too.",
+            "maxLength": 65536,
+            "title": "Request body",
+            "type": "string",
+            "ui:placeholder": "q=a&page=1"
+          },
+          "deepScan": {
+            "description": "Keep testing a parameter after its first finding (dalfox --deep-scan). Much slower.",
+            "title": "Deep scan",
+            "type": "boolean"
+          },
+          "delay": {
+            "description": "Delay between requests per worker, in milliseconds (dalfox --delay).",
+            "maximum": 60000,
+            "minimum": 0,
+            "title": "Delay (ms)",
+            "type": "integer"
+          },
+          "detectOutdatedLibs": {
+            "description": "Also report known-vulnerable JavaScript libraries, CWE-1104 (dalfox --detect-outdated-libs). No extra requests.",
+            "title": "Detect outdated libraries",
+            "type": "boolean"
+          },
+          "encoders": {
+            "description": "Payload encoders (dalfox -e). Default: url, html.",
+            "items": {
+              "enum": [
+                "none",
+                "url",
+                "2url",
+                "3url",
+                "4url",
+                "html",
+                "htmlpad",
+                "base64",
+                "unicode",
+                "zwsp"
+              ],
+              "type": "string"
+            },
+            "title": "Encoders",
+            "type": "array"
+          },
+          "excludeUrl": {
+            "description": "Skip URLs and form actions matching these regexes (dalfox --exclude-url), e.g. /logout so a logout form is never probed.",
+            "items": {
+              "maxLength": 512,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Exclude URL regex",
+            "type": "array",
+            "ui:placeholder": "/logout"
+          },
+          "followRedirects": {
+            "description": "Follow 3xx responses (dalfox -F).",
+            "title": "Follow redirects",
+            "type": "boolean"
+          },
+          "forceWaf": {
+            "description": "Treat the target as this WAF instead of detecting it (dalfox --force-waf).",
+            "enum": [
+              "cloudflare",
+              "aws",
+              "akamai",
+              "imperva",
+              "modsecurity",
+              "owasp-crs",
+              "sucuri",
+              "f5",
+              "barracuda",
+              "fortiweb",
+              "azure",
+              "cloudarmor",
+              "fastly",
+              "wordfence",
+              "citrix",
+              "wallarm",
+              "naxsi",
+              "safeline",
+              "ddos-guard",
+              "reblaze"
+            ],
+            "title": "Force WAF",
+            "type": "string"
+          },
+          "headers": {
+            "description": "Header lines in \"Name: Value\" form, sent on every request (dalfox -H). Credentials here enable dalfox session monitoring.",
+            "items": {
+              "maxLength": 4096,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Headers",
+            "type": "array",
+            "ui:placeholder": "Authorization: Bearer …"
+          },
+          "hpp": {
+            "description": "Duplicate query parameters to slip past string-matching WAF layers (dalfox --hpp).",
+            "title": "HTTP parameter pollution",
+            "type": "boolean"
+          },
+          "ignoreParams": {
+            "description": "Parameter names to skip, exact match (dalfox --ignore-param), e.g. a CSRF token.",
+            "items": {
+              "maxLength": 256,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Ignored parameters",
+            "type": "array",
+            "ui:placeholder": "csrf_token"
+          },
+          "includeUrl": {
+            "description": "Scan only URLs and form actions matching one of these regexes (dalfox --include-url).",
+            "items": {
+              "maxLength": 512,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Include URL regex",
+            "type": "array",
+            "ui:placeholder": "/api/"
+          },
+          "insecure": {
+            "default": true,
+            "description": "Accept self-signed, expired or mismatched certificates (dalfox --insecure). On by default; turn off to enforce certificate validation.",
+            "title": "Skip TLS verification",
+            "type": "boolean"
+          },
+          "maxFindings": {
+            "default": 1000,
+            "description": "Stop the scan once this many findings are reported (dalfox --limit, also enforced by the adapter).",
+            "maximum": 10000,
+            "minimum": 1,
+            "title": "Max findings",
+            "type": "integer"
+          },
+          "method": {
+            "description": "HTTP method override (dalfox -X). Default: GET.",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE",
+              "PATCH",
+              "OPTIONS",
+              "HEAD"
+            ],
+            "title": "HTTP method",
+            "type": "string"
+          },
+          "minConfidence": {
+            "default": "low",
+            "description": "high drops every low-confidence finding, including all unconfirmed reflections (dalfox --min-confidence).",
+            "enum": [
+              "low",
+              "high"
+            ],
+            "title": "Minimum confidence",
+            "type": "string"
+          },
+          "onlyCustomPayload": {
+            "description": "Send only the custom payloads (dalfox --only-custom-payload). Requires custom payloads.",
+            "title": "Only custom payloads",
+            "type": "boolean"
+          },
+          "onlyPoc": {
+            "description": "Only report these types (dalfox --only-poc): v = vulnerable (verified), r = reflected (unconfirmed), a = AST DOM-XSS flow, i = outdated library. Empty reports all.",
+            "items": {
+              "enum": [
+                "v",
+                "r",
+                "a",
+                "i"
+              ],
+              "type": "string"
+            },
+            "title": "Result types",
+            "type": "array"
+          },
+          "outOfScope": {
+            "description": "Never send requests to hosts matching these patterns (dalfox --out-of-scope). *.example.com matches the domain and every subdomain.",
+            "items": {
+              "maxLength": 256,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Out-of-scope hosts",
+            "type": "array",
+            "ui:placeholder": "*.gov"
+          },
+          "params": {
+            "description": "Only analyse these parameters (dalfox -p). Optional location suffix: name:query, body, json, multipart, cookie, header, graphql, xml, path, fragment.",
+            "items": {
+              "maxLength": 256,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Parameters",
+            "type": "array",
+            "ui:placeholder": "q:query"
+          },
+          "rateLimit": {
+            "description": "Global cap in requests per second shared by every worker (dalfox --rate-limit). 0 = unlimited.",
+            "maximum": 100000,
+            "minimum": 0,
+            "title": "Rate limit",
+            "type": "integer"
+          },
+          "remotePayloads": {
+            "description": "Download and add public payload lists at scan time (dalfox --remote-payloads).",
+            "items": {
+              "enum": [
+                "portswigger",
+                "payloadbox"
+              ],
+              "type": "string"
+            },
+            "title": "Remote payload lists",
+            "type": "array"
+          },
+          "retries": {
+            "description": "Retry requests on 5xx and transient errors (dalfox --retries). HTTP 429 is always retried.",
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Retries",
+            "type": "integer"
+          },
+          "scanTimeout": {
+            "description": "Hard cap on the payload-injection stage (dalfox --scan-timeout). Parameter discovery and mining run before it and are not covered. 0 disables it.",
+            "maximum": 86400,
+            "minimum": 0,
+            "title": "Scan timeout (seconds)",
+            "type": "integer"
+          },
+          "skipAstAnalysis": {
+            "description": "Skip the JavaScript AST source-to-sink pass (dalfox --skip-ast-analysis).",
+            "title": "Skip DOM-XSS analysis",
+            "type": "boolean"
+          },
+          "skipDiscovery": {
+            "description": "Skip parameter discovery; test only the parameters in the URL (dalfox --skip-discovery).",
+            "title": "Skip discovery",
+            "type": "boolean"
+          },
+          "skipMining": {
+            "description": "Skip dictionary and DOM parameter mining (dalfox --skip-mining).",
+            "title": "Skip parameter mining",
+            "type": "boolean"
+          },
+          "sxss": {
+            "description": "Inject, then check retrieval pages for stored payloads (dalfox --sxss). Pages found by form discovery are checked too.",
+            "title": "Stored XSS mode",
+            "type": "boolean"
+          },
+          "sxssUrls": {
+            "description": "Pages where stored input is rendered (dalfox --sxss-url). Only used with stored XSS mode.",
+            "items": {
+              "format": "uri",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Stored XSS check URLs",
+            "type": "array",
+            "ui:placeholder": "https://example.com/comments"
+          },
+          "timeout": {
+            "default": 10,
+            "description": "Per-request timeout (dalfox --timeout). Does not bound the whole scan.",
+            "maximum": 3600,
+            "minimum": 1,
+            "title": "Request timeout (seconds)",
+            "type": "integer"
+          },
+          "userAgent": {
+            "description": "Custom User-Agent (dalfox --user-agent).",
+            "maxLength": 512,
+            "title": "User agent",
+            "type": "string",
+            "ui:placeholder": "Mozilla/5.0"
+          },
+          "wafBypass": {
+            "description": "auto applies bypass mutations for a detected WAF; off only reports it (dalfox --waf-bypass).",
+            "enum": [
+              "auto",
+              "off"
+            ],
+            "title": "WAF bypass",
+            "type": "string"
+          },
+          "wafEvasion": {
+            "description": "Randomized request jitter and cooldown when blocked responses cluster (dalfox --waf-evasion). Slower.",
+            "title": "WAF evasion",
+            "type": "boolean"
+          },
+          "workers": {
+            "default": 50,
+            "description": "Concurrent workers (dalfox --workers).",
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "resourceDefaults": {
+        "cpu": "500m",
+        "memory": "512Mi",
+        "timeoutSeconds": 7200
+      },
+      "logo": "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"
+    },
+    {
       "name": "Gau - GetAllUrls",
       "slug": "gau",
       "version": "2.2.4",
@@ -536,8 +940,8 @@
     {
       "name": "Katana - Web Crawler",
       "slug": "katana",
-      "version": "1.8.0",
-      "image": "ghcr.io/oasm-platform/connector-katana:1.8.0",
+      "version": "1.9.0",
+      "image": "ghcr.io/oasm-platform/connector-katana:1.9.0",
       "author": "oasm",
       "pricingTier": [
         "free"
@@ -1323,8 +1727,8 @@
     {
       "name": "OWASP ZAP - Web Application Scanner",
       "slug": "zap",
-      "version": "2.17.0",
-      "image": "ghcr.io/oasm-platform/connector-zap:2.17.0",
+      "version": "2.17.1",
+      "image": "ghcr.io/oasm-platform/connector-zap:2.17.1",
       "author": "oasm",
       "pricingTier": [
         "free"
@@ -1552,8 +1956,8 @@
     {
       "name": "Trivy - Dependency & IaC Scanner",
       "slug": "trivy",
-      "version": "0.76.2",
-      "image": "ghcr.io/oasm-platform/connector-trivy:0.76.2",
+      "version": "0.77.0",
+      "image": "ghcr.io/oasm-platform/connector-trivy:0.77.0",
       "author": "oasm",
       "pricingTier": [
         "free"
