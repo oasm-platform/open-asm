@@ -4,7 +4,6 @@ import {
   agentExplorationControllerAddExplorationHint,
   agentExplorationControllerGetExploration,
   agentExplorationControllerGetExplorationGraph,
-  agentExplorationControllerStartExploration,
   agentExplorationControllerStopExploration,
   type ExplorationGraphEdgeDto,
   type ExplorationGraphNodeDto,
@@ -172,13 +171,6 @@ export function useConversationExploration(
     [snapshot.data, answeredIds],
   );
 
-  const start = useMutation({
-    mutationFn: (goal?: string) =>
-      agentExplorationControllerStartExploration(conversationId as string, {
-        goal: goal || undefined,
-      }),
-    onSuccess: refresh,
-  });
   const stop = useMutation({
     mutationFn: () =>
       agentExplorationControllerStopExploration(conversationId as string),
@@ -202,7 +194,6 @@ export function useConversationExploration(
     markAnswered,
     graph,
     graphQuery,
-    start,
     stop,
     addHint,
     refresh,

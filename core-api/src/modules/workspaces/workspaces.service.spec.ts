@@ -882,10 +882,21 @@ describe('WorkspacesService', () => {
       return q;
     };
 
-    it('getAgentSettings returns false when unset', async () => {
+    it('getAgentSettings leaves TLS interception off and the exploration engine on when unset', async () => {
       (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
         id: testWorkspaceId,
         settings: {},
+      });
+      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
+        httpLogTlsIntercept: false,
+        explorationEngine: true,
+      });
+    });
+
+    it('getAgentSettings reports the exploration engine off only when it was turned off', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        settings: { agents: { explorationEngine: false } },
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: false,
@@ -921,7 +932,7 @@ describe('WorkspacesService', () => {
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: true,
-        explorationEngine: false,
+        explorationEngine: true,
       });
     });
 

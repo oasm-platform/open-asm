@@ -218,6 +218,42 @@ describe('OperatorQuestionsService', () => {
     await b.service.onModuleDestroy();
   });
 
+  it('treats the answer to a code, captcha or credential as sensitive even when the caller says it is not', async () => {
+    const { make } = setup();
+    const a = make();
+    await a.service.onModuleInit();
+    const waiting = ask(a.service, { kind: 'credential', sensitive: false });
+    await flush();
+    const part = a.published
+      .map((p) => JSON.parse(p.message) as { type: string; data: { sensitive: boolean } })
+      .find((p) => p.type === 'data-operator-question');
+
+    expect(part?.data.sensitive).toBe(true);
+    await a.service.answer(askedId(a.published), 'w1', 'u1', 'x');
+    await waiting;
+  });
+
+  it('keeps the spaces of a sensitive answer, and trims the options of a decision so each can be chosen', async () => {
+    const { make } = setup();
+    const a = make();
+    await a.service.onModuleInit();
+    const secret = ask(a.service, { kind: 'credential' });
+    await flush();
+    await a.service.answer(askedId(a.published), 'w1', 'u1', ' pa ss ');
+    await expect(secret).resolves.toEqual({ answered: true, answer: ' pa ss ' });
+
+    const b = make();
+    await b.service.onModuleInit();
+    const decision = ask(b.service, { kind: 'decision', sensitive: false, options: ['Yes ', ' No', 'Yes'] });
+    await flush();
+    const part = b.published
+      .map((p) => JSON.parse(p.message) as { type: string; data: { options: string[] } })
+      .find((p) => p.type === 'data-operator-question');
+    expect(part?.data.options).toEqual(['Yes', 'No']);
+    await b.service.answer(askedId(b.published), 'w1', 'u1', 'Yes');
+    await expect(decision).resolves.toEqual({ answered: true, answer: 'Yes' });
+  });
+
   it('refuses, for a decision with options, an answer that is not one of them', async () => {
     const { make } = setup();
     const a = make();

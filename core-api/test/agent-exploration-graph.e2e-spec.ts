@@ -48,14 +48,15 @@ describe('Exploration graph', () => {
     return id;
   };
 
-  const enable = (workspaceId: string) =>
+  const setEngine = (workspaceId: string, on: boolean) =>
     dataSource.query(
       `UPDATE workspaces
           SET settings = coalesce(settings, '{}'::jsonb)
-                         || jsonb_build_object('agents', jsonb_build_object('explorationEngine', true))
+                         || jsonb_build_object('agents', jsonb_build_object('explorationEngine', $2::boolean))
         WHERE id = $1`,
-      [workspaceId],
+      [workspaceId, on],
     );
+  const enable = (workspaceId: string) => setEngine(workspaceId, true);
 
   const createTargets = async (user: { cookie: string }, workspaceId: string, count: number) => {
     const stamp = Date.now();
@@ -115,7 +116,8 @@ describe('Exploration graph', () => {
     return { ...started, conversationId };
   };
 
-  it('refuses to start while the workspace flag is off', async () => {
+  it('refuses to start in a workspace where an admin turned the engine off', async () => {
+    await setEngine(workspaceA, false);
     const conversationId = await newConversation(workspaceA, userA.userId);
     await expect(
       service.start({ workspaceId: workspaceA, conversationId, createdBy: userA.userId, goal: 'g' }),

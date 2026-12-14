@@ -51,7 +51,7 @@ export class AddExplorationHintDto {
 
 export class AnswerOperatorQuestionDto {
   @ApiProperty({ description: 'The answer. A code or credential goes to the waiting run and is never stored.', maxLength: 2000 })
-  @Transform(trim)
+  // Not trimmed here: the service trims it unless it is a secret
   @IsString()
   @MinLength(1)
   @MaxLength(2000)

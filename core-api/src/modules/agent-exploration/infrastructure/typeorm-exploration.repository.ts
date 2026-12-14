@@ -60,6 +60,14 @@ function isRunningConversationViolation(error: unknown): boolean {
   return driver?.code === '23505' && driver.constraint === RUNNING_CONVERSATION_INDEX;
 }
 
+/** deadlock_detected / serialization_failure */
+function isLockConflict(error: unknown): boolean {
+  const code =
+    (error as { code?: string; driverError?: { code?: string } } | null)?.driverError?.code ??
+    (error as { code?: string } | null)?.code;
+  return code === '40P01' || code === '40001';
+}
+
 @Injectable()
 export class TypeOrmExplorationRepository extends ExplorationRepository {
   private readonly persisted = new WeakMap<ExplorationTask, Persisted>();
@@ -91,7 +99,7 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
     const nextVersion = isNew ? 1 : task.version + 1;
     const changedIntents: GraphNode[] = [];
 
-    await this.dataSource.transaction(async (manager) => {
+    await this.lockConflictAsConflict(() => this.dataSource.transaction(async (manager) => {
       if (isNew) {
         await this.insertTask(manager, task);
       } else {
@@ -150,7 +158,7 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
           [anchors.map((a) => a.nodeId), anchors.map((a) => a.assetId), anchors.map(() => task.id)],
         );
       }
-    });
+    }));
 
     // Only after the commit, so a failed save leaves the aggregate as loaded
     task.version = nextVersion;
@@ -158,7 +166,31 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
     this.persisted.set(task, persistedOf(task));
   }
 
+  /**
+   * The task row and its intent rows are locked in different orders by save
+   * and by the claim statements, so two writers can deadlock (or fail to
+   * serialize): the loser is a lost optimistic write, which callers retry.
+   */
+  private async lockConflictAsConflict<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      if (isLockConflict(error)) throw new ConflictError('The exploration was changed by another request');
+      throw error;
+    }
+  }
+
   async claimIntent(input: ClaimIntentInput): Promise<ClaimedIntent | null> {
+    try {
+      return await this.claimIntentOnce(input);
+    } catch (error) {
+      // Another writer holds the intent or its task: this claim is lost
+      if (isLockConflict(error)) return null;
+      throw error;
+    }
+  }
+
+  private async claimIntentOnce(input: ClaimIntentInput): Promise<ClaimedIntent | null> {
     // One statement: the intent flips only while it is open at the version the
     // caller saw and its task still runs; the task's graphVersion and version
     // move with it, so an optimistic save that read the task earlier loses.
@@ -200,6 +232,16 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
   }
 
   async requeueStaleIntents(input: RequeueStaleInput): Promise<RequeuedTask[]> {
+    try {
+      return await this.requeueStaleOnce(input);
+    } catch (error) {
+      // A concurrent writer holds the rows; the next sweep does it
+      if (isLockConflict(error)) return [];
+      throw error;
+    }
+  }
+
+  private async requeueStaleOnce(input: RequeueStaleInput): Promise<RequeuedTask[]> {
     const rows = await this.dataSource.query<
       Array<{
         taskId: string;

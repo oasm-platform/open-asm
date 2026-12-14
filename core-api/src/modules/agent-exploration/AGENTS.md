@@ -48,7 +48,7 @@ Beyond the plan's list:
 
 - **Tenant scoping.** Every service method loads the task and compares its workspace; another workspace's task is `NotFoundError`, same as a missing one. `start` also checks the conversation is in the workspace.
 - **Optimistic writes.** `save` updates the task `WHERE id AND version`, so a stale aggregate gets `ConflictError`. `ExplorationService.mutate` reloads and applies the change again, up to 5 times, so parallel workers' writes all land.
-- **Flag.** `start` throws `ForbiddenError` unless `workspaces.settings.agents.explorationEngine` is `true`. Only `start` checks it (the agents module also reads `isEngineEnabled` to offer `start_exploration`).
+- **Flag.** `start` throws `ForbiddenError` when `workspaces.settings.agents.explorationEngine` is `false` (a workspace admin turned it off). It is on by default: a missing key reads as `true`. Only `start` checks it (the agents module also reads `isEngineEnabled` to offer `start_exploration`).
 - **Usage and planning marks.** `recordUsage` counts after the end too (the round that proved the goal and the workers still settling were paid for); `markPlanned` and `clearPlannerFailures` do nothing after it. `markPlanned(v)` never passes `graphVersion` and never goes back.
 - **Claims are graph changes.** A claim raises `graphVersion` (invariant 6), so a planner round that dispatches intents is followed by one more wake once they are claimed, and that round does call the model. Only a round with nothing since `lastPlannedVersion` is idle.
 - **Ending intents.** `endIntent` on an intent already `done | failed | cancelled` is a no-op, and on a task that ended it is `changed: false`, so a late worker report never fails. `releaseClaim` (a worker that never started) reopens the intent without waking the planner, or fails it.
@@ -64,6 +64,7 @@ Beyond the plan's list:
 
 ## Gotchas
 
+- `save` and the claim statements lock the task row and the intent rows in different orders, so two writers can deadlock. The repository reads Postgres `40P01` / `40001` as a lost optimistic write: `save` throws `ConflictError` (the service retries), `claimIntent` returns null, `requeueStaleIntents` returns `[]` (the next sweep runs it).
 - `GraphNode.version` is the intent row's version, not the task's. A claim through `ExplorationRepository.claimIntent` does not touch an already loaded aggregate; reload it.
 - `save` diffs against what `load` returned (a `WeakMap` in the repository), so only an aggregate that was loaded or saved by the same repository instance is diffed; a fresh `ExplorationTask.start` is inserted whole.
 - The migration generator diffs the whole schema; this module's migration was trimmed to its four tables, so a regenerated one may show unrelated drift.

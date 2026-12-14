@@ -799,9 +799,9 @@
   "exploration.stop.description": "未处理的意图将被取消,运行中的工作器会停止。已有发现保留在图谱中。",
   "exploration.stop.failed": "无法停止探索。",
   "exploration.empty.title": "暂无探索",
-  "exploration.empty.description": "开始后,规划器会调度后台工作器朝目标推进,你可以在这里看到图谱不断扩展。",
+  "exploration.empty.description": "在 Agent 模式下给出目标后，代理会自动开始。可在此查看图的生长。",
   "exploration.loadFailed": "无法加载探索。",
-  "exploration.hint.placeholder": "先看管理面板,别动 staging…",
+  "exploration.hint.help": "按 Ctrl+Enter 发送。规划器会在下一轮之前读取。",
   "exploration.hint.label": "给规划器的提示",
   "exploration.hint.send": "发送提示",
   "exploration.hint.sent": "提示已发送",
@@ -819,5 +819,9 @@
   "exploration.question.expires": "{time} 过期",
   "exploration.question.failed": "无法发送回答,请重试。",
   "exploration.question.gone": "该问题已被回答或已过期。",
-  "exploration.question.notice": "有代理正在聊天中等你回答。"
+  "exploration.question.notice": "有代理正在聊天中等你回答。",
+  "interrupted.title": "因服务器更新而中断",
+  "interrupted.description": "代理回答时服务器重启了。您的对话已保存。",
+  "interrupted.continue": "继续",
+  "interrupted.prompt": "请从中断的地方继续。"
 }

@@ -391,6 +391,8 @@ function mapDbMessagesToUI(
         id: msgId,
         role,
         parts: storedParts as UIMessage['parts'],
+        // Kept so the chat can tell a run that a deploy cut off (metadata.interrupted)
+        ...(m.metadata ? { metadata: m.metadata } : {}),
         createdAt: m.createdAt ? new Date(String(m.createdAt)) : new Date(),
       };
     }

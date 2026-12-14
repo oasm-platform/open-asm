@@ -44,6 +44,40 @@ describe('runOncePerToolCall', () => {
     expect(first).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the claim when the call throws after its effect happened, so a retry does not repeat it', async () => {
+    const run = jest.fn().mockRejectedValue(new Error('stdout could not be stored'));
+    const ids = { conversationId: 'c1', toolCallId: 'call_0' };
+
+    await expect(
+      runOncePerToolCall(redis as never, { ...ids, keepOnError: () => true }, run),
+    ).rejects.toThrow('stdout');
+    const retry = await runOncePerToolCall(redis as never, ids, jest.fn().mockResolvedValue('again'));
+
+    expect(retry).toMatchObject({ kind: 'refused', reason: 'in_flight' });
+  });
+
+  it('frees the claim when the call throws before any effect', async () => {
+    const ids = { conversationId: 'c1', toolCallId: 'call_0' };
+    await expect(
+      runOncePerToolCall(redis as never, { ...ids, keepOnError: () => false }, () => Promise.reject(new Error('x'))),
+    ).rejects.toThrow('x');
+
+    const retry = await runOncePerToolCall(redis as never, ids, jest.fn().mockResolvedValue('ok'));
+
+    expect(retry).toEqual({ kind: 'ran', result: 'ok' });
+  });
+
+  it('keeps parallel subagents of one conversation apart even with the same call id and input', async () => {
+    const a = jest.fn().mockResolvedValue('a');
+    const b = jest.fn().mockResolvedValue('b');
+    const base = { conversationId: 'c1', toolCallId: 'call_0', fingerprint: 'nmap x' };
+
+    await runOncePerToolCall(redis as never, { ...base, scope: 'sub-1' }, a);
+    const other = await runOncePerToolCall(redis as never, { ...base, scope: 'sub-2' }, b);
+
+    expect(other).toEqual({ kind: 'ran', result: 'b' });
+  });
+
   it('runs the call and stores its result for an hour', async () => {
     const run = jest.fn().mockResolvedValue({ ok: 1 });
 

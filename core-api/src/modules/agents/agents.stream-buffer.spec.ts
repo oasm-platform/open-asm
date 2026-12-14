@@ -118,6 +118,32 @@ describe('AgentsStreamBufferService', () => {
     expect(await service.isStreaming('c1')).toBe(false);
   });
 
+  it('delivers the backlog before a chunk published while it was being read', async () => {
+    const { redis, service } = build();
+    await service.reset('c1');
+    await service.append('c1', 'early');
+    // A chunk lands while the backlog read is in flight
+    const read = redis.xrange.getMockImplementation()!;
+    let injected = false;
+    redis.xrange.mockImplementation(async (...args: Parameters<typeof read>) => {
+      const snapshot = await read(...args);
+      // The full backlog read (the begin check asks for one entry)
+      if (args[3] === undefined && !injected) {
+        injected = true;
+        await service.append('c1', 'late');
+      }
+      return snapshot;
+    });
+
+    const stream = await service.createResumeStream('c1', () => true);
+    const reader = stream!.getReader();
+    const first = await reader.read();
+    const second = await reader.read();
+
+    expect([first.value?.data, second.value?.data]).toEqual(['early', 'late']);
+    await reader.cancel();
+  });
+
   it('reads a Redis failure as not streaming', async () => {
     const { redis, service } = build();
     redis.xlast.mockRejectedValueOnce(new Error('down'));

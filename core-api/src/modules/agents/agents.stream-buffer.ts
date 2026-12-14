@@ -226,6 +226,9 @@ export class AgentsStreamBufferService {
         // Live messages that arrive while the backlog is being read wait here,
         // so none is lost between subscribe and the first live drain.
         const pending: string[] = [];
+        // Until the backlog has been sent nothing live may go out: a live chunk
+        // delivered first would move `lastId` past entries still unsent
+        let backlogSent = false;
         let idleTimer: NodeJS.Timeout | undefined;
 
         const close = (): void => {
@@ -278,7 +281,7 @@ export class AgentsStreamBufferService {
         const onMessage = (received: string, raw: string): void => {
           if (received !== channel || closed) return;
           pending.push(raw);
-          drain();
+          if (backlogSent) drain();
         };
         closeStream = close;
 
@@ -287,6 +290,11 @@ export class AgentsStreamBufferService {
           // is buffered in `pending` and de-duplicated by id, so there is no
           // gap between the replayed tail and the live stream.
           await redis.subscribe(channel, onMessage);
+          // The reader left while subscribing: close() ran before the listener existed
+          if (closed) {
+            void redis.unsubscribe(channel, onMessage).catch(() => undefined);
+            return;
+          }
 
           const backlog = await redis.xrange(key);
           // Trimmed since the check above: end it rather than replay a part
@@ -313,6 +321,7 @@ export class AgentsStreamBufferService {
             lastId = entry.id;
           }
 
+          backlogSent = true;
           drain();
           if (closed) return;
 

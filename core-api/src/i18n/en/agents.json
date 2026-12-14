@@ -805,9 +805,9 @@
   "exploration.stop.description": "Open intents are called off and running workers are stopped. What was found so far stays in the graph.",
   "exploration.stop.failed": "Could not stop the exploration.",
   "exploration.empty.title": "No exploration yet",
-  "exploration.empty.description": "Start one to let a planner send background workers toward a goal, and watch the graph grow here.",
+  "exploration.empty.description": "The agent starts one by itself when you give it a goal in Agent mode. Watch the graph grow here.",
   "exploration.loadFailed": "Could not load the exploration.",
-  "exploration.hint.placeholder": "Look at the admin panel first, leave staging alone…",
+  "exploration.hint.help": "Ctrl+Enter to send. The planner reads it before its next round.",
   "exploration.hint.label": "Hint for the planner",
   "exploration.hint.send": "Send hint",
   "exploration.hint.sent": "Hint sent",
@@ -825,5 +825,9 @@
   "exploration.question.expires": "Expires at {time}",
   "exploration.question.failed": "Could not send the answer. Try again.",
   "exploration.question.gone": "This question was already answered or has expired.",
-  "exploration.question.notice": "An agent is waiting for your answer in the chat."
+  "exploration.question.notice": "An agent is waiting for your answer in the chat.",
+  "interrupted.title": "Interrupted by a server update",
+  "interrupted.description": "The server restarted while the agent was answering. Your conversation is saved.",
+  "interrupted.continue": "Continue",
+  "interrupted.prompt": "Continue where you stopped."
 }

@@ -512,7 +512,6 @@ describe('sidePanelContent', () => {
       sidePanelContent({ goal: 'g', subagents: [], messages: [], metadata: null }),
     ).toEqual({
       plan: true,
-      workflow: false,
       subagents: false,
       exploration: false,
       browser: false,
@@ -532,7 +531,6 @@ describe('sidePanelContent', () => {
       }),
     ).toEqual({
       plan: false,
-      workflow: true,
       subagents: true,
       exploration: true,
       browser: true,

@@ -63,14 +63,18 @@ export class PlannerWakeScheduler {
    * hint after the end changes nothing). Never throws: the write that raised
    * the event is already committed, and the boot sweep wakes a missed task.
    */
-  async wake(taskId: string, workspaceId: string): Promise<void> {
+  async wake(
+    taskId: string,
+    workspaceId: string,
+    delayMs: number = PLANNER_DEBOUNCE_MS,
+  ): Promise<void> {
     try {
       if (!(await this.exploration.isRunning(taskId))) return;
       await this.queue.add(
         'wake',
         { taskId, workspaceId },
         {
-          delay: PLANNER_DEBOUNCE_MS,
+          delay: delayMs,
           deduplication: {
             id: dedupId(taskId),
             ttl: PLANNER_DEBOUNCE_MS,
@@ -89,12 +93,16 @@ export class PlannerWakeScheduler {
    * job, whose own dedup key may still be set: a job that is no longer delayed
    * is not replaced, so the key is freed first or the new wake would be dropped.
    */
-  async rewake(taskId: string, workspaceId: string): Promise<void> {
+  async rewake(
+    taskId: string,
+    workspaceId: string,
+    delayMs: number = PLANNER_DEBOUNCE_MS,
+  ): Promise<void> {
     try {
       await this.queue.removeDeduplicationKey(dedupId(taskId));
     } catch (error) {
       this.logger.warn(`Could not free the planner wake key of ${taskId}: ${String(error)}`);
     }
-    await this.wake(taskId, workspaceId);
+    await this.wake(taskId, workspaceId, delayMs);
   }
 }

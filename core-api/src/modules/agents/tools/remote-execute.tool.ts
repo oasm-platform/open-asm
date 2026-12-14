@@ -120,6 +120,9 @@ export class RemoteExecuteTools {
         conversationId: ctx.conversationId,
         toolCallId: ctx.toolCallId,
         fingerprint: JSON.stringify(input),
+        scope: ctx.subagentId,
+        // Once pushed the command may have run, whatever fails after it
+        keepOnError: () => pushed,
         store: () => pushed,
       },
       () =>

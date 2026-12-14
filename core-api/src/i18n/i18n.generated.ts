@@ -1157,7 +1157,7 @@ export type I18nTranslations = {
         "exploration.empty.title": string;
         "exploration.empty.description": string;
         "exploration.loadFailed": string;
-        "exploration.hint.placeholder": string;
+        "exploration.hint.help": string;
         "exploration.hint.label": string;
         "exploration.hint.send": string;
         "exploration.hint.sent": string;
@@ -1176,6 +1176,10 @@ export type I18nTranslations = {
         "exploration.question.failed": string;
         "exploration.question.gone": string;
         "exploration.question.notice": string;
+        "interrupted.title": string;
+        "interrupted.description": string;
+        "interrupted.continue": string;
+        "interrupted.prompt": string;
         "network.linkLabel.few": string;
         "network.linkLabel.many": string;
         "network.linkLabelFailed.few": string;

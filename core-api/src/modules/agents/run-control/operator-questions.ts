@@ -19,6 +19,8 @@ export const OPERATOR_QUESTION_TIMEOUT_MS = APPROVAL_TIMEOUT_MS;
 /** Remembers that a question was answered, so two simultaneous answers settle it once */
 const DECIDED_TTL_MS = OPERATOR_QUESTION_TIMEOUT_MS + 60_000;
 const QUESTION_MAX_CHARS = 1_000;
+const OPTIONS_MAX = 12;
+const OPTION_MAX_CHARS = 200;
 const ANSWER_MAX_CHARS = 2_000;
 
 export interface OperatorQuestionInput {
@@ -149,6 +151,10 @@ export class OperatorQuestionsService implements OnModuleInit, OnModuleDestroy {
     if (input.abortSignal?.aborted) return { answered: false, reason: 'aborted' };
     const id = randomUUID();
     const now = Date.now();
+    // As the owner will send them back: trimmed, once each, and not without end
+    const options = [...new Set((input.options ?? []).map((o) => o.trim()).filter(Boolean))]
+      .slice(0, OPTIONS_MAX)
+      .map((o) => o.slice(0, OPTION_MAX_CHARS));
     const meta: StoredQuestion = {
       id,
       userId: input.userId,
@@ -156,8 +162,9 @@ export class OperatorQuestionsService implements OnModuleInit, OnModuleDestroy {
       conversationId: input.conversationId,
       kind: input.kind,
       question: input.question.slice(0, QUESTION_MAX_CHARS),
-      sensitive: input.sensitive,
-      ...(input.options?.length ? { options: input.options } : {}),
+      // A code, a captcha and a credential are secrets whatever the caller says
+      sensitive: input.sensitive || input.kind !== 'decision',
+      ...(options.length ? { options } : {}),
       ...(input.taskId ? { taskId: input.taskId } : {}),
       ...(input.agentName ? { agentName: input.agentName } : {}),
       createdAt: new Date(now).toISOString(),
@@ -199,8 +206,9 @@ export class OperatorQuestionsService implements OnModuleInit, OnModuleDestroy {
     if (!meta || meta.userId !== userId || meta.workspaceId !== workspaceId) {
       throw new NotFoundError('Operator question not found');
     }
-    const text = answer.trim().slice(0, ANSWER_MAX_CHARS);
-    if (!text) throw new InvalidInputError('An answer is required');
+    // A secret is delivered as typed: its spaces may matter
+    const text = (meta.sensitive && meta.kind !== 'decision' ? answer : answer.trim()).slice(0, ANSWER_MAX_CHARS);
+    if (!text.trim()) throw new InvalidInputError('An answer is required');
     if (meta.kind === 'decision' && meta.options?.length && !meta.options.includes(text)) {
       throw new InvalidInputError('The answer must be one of the offered options');
     }
