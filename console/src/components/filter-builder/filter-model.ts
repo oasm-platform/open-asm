@@ -1,10 +1,13 @@
 import { t } from '@/lib/i18n-dictionary';
 import { z } from 'zod';
 
-export type FilterOp = 'eq' | 'neq' | 'contains' | 'notContains' | 'in' | 'notIn' | 'inSubnet' | 'gt' | 'gte' | 'lt' | 'lte';
+export type FilterOp =
+  | 'eq' | 'neq' | 'contains' | 'notContains' | 'in' | 'notIn' | 'inSubnet' | 'gt' | 'gte' | 'lt' | 'lte'
+  | 'exists' | 'missing';
 export type FilterLogic = 'and' | 'or';
-export interface FilterCondition { field: string; op: FilterOp; value: string | string[] }
-export interface FilterGroup { logic: FilterLogic; conditions: FilterCondition[] }
+// `id` is client-side only (a stable React key for the builder's rows): withIds adds it, stripIds / encodeFilter remove it.
+export interface FilterCondition { id?: string; field: string; op: FilterOp; value: string | string[] }
+export interface FilterGroup { id?: string; logic: FilterLogic; conditions: FilterCondition[] }
 export type FilterItem = FilterCondition | FilterGroup;
 export interface Filter { logic: FilterLogic; items: FilterItem[] }
 export interface FilterSuggestion { value: string; label: string }
@@ -15,6 +18,12 @@ export interface FilterFieldConfig {
   useSuggestions: (search: string, enabled: boolean) => { options: FilterSuggestion[]; isFetching: boolean };
   validate?: (value: string, op: FilterOp) => string | null;
 }
+/** What the validators need of a field: the builder's and the registry's field configs both fit. */
+export interface ValidatableField {
+  key: string;
+  operators: readonly FilterOp[];
+  validate?: (value: string, op: FilterOp) => string | null;
+}
 export type Path = [number] | [number, number];
 
 // Symbols show as is; words are dictionary keys. Read through opLabel().
@@ -22,18 +31,28 @@ export const OP_LABELS: Record<FilterOp, string> = {
   eq: '=', neq: '!=', contains: 'components.filter.op.contains', notContains: 'components.filter.op.notContains',
   in: 'components.filter.op.in', notIn: 'components.filter.op.notIn', inSubnet: 'components.filter.op.inSubnet',
   gt: '>', gte: '>=', lt: '<', lte: '<=',
+  exists: 'components.filter.op.exists', missing: 'components.filter.op.missing',
 };
 export const opLabel = (op: FilterOp) => (OP_LABELS[op].includes('.') ? t(OP_LABELS[op]) : OP_LABELS[op]);
 export const LIST_OPS: ReadonlySet<FilterOp> = new Set<FilterOp>(['in', 'notIn', 'inSubnet']);
+// Nullary ops (GitHub `has:` / `no:`) take no operand; the wire contract carries value "".
+export const NULLARY_OPS: ReadonlySet<FilterOp> = new Set<FilterOp>(['exists', 'missing']);
+export const isNullaryOp = (op: FilterOp): boolean => NULLARY_OPS.has(op);
 // Mirrors core-api common/utils/filter-tree.ts FILTER_LIMITS.
-export const FILTER_LIMITS = { conditions: 20, values: 50, length: 255 } as const;
+// `heavy` caps the expensive conditions (see FieldConfig.heavy).
+export const FILTER_LIMITS = { conditions: 20, values: 50, length: 255, heavy: 6 } as const;
+// Mirrors HEAVY_VALUES_PER_UNIT: an expensive list condition weighs one more unit per this many distinct values.
+export const HEAVY_VALUES_PER_UNIT = 4;
 
 const logicSchema = z.enum(['and', 'or']);
-const conditionSchema = z.object({
-  field: z.string(),
-  op: z.enum(['eq', 'neq', 'contains', 'notContains', 'in', 'notIn', 'inSubnet', 'gt', 'gte', 'lt', 'lte']),
-  value: z.union([z.string(), z.array(z.string())]),
-});
+const conditionSchema = z
+  .object({
+    field: z.string(),
+    op: z.enum(['eq', 'neq', 'contains', 'notContains', 'in', 'notIn', 'inSubnet', 'gt', 'gte', 'lt', 'lte', 'exists', 'missing']),
+    value: z.union([z.string(), z.array(z.string())]),
+  })
+  // exists/missing carry exactly "" and every other op carries a non-empty scalar or an array.
+  .refine((c) => (isNullaryOp(c.op) ? c.value === '' : c.value !== ''), { message: 'value does not match the operator' });
 const filterSchema = z.object({
   logic: logicSchema,
   items: z.array(z.union([z.object({ logic: logicSchema, conditions: z.array(conditionSchema) }), conditionSchema])),
@@ -43,7 +62,34 @@ export const isGroup = (item: FilterItem): item is FilterGroup => 'conditions' i
 const conditionsOf = (f: Filter) => f.items.flatMap((i) => (isGroup(i) ? i.conditions : [i]));
 export const countConditions = (f?: Filter) => (f ? conditionsOf(f).length : 0);
 
-export const encodeFilter = (f?: Filter) => (f && f.items.length ? JSON.stringify(f) : undefined);
+let idCounter = 0;
+const nextId = (): string => `fc${++idCounter}`;
+
+/** `item` without its client-side id (the other keys keep their order, so the JSON is what it was). */
+const dropId = <T extends { id?: string }>(item: T): Omit<T, 'id'> => {
+  const { id, ...rest } = item;
+  void id;
+  return rest;
+};
+
+/** The filter with a unique id on every condition and group that has none yet; the ones it has are kept. */
+export function withIds(f: Filter): Filter {
+  return {
+    ...f,
+    items: f.items.map((item) =>
+      isGroup(item)
+        ? { ...item, id: item.id ?? nextId(), conditions: item.conditions.map((c) => ({ ...c, id: c.id ?? nextId() })) }
+        : { ...item, id: item.id ?? nextId() },
+    ),
+  };
+}
+
+/** The filter as the API and the URL know it: no client-side ids. */
+export function stripIds(f: Filter): Filter {
+  return { ...f, items: f.items.map((item) => (isGroup(item) ? { ...dropId(item), conditions: item.conditions.map(dropId) } : dropId(item))) };
+}
+
+export const encodeFilter = (f?: Filter) => (f && f.items.length ? JSON.stringify(stripIds(f)) : undefined);
 export function decodeFilter(s?: string): Filter | undefined {
   if (!s) return undefined;
   try {
@@ -54,7 +100,7 @@ export function decodeFilter(s?: string): Filter | undefined {
   }
 }
 
-const fieldOf = (key: string, fields: FilterFieldConfig[]) => fields.find((x) => x.key === key);
+const fieldOf = <F extends { key: string }>(key: string, fields: readonly F[]) => fields.find((x) => x.key === key);
 const blank = (field: FilterFieldConfig): FilterCondition => {
   const op = field.operators[0];
   return { field: field.key, op, value: LIST_OPS.has(op) ? [] : '' };
@@ -81,10 +127,12 @@ export function updateCondition(f: Filter, path: Path, patch: Partial<FilterCond
   const apply = (c: FilterCondition): FilterCondition => {
     if (patch.field && patch.field !== c.field) {
       const field = fieldOf(patch.field, fields);
-      return field ? blank(field) : c;
+      // The row stays the same row: keep its id.
+      return field ? { ...blank(field), ...(c.id ? { id: c.id } : {}) } : c;
     }
     const next = { ...c, ...patch };
-    if (patch.op && LIST_OPS.has(patch.op) !== LIST_OPS.has(c.op)) next.value = convertValue(c.value, LIST_OPS.has(patch.op));
+    if (patch.op && isNullaryOp(patch.op)) next.value = '';
+    else if (patch.op && LIST_OPS.has(patch.op) !== LIST_OPS.has(c.op)) next.value = convertValue(c.value, LIST_OPS.has(patch.op));
     return next;
   };
   return {
@@ -131,10 +179,11 @@ export function toggleLogic(f: Filter, groupIndex?: number): Filter {
   return { ...f, items: f.items.map((i, idx) => (idx === groupIndex && isGroup(i) ? { ...i, logic: flip(i.logic) } : i)) };
 }
 
-export function conditionError(c: FilterCondition, fields: FilterFieldConfig[]): string | null {
+export function conditionError(c: FilterCondition, fields: readonly ValidatableField[]): string | null {
   const field = fieldOf(c.field, fields);
   if (!field) return t('components.filter.error.unknownField');
   if (!field.operators.includes(c.op)) return t('components.filter.error.opNotSupported');
+  if (isNullaryOp(c.op)) return c.value === '' ? null : t('components.filter.error.valueRequired');
   const values = Array.isArray(c.value) ? c.value : [c.value];
   if (values.length === 0 || values.some((v) => v.trim() === '')) return t('components.filter.error.valueRequired');
   if (values.length > FILTER_LIMITS.values) return t('components.filter.error.maxValues', { max: FILTER_LIMITS.values });
@@ -146,7 +195,7 @@ export function conditionError(c: FilterCondition, fields: FilterFieldConfig[]):
   return null;
 }
 
-export function filterError(f: Filter, fields: FilterFieldConfig[]): string | null {
+export function filterError(f: Filter, fields: readonly ValidatableField[]): string | null {
   const all = conditionsOf(f);
   if (all.length > FILTER_LIMITS.conditions) return t('components.filter.error.maxConditions', { max: FILTER_LIMITS.conditions });
   for (const c of all) {
@@ -159,6 +208,7 @@ export function filterError(f: Filter, fields: FilterFieldConfig[]): string | nu
 const quote = (v: string) => JSON.stringify(v);
 export function conditionToText(c: FilterCondition, fields: FilterFieldConfig[]): string {
   const label = fieldOf(c.field, fields)?.label ?? c.field;
+  if (isNullaryOp(c.op)) return `${label} ${opLabel(c.op)}`;
   const value = Array.isArray(c.value) ? `[${c.value.map(quote).join(', ')}]` : quote(c.value);
   return `${label} ${opLabel(c.op)} ${value}`;
 }

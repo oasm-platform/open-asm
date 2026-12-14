@@ -390,7 +390,7 @@ export function AppSidebar({
                                 <span className="truncate">{t(item.title)}</span>
                                 {item.isNew && (
                                   <span className="ml-auto">
-                                    <NewBadge />
+                                    <NewBadge isNew />
                                   </span>
                                 )}
                               </Link>

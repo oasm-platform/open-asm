@@ -1,9 +1,12 @@
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
+import { containsLikePattern } from '@/common/utils/like-pattern.util';
+import { withStatementTimeout } from '@/common/utils/statement-timeout';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 
+import { endOfDayBound } from './asset-filter';
 import { AssetQueryService } from './asset-query.service';
 import { GetAssetsQueryDto } from './dto/assets.dto';
 import { GetTlsQueryDto, GetTlsResponseDto } from './dto/tls.dto';
@@ -159,7 +162,7 @@ export class AssetsService {
       ...filteredServicesQuery.getParameters(),
     };
     if (query.search) {
-      params.tlsSearch = `%${query.search}%`;
+      params.tlsSearch = containsLikePattern(query.search);
     }
     if (query.hosts && query.hosts.length > 0) {
       params.tlsHostFilter = query.hosts;
@@ -168,7 +171,7 @@ export class AssetsService {
       params.tlsStartDate = query.startDate;
     }
     if (query.endDate) {
-      params.tlsEndDate = `${query.endDate} 23:59:59.999`;
+      params.tlsEndDate = endOfDayBound(query.endDate);
     }
 
     const certSql = `
@@ -198,14 +201,6 @@ export class AssetsService {
       ORDER BY tc."host", tc."assetServiceId", tc."createdAt" DESC
     `;
 
-    const totalResult = await this.dataSource
-      .createQueryBuilder()
-      .select('COUNT(*)')
-      .from('(' + certSql + ')', 'cnt_sub')
-      .setParameters(params)
-      .getRawOne<{ count: string }>();
-    const total = Number(totalResult?.count ?? 0);
-
     type TlsRaw = {
       host: string;
       sni: string;
@@ -229,15 +224,28 @@ export class AssetsService {
       tlsVersion: 't.tls_version',
     };
 
-    const list = await this.dataSource
-      .createQueryBuilder()
-      .select('t.*')
-      .from('(' + certSql + ')', 't')
-      .setParameters(params)
-      .orderBy(sortKeyMap[sortColumn] ?? 't.not_after', query.sortOrder)
-      .limit(query.limit)
-      .offset(offset)
-      .getRawMany<TlsRaw>();
+    // One transaction for the count and the page; a pathological filter is cancelled (400).
+    const [totalResult, list] = await withStatementTimeout(this.dataSource, async (runner) => {
+      const count = await this.dataSource
+        .createQueryBuilder()
+        .setQueryRunner(runner)
+        .select('COUNT(*)')
+        .from('(' + certSql + ')', 'cnt_sub')
+        .setParameters(params)
+        .getRawOne<{ count: string }>();
+      const page = await this.dataSource
+        .createQueryBuilder()
+        .setQueryRunner(runner)
+        .select('t.*')
+        .from('(' + certSql + ')', 't')
+        .setParameters(params)
+        .orderBy(sortKeyMap[sortColumn] ?? 't.not_after', query.sortOrder)
+        .limit(query.limit)
+        .offset(offset)
+        .getRawMany<TlsRaw>();
+      return [count, page] as const;
+    });
+    const total = Number(totalResult?.count ?? 0);
 
     const data = list.map((item): GetTlsResponseDto => {
       const obj = new GetTlsResponseDto();
@@ -304,37 +312,44 @@ export class AssetsService {
       workspaceId,
     ).select(['asset_service.value', 'asset_service.port']);
 
-    const services = await queryBuilder.getMany();
-    const serviceIds = services.map((s) => s.id);
-
-    const [techAgg, tlsAgg] = await Promise.all([
-      serviceIds.length > 0
-        ? this.httpResponseTechnologyRepo
-            .createQueryBuilder('hrt')
-            .select(
-              `hrt."assetServiceId" AS "assetServiceId", array_agg(hrt.name || CASE WHEN hrt.version IS NULL THEN '' ELSE ':' || hrt.version END) AS "techs"`,
-            )
-            .where('hrt."assetServiceId" IN (:...serviceIds)', { serviceIds })
-            .groupBy('hrt."assetServiceId"')
-            .getRawMany<{ assetServiceId: string; techs: string[] }>()
-        : Promise.resolve([]),
-      serviceIds.length > 0
-        ? this.tlsCertificateRepo
-            .createQueryBuilder('tc')
-            .select(
-              `tc."assetServiceId" AS "assetServiceId", tc."host" AS "host", tc."sni" AS "sni", tc."subjectDn" AS "subject_dn", tc."notAfter" AS "not_after", tc."notBefore" AS "not_before", tc."tlsConnection" AS "tls_connection"`,
-            )
-            .distinctOn(['tc."host"', 'tc."assetServiceId"'])
-            .where('tc."assetServiceId" IN (:...serviceIds)', { serviceIds })
-            .andWhere('tc."host" IS NOT NULL')
-            .orderBy('tc."host"')
-            .addOrderBy('tc."assetServiceId"')
-            .addOrderBy('tc."createdAt"', 'DESC')
-            .getRawMany<
-              Record<string, string | null> & { assetServiceId: string }
-            >()
-        : Promise.resolve([]),
-    ]);
+    // The three reads share one transaction and one statement-timeout budget.
+    // The ids go in as ONE array parameter: `IN (:...ids)` would bind one
+    // parameter per service and fail past Postgres' 65,535 bind parameters.
+    const { services, techAgg, tlsAgg } = await withStatementTimeout(this.dataSource, async (runner) => {
+      const serviceRows = await queryBuilder.setQueryRunner(runner).getMany();
+      const serviceIds = serviceRows.map((s) => s.id);
+      const techRows =
+        serviceIds.length > 0
+          ? await this.httpResponseTechnologyRepo
+              .createQueryBuilder('hrt')
+              .setQueryRunner(runner)
+              .select(
+                `hrt."assetServiceId" AS "assetServiceId", array_agg(hrt.name || CASE WHEN hrt.version IS NULL THEN '' ELSE ':' || hrt.version END) AS "techs"`,
+              )
+              .where('hrt."assetServiceId" = ANY(CAST(:serviceIds AS uuid[]))', { serviceIds })
+              .groupBy('hrt."assetServiceId"')
+              .getRawMany<{ assetServiceId: string; techs: string[] }>()
+          : [];
+      const tlsRows =
+        serviceIds.length > 0
+          ? await this.tlsCertificateRepo
+              .createQueryBuilder('tc')
+              .setQueryRunner(runner)
+              .select(
+                `tc."assetServiceId" AS "assetServiceId", tc."host" AS "host", tc."sni" AS "sni", tc."subjectDn" AS "subject_dn", tc."notAfter" AS "not_after", tc."notBefore" AS "not_before", tc."tlsConnection" AS "tls_connection"`,
+              )
+              .distinctOn(['tc."host"', 'tc."assetServiceId"'])
+              .where('tc."assetServiceId" = ANY(CAST(:serviceIds AS uuid[]))', { serviceIds })
+              .andWhere('tc."host" IS NOT NULL')
+              .orderBy('tc."host"')
+              .addOrderBy('tc."assetServiceId"')
+              .addOrderBy('tc."createdAt"', 'DESC')
+              .getRawMany<
+                Record<string, string | null> & { assetServiceId: string }
+              >()
+          : [];
+      return { services: serviceRows, techAgg: techRows, tlsAgg: tlsRows };
+    });
     const techByService = new Map(techAgg.map((r) => [r.assetServiceId, r.techs ?? []]));
     const tlsByService = new Map(tlsAgg.map((r) => [r.assetServiceId, r]));
 

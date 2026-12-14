@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { formatDate, fromNow } from '@/lib/date-locale';
 import { StatCard } from '@/components/common/stat-card';
 import { Button } from '@/components/ui/button';
@@ -339,9 +340,12 @@ function ActivityItem({
           to="/projects/$id/$tab"
           params={{ id: projectId, tab: 'vulnerabilities' }}
           search={{ run: item.ref, provenance: VulnerabilityProvenance.new }}
-          className="text-primary hover:underline"
+          className="inline-flex self-center"
         >
-          {t('projects.list.newBadge', { n: item.newVulnerabilities ?? 0 })}
+          <NewBadge
+            count={item.newVulnerabilities}
+            title={t('components.newBadge.vulnerabilitiesTitle')}
+          />
         </Link>
       )}
       {(item.recurringVulnerabilities ?? 0) > 0 && (

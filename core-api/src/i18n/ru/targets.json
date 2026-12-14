@@ -276,7 +276,6 @@
   "switcher.noneAvailable": "Нет доступных целей",
   "run.cancelled": "Запуск отменён",
   "run.cancelFailed": "Не удалось отменить запуск",
-  "run.new": "+{count} новых",
   "run.cancelTitle": "Отменить запуск",
   "run.cancelDescription": "Незавершённые задания будут отменены, и рабочий процесс не запустит следующие шаги.",
   "run.jobsFinished": "Завершено {percent}% заданий",

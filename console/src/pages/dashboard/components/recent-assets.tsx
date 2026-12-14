@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { fromNow } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -6,6 +7,7 @@ import { RecentAssetsSkeleton } from './dashboard-skeleton';
 import { useAssetsControllerGetHostAssets } from '@/services/apis/gen/queries';
 import { ChevronRight, Clock } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
+import { hostAssetsSearch } from '@/pages/dashboard/dashboard-links';
 
 
 const RecentAssets = () => {
@@ -67,19 +69,15 @@ const RecentAssets = () => {
               <button
                 key={host.id}
                 className="group flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50"
-                onClick={() =>
-                  navigate({
-                    to: '/assets',
-                    search: {
-                      tab: 'host',
-                      page: 1,
-                      pageSize: 1,
-                      filter: host.host,
-                    },
-                  })
-                }
+                onClick={() => navigate({ to: '/assets', search: hostAssetsSearch(host.host) })}
               >
-                <span className="truncate text-sm">{host.host}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-sm">{host.host}</span>
+                  <NewBadge
+                    isNew={host.isNew}
+                    title={t('assets.newBadge.title')}
+                  />
+                </span>
                 <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                   {fromNow(host.createdAt)}
                   <ChevronRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />

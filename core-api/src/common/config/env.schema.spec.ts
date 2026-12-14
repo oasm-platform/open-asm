@@ -117,4 +117,14 @@ describe('validateEnv', () => {
       expect(() => validateEnv({ GEOIP_REFRESH_DAYS: '2', GEOIP_REFRESH_JITTER_HOURS: '47' })).not.toThrow();
     });
   });
+
+  describe('LIST_QUERY_TIMEOUT_MS', () => {
+    it.each(['1', '15000', '600000'])('accepts %s', (value) => {
+      expect(() => validateEnv({ LIST_QUERY_TIMEOUT_MS: value })).not.toThrow();
+    });
+
+    it.each(['0', '600001', '15s', '-1'])('rejects %s', (value) => {
+      expect(() => validateEnv({ LIST_QUERY_TIMEOUT_MS: value })).toThrow('LIST_QUERY_TIMEOUT_MS');
+    });
+  });
 });

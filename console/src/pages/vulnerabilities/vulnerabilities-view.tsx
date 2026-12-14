@@ -1,26 +1,9 @@
-import { VulnerabilityStatus } from '@/services/apis/gen/queries';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import { format, subDays } from 'date-fns';
 import type { ReactNode } from 'react';
-import {
-  VulnerabilityStatsStrip,
-  type StatsView,
-} from './components/stats-strip';
+import { VulnerabilityStatsStrip } from './components/stats-strip';
 import { ListVulnerabilities } from './list-vulnerabilitys';
 import { useVulnerabilityStats } from './use-vulnerability-stats';
 
-/** Search of the list view a stat card counts; filters it does not use are cleared. */
-export function statsViewSearch(view: StatsView): Record<string, unknown> {
-  const today = new Date();
-  return {
-    status: view === 'pending_review' ? VulnerabilityStatus.pending_review : undefined,
-    overdue: view === 'overdue' ? true : undefined,
-    createdFrom:
-      view === 'new' ? format(subDays(today, 7), 'yyyy-MM-dd') : undefined,
-    createdTo: view === 'new' ? format(today, 'yyyy-MM-dd') : undefined,
-    page: 1,
-  };
-}
+export { statsViewSearch } from './vulnerability-query';
 
 /**
  * The lifecycle cards and the vulnerability list under them: the
@@ -43,38 +26,23 @@ export function VulnerabilitiesView({
   /** False: the page shows the Open counts per severity elsewhere */
   showSeverityBreakdown?: boolean;
 }) {
-  const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as Record<string, unknown>;
-  const effectiveTargetId =
-    targetId ??
-    (typeof search.targetId === 'string' ? search.targetId : undefined);
-  const { data: stats, isLoading } = useVulnerabilityStats(
-    effectiveTargetId,
-    projectId,
-  );
+  const { data: stats, isLoading } = useVulnerabilityStats(targetId, projectId);
 
+  // The cards open views of the list, so the list applies them (it drops a keystroke commit still pending first).
   return (
-    <div className="flex flex-col gap-4">
-      <VulnerabilityStatsStrip
-        stats={stats}
-        isLoading={isLoading}
-        showSeverityBreakdown={showSeverityBreakdown}
-        onSelect={(view) =>
-          navigate({
-            search: ((prev: Record<string, unknown>) => ({
-              ...prev,
-              ...statsViewSearch(view),
-            })) as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-            replace: true,
-          })
-        }
-      />
-      <ListVulnerabilities
-        targetId={targetId}
-        projectId={projectId}
-        onOpenSighting={onOpenSighting}
-        actions={actions}
-      />
-    </div>
+    <ListVulnerabilities
+      targetId={targetId}
+      projectId={projectId}
+      onOpenSighting={onOpenSighting}
+      actions={actions}
+      header={(onSelectView) => (
+        <VulnerabilityStatsStrip
+          stats={stats}
+          isLoading={isLoading}
+          showSeverityBreakdown={showSeverityBreakdown}
+          onSelect={onSelectView}
+        />
+      )}
+    />
   );
 }

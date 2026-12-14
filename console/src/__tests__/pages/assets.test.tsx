@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { renderWithProviders, screen, waitFor } from '@/test/utils';
 import Assets from '@/pages/assets/assets';
+import { t } from '@/lib/i18n-dictionary';
 
 const mockWorkspaces = [{ id: 'ws-1', name: 'Test Workspace' }];
 const mockAssets = [
@@ -29,6 +30,9 @@ const mockAssets = [
     isEnabled: true,
   },
 ];
+
+// The topology graph needs a canvas; what matters here is that the page does not offer a filter bar above it.
+vi.mock('@/pages/assets/components/graph-tab', () => ({ GraphTab: () => <div>graph canvas</div> }));
 
 vi.mock('@/hooks/useWorkspaceSelector', () => ({
   useWorkspaceSelector: () => ({
@@ -62,6 +66,12 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
     useAssetsControllerGetAssetsInWorkspace: () => ({
       data: { data: mockAssets, total: mockAssets.length },
       isLoading: false,
+      refetch: vi.fn(),
+    }),
+    useAssetsControllerGetTlsAssets: () => ({
+      data: { data: [], total: 0 },
+      isLoading: false,
+      isError: false,
       refetch: vi.fn(),
     }),
     useAssetsControllerGetIpAssetsInfinite: () => ({
@@ -109,6 +119,15 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
   };
 });
 
+// jsdom has no ResizeObserver; cmdk's list measures itself with one.
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 describe('Assets Page', () => {
   it('renders assets table', async () => {
     renderWithProviders(<Assets />);
@@ -125,6 +144,37 @@ describe('Assets Page', () => {
       initialEntries: ['/assets?tab=port&ports=443'],
     });
 
-    expect(await screen.findByText('Port in ["443"]')).toBeInTheDocument();
+    const input = await screen.findByRole('combobox', { name: 'Search and filter' });
+    await waitFor(() => expect(input).toHaveValue('port:443'));
+  });
+
+  it('offers no filter bar above the graph, which ignores it', async () => {
+    renderWithProviders(<Assets />, {
+      initialEntries: ['/assets?tab=graph&q=tag%3Aprod'],
+    });
+
+    await screen.findByText('graph canvas');
+    expect(screen.queryByRole('combobox', { name: 'Search and filter' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the filter bar on the tabs that use it', async () => {
+    renderWithProviders(<Assets />, {
+      initialEntries: ['/assets?tab=port'],
+    });
+
+    expect(await screen.findByRole('combobox', { name: 'Search and filter' })).toBeInTheDocument();
+  });
+
+  it('drops the TLS expiry window when the user leaves the TLS tab, and keeps the query', async () => {
+    const { router, user } = renderWithProviders(<Assets />, {
+      initialEntries: ['/assets?tab=tls&q=tag%3Aprod&expiresFrom=2026-03-01&expiresTo=2026-03-31'],
+    });
+
+    await user.click(await screen.findByRole('tab', { name: t('assets.tabs.services') }));
+
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ tab: 'service' }));
+    expect(router.state.location.search).toMatchObject({ q: 'tag:prod' });
+    expect(router.state.location.search).not.toHaveProperty('expiresFrom');
+    expect(router.state.location.search).not.toHaveProperty('expiresTo');
   });
 });

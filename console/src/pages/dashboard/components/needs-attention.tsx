@@ -6,13 +6,13 @@ import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import { cn } from '@/lib/utils';
 import {
   InsightLevel,
-  Severity,
   useStatisticControllerGetAttention,
-  VulnerabilityStatus,
   WorkspaceInsightKind,
   type WorkspaceInsightDto,
 } from '@/services/apis/gen/queries';
 import { useNavigate } from '@tanstack/react-router';
+import { tlsExpirySearch, tlsExpiringWindow } from '@/pages/dashboard/dashboard-links';
+import { VULNERABILITY_QUERIES } from '@/pages/vulnerabilities/vulnerability-query';
 import {
   AlertTriangle,
   Info,
@@ -41,14 +41,13 @@ function describeInsight(
       return {
         text: t('dashboard.attention.criticalOpen', { count }),
         action: t('dashboard.attention.review'),
-        onAction: () =>
-          void navigate({ to: '/vulnerabilities', search: { severity: Severity.critical } }),
+        onAction: () => void navigate({ to: '/vulnerabilities', search: { q: VULNERABILITY_QUERIES.criticalOpen } }),
       };
     case WorkspaceInsightKind.sla_overdue:
       return {
         text: t('dashboard.attention.slaOverdue', { count }),
         action: t('dashboard.attention.review'),
-        onAction: () => void navigate({ to: '/vulnerabilities', search: { overdue: true } }),
+        onAction: () => void navigate({ to: '/vulnerabilities', search: { q: VULNERABILITY_QUERIES.overdue } }),
       };
     case WorkspaceInsightKind.failed_runs:
       return {
@@ -60,11 +59,8 @@ function describeInsight(
       return {
         text: t('dashboard.attention.tlsExpiring', { count, days: days ?? 30 }),
         action: t('dashboard.attention.seeTls'),
-        onAction: () =>
-          void navigate({
-            to: '/assets',
-            search: { tab: 'tls', page: 1, sortBy: 'not_after', sortOrder: 'ASC' },
-          }),
+        // The same window the count was made over: expired or expiring within `days` days.
+        onAction: () => void navigate({ to: '/assets', search: tlsExpirySearch(tlsExpiringWindow(new Date(), days ?? 30)) }),
       };
     case WorkspaceInsightKind.stale_targets:
       return {
@@ -76,11 +72,7 @@ function describeInsight(
       return {
         text: t('dashboard.attention.pendingReview', { count }),
         action: t('dashboard.attention.review'),
-        onAction: () =>
-          void navigate({
-            to: '/vulnerabilities',
-            search: { status: VulnerabilityStatus.pending_review },
-          }),
+        onAction: () => void navigate({ to: '/vulnerabilities', search: { q: VULNERABILITY_QUERIES.pendingReview } }),
       };
     case WorkspaceInsightKind.unscheduled_targets:
     default:

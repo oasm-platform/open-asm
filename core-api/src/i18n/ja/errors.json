@@ -76,6 +76,7 @@
   "fileNotFoundProject": "このプロジェクトにファイルが見つかりません",
   "fileRemovedDuringUpload": "アップロード中にファイルが削除されました",
   "fileSizeExceedsMbLimit": "ファイルサイズが {value}MB の上限を超えています",
+  "filterTooExpensiveRunNarrowRetry": "フィルターの実行負荷が高すぎます。絞り込んで再試行してください",
   "folderNotFound": "フォルダーが見つかりません",
   "forbidden": "禁止されています",
   "geoIpLookupAcceptsIpAddressesOnly": "ジオ IP の検索は IP アドレスのみ受け付けます",

@@ -17,6 +17,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
+import { assetText } from '@/pages/assets/asset-links';
 import { useCallback, useState, type ReactNode } from 'react';
 import { DetailSection } from '../../../issues/components/detail-blocks';
 import { CodeLocation } from '../code-location';
@@ -258,7 +259,7 @@ export function VulnerabilityOverview({
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Link
                     to="/assets"
-                    search={{ tab: 'service', filter: data.asset.value }}
+                    search={{ tab: 'service', q: assetText(data.asset.value) }}
                     className="break-all text-primary hover:underline"
                   >
                     {data.asset.value}

@@ -76,6 +76,7 @@
   "fileNotFoundProject": "此项目中未找到文件",
   "fileRemovedDuringUpload": "文件在上传过程中已被删除",
   "fileSizeExceedsMbLimit": "文件大小超过 {value}MB 的限制",
+  "filterTooExpensiveRunNarrowRetry": "筛选条件执行代价过高；请缩小范围后重试",
   "folderNotFound": "未找到文件夹",
   "forbidden": "禁止访问",
   "geoIpLookupAcceptsIpAddressesOnly": "Geo IP 查询仅接受 IP 地址",

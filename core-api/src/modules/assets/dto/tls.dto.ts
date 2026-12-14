@@ -1,6 +1,8 @@
 import { GetManyBaseQueryParams } from '@/common/dtos/get-many-base.dto';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsDateString, IsOptional, IsString } from 'class-validator';
+import { IsSafeText } from '@/common/decorators/safe-text.decorator';
+import { IsIsoDate } from '@/common/decorators/iso-date.decorator';
+import { IsArray, IsOptional, IsString, IsUUID } from 'class-validator';
 import { IsAssetFilter, parseFilterParam } from '../asset-filter';
 import type { AssetFilter } from '../asset-filter';
 import { Transform } from 'class-transformer';
@@ -48,12 +50,13 @@ export class GetTlsQueryDto extends GetManyBaseQueryParams {
   @Transform(({ value }): string[] =>
     Array.isArray(value) ? (value as string[]) : [value as string],
   )
+  @IsSafeText({ each: true })
   hosts?: string[];
 
   @IsOptional()
   @ApiProperty({ required: false, type: [String] })
   @IsArray()
-  @IsString({ each: true })
+  @IsUUID(4, { each: true })
   @Transform(({ value }): string[] =>
     Array.isArray(value) ? (value as string[]) : [value as string],
   )
@@ -70,13 +73,13 @@ export class GetTlsQueryDto extends GetManyBaseQueryParams {
   @IsAssetFilter()
   filter?: AssetFilter;
 
-  @ApiProperty({ required: false, description: 'Filter TLS certs with not_after on or after this date (YYYY-MM-DD)' })
+  @ApiProperty({ required: false, description: 'Filter TLS certs with not_after on or after this date (YYYY-MM-DD; a date-time is accepted too)' })
   @IsOptional()
-  @IsDateString()
+  @IsIsoDate()
   startDate?: string;
 
-  @ApiProperty({ required: false, description: 'Filter TLS certs with not_after on or before this date (YYYY-MM-DD)' })
+  @ApiProperty({ required: false, description: 'Filter TLS certs with not_after on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)' })
   @IsOptional()
-  @IsDateString()
+  @IsIsoDate()
   endDate?: string;
 }

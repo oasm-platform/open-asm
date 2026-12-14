@@ -2,7 +2,7 @@ import { type GetUrlAssetsDTO } from '@/services/apis/gen/queries';
 import { t } from '@/lib/i18n-dictionary';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Link } from 'lucide-react';
-import { NewBadge } from './new-badge';
+import { NewBadge } from '@/components/common/new-badge';
 
 export const urlAssetsColumn: ColumnDef<GetUrlAssetsDTO>[] = [
   {
@@ -18,7 +18,7 @@ export const urlAssetsColumn: ColumnDef<GetUrlAssetsDTO>[] = [
           <span className="truncate" title={data.url}>
             {data.url}
           </span>
-          <NewBadge isNew={data.isNew} />
+          <NewBadge isNew={data.isNew} title={t('assets.newBadge.title')} />
         </div>
       );
     },

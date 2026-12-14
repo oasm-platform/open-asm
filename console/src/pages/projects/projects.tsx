@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { formatDate, fromNow } from '@/lib/date-locale';
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
@@ -166,11 +167,12 @@ const ProjectCard = memo(function ProjectCard({
         </h3>
         {project.archivedAt ? (
           <Badge variant="secondary">{t('projects.archived')}</Badge>
-        ) : project.newVulnerabilities > 0 ? (
-          <Badge variant="soft">
-            {t('projects.list.newBadge', { n: project.newVulnerabilities })}
-          </Badge>
-        ) : null}
+        ) : (
+          <NewBadge
+            count={project.newVulnerabilities}
+            title={t('components.newBadge.vulnerabilitiesTitle')}
+          />
+        )}
       </div>
       {project.description && (
         <p className="line-clamp-2 text-sm text-muted-foreground">

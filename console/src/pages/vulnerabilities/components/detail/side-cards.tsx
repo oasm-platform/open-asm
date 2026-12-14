@@ -4,6 +4,7 @@ import {
   DISMISS_REASON_LABELS,
   labelOf,
 } from '@/components/vulnerabilities/lifecycle';
+import { quoteValue } from '@/components/filter-bar/query-language';
 import { useT } from '@/lib/i18n-dictionary';
 import type {
   VulnerabilityDetailDto,
@@ -318,7 +319,10 @@ export function ClassificationCard({ data }: { data: VulnerabilityDetailDto }) {
               variant="outline"
               className="h-6 cursor-pointer gap-1 rounded-md font-normal hover:bg-accent"
               onClick={() =>
-                navigate({ to: '/vulnerabilities', search: { tags: tag } })
+                navigate({
+                  to: '/vulnerabilities',
+                  search: { q: `status:open tag:${quoteValue(tag)}` },
+                })
               }
             >
               <Tag className="size-3" /> {tag}

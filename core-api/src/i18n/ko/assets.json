@@ -209,7 +209,6 @@
   "hosts.noServices": "이 호스트에서 아직 발견된 서비스가 없습니다",
   "ip.geoPending": "확인 중…",
   "ip.geoUpdatedAt": "위치 업데이트: {date}",
-  "newBadge.count": "신규 {count}개",
   "newBadge.partialTitle.other": "이 중 {count}개 서비스가 가장 최근 완료된 스캔에서 발견되었습니다",
   "newBadge.title": "가장 최근 완료된 스캔에서 발견됨",
   "page.description": "대상에서 발견된 서비스, 호스트 및 기타 자산",

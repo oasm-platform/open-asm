@@ -76,6 +76,7 @@
   "fileNotFoundProject": "File non trovato in questo progetto",
   "fileRemovedDuringUpload": "Il file è stato rimosso durante il caricamento",
   "fileSizeExceedsMbLimit": "La dimensione del file supera il limite di {value} MB",
+  "filterTooExpensiveRunNarrowRetry": "Il filtro è troppo oneroso da eseguire; restringilo e riprova",
   "folderNotFound": "Cartella non trovata",
   "forbidden": "Accesso vietato",
   "geoIpLookupAcceptsIpAddressesOnly": "La ricerca di geolocalizzazione IP accetta solo indirizzi IP",

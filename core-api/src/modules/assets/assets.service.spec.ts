@@ -1,3 +1,4 @@
+import { InvalidInputError } from '@/common/errors/domain.errors';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -20,6 +21,15 @@ import { IpObservation } from './entities/ip-observation.entity';
 import { TlsCertificate } from './entities/tls-certificate.entity';
 import { AgentConfig } from '../agents/entities/agent-config.entity';
 import { AgentLLMConfig } from '../agents/entities/agent-llm-config.entity';
+
+// The runner every query of a wrapped method must be attached to.
+const mockRunner = { query: jest.fn() };
+const mockWithStatementTimeout = jest.fn((_dataSource: unknown, run: (runner: unknown) => unknown) => run(mockRunner));
+jest.mock('@/common/utils/statement-timeout', () => ({
+  // The real wrapper needs a connection; its own spec and the e2e cover it.
+  withStatementTimeout: (dataSource: unknown, run: (runner: unknown) => unknown) =>
+    mockWithStatementTimeout(dataSource, run),
+}));
 
 describe('AssetsService', () => {
   let service: AssetsService;
@@ -247,6 +257,7 @@ describe('AssetsService', () => {
       (mockAssetServiceRepository as any).getRawMany = jest
         .fn()
         .mockResolvedValue([]);
+      (mockDataSource as any).setQueryRunner = jest.fn().mockReturnThis();
       (mockDataSource as any).from = jest.fn().mockReturnThis();
       (mockDataSource as any).orderBy = jest.fn().mockReturnThis();
       (mockDataSource as any).limit = jest.fn().mockReturnThis();
@@ -292,6 +303,115 @@ describe('AssetsService', () => {
           (call) => call[0].tlsEndDate === '2026-08-06 23:59:59.999',
         ),
       ).toBe(true);
+    });
+
+    it('never builds a malformed bound from a date-time endDate', async () => {
+      await service.getManyTls(
+        { page: 1, limit: 10, sortBy: 'not_after', sortOrder: 'ASC', endDate: '2026-08-06T10:00:00Z' } as any,
+        'workspace-uuid',
+      );
+      const setParamsCalls = (mockDataSource as any).setParameters.mock.calls as Array<[Record<string, unknown>]>;
+      expect(setParamsCalls.some((call) => call[0].tlsEndDate === '2026-08-06T10:00:00Z')).toBe(true);
+      expect(setParamsCalls.some((call) => String(call[0].tlsEndDate).includes('Z 23:59'))).toBe(false);
+    });
+
+    it('matches the cert host search literally (%, _ and \\ are escaped)', async () => {
+      await service.getManyTls(
+        { page: 1, limit: 10, sortBy: 'not_after', sortOrder: 'ASC', search: '50%_a\\b' } as any,
+        'workspace-uuid',
+      );
+      const setParamsCalls = (mockDataSource as any).setParameters.mock.calls as Array<[Record<string, unknown>]>;
+      expect(setParamsCalls.some((call) => call[0].tlsSearch === '%50\\%\\_a\\\\b%')).toBe(true);
+    });
+
+    it('runs the count and the page on one runner under the statement timeout', async () => {
+      await service.getManyTls({ page: 1, limit: 10, sortBy: 'not_after', sortOrder: 'ASC' } as any, 'workspace-uuid');
+
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expect(mockWithStatementTimeout).toHaveBeenCalledWith(mockDataSource, expect.any(Function));
+      const created = ((mockDataSource as any).createQueryBuilder as jest.Mock).mock.calls.length;
+      const attached = ((mockDataSource as any).setQueryRunner as jest.Mock).mock.calls;
+      expect(created).toBe(2);
+      expect(attached).toHaveLength(2);
+      for (const [runner] of attached) expect(runner).toBe(mockRunner);
+    });
+
+    it('lets the 400 of a cancelled query reach the caller', async () => {
+      const cancelled = new InvalidInputError('The filter is too expensive to run; narrow it and try again');
+      mockWithStatementTimeout.mockRejectedValueOnce(cancelled);
+      await expect(
+        service.getManyTls({ page: 1, limit: 10, sortBy: 'not_after', sortOrder: 'ASC' } as any, 'workspace-uuid'),
+      ).rejects.toBe(cancelled);
+    });
+  });
+
+  describe('exportServicesForCSV', () => {
+    const repoQb = (raw: unknown[]) => {
+      const qb: Record<string, jest.Mock> = {};
+      for (const fn of ['select', 'where', 'andWhere', 'groupBy', 'distinctOn', 'orderBy', 'addOrderBy']) {
+        qb[fn] = jest.fn().mockReturnValue(qb);
+      }
+      qb.setQueryRunner = jest.fn().mockReturnValue(qb);
+      qb.getRawMany = jest.fn().mockResolvedValue(raw);
+      return qb;
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      (mockAssetServiceRepository as any).select = jest.fn().mockReturnThis();
+      (mockAssetServiceRepository as any).setQueryRunner = jest.fn().mockReturnThis();
+      (mockAssetServiceRepository as any).getMany = jest
+        .fn()
+        .mockResolvedValue([{ id: 's-1', value: 'a.example.com', port: 443 }]);
+    });
+
+    it('runs the service list and both aggregations on one runner under the statement timeout', async () => {
+      const techQb = repoQb([{ assetServiceId: 's-1', techs: ['nginx:1.2'] }]);
+      const tlsQb = repoQb([{ assetServiceId: 's-1', host: 'a.example.com' }]);
+      (mockHttpResponseTechnologyRepository as any).createQueryBuilder = jest.fn().mockReturnValue(techQb);
+      (mockTlsCertificateRepository as any).createQueryBuilder = jest.fn().mockReturnValue(tlsQb);
+
+      const rows = await service.exportServicesForCSV('workspace-uuid');
+
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expect((mockAssetServiceRepository as any).setQueryRunner).toHaveBeenCalledWith(mockRunner);
+      expect(techQb.setQueryRunner).toHaveBeenCalledWith(mockRunner);
+      expect(tlsQb.setQueryRunner).toHaveBeenCalledWith(mockRunner);
+      expect(rows).toEqual([
+        {
+          value: 'a.example.com',
+          ports: [443],
+          techs: ['nginx:1.2'],
+          tls: { assetServiceId: 's-1', host: 'a.example.com' },
+        },
+      ]);
+    });
+
+    it('binds the service ids as one array parameter, so a big workspace cannot exceed the bind limit', async () => {
+      const techQb = repoQb([]);
+      const tlsQb = repoQb([]);
+      (mockHttpResponseTechnologyRepository as any).createQueryBuilder = jest.fn().mockReturnValue(techQb);
+      (mockTlsCertificateRepository as any).createQueryBuilder = jest.fn().mockReturnValue(tlsQb);
+
+      await service.exportServicesForCSV('workspace-uuid');
+
+      expect(techQb.where).toHaveBeenCalledWith('hrt."assetServiceId" = ANY(CAST(:serviceIds AS uuid[]))', { serviceIds: ['s-1'] });
+      expect(tlsQb.where).toHaveBeenCalledWith('tc."assetServiceId" = ANY(CAST(:serviceIds AS uuid[]))', { serviceIds: ['s-1'] });
+    });
+
+    it('returns no rows and runs no aggregation for a workspace without services', async () => {
+      (mockAssetServiceRepository as any).getMany = jest.fn().mockResolvedValue([]);
+      const techQb = repoQb([]);
+      (mockHttpResponseTechnologyRepository as any).createQueryBuilder = jest.fn().mockReturnValue(techQb);
+
+      await expect(service.exportServicesForCSV('workspace-uuid')).resolves.toEqual([]);
+      expect(techQb.getRawMany).not.toHaveBeenCalled();
+    });
+
+    it('lets the 400 of a cancelled query reach the caller', async () => {
+      const cancelled = new InvalidInputError('The filter is too expensive to run; narrow it and try again');
+      mockWithStatementTimeout.mockRejectedValueOnce(cancelled);
+      await expect(service.exportServicesForCSV('workspace-uuid')).rejects.toBe(cancelled);
     });
   });
 

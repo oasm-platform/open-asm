@@ -1,3 +1,4 @@
+import { InvalidInputError } from '@/common/errors/domain.errors';
 import type { DataSource, Repository } from 'typeorm';
 import type { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import type { StorageService } from '../storage/storage.service';
@@ -12,6 +13,15 @@ import type { Asset } from './entities/assets.entity';
 import type { HttpResponseTechnology } from './entities/http-response-technology.entity';
 import type { IpObservation } from './entities/ip-observation.entity';
 import type { TlsCertificate } from './entities/tls-certificate.entity';
+
+// The runner every query of a wrapped method must be attached to.
+const mockRunner = { query: jest.fn() };
+const mockWithStatementTimeout = jest.fn((_dataSource: unknown, run: (runner: unknown) => unknown) => run(mockRunner));
+jest.mock('@/common/utils/statement-timeout', () => ({
+  // The real wrapper needs a connection; its own spec and the e2e cover it.
+  withStatementTimeout: (dataSource: unknown, run: (runner: unknown) => unknown) =>
+    mockWithStatementTimeout(dataSource, run),
+}));
 
 // Passes through to the real loader; one test makes it fail.
 jest.mock('./dns/dns-knowledge', () => {
@@ -48,6 +58,7 @@ describe('AssetQueryService', () => {
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(),
+      setQueryRunner: jest.fn().mockReturnThis(),
       getOne: jest.fn(),
       getOneOrFail: jest.fn(),
       getMany: jest.fn(),
@@ -93,6 +104,7 @@ describe('AssetQueryService', () => {
 
     mockDataSource = {
       createQueryBuilder: jest.fn().mockReturnThis(),
+      setQueryRunner: jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(),
       from: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
@@ -690,9 +702,7 @@ describe('AssetQueryService', () => {
           { port: 443, jobHistoryId: null, targetId: 't-1', count: '3' },
           { port: 22, jobHistoryId: 'run-1', targetId: 't-1', count: '1' },
         ]);
-      (mockDataSource as any).query = jest
-        .fn()
-        .mockResolvedValue([{ jobHistoryId: 'run-2', targetId: 't-1' }]);
+      mockRunner.query.mockResolvedValue([{ jobHistoryId: 'run-2', targetId: 't-1' }]);
 
       const result = await service.getPortAssets(
         { page: 1, limit: 10, sortBy: 'assetCount', sortOrder: 'DESC' } as any,
@@ -1026,6 +1036,7 @@ describe('AssetQueryService', () => {
       hostQuery = {};
       for (const method of [
         'createQueryBuilder',
+        'setQueryRunner',
         'leftJoin',
         'where',
         'andWhere',
@@ -1257,9 +1268,7 @@ describe('AssetQueryService', () => {
           { url: 'https://a.com/admin', jobHistoryId: 'run-2', targetId: 't-1' },
           { url: 'https://a.com/old', jobHistoryId: 'run-1', targetId: 't-1' },
         ]);
-      (mockDataSource as any).query = jest
-        .fn()
-        .mockResolvedValue([{ jobHistoryId: 'run-2', targetId: 't-1' }]);
+      mockRunner.query.mockResolvedValue([{ jobHistoryId: 'run-2', targetId: 't-1' }]);
 
       const result = await service.getUrlAssets(
         { page: 1, limit: 10, sortBy: 'url', sortOrder: 'ASC' } as any,
@@ -1459,6 +1468,57 @@ describe('AssetQueryService', () => {
 
   });
 
+  describe('facet value search is a literal substring match', () => {
+    const RAW = '50%_off\\x';
+    const ESCAPED = '%50\\%\\_off\\\\x%';
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      const repo = mockAssetServiceRepository as any;
+      for (const fn of ['groupBy', 'addGroupBy', 'addSelect', 'orderBy', 'addOrderBy', 'limit', 'offset']) {
+        repo[fn] = jest.fn().mockReturnThis();
+      }
+      repo.getQuery = jest.fn().mockReturnValue('SELECT 1');
+      repo.getParameters = jest.fn().mockReturnValue({});
+      repo.getRawMany = jest.fn().mockResolvedValue([]);
+      (mockDataSource as any).setParameters = jest.fn().mockReturnThis();
+      (mockDataSource as any).getRawOne = jest.fn().mockResolvedValue({ count: '0' });
+    });
+
+    it.each([
+      ['getTagAssets', 'ast.tag ILIKE :value'],
+      ['getPortAssets', 'asset_service.port::text ILIKE :value'],
+      ['getStatusCodeAssets', 'hsc."statusCode"::text ILIKE :value'],
+      ['getTechnologyAssets', 'ILIKE :value'],
+    ] as const)('%s escapes %%, _ and \\', async (method, fragment) => {
+      await (service as any)[method](
+        { page: 1, limit: 10, sortBy: 'assetCount', sortOrder: 'DESC', value: RAW },
+        'workspace-uuid',
+      );
+      const call = ((mockAssetServiceRepository as any).andWhere as jest.Mock).mock.calls.find(
+        ([sql]) => String(sql).includes(fragment),
+      );
+      expect(call?.[1]).toEqual({ value: ESCAPED });
+    });
+
+    it('getUrlAssets escapes %, _ and \\ in the bound url pattern', async () => {
+      (mockAssetServiceRepository as any).select = jest.fn().mockReturnThis();
+      (mockDataSource as any).addSelect = jest.fn().mockReturnThis();
+      (mockDataSource as any).orderBy = jest.fn().mockReturnThis();
+      (mockDataSource as any).addOrderBy = jest.fn().mockReturnThis();
+      (mockDataSource as any).limit = jest.fn().mockReturnThis();
+      (mockDataSource as any).offset = jest.fn().mockReturnThis();
+      (mockDataSource as any).getRawMany = jest.fn().mockResolvedValue([]);
+      await service.getUrlAssets(
+        { page: 1, limit: 10, sortBy: 'url', sortOrder: 'ASC', value: RAW } as any,
+        'workspace-uuid',
+      );
+      expect((mockDataSource as any).setParameters).toHaveBeenCalledWith(
+        expect.objectContaining({ urlValue: ESCAPED }),
+      );
+    });
+  });
+
   describe('buildBaseQuery filter tree', () => {
     it('ANDs legacy params and the filter tree after the workspace scope', () => {
       const qb = mockAssetServiceRepository as unknown as {
@@ -1497,6 +1557,118 @@ describe('AssetQueryService', () => {
       ];
       expect(orSql).toMatch(/^\(.* OR .*\)$/); // whole OR wrapped, so it cannot escape the workspace AND
       expect(orParams).toEqual({ af0: ['80'], af1: ['prod'] });
+    });
+  });
+
+  describe('statement timeout: one transaction per tab, the runner on every query', () => {
+    let repo: any;
+    let ds: any;
+    const baseQuery = (): GetAssetsQueryDto =>
+      ({ page: 1, limit: 10, sortBy: 'assetCount', sortOrder: 'DESC' }) as GetAssetsQueryDto;
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockRunner.query.mockReset().mockResolvedValue([]);
+      repo = mockAssetServiceRepository as any;
+      ds = mockDataSource as any;
+      for (const fn of [
+        'select', 'addSelect', 'innerJoin', 'andWhere', 'groupBy', 'addGroupBy', 'orderBy', 'addOrderBy', 'limit', 'offset',
+      ]) {
+        repo[fn] = jest.fn().mockReturnThis();
+      }
+      repo.getQuery = jest.fn().mockReturnValue('SELECT 1');
+      repo.getParameters = jest.fn().mockReturnValue({});
+      for (const fn of [
+        'select', 'addSelect', 'from', 'setParameters', 'orderBy', 'addOrderBy', 'limit', 'offset', 'distinct', 'innerJoin',
+      ]) {
+        ds[fn] = jest.fn().mockReturnThis();
+      }
+      ds.query = jest.fn().mockResolvedValue([]);
+      ds.getRawOne = jest.fn().mockResolvedValue({ count: '1' });
+      (mockTechnologyForwarderService as any).enrichTechnologies = jest.fn().mockResolvedValue([]);
+    });
+
+    /** Every builder created on the data source was attached to the runner before it ran. */
+    const expectDataSourceBuildersOnRunner = () => {
+      const created = (ds.createQueryBuilder as jest.Mock).mock.calls.length;
+      const attached = (ds.setQueryRunner as jest.Mock).mock.calls;
+      expect(created).toBeGreaterThan(0);
+      expect(attached).toHaveLength(created);
+      for (const [runner] of attached) expect(runner).toBe(mockRunner);
+    };
+    /** Every builder created on the repository (and executed) was attached to the runner. */
+    const expectRepoBuildersOnRunner = () => {
+      const created = (repo.createQueryBuilder as jest.Mock).mock.calls.length;
+      const attached = (repo.setQueryRunner as jest.Mock).mock.calls;
+      expect(created).toBeGreaterThan(0);
+      expect(attached).toHaveLength(created);
+      for (const [runner] of attached) expect(runner).toBe(mockRunner);
+    };
+
+    it('getIpAssets: count and page share one transaction', async () => {
+      ds.getRawMany = jest.fn().mockResolvedValue([]);
+      await service.getIpAssets(baseQuery(), 'workspace-uuid');
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expect(mockWithStatementTimeout).toHaveBeenCalledWith(mockDataSource, expect.any(Function));
+      expectDataSourceBuildersOnRunner();
+      expect(ds.getRawOne).toHaveBeenCalledTimes(1);
+      expect(ds.getRawMany).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['getTagAssets'],
+      ['getTechnologyAssets'],
+      ['getStatusCodeAssets'],
+    ] as const)('%s: count and page share one transaction', async (method) => {
+      repo.getRawMany = jest.fn().mockResolvedValue([]);
+      await service[method](baseQuery(), 'workspace-uuid');
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expectDataSourceBuildersOnRunner();
+      expectRepoBuildersOnRunner();
+      expect(repo.getRawMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('getPortAssets: count, page, "is new" query and fresh-run lookup share one transaction', async () => {
+      repo.getRawMany = jest
+        .fn()
+        .mockResolvedValueOnce([{ port: 80, assetCount: '1' }])
+        .mockResolvedValueOnce([{ port: 80, jobHistoryId: 'run-1', targetId: 't-1', count: '1' }]);
+      await service.getPortAssets(baseQuery(), 'workspace-uuid');
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expectDataSourceBuildersOnRunner();
+      expectRepoBuildersOnRunner();
+      expect(repo.getRawMany).toHaveBeenCalledTimes(2);
+      expect(mockRunner.query).toHaveBeenCalledTimes(1);
+      expect(ds.query).not.toHaveBeenCalled();
+    });
+
+    it('getUrlAssets: count, page, "is new" query and fresh-run lookup share one transaction', async () => {
+      ds.getRawMany = jest
+        .fn()
+        .mockResolvedValueOnce([{ url: 'https://a.test/x', assetCount: '1' }])
+        .mockResolvedValueOnce([{ url: 'https://a.test/x', jobHistoryId: 'run-1', targetId: 't-1' }]);
+      await service.getUrlAssets({ ...baseQuery(), sortBy: 'url' }, 'workspace-uuid');
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expectDataSourceBuildersOnRunner();
+      expect(ds.getRawOne).toHaveBeenCalledTimes(1);
+      expect(ds.getRawMany).toHaveBeenCalledTimes(2);
+      expect(mockRunner.query).toHaveBeenCalledTimes(1);
+      expect(ds.query).not.toHaveBeenCalled();
+    });
+
+    it('getUrlAssets: an empty page runs no "is new" query', async () => {
+      ds.getRawMany = jest.fn().mockResolvedValue([]);
+      await service.getUrlAssets({ ...baseQuery(), sortBy: 'url' }, 'workspace-uuid');
+      expect(ds.getRawMany).toHaveBeenCalledTimes(1);
+      expect(mockRunner.query).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'getIpAssets', 'getTagAssets', 'getPortAssets', 'getUrlAssets', 'getTechnologyAssets', 'getStatusCodeAssets',
+    ] as const)('%s: a cancelled query (the 400 of the wrapper) reaches the caller unchanged and shapes nothing', async (method) => {
+      const cancelled = new InvalidInputError('The filter is too expensive to run; narrow it and try again');
+      mockWithStatementTimeout.mockRejectedValueOnce(cancelled);
+      await expect(service[method](baseQuery(), 'workspace-uuid')).rejects.toBe(cancelled);
     });
   });
 });

@@ -76,6 +76,7 @@
   "fileNotFoundProject": "File not found in this project",
   "fileRemovedDuringUpload": "File was removed during upload",
   "fileSizeExceedsMbLimit": "File size exceeds the {value}MB limit",
+  "filterTooExpensiveRunNarrowRetry": "The filter is too expensive to run; narrow it and try again",
   "folderNotFound": "Folder not found",
   "forbidden": "Forbidden",
   "geoIpLookupAcceptsIpAddressesOnly": "Geo IP lookup accepts IP addresses only",

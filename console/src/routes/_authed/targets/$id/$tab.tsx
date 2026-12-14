@@ -1,6 +1,6 @@
 import { createFileRoute, stripSearchParams } from '@tanstack/react-router';
 import { z } from 'zod';
-import { tableSearch } from '@/lib/table-search';
+import { queryParam, tableSearch, whereParam } from '@/lib/table-search';
 import DetailTarget from '@/pages/targets/detail-target';
 import { VulnerabilityDiscoveredBy } from '@/services/apis/gen/queries';
 
@@ -14,7 +14,13 @@ const targetDetailSearchSchema = z.object({
   animation: z.string().optional(),
   tab: z.string().optional(),
   ...table.shape,
-  where: z.string().optional(),
+  // No route default for `q`: the Vulnerabilities tab defaults it to `status:open` itself, the other tabs to nothing,
+  // and `?q=` (every status) has to survive stripSearchParams, which would drop it as equal to a default of ''.
+  q: queryParam,
+  where: whereParam,
+  // Certificate expiry window of the assets TLS tab (`YYYY-MM-DD`), set by the dashboard's TLS card.
+  expiresFrom: z.string().optional(),
+  expiresTo: z.string().optional(),
   status: z.string().optional(),
   severity: z.string().optional(),
   tags: z.string().optional(),
@@ -42,7 +48,7 @@ const targetDetailSearchSchema = z.object({
 
 export const Route = createFileRoute('/_authed/targets/$id/$tab')({
   validateSearch: targetDetailSearchSchema,
-  search: { middlewares: [stripSearchParams(table.defaults)] },
+  search: { middlewares: [stripSearchParams({ ...table.defaults, q: undefined })] },
   component: () => (
       <DetailTarget />
   ),

@@ -1,42 +1,42 @@
+import { useFilterInteraction, useFilterState, type FieldConfig, type FilterState } from '@/components/filter-bar';
+import { readQuery } from '@/components/filter-bar/use-filter-state';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
-import { format } from 'date-fns';
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
-import { type DateRange } from 'react-day-picker';
-import { decodeFilter, encodeFilter, type Filter } from '@/components/filter-builder/filter-model';
-import { LEGACY_FILTER_KEYS, legacyToFilter } from '../legacy-filter';
+import { keepPreviousData } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { assetFilterFieldsFor } from '../asset-filter-fields';
+import {
+  buildAssetQueryKey,
+  buildAssetQueryParams,
+  refetchIntervalFor,
+  type AssetQueryKey,
+  type AssetQueryParams,
+} from '../asset-query-params';
+import { legacyAssetSearch, migrateTlsExpiry, tlsExpiryOf } from '../legacy-filter';
 
 export type AssetContextType = ReturnType<typeof useServerDataTable> & {
-  queryParams: {
-    targetIds?: string[];
-    value?: string;
-    limit: number;
-    filter?: string;
-    startDate?: string;
-    endDate?: string;
-    page: number;
-    sortBy: string;
-    sortOrder: 'ASC' | 'DESC';
-  };
+  /** Parameters of every list endpoint: the filter tree, the free text and the paging. */
+  queryParams: AssetQueryParams;
   queryOptions: {
     query: {
-      refetchInterval?: number;
-      queryKey: Array<string[] | number[] | string | number | undefined | null>;
+      /** False while the committed query does not parse or an old link is still being migrated: nothing is requested. */
+      enabled: boolean;
+      refetchInterval: number | false;
+      queryKey: AssetQueryKey;
+      /** The rows stay on screen while a new key (filter, page, a date that moved) loads. */
+      placeholderData: typeof keepPreviousData;
     };
   };
   refetchInterval?: number;
   targetId?: string;
-  appliedFilter?: Filter;
-  setAppliedFilter: (f?: Filter) => void;
-  dateRange: DateRange | undefined;
-  setDateRange: (date: DateRange | undefined) => void;
+  /** The asset tab shown (`tab` in the URL). */
+  tab: string;
+  /** The `q` bar's state, shared by the bar and the tables. */
+  filterState: FilterState;
+  /** The fields the bar offers on this tab. */
+  fields: readonly FieldConfig[];
+  /** Certificate expiry window of the TLS tab (`startDate` / `endDate` of the TLS endpoint); only set on that tab. */
+  tlsExpiry?: { startDate?: string; endDate?: string };
   generatingAssets: Set<string>;
   startGenerating: (assetId: string) => void;
   stopGenerating: (assetId: string) => void;
@@ -54,78 +54,30 @@ export default function AssetProvider({
   targetId?: string;
   refetchInterval?: number;
 }) {
-  const search = useSearch({ strict: false }) as Record<string, string | string[] | undefined>;
+  const search = useSearch({ strict: false }) as Record<string, unknown>;
   const navigate = useNavigate();
-  const [generatingAssets, setGeneratingAssets] = useState<Set<string>>(
-    new Set(),
-  );
+  const [generatingAssets, setGeneratingAssets] = useState<Set<string>>(new Set());
 
-  const urlDateFrom = Array.isArray(search.startDate) ? search.startDate[0] : search.startDate;
-  const urlDateTo = Array.isArray(search.endDate) ? search.endDate[0] : search.endDate;
-  // Derived from the URL (not useState) so deep links with a single bound —
-  // e.g. the dashboard TLS card navigates with only startDate or only endDate —
-  // still produce a working filter. A DateRange with one bound is a valid range.
-  const dateRange: DateRange | undefined =
-    urlDateFrom || urlDateTo
-      ? {
-          from: urlDateFrom ? new Date(urlDateFrom) : undefined,
-          to: urlDateTo ? new Date(urlDateTo) : undefined,
-        }
-      : undefined;
+  const tab = typeof search.tab === 'string' ? search.tab : 'service';
+  const fields = assetFilterFieldsFor(tab, readQuery(search));
+  const filterState = useFilterState({ fields, legacy: legacyAssetSearch });
+  const interacting = useFilterInteraction();
 
   const { tableParams, tableHandlers } = useServerDataTable({
     defaultSortBy: 'value',
     defaultSortOrder: 'ASC',
   });
 
-  const where = typeof search.where === 'string' ? search.where : undefined;
-  const appliedFilter = useMemo(() => decodeFilter(where), [where]);
-
-  // One-time migration of old links (?hosts=…&ports=…) into the tree.
+  // Old TLS links (startDate / endDate) bound the certificate expiry; they move to their own params.
+  const hasLegacyTlsExpiry = migrateTlsExpiry(search) !== undefined;
   useEffect(() => {
-    const legacy = legacyToFilter(search);
-    if (!legacy) return;
-    const merged: Filter = { logic: 'and', items: [...(appliedFilter?.items ?? []), ...legacy.items] };
-    navigate({
-      search: ((prev: Record<string, unknown>) => {
-        const next: Record<string, unknown> = { ...prev, where: encodeFilter(merged) };
-        for (const k of LEGACY_FILTER_KEYS) delete next[k];
-        return next;
-      }) as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (!hasLegacyTlsExpiry) return;
+    void navigate({
+      search: ((prev: Record<string, unknown>) => migrateTlsExpiry(prev) ?? prev) as never,
       replace: true,
     });
-  }, [search, appliedFilter, navigate]);
-
-  const setAppliedFilter = useCallback(
-    (f?: Filter) => {
-      navigate({
-        search: ((prev: Record<string, unknown>) => ({
-          ...prev,
-          page: 1,
-          where: encodeFilter(f),
-          // A non-empty tree replaces the free-text search (the bar shows the tree instead).
-          filter: f?.items.length ? '' : prev.filter,
-        })) as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-        replace: true,
-      });
-    },
-    [navigate],
-  );
-
-  const handleDateRangeChange = useCallback(
-    (date: DateRange | undefined) => {
-      navigate({
-        search: ((prev: Record<string, unknown>) => ({
-          ...prev,
-          page: 1,
-          startDate: date?.from ? format(date.from, 'yyyy-MM-dd') : undefined,
-          endDate: date?.to ? format(date.to, 'yyyy-MM-dd') : undefined,
-        })) as any, // eslint-disable-line @typescript-eslint/no-explicit-any
-        replace: true,
-      });
-    },
-    [navigate],
-  );
+  }, [hasLegacyTlsExpiry, navigate]);
+  const tlsExpiry = tab === 'tls' ? tlsExpiryOf(search) : undefined;
 
   const startGenerating = useCallback((assetId: string) => {
     setGeneratingAssets((prev) => new Set(prev).add(assetId));
@@ -139,67 +91,28 @@ export default function AssetProvider({
     });
   }, []);
 
-  const isGenerating = useCallback(
-    (assetId: string) => {
-      return generatingAssets.has(assetId);
-    },
-    [generatingAssets],
-  );
+  const isGenerating = useCallback((assetId: string) => generatingAssets.has(assetId), [generatingAssets]);
+
+  const { page, pageSize, sortBy, sortOrder } = tableParams;
+  const { apiFilter, text, ready } = filterState;
 
   const queryParams = useMemo(
-    () => ({
-      targetIds: targetId ? [targetId] : undefined,
-      value: tableParams.filter,
-      limit: tableParams.pageSize,
-      filter: where,
-      startDate: urlDateFrom,
-      endDate: urlDateTo,
-      page: tableParams.page,
-      sortBy: tableParams.sortBy,
-      sortOrder: tableParams.sortOrder,
-    }),
-    [
-      targetId,
-      tableParams.filter,
-      tableParams.pageSize,
-      tableParams.page,
-      tableParams.sortBy,
-      tableParams.sortOrder,
-      where,
-      urlDateFrom,
-      urlDateTo,
-    ],
+    () => buildAssetQueryParams(targetId, { apiFilter, text }, { page, pageSize, sortBy, sortOrder }),
+    [targetId, apiFilter, text, page, pageSize, sortBy, sortOrder],
   );
 
+  const tlsStart = tlsExpiry?.startDate;
+  const tlsEnd = tlsExpiry?.endDate;
   const queryOptions = useMemo(
     () => ({
       query: {
-        refetchInterval: refetchInterval ?? 30 * 1000,
-        queryKey: [
-          targetId,
-          tableParams.page,
-          tableParams.filter,
-          tableParams.pageSize,
-          tableParams.sortBy,
-          tableParams.sortOrder,
-          where,
-          urlDateFrom,
-          urlDateTo,
-        ],
+        enabled: ready && !hasLegacyTlsExpiry,
+        refetchInterval: refetchIntervalFor(interacting, refetchInterval),
+        placeholderData: keepPreviousData,
+        queryKey: buildAssetQueryKey(targetId, { apiFilter, text }, { page, pageSize, sortBy, sortOrder }, { startDate: tlsStart, endDate: tlsEnd }),
       },
     }),
-    [
-      targetId,
-      tableParams.page,
-      tableParams.filter,
-      tableParams.pageSize,
-      tableParams.sortBy,
-      tableParams.sortOrder,
-      refetchInterval,
-      where,
-      urlDateFrom,
-      urlDateTo,
-    ],
+    [ready, hasLegacyTlsExpiry, interacting, refetchInterval, targetId, apiFilter, text, page, pageSize, sortBy, sortOrder, tlsStart, tlsEnd],
   );
 
   return (
@@ -210,11 +123,11 @@ export default function AssetProvider({
         queryParams,
         queryOptions,
         refetchInterval,
-        appliedFilter,
-        setAppliedFilter,
-        dateRange,
-        setDateRange: handleDateRangeChange,
         targetId,
+        tab,
+        filterState,
+        fields,
+        tlsExpiry,
         generatingAssets,
         startGenerating,
         stopGenerating,

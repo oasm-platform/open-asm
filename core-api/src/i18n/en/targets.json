@@ -258,7 +258,6 @@
   "switcher.noneAvailable": "No targets available",
   "run.cancelled": "Run cancelled",
   "run.cancelFailed": "Failed to cancel the run",
-  "run.new": "+{count} new",
   "run.cancelTitle": "Cancel run",
   "run.cancelDescription": "Jobs that have not finished are cancelled and the workflow starts no further steps.",
   "run.jobsFinished": "{percent}% of jobs finished",

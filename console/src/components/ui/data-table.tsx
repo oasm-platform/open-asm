@@ -67,6 +67,11 @@ interface DataTableProps<TData, TValue> {
   tableState?: {
     rowSelection?: Record<string, boolean>;
   };
+  /**
+   * Row selection is keyed by this id (default: the row's index). Give a stable id (the record's) whenever the rows can
+   * change under a selection (a refetch, a re-sort): by index, a checked box lands on whichever row moved into its place.
+   */
+  getRowId?: (row: TData, index: number) => string;
   rowSelection?: Record<string, boolean>;
   onRowSelectionChange?: (rowSelection: Record<string, boolean>) => void;
   /** Render custom header when rows are selected (GitHub-style) */
@@ -109,6 +114,7 @@ export function DataTable<TData, TValue>({
   isShowHeader = true,
   isShowBorder = true,
   tableState,
+  getRowId,
   rowSelection: externalRowSelection,
   onRowSelectionChange,
   selectionHeader,
@@ -124,8 +130,9 @@ export function DataTable<TData, TValue>({
     Record<string, boolean>
   >({});
 
-  // Use external rowSelection if provided, otherwise use internal state
-  const rowSelection = externalRowSelection ?? internalRowSelection;
+  // The selection the table shows, most specific first: `tableState` (an empty one says "nothing selected" and wins
+  // too), then `rowSelection`, then the table's own state. Everything below (header count, onCheck, updaters) reads it.
+  const rowSelection = tableState?.rowSelection ?? externalRowSelection ?? internalRowSelection;
   const setRowSelection = React.useCallback(
     (
       updaterOrValue:
@@ -157,7 +164,7 @@ export function DataTable<TData, TValue>({
     columns,
     state: {
       columnVisibility,
-      rowSelection: tableState?.rowSelection || rowSelection,
+      rowSelection,
       pagination: { pageIndex: page - 1, pageSize }, // 0-based index for react-table
       sorting: sortBy ? [{ id: sortBy, desc: sortOrder === 'DESC' }] : [],
     },
@@ -166,9 +173,8 @@ export function DataTable<TData, TValue>({
     manualFiltering: true,
     manualSorting: true,
     enableRowSelection: true,
-    onRowSelectionChange: tableState?.rowSelection
-      ? setRowSelection
-      : setRowSelection,
+    getRowId,
+    onRowSelectionChange: setRowSelection,
     onColumnVisibilityChange: setColumnVisibility,
     getCoreRowModel: getCoreRowModel(),
   });
