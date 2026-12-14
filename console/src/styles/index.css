@@ -86,6 +86,23 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
+  /* Chinese UI tuning: keep the existing compact information density while
+     giving CJK glyphs enough vertical room. No remote font dependency. */
+  html:lang(zh) body,
+  html:lang(zh-CN) body,
+  html:lang(zh-Hans) body {
+    line-height: 1.55;
+    text-autospace: normal;
+    line-break: strict;
+  }
+
+  :lang(zh) :is(p, li, dd, dt, label, button, input, textarea, select),
+  :lang(zh-CN) :is(p, li, dd, dt, label, button, input, textarea, select),
+  :lang(zh-Hans) :is(p, li, dd, dt, label, button, input, textarea, select) {
+    line-height: 1.55;
+  }
+
+
   /* Override Radix scroll locking for sticky headers */
   body[data-scroll-locked] {
     overflow: unset !important;
