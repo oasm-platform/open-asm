@@ -63,6 +63,17 @@ export interface PruningStrategy {
  * Provides budget calculation, usage checking, and pruning strategy recommendations
  * to support mid-loop compaction decisions.
  */
+/**
+ * Everything a step of a run sends back to the model includes every earlier
+ * tool output, so one 8 KB connector result is paid for again on each of the
+ * following steps (the trace of a 15-step exploration: 594k input tokens for
+ * 43k of transcript). Only the newest tool payloads stay whole; older ones are
+ * cut to their head, with the note that says the full output is in Redis and
+ * can be read again with `read_tool_output`.
+ */
+const KEPT_PAYLOAD_HEAD = 400;
+const TRIMMED_NOTE = '\n[output trimmed: it is kept for an hour; read it again with read_tool_output(runId)]';
+
 export class ContextBudgetManager {
   /**
    * Calculates a token budget breakdown for the given context window size.
@@ -173,5 +184,30 @@ export class ContextBudgetManager {
       pruneToolDetails: true,
       removeOldestFirst: true,
     };
+  }
+  /**
+   * Cuts the tool payloads of everything but the newest `keep` tool results.
+   * `keep` counts tool-result messages: 2 means the last two results, and the
+   * assistant message that asked for them, stay whole.
+   */
+  static shrinkStaleToolPayloads<
+    T extends { role: string; content: string },
+  >(messages: T[], keep: number): T[] {
+    const toolIndexes = messages
+      .map((message, index) => (message.role === 'tool' ? index : -1))
+      .filter((index) => index >= 0);
+    if (toolIndexes.length <= keep) return messages;
+    const firstKeptResult = toolIndexes[toolIndexes.length - keep];
+    // Keep the call that asked for the newest result too, not a dangling result
+    let keepFrom = firstKeptResult;
+    while (keepFrom > 0 && messages[keepFrom - 1].role === 'assistant') keepFrom -= 1;
+    return messages.map((message, index) => {
+      if (index >= keepFrom) return message;
+      if (message.content.length <= KEPT_PAYLOAD_HEAD) return message;
+      return {
+        ...message,
+        content: message.content.slice(0, KEPT_PAYLOAD_HEAD) + TRIMMED_NOTE,
+      };
+    });
   }
 }

@@ -166,7 +166,7 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   private async claimAndEnqueue(
-    task: { id: string; workspaceId: string; conversationId: string; createdBy: string; budget: { intentTurns: number } },
+    task: { id: string; workspaceId: string; conversationId: string; createdBy: string; budget: { intentTurns: number; intentTokens: number } },
     intent: { id: string; version: number },
   ): Promise<void> {
     const ref: IntentRef = { workspaceId: task.workspaceId, taskId: task.id, intentId: intent.id };
@@ -184,7 +184,7 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
       const detail = await this.exploration.getIntent(task.workspaceId, task.id, intent.id);
       const worker = await this.subagents.enqueueForIntent(
         { conversationId: task.conversationId, workspaceId: task.workspaceId, userId: task.createdBy },
-        { taskId: task.id, intentId: intent.id, brief: briefOf(detail), maxSteps: task.budget.intentTurns },
+        { taskId: task.id, intentId: intent.id, brief: briefOf(detail), maxSteps: task.budget.intentTurns, tokenBudget: task.budget.intentTokens },
       );
       queued = worker.id;
       await this.exploration.attachSubagent({ ...ref, subagentId: worker.id });

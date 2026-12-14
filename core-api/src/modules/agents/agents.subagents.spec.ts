@@ -1093,6 +1093,16 @@ describe('AgentsSubagentsService', () => {
       });
     });
 
+    it('stores the token budget of an engine worker, so one intent cannot spend the whole task budget', async () => {
+      tx.find = jest.fn(() => Promise.resolve([]));
+      tx.findOne.mockResolvedValueOnce({ id: 'c1' }).mockResolvedValueOnce(null);
+      const row = await service.dispatch(ctx, 'researcher', 'text', undefined, {
+        intent: { taskId: 't1', intentId: 'i1' },
+        tokenBudget: 60_000,
+      });
+      expect(row.metadata).toMatchObject({ tokenBudget: 60_000, taskId: 't1', intentId: 'i1' });
+    });
+
     it('rejects a source from another conversation', async () => {
       tx.find = jest.fn(() => Promise.resolve([]));
       await expect(
