@@ -14,6 +14,8 @@ function setup(goal: string | null = 'Find every admin panel') {
     start: jest.fn().mockResolvedValue({ taskId: 't1', goalNodeId: 'g1', scopeSize: null }),
     taskOfConversation: jest.fn().mockResolvedValue({ taskId: 't1', workspaceId: 'w1', status: 'running' }),
     overview: jest.fn(),
+    runningTaskOfConversation: jest.fn().mockResolvedValue({ taskId: 't1', workspaceId: 'w1' }),
+    addHint: jest.fn().mockResolvedValue({ id: 'h1' }),
   };
   const conversationRepository = {
     findOne: jest.fn().mockResolvedValue({ id: 'c1', metadata: { goal } }),
@@ -30,7 +32,7 @@ function setup(goal: string | null = 'Find every admin panel') {
 describe('start_exploration', () => {
   it('is offered in a chat turn only when the workspace switched the engine on', () => {
     const { tools } = setup();
-    expect(Object.keys(tools({ role: 'chat', enabled: true }))).toEqual(['start_exploration', 'wait_for_exploration']);
+    expect(Object.keys(tools({ role: 'chat', enabled: true }))).toEqual(['start_exploration', 'wait_for_exploration', 'steer_exploration']);
     expect(Object.keys(tools({ role: 'chat', enabled: false }))).toEqual([]);
     expect(Object.keys(tools(undefined))).toEqual([]);
   });
@@ -157,5 +159,30 @@ describe('wait_for_exploration', () => {
     await expect(call(tools({ role: 'chat', enabled: true }).wait_for_exploration, {})).resolves.toMatchObject({
       error: expect.stringMatching(/no exploration/i),
     });
+  });
+});
+
+describe('steer_exploration', () => {
+  it('hands what the user just said to the planner as a hint', async () => {
+    const { tools, exploration } = setup();
+    const result = await call(tools({ role: 'chat', enabled: true }).steer_exploration, {
+      text: 'Skip the admin area, focus on the payments API',
+    });
+    expect(exploration.addHint).toHaveBeenCalledWith({
+      workspaceId: 'w1',
+      taskId: 't1',
+      title: 'The user says: Skip the admin area, focus on the payments API'.slice(0, 120),
+      summary: 'Skip the admin area, focus on the payments API',
+    });
+    expect(result).toMatchObject({ delivered: true });
+  });
+
+  it('says so when no exploration is running to steer', async () => {
+    const { tools, exploration } = setup();
+    exploration.runningTaskOfConversation.mockResolvedValue(null);
+    await expect(call(tools({ role: 'chat', enabled: true }).steer_exploration, { text: 'focus on login' })).resolves.toMatchObject({
+      error: expect.stringMatching(/no exploration/i),
+    });
+    expect(exploration.addHint).not.toHaveBeenCalled();
   });
 });

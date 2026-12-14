@@ -93,11 +93,16 @@ export type PlanningState = 'track' | 'finish' | 'off';
 export function planningState(
   todos: Pick<AgentTodoItem, 'status'>[],
   agentMode?: AgentMode,
+  /** The exploration engine plans and runs the work: the chat keeps no plan of its own */
+  engineDrives = false,
 ): PlanningState {
-  if (agentMode === AgentMode.AGENT) return 'track';
   const unfinished = todos.some(
     (t) => t.status === 'pending' || t.status === 'in_progress',
   );
+  if (agentMode === AgentMode.AGENT) {
+    // A plan left over from before the engine was on still has to be finished
+    return engineDrives && !unfinished ? 'off' : 'track';
+  }
   return unfinished ? 'finish' : 'off';
 }
 
@@ -897,7 +902,10 @@ export class AgentsCompletionsService {
     const projectContext = await this.projectContext(conversation, workspaceId);
 
     const todos = await this.loadTodoItems(conversation.id);
-    const planning = planningState(todos, agentMode);
+    const engineDrives =
+      agentMode === AgentMode.AGENT &&
+      (await this.exploration.isEngineEnabled(workspaceId));
+    const planning = planningState(todos, agentMode, engineDrives);
     // Ask mode never plans, so it gets no plan prompt and no finished plan
     const todosContext =
       planning === 'off'
@@ -2361,7 +2369,13 @@ export class AgentsCompletionsService {
     // Step 11: Create a shared event emitter for broadcasting todo updates to the stream
     const todosEmitter = new EventEmitter();
 
-    const planning = planningState(todoItems, agentMode);
+    // The exploration engine's chat tools are offered only in Agent mode of a
+    // workspace that has the engine on (the flag is read once per turn); then
+    // the engine, not a chat plan with hand-dispatched subagents, runs the work
+    const explorationEnabled =
+      agentMode === AgentMode.AGENT &&
+      (await this.exploration.isEngineEnabled(workspaceId));
+    const planning = planningState(todoItems, agentMode, explorationEnabled);
 
     // Agent mode: derive this objective's goal from the question and stream it
     // to the UI right away (like the title), unless a plan is still running.
@@ -2405,12 +2419,6 @@ export class AgentsCompletionsService {
     // Set by the continuation loop: ties results read by a tool to its iteration
     const subagentHooks: { onResultRead?: (id: string) => void } = {};
 
-    // The exploration engine's chat tool is offered only in Agent mode of a
-    // workspace that switched it on (the flag is read once per turn)
-    const explorationEnabled =
-      agentMode === AgentMode.AGENT &&
-      (await this.exploration.isEngineEnabled(workspaceId));
-
     // Get tools for the current agent mode
     const tools = {
       // Built-in tools below take precedence over colliding external names.
@@ -2432,14 +2440,20 @@ export class AgentsCompletionsService {
         approval,
       }),
       ...(loadSkillTool ? { load_skill: loadSkillTool } : {}),
-      ...this.getSubagentTools(agentMode, {
+      // Hand-dispatched subagents would be a second orchestrator next to the
+      // engine (its workers are subagents too): the chat gets none while the
+      // engine drives, unless an older plan is still running
+      ...this.getSubagentTools(
+        explorationEnabled && planning === 'off' ? AgentMode.ASK : agentMode,
+        {
         conversationId: conversation.id,
         workspaceId,
         userId,
         approval,
         todosEmitter,
         onResultRead: (id) => subagentHooks.onResultRead?.(id),
-      }),
+        },
+      ),
       // Add memory tools
       ...(this.agentTool.getMemoryTools(
         workspaceId,

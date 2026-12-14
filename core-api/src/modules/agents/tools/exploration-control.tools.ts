@@ -118,6 +118,37 @@ export class ExplorationControlTools {
     }
   }
 
+  @AgentFunction({
+    name: 'steer_exploration',
+    description:
+      'Pass the user\'s new guidance to the planner of the running exploration (a narrower scope, a direction to drop or favour, a fact the user knows). Use it whenever the user says something while the exploration runs that should change what it does; the planner reads it before its next round. Do not use it to restate the original goal.',
+    inputSchema: z.object({
+      text: z.string().trim().min(3).max(2000).describe("The user's guidance, in their words"),
+    }),
+    permissions: ['agent.write'],
+    modes: [AgentMode.AGENT],
+    available: engineEnabled,
+  })
+  async steerExploration(input: { text: string }, ctx: AgentFunctionContext) {
+    try {
+      const running = ctx.conversationId
+        ? await this.exploration.runningTaskOfConversation(ctx.conversationId)
+        : null;
+      if (!running || running.workspaceId !== ctx.workspaceId) {
+        return { error: 'There is no exploration running in this conversation to steer.' };
+      }
+      await this.exploration.addHint({
+        workspaceId: running.workspaceId,
+        taskId: running.taskId,
+        title: `The user says: ${input.text}`.slice(0, 120),
+        summary: input.text,
+      });
+      return { delivered: true, note: 'The planner reads it before its next round.' };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
   private async conversationGoal(conversationId: string | undefined): Promise<string | undefined> {
     if (!conversationId) return undefined;
     const conversation = await this.conversationRepository.findOne({
