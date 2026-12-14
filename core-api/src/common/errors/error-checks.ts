@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ConflictException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  ConflictError,
   InvalidInputError,
   NotFoundError,
   UnauthenticatedError,
@@ -24,6 +26,11 @@ export const isInvalidInput = (
   error: unknown,
 ): error is InvalidInputError | BadRequestException =>
   error instanceof InvalidInputError || error instanceof BadRequestException;
+
+export const isConflict = (
+  error: unknown,
+): error is ConflictError | ConflictException =>
+  error instanceof ConflictError || error instanceof ConflictException;
 
 export const isUnauthenticated = (
   error: unknown,

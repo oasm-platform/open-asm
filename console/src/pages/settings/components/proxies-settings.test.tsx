@@ -18,6 +18,7 @@ const update = vi.fn();
 const enable = vi.fn();
 const disable = vi.fn();
 const remove = vi.fn();
+const importProxies = vi.fn();
 
 let permissions: string[];
 let list: { data?: { data: WorkspaceProxyResponseDto[] }; isLoading: boolean; isError?: boolean };
@@ -45,6 +46,7 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   useWorkspaceProxiesControllerEnable: () => ({ mutate: enable, isPending: false }),
   useWorkspaceProxiesControllerDisable: () => ({ mutate: disable, isPending: false }),
   useWorkspaceProxiesControllerRemove: () => ({ mutate: remove, isPending: false }),
+  useWorkspaceProxiesControllerImport: () => ({ mutate: importProxies, isPending: false }),
 }));
 
 function proxy(overrides: Partial<WorkspaceProxyResponseDto> = {}): WorkspaceProxyResponseDto {
@@ -76,7 +78,7 @@ const NO_WORKER =
 
 describe('ProxiesSettings', () => {
   beforeEach(() => {
-    for (const fn of [create, update, enable, disable, remove]) fn.mockReset();
+    for (const fn of [create, update, enable, disable, remove, importProxies]) fn.mockReset();
     permissions = ['proxy.write'];
     list = { data: { data: [proxy()] }, isLoading: false };
     support = { data: { enabledCount: 0, unsupportedTools: [], eligibleWorkerCount: 1 } };
@@ -367,5 +369,142 @@ describe('ProxiesSettings', () => {
     expect(screen.queryByRole('button', { name: 'Edit Office egress' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete Office egress' })).not.toBeInTheDocument();
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+
+  describe('import', () => {
+    // jsdom's File has no text()
+    const jsonFile = (text: string, name = 'proxies.json') =>
+      Object.assign(new File([text], name, { type: 'application/json' }), {
+        text: async () => text,
+      });
+
+    async function openImport() {
+      const rendered = await renderSettings();
+      await rendered.user.click(screen.getByRole('button', { name: 'Import' }));
+      const dialog = await screen.findByRole('dialog');
+      return { ...rendered, dialog };
+    }
+
+    it('hides Import without proxy.write', async () => {
+      permissions = ['proxy.read'];
+      await renderSettings();
+      expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+    });
+
+    it('imports a file and lists failures', async () => {
+      importProxies.mockImplementation((_vars, { onSuccess }) =>
+        onSuccess({
+          createdCount: 1,
+          failedCount: 1,
+          results: [
+            { index: 0, status: 'created', name: 'A' },
+            { index: 1, status: 'failed', name: 'B', error: 'Invalid proxy fields: host' },
+          ],
+        }),
+      );
+      const { user, dialog } = await openImport();
+      const entries = [
+        { name: 'A', protocol: 'http', host: 'a.example.com', port: 8080 },
+        { name: 'B', protocol: 'http', host: '127.0.0.1', port: 8080 },
+      ];
+      await user.upload(within(dialog).getByLabelText('CSV or JSON file'), jsonFile(JSON.stringify(entries)));
+      await user.click(within(dialog).getByRole('button', { name: 'Import proxies' }));
+
+      await waitFor(() => expect(importProxies).toHaveBeenCalled());
+      expect(importProxies.mock.calls[0][0]).toEqual({ data: { proxies: entries } });
+      expect(await within(dialog).findByText('1 created, 1 failed')).toBeInTheDocument();
+      expect(within(dialog).getByText('#2 B: Invalid proxy fields: host')).toBeInTheDocument();
+    });
+
+    it('imports a CSV file', async () => {
+      const { user, dialog } = await openImport();
+      const csv = 'name,protocol,host,port\nA,http,a.example.com,8080\n';
+      await user.upload(
+        within(dialog).getByLabelText('CSV or JSON file'),
+        Object.assign(new File([csv], 'proxies.csv', { type: 'text/csv' }), {
+          text: async () => csv,
+        }),
+      );
+      await user.click(within(dialog).getByRole('button', { name: 'Import proxies' }));
+
+      await waitFor(() => expect(importProxies).toHaveBeenCalled());
+      expect(importProxies.mock.calls[0][0]).toEqual({
+        data: { proxies: [{ name: 'A', protocol: 'http', host: 'a.example.com', port: 8080 }] },
+      });
+    });
+
+    it('names an unknown CSV column without calling the API', async () => {
+      const { user, dialog } = await openImport();
+      const csv = 'name,passwrd\nA,x\n';
+      await user.upload(
+        within(dialog).getByLabelText('CSV or JSON file'),
+        Object.assign(new File([csv], 'proxies.csv', { type: 'text/csv' }), {
+          text: async () => csv,
+        }),
+      );
+      expect(await within(dialog).findByText('Unknown CSV column: passwrd')).toBeInTheDocument();
+      expect(importProxies).not.toHaveBeenCalled();
+    });
+
+    it('lists a failed entry without a name by its row only', async () => {
+      importProxies.mockImplementation((_vars, { onSuccess }) =>
+        onSuccess({
+          createdCount: 0,
+          failedCount: 1,
+          results: [{ index: 1, status: 'failed', error: 'Invalid proxy fields: name' }],
+        }),
+      );
+      const { user, dialog } = await openImport();
+      await user.upload(within(dialog).getByLabelText('CSV or JSON file'), jsonFile('[{}, {}]'));
+      await user.click(within(dialog).getByRole('button', { name: 'Import proxies' }));
+
+      expect(await within(dialog).findByText('#2: Invalid proxy fields: name')).toBeInTheDocument();
+    });
+
+    it('rejects a file over 1 MB without calling the API', async () => {
+      const { user, dialog } = await openImport();
+      await user.upload(
+        within(dialog).getByLabelText('CSV or JSON file'),
+        jsonFile(`[${' '.repeat(1_048_576)}]`),
+      );
+      expect(await within(dialog).findByText('The file is larger than 1 MB.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Import proxies' })).toBeDisabled();
+      expect(importProxies).not.toHaveBeenCalled();
+    });
+
+    it('shows an error when the file cannot be read', async () => {
+      const { user, dialog } = await openImport();
+      const unreadable = Object.assign(new File(['x'], 'proxies.json'), {
+        text: () => Promise.reject(new Error('NotReadableError')),
+      });
+      await user.upload(within(dialog).getByLabelText('CSV or JSON file'), unreadable);
+      expect(await within(dialog).findByText('The file could not be read.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Import proxies' })).toBeDisabled();
+    });
+
+    it('keeps the last chosen file when an earlier one finishes reading later', async () => {
+      const { user, dialog } = await openImport();
+      let finishSlow: (text: string) => void = () => {};
+      const slow = Object.assign(new File(['x'], 'slow.json'), {
+        text: () => new Promise<string>((resolve) => (finishSlow = resolve)),
+      });
+      const input = within(dialog).getByLabelText('CSV or JSON file');
+      await user.upload(input, slow);
+      await user.upload(input, jsonFile('{"name":'));
+      expect(await within(dialog).findByText('The file is not valid JSON.')).toBeInTheDocument();
+
+      finishSlow('[{"name":"A"}]');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(within(dialog).getByText('The file is not valid JSON.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Import proxies' })).toBeDisabled();
+    });
+
+    it('shows a parse error without calling the API', async () => {
+      const { user, dialog } = await openImport();
+      await user.upload(within(dialog).getByLabelText('CSV or JSON file'), jsonFile('{"name":'));
+      expect(await within(dialog).findByText('The file is not valid JSON.')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Import proxies' })).toBeDisabled();
+      expect(importProxies).not.toHaveBeenCalled();
+    });
   });
 });

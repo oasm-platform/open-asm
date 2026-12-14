@@ -58,6 +58,19 @@ If the egress listener dies after startup, the capability stays advertised, but 
 - **Some proxy failures count as target errors** and trigger no failover or breaker: an ACL `403` (or any non-2xx `CONNECT` reply other than 407), a proxy that accepts the `CONNECT` and then hangs, and TLS alerts after the proxy handshake.
 - **Masking:** proxy usernames, passwords and header values of 4 or more characters are replaced with `***` in container logs, results and errors. This also hits the same strings when they appear in scan output for another reason. Shorter values are not masked.
 
+## Bulk import
+
+Settings → Proxies → **Import** takes a CSV or JSON file of up to 50 proxies (1 MB). The console parses the file and sends the entries to `POST /workspace-proxies/import`, which creates each one on its own with the same checks as a single create, always disabled. Invalid entries are skipped and listed with their row; the valid ones are still created.
+
+- **CSV**: a header row with any of `name`, `protocol`, `host`, `port`, `username`, `password` (case-insensitive); an empty cell means "not set". Any other column, such as `headers`, refuses the whole file.
+- **JSON**: an array of objects shaped like the create body, including `headers` (`[{ "name": "X-Session", "value": "..." }]`).
+
+```csv
+name,protocol,host,port,username,password
+Office,http,proxy.example.com,8080,alice,s3cret
+Backup,socks5,socks.example.com,1080,,
+```
+
 ## Configuration
 
 ```

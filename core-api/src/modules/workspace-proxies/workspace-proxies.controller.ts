@@ -4,6 +4,7 @@ import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import type { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
+import { translateErrorMessage } from '@/common/errors/error-i18n';
 import { UserContextPayload } from '@/common/interfaces/app.interface';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
 import {
@@ -17,11 +18,15 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { I18nContext } from 'nestjs-i18n';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
 import { PublishEvent } from '../event-bridge/publishing/publish-event.decorator';
 import {
   CreateWorkspaceProxyDto,
   GetManyWorkspaceProxiesQueryDto,
+  ImportProxyStatus,
+  ImportWorkspaceProxiesDto,
+  ImportWorkspaceProxiesResultDto,
   UpdateWorkspaceProxyDto,
   WorkspaceProxyResponseDto,
   WorkspaceProxySupportDto,
@@ -62,6 +67,22 @@ function toggleChanges(enabled: boolean) {
       ...(name !== undefined ? { name: { after: name } } : {}),
       enabled: { after: enabled },
     };
+  };
+}
+
+// Counts and the names that were created, read from the result: the body
+// carries credentials and entries the DTO never accepted
+function importChanges(_body: unknown, result: unknown): Changes {
+  const imported = result as ImportWorkspaceProxiesResultDto | undefined;
+  if (!imported?.results) return {};
+  return {
+    createdCount: { after: imported.createdCount },
+    failedCount: { after: imported.failedCount },
+    names: {
+      after: imported.results
+        .filter((r) => r.status === ImportProxyStatus.CREATED)
+        .map((r) => r.proxy?.name ?? r.name),
+    },
   };
 }
 
@@ -122,6 +143,36 @@ export class WorkspaceProxiesController {
     @UserContext() user: UserContextPayload,
   ): Promise<WorkspaceProxyResponseDto> {
     return this.proxiesService.create(workspaceId, dto, user.id);
+  }
+
+  @Doc({
+    summary: 'Import upstream proxies',
+    description:
+      'Creates each entry on its own, disabled, with the same rules as create. An invalid entry is reported in `results` and does not stop the others. Credentials and header values are never returned.',
+    response: { serialization: ImportWorkspaceProxiesResultDto },
+    request: { getWorkspaceId: true },
+  })
+  @PublishEvent(EVENT_CATALOG.proxy.imported, { changes: importChanges })
+  @WorkspaceAccess('proxy.write')
+  @Post('import')
+  async import(
+    @Body() dto: ImportWorkspaceProxiesDto,
+    @WorkspaceId() workspaceId: string,
+    @UserContext() user: UserContextPayload,
+  ): Promise<ImportWorkspaceProxiesResultDto> {
+    const imported = await this.proxiesService.importMany(
+      workspaceId,
+      dto.proxies,
+      user.id,
+    );
+    // The exception filter translates thrown errors only
+    const i18n = I18nContext.current();
+    return {
+      ...imported,
+      results: imported.results.map((r) =>
+        r.error ? { ...r, error: translateErrorMessage(r.error, i18n) } : r,
+      ),
+    };
   }
 
   @Doc({

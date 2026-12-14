@@ -2919,6 +2919,40 @@ export type CreateWorkspaceProxyDto = {
   headers?: ProxyHeaderDto[];
 };
 
+export type ImportWorkspaceProxyResultDtoStatus =
+  (typeof ImportWorkspaceProxyResultDtoStatus)[keyof typeof ImportWorkspaceProxyResultDtoStatus];
+
+export const ImportWorkspaceProxyResultDtoStatus = {
+  created: 'created',
+  failed: 'failed',
+} as const;
+
+export type ImportWorkspaceProxyResultDto = {
+  /** Position of the entry in the request */
+  index: number;
+  status: ImportWorkspaceProxyResultDtoStatus;
+  name?: string;
+  proxy?: WorkspaceProxyResponseDto;
+  error?: string;
+};
+
+export type ImportWorkspaceProxiesResultDto = {
+  createdCount: number;
+  failedCount: number;
+  results: ImportWorkspaceProxyResultDto[];
+};
+
+export type ImportWorkspaceProxiesDtoProxiesItem = { [key: string]: unknown };
+
+export type ImportWorkspaceProxiesDto = {
+  /**
+   * Proxies shaped like the create body. Each is created disabled and on its own
+   * @minItems 1
+   * @maxItems 50
+   */
+  proxies: ImportWorkspaceProxiesDtoProxiesItem[];
+};
+
 export type UpdateWorkspaceProxyDtoProtocol =
   (typeof UpdateWorkspaceProxyDtoProtocol)[keyof typeof UpdateWorkspaceProxyDtoProtocol];
 
@@ -33453,6 +33487,101 @@ export function useWorkspaceProxiesControllerSupport<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * Creates each entry on its own, disabled, with the same rules as create. An invalid entry is reported in `results` and does not stop the others. Credentials and header values are never returned.
+ * @summary Import upstream proxies
+ */
+export const workspaceProxiesControllerImport = (
+  importWorkspaceProxiesDto: ImportWorkspaceProxiesDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<ImportWorkspaceProxiesResultDto>(
+    {
+      url: `/api/workspace-proxies/import`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: importWorkspaceProxiesDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getWorkspaceProxiesControllerImportMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceProxiesControllerImport>>,
+    TError,
+    { data: ImportWorkspaceProxiesDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceProxiesControllerImport>>,
+  TError,
+  { data: ImportWorkspaceProxiesDto },
+  TContext
+> => {
+  const mutationKey = ['workspaceProxiesControllerImport'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceProxiesControllerImport>>,
+    { data: ImportWorkspaceProxiesDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return workspaceProxiesControllerImport(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceProxiesControllerImportMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceProxiesControllerImport>>
+>;
+export type WorkspaceProxiesControllerImportMutationBody =
+  ImportWorkspaceProxiesDto;
+export type WorkspaceProxiesControllerImportMutationError = unknown;
+
+/**
+ * @summary Import upstream proxies
+ */
+export const useWorkspaceProxiesControllerImport = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceProxiesControllerImport>>,
+      TError,
+      { data: ImportWorkspaceProxiesDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceProxiesControllerImport>>,
+  TError,
+  { data: ImportWorkspaceProxiesDto },
+  TContext
+> => {
+  return useMutation(
+    getWorkspaceProxiesControllerImportMutationOptions(options),
+    queryClient,
+  );
+};
 
 /**
  * Changes the given fields. Omitted credentials are kept; `clearCredentials` removes them.

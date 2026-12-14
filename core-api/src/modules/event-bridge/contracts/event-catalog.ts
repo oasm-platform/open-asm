@@ -209,6 +209,7 @@ export const EVENT_CATALOG = {
       summary: 'Upstream proxy disabled for workspace scans',
     },
     deleted: { name: 'proxy.deleted', summary: 'Upstream proxy deleted' },
+    imported: { name: 'proxy.imported', summary: 'Upstream proxies imported' },
   },
   vulnerability: {
     status: {

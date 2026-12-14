@@ -18,10 +18,11 @@ import {
   type WorkspaceProxySupportDto,
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
-import { Network, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Network, Pencil, Plus, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ProxyFormDialog } from './proxy-form-dialog';
+import { ProxyImportDialog } from './proxy-import-dialog';
 import { apiMessage, isCleartextProtocol } from './proxy-utils';
 
 // The server caps a workspace at 50 proxies, so one page holds them all.
@@ -35,6 +36,7 @@ export default function ProxiesSettings() {
   const { hasPermission } = usePermission();
   const canWrite = hasPermission('proxy.write');
   const [editing, setEditing] = useState<WorkspaceProxyResponseDto | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const { data, isLoading, isError } = useWorkspaceProxiesControllerList(LIST_PARAMS);
   const { data: support, isError: supportFailed } =
@@ -59,7 +61,11 @@ export default function ProxiesSettings() {
       )}
 
       {canWrite && (
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            <Upload />
+            {t('settings.proxies.import.button')}
+          </Button>
           <Button onClick={() => setEditing('new')}>
             <Plus />
             {t('settings.proxies.add')}
@@ -101,6 +107,10 @@ export default function ProxiesSettings() {
           onOpenChange={(open) => !open && setEditing(null)}
           onSaved={invalidate}
         />
+      )}
+
+      {importing && (
+        <ProxyImportDialog onOpenChange={setImporting} onImported={invalidate} />
       )}
     </div>
   );

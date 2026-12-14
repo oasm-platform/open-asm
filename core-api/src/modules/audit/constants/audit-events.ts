@@ -64,6 +64,7 @@ export const AUDIT_ACTION_CATALOG = [
   { action: 'proxy.enabled', label: 'Enabled upstream proxy', controller: 'WorkspaceProxiesController', method: 'enable' },
   { action: 'proxy.disabled', label: 'Disabled upstream proxy', controller: 'WorkspaceProxiesController', method: 'disable' },
   { action: 'proxy.deleted', label: 'Deleted upstream proxy', controller: 'WorkspaceProxiesController', method: 'remove' },
+  { action: 'proxy.imported', label: 'Imported upstream proxies', controller: 'WorkspaceProxiesController', method: 'import' },
   // vulnerabilities (21–22)
   { action: 'vulnerability.status.updated', label: 'Changed vulnerability status', controller: 'VulnerabilitiesController', method: 'bulkDismissVulnerabilities' },
   { action: 'vulnerability.bulk_updated', label: 'Bulk updated vulnerabilities', controller: 'VulnerabilitiesController', method: 'bulkReopenVulnerabilities' },

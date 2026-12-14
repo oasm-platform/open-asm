@@ -4,8 +4,8 @@ Upstream proxies a workspace routes its scan traffic through (issue #887). Owns 
 
 ## Layout
 
-- `workspace-proxies.controller.ts`: `/workspace-proxies` routes and the audit `changes` builders (allow-list `name`, `protocol`, `host`, `port`, `enabled`).
-- `workspace-proxies.service.ts`: `list`, `create`, `update`, `remove`, `setEnabled`, `support`; `toWorkspaceProxyResponse` is the only mapping to a response.
+- `workspace-proxies.controller.ts`: `/workspace-proxies` routes and the audit `changes` builders (allow-list `name`, `protocol`, `host`, `port`, `enabled`; import records only `createdCount`, `failedCount` and the created `names`, read from the result).
+- `workspace-proxies.service.ts`: `list`, `create`, `importMany`, `update`, `remove`, `setEnabled`, `support`; `toWorkspaceProxyResponse` is the only mapping to a response.
 - `workspace-proxy-gate.ts`: `WorkspaceProxyGate.hasEnabledProxies(workspaceId)`.
 - `workspace-proxy-dispatch.ts`: `WorkspaceProxyDispatch.enabledForDispatch(workspaceId)` → `UpstreamProxyWire[]` with **decrypted** credentials and header values (`headers` only when the proxy has any).
 - `proxy-validation.ts`: `isAcceptableProxyHost`, `credentialProblem`, `headersProblem`, the header name/value patterns the DTO reuses, and the shared error messages.
@@ -18,11 +18,12 @@ Upstream proxies a workspace routes its scan traffic through (issue #887). Owns 
 |---|---|---|
 | `GET /workspace-proxies`, `GET /workspace-proxies/support` | `proxy.read` | — |
 | `POST /workspace-proxies` | `proxy.write` | `proxy.created` |
+| `POST /workspace-proxies/import` | `proxy.write` | `proxy.imported` |
 | `PATCH :id` | `proxy.write` | `proxy.updated` |
 | `POST :id/enable`, `POST :id/disable` | `proxy.write` | `proxy.enabled`, `proxy.disabled` |
 | `DELETE :id` | `proxy.write` | `proxy.deleted` |
 
-Workspace id comes only from `@WorkspaceId()`; `:id` goes through `ParseUUIDPipe`. Enable/disable return the updated `WorkspaceProxyResponseDto`, delete returns `DefaultMessageResponseDto`. All five events are `persist: true` (`event-policy.ts`) and listed in `AUDIT_ACTION_CATALOG`; no lane but audit reads the `proxy` domain.
+Workspace id comes only from `@WorkspaceId()`; `:id` goes through `ParseUUIDPipe`. Enable/disable return the updated `WorkspaceProxyResponseDto`, delete returns `DefaultMessageResponseDto`, import returns `ImportWorkspaceProxiesResultDto` (per-entry `results`, each `error` translated by the controller with `translateErrorMessage`, since the exception filter only translates thrown errors). All six events are `persist: true` (`event-policy.ts`) and listed in `AUDIT_ACTION_CATALOG`; no lane but audit reads the `proxy` domain.
 
 `proxy.write` is a sensitive grant: whoever runs a proxy sees the scan traffic routed through it, so a member holding it can redirect the workspace's scans to a host they control. It is not in any default group except the Admin wildcard.
 
@@ -40,6 +41,7 @@ Exports `WorkspaceProxyGate` and `WorkspaceProxyDispatch`. `WorkspaceProxiesServ
 - Username and password are set together or not at all; HTTP/HTTPS usernames must not contain `:` (Basic auth), re-checked against the stored username when `update` changes the protocol.
 - `host` is validated by `isAcceptableProxyHost` (no loopback, link-local, unspecified, multicast, metadata names, numeric last labels, non-ASCII) in the DTO **and** again in the service, then stored lowercase without a trailing dot.
 - `update` writes only the columns the request changes (`repo.update` with a patch, never a whole-entity `save`) and **never** `enabled`. Enabling/disabling goes only through `setEnabled`, which locks the workspace's rows (`pessimistic_write`, `ORDER BY id` so concurrent toggles take the locks in one order and cannot deadlock) and enforces `MAX_ENABLED_PROXIES`. `create` takes the same lock to enforce `MAX_PROXIES_PER_WORKSPACE`.
+- **Import is per entry.** `ImportWorkspaceProxiesDto.proxies` is only bounded by the pipe (1..`MAX_PROXIES_PER_WORKSPACE`); `importMany` validates each entry against `CreateWorkspaceProxyDto` (`validate` with `whitelist`, so extra keys such as `enabled` are dropped) and calls `create` for it, sequentially so earlier entries count toward the cap and the name check. A failed entry never stops the others. Its `error` is `Invalid proxy fields: <names>` (property names only), the message of an `isInvalidInput`/`isConflict` error, or `IMPORT_FAILED` for anything else (logged with the index, the error class and any driver code only, never the message or parameters, since an unknown error may carry entry values). A result echoes `name` only when it passes the same `length` check as the DTO's `@Length`.
 - Name uniqueness is pre-checked and the unique index decides races (`withNameConflict` maps `23505` to `ConflictError`).
 - Every read and write is scoped by `(id, workspaceId)`; a proxy of another workspace is a 404.
 - `support()` lists built-in tools and `egress: direct` connectors as unsupported: they bypass the worker egress proxy, so upstream proxies cannot apply to them.
@@ -55,5 +57,6 @@ Exports `WorkspaceProxyGate` and `WorkspaceProxyDispatch`. `WorkspaceProxiesServ
 
 ## Testing
 
-- `workspace-proxies.controller.spec.ts`: permission metadata per handler, the event per handler, and that no `changes` builder carries credentials.
+- `workspace-proxies.controller.spec.ts`: permission metadata per handler, the event per handler, that no `changes` builder carries credentials, and that import translates entry errors.
+- `workspace-proxies.service.spec.ts` `importMany`: mixed entries, non-object entries, extra keys, duplicate names in one file, the cap mid-file, unexpected errors, no credential or header value in the result.
 - `workspace-proxies.service.spec.ts`, `proxy-validation.spec.ts`, `workspace-proxy-dispatch.spec.ts`, `dto/workspace-proxy.dto.spec.ts`.

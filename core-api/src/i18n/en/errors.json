@@ -210,6 +210,8 @@
   "proxyHeadersInvalid": "Proxy headers must be at most 20 distinct HTTP header names other than Host, Proxy-Authorization, Proxy-Connection, Content-Length, Transfer-Encoding or hop-by-hop headers, with values of at most 1024 characters and no control characters",
   "proxyHeaderValueRequired": "A proxy header without a value must name a header the proxy already has",
   "proxyHostNotAllowed": "Proxy host is not allowed",
+  "proxyImportFailed": "Proxy could not be created",
+  "proxyImportInvalidFields": "Invalid proxy fields: {fields}",
   "proxyLimitReached": "A workspace can have at most 50 proxies",
   "proxyNameTaken": "A proxy with this name already exists",
   "proxyNotFound": "Proxy not found",

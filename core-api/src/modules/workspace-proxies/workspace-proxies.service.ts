@@ -5,23 +5,29 @@ import {
   InvalidInputError,
   NotFoundError,
 } from '@/common/errors/domain.errors';
+import { isConflict, isInvalidInput } from '@/common/errors/error-checks';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { plainToInstance } from 'class-transformer';
+import { length, validate } from 'class-validator';
 import type { FindOptionsWhere } from 'typeorm';
 import { DataSource, ILike, QueryFailedError, Repository } from 'typeorm';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { builtInTools } from '../tools/tools-provider/built-in-tools';
 import { WorkersService } from '../workers/workers.service';
-import type {
+import {
   CreateWorkspaceProxyDto,
-  GetManyWorkspaceProxiesQueryDto,
-  ProxyHeaderDto,
-  UpdateWorkspaceProxyDto,
-  WorkspaceProxyResponseDto,
-  WorkspaceProxySupportDto,
+  type GetManyWorkspaceProxiesQueryDto,
+  ImportProxyStatus,
+  type ImportWorkspaceProxiesResultDto,
+  type ImportWorkspaceProxyResultDto,
+  type ProxyHeaderDto,
+  type UpdateWorkspaceProxyDto,
+  type WorkspaceProxyResponseDto,
+  type WorkspaceProxySupportDto,
 } from './dto/workspace-proxy.dto';
 import {
   type ProxyHeader,
@@ -40,6 +46,7 @@ import {
 import {
   MAX_ENABLED_PROXIES,
   MAX_PROXIES_PER_WORKSPACE,
+  PROXY_NAME_MAX,
 } from './workspace-proxy.constants';
 
 export const CLEAR_CREDENTIALS_CONFLICT =
@@ -108,8 +115,46 @@ function isUniqueViolation(error: unknown): boolean {
   return driverError?.code === '23505';
 }
 
+export const IMPORT_FAILED = 'Proxy could not be created';
+
+/** Names only: a field's value may be a credential. */
+export function importInvalidFields(fields: string[]): string {
+  return `Invalid proxy fields: ${fields.join(', ')}`;
+}
+
+async function validEntry(entry: unknown): Promise<CreateWorkspaceProxyDto> {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    throw new InvalidInputError(importInvalidFields(['entry']));
+  }
+  const dto = plainToInstance(CreateWorkspaceProxyDto, entry);
+  const errors = await validate(dto, {
+    whitelist: true,
+    forbidUnknownValues: true,
+  });
+  if (errors.length > 0) {
+    const fields = [...new Set(errors.map((e) => e.property))].sort();
+    throw new InvalidInputError(importInvalidFields(fields));
+  }
+  return dto;
+}
+
+// Same measure as the DTO's @Length, which counts a surrogate pair once
+function acceptableName(entry: unknown): string | undefined {
+  const name = (entry as { name?: unknown } | null)?.name;
+  return length(name, 1, PROXY_NAME_MAX) ? (name as string) : undefined;
+}
+
+// The class and driver code only: the message and parameters may carry entry values
+function errorKind(error: unknown): string {
+  const kind = error instanceof Error ? error.constructor.name : typeof error;
+  const code = (error as { driverError?: { code?: unknown } })?.driverError?.code;
+  return typeof code === 'string' ? `${kind} ${code}` : kind;
+}
+
 @Injectable()
 export class WorkspaceProxiesService {
+  private readonly logger = new Logger(WorkspaceProxiesService.name);
+
   constructor(
     @InjectRepository(WorkspaceProxy)
     private readonly repo: Repository<WorkspaceProxy>,
@@ -194,6 +239,51 @@ export class WorkspaceProxiesService {
       }),
     );
     return toWorkspaceProxyResponse(saved);
+  }
+
+  /**
+   * Creates each entry on its own, in order, so earlier entries count
+   * toward the cap and the name check of later ones. A failure is reported
+   * for its entry and never stops the others.
+   */
+  async importMany(
+    workspaceId: string,
+    entries: unknown[],
+    userId: string,
+  ): Promise<ImportWorkspaceProxiesResultDto> {
+    const results: ImportWorkspaceProxyResultDto[] = [];
+    for (const [index, entry] of entries.entries()) {
+      const name = acceptableName(entry);
+      try {
+        const dto = await validEntry(entry);
+        const proxy = await this.create(workspaceId, dto, userId);
+        results.push({ index, name, status: ImportProxyStatus.CREATED, proxy });
+      } catch (error) {
+        results.push({
+          index,
+          name,
+          status: ImportProxyStatus.FAILED,
+          error: this.entryError(error, index),
+        });
+      }
+    }
+    const createdCount = results.filter(
+      (r) => r.status === ImportProxyStatus.CREATED,
+    ).length;
+    return {
+      createdCount,
+      failedCount: results.length - createdCount,
+      results,
+    };
+  }
+
+  // Domain messages are fixed text; anything else may carry entry values
+  private entryError(error: unknown, index: number): string {
+    if (isInvalidInput(error) || isConflict(error)) return error.message;
+    this.logger.warn(
+      `Proxy import entry ${index} failed unexpectedly: ${errorKind(error)}`,
+    );
+    return IMPORT_FAILED;
   }
 
   async update(
