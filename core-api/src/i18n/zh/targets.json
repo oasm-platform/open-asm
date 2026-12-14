@@ -249,7 +249,6 @@
   "switcher.noneAvailable": "没有可用的目标",
   "run.cancelled": "运行已取消",
   "run.cancelFailed": "无法取消运行",
-  "run.new": "新增 +{count}",
   "run.cancelTitle": "取消运行",
   "run.cancelDescription": "未完成的任务将被取消，工作流不会再启动后续步骤。",
   "run.jobsFinished": "{percent}% 的任务已完成",

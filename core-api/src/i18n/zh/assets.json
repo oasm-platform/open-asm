@@ -209,7 +209,6 @@
   "hosts.noServices": "此主机尚未发现服务",
   "ip.geoPending": "正在确定…",
   "ip.geoUpdatedAt": "位置更新于 {date}",
-  "newBadge.count": "{count} 个新增",
   "newBadge.partialTitle.other": "其中 {count} 个服务由最近一次完成的扫描发现",
   "newBadge.title": "由最近一次完成的扫描发现",
   "page.description": "从您的目标中发现的服务、主机和其他资产",

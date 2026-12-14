@@ -1,9 +1,20 @@
+import { InvalidInputError } from '@/common/errors/domain.errors';
 import type { DataSource, Repository } from 'typeorm';
 import type { Target } from '../targets/entities/target.entity';
 import type { TechnologyForwarderService } from '../technology/technology-forwarder.service';
 import { AssetGraphService } from './asset-graph.service';
 import type { AssetService } from './entities/asset-services.entity';
 import type { Asset } from './entities/assets.entity';
+
+// The runner the graph reads run on; its `query` is the data source's, so the SQL mocks below still apply.
+const mockRunner = { query: jest.fn((...args: unknown[]) => (mockQuery.current as (...a: unknown[]) => unknown)(...args)) };
+const mockQuery: { current: unknown } = { current: undefined };
+const mockWithStatementTimeout = jest.fn((_dataSource: unknown, run: (runner: unknown) => unknown) => run(mockRunner));
+jest.mock('@/common/utils/statement-timeout', () => ({
+  // The real wrapper needs a connection; its own spec and the e2e cover it.
+  withStatementTimeout: (dataSource: unknown, run: (runner: unknown) => unknown) =>
+    mockWithStatementTimeout(dataSource, run),
+}));
 
 describe('AssetGraphService', () => {
   let service: AssetGraphService;
@@ -81,12 +92,46 @@ describe('AssetGraphService', () => {
       qb.leftJoin = jest.fn().mockReturnValue(qb);
       qb.where = jest.fn().mockReturnValue(qb);
       qb.andWhere = jest.fn().mockReturnValue(qb);
+      qb.setQueryRunner = jest.fn().mockReturnValue(qb);
       qb.getMany = jest.fn().mockResolvedValue(data);
       return qb;
     };
 
     beforeEach(() => {
       jest.clearAllMocks();
+      // `mockDataSource.query` is re-assigned by each test; the runner reads it lazily.
+      Object.defineProperty(mockQuery, 'current', { configurable: true, get: () => mockDataSource.query });
+    });
+
+    it('runs all six workspace reads on one runner under the statement timeout', async () => {
+      const qbs = [createMockQb([]), createMockQb([]), createMockQb([])];
+      (mockTargetRepository as any).createQueryBuilder = jest.fn().mockReturnValue(qbs[0]);
+      (mockAssetRepository as any).createQueryBuilder = jest.fn().mockReturnValue(qbs[1]);
+      (mockAssetServiceRepository as any).createQueryBuilder = jest.fn().mockReturnValue(qbs[2]);
+      mockDataSource.query = jest.fn().mockResolvedValue([]);
+      mockTechnologyForwarderService.enrichTechnologies = jest.fn().mockResolvedValue([]);
+
+      await service.getAssetGraph({}, 'ws-1');
+
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
+      expect(mockWithStatementTimeout).toHaveBeenCalledWith(mockDataSource, expect.any(Function));
+      for (const qb of qbs) {
+        expect(qb.setQueryRunner).toHaveBeenCalledWith(mockRunner);
+        expect(qb.getMany).toHaveBeenCalledTimes(1);
+      }
+      // the three raw reads (tech, TLS, status codes) go through the runner, never the data source
+      expect(mockRunner.query).toHaveBeenCalledTimes(3);
+      expect(mockDataSource.query).toHaveBeenCalledTimes(3);
+    });
+
+    it('lets the 400 of a cancelled read reach the caller', async () => {
+      (mockTargetRepository as any).createQueryBuilder = jest.fn().mockReturnValue(createMockQb([]));
+      (mockAssetRepository as any).createQueryBuilder = jest.fn().mockReturnValue(createMockQb([]));
+      (mockAssetServiceRepository as any).createQueryBuilder = jest.fn().mockReturnValue(createMockQb([]));
+      const cancelled = new InvalidInputError('The filter is too expensive to run; narrow it and try again');
+      mockWithStatementTimeout.mockRejectedValueOnce(cancelled);
+      await expect(service.getAssetGraph({}, 'ws-1')).rejects.toBe(cancelled);
+      expect(mockWithStatementTimeout).toHaveBeenCalledTimes(1);
     });
 
     it('returns all 7 node types and correct edges with composite IDs', async () => {

@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { isAfter, subDays } from 'date-fns';
 import { formatDate, fromNow } from '@/lib/date-locale';
 import { Badge } from '@/components/ui/badge';
@@ -215,11 +216,11 @@ export function AssetsTab({ projectId, archived }: { projectId: string; archived
       accessorKey: 'value',
       header: t('projects.assets.colAsset'),
       cell: ({ row }) => (
-        <span className="flex items-center gap-2">
-          <span className="font-medium">{row.original.value}</span>
-          {isAfter(new Date(row.original.addedAt), recent) && (
-            <Badge variant="soft">{t('projects.assets.new')}</Badge>
-          )}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium" title={row.original.value}>
+            {row.original.value}
+          </span>
+          <NewBadge isNew={isAfter(new Date(row.original.addedAt), recent)} title={t('projects.assets.newTitle', { days: RECENT_DAYS })} />
         </span>
       ),
     },

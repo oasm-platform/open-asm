@@ -33,6 +33,17 @@ tasks:
   test:run:
     cmds:
       - pnpm run test:run {{.CLI_ARGS}}
+  # Playwright e2e (console/e2e). Needs the console on E2E_BASE_URL (default http://localhost:5173) and a running API;
+  # pass extra Playwright flags after `--`, e.g. `task console:e2e -- --project=chromium`.
+  e2e:
+    cmds:
+      - pnpm run e2e {{.CLI_ARGS}}
+  # One e2e spec: task console:e2e:one FILE=e2e/vulnerabilities/lifecycle.spec.ts
+  e2e:one:
+    requires:
+      vars: [FILE]
+    cmds:
+      - pnpm exec playwright test --config=e2e/playwright.config.ts {{.FILE}} {{.CLI_ARGS}}
   # API documentation generation
   # Generates API documentation after ensuring API server is ready
   # Waits for API server health check before generating docs

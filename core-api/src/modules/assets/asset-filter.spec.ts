@@ -1,12 +1,18 @@
+import { checkFilterSchema, FILTER_LIMITS } from '@/common/utils/filter-tree';
 import {
+  ASSET_FILTER_SCHEMA,
   compileAssetFilter,
   countryRowFilter,
+  endOfDayBound,
+  legacyConditions,
   legacyParamsToFilter,
   parseFilterParam,
   validateAssetFilter,
+  validateLegacyParam,
 } from './asset-filter';
 
-const cond = (field: string, op: string, value: unknown) => ({ field, op, value });
+const cond = (field: string, op: string, value?: unknown) =>
+  value === undefined ? { field, op } : { field, op, value };
 const root = (...items: unknown[]) => ({ logic: 'and', items });
 
 describe('validateAssetFilter', () => {
@@ -112,7 +118,8 @@ describe('compileAssetFilter', () => {
 
   it('notIn negates the match', () => {
     const r = compile(cond('port', 'notIn', ['80', '443']));
-    expect(r?.sql).toBe('(NOT (asset_service.port = ANY(:af0)))');
+    // asset_service.port can be NULL: the negation must stay a definite boolean.
+    expect(r?.sql).toBe('(NOT COALESCE((asset_service.port = ANY(:af0)), false))');
     expect(r?.params).toEqual({ af0: ['80', '443'] });
   });
 
@@ -137,7 +144,7 @@ describe('compileAssetFilter', () => {
       cond('host', 'eq', 'a'),
       { logic: 'or', conditions: [cond('statusCode', 'eq', '200'), cond('url', 'notContains', 'admin')] },
     );
-    expect(r?.sql).toMatch(/^\(\(asset\.value = ANY\(:af0\)\) AND \(\(.*:af1.*\) OR NOT \(.*:af2.*\)\)\)$/);
+    expect(r?.sql).toMatch(/^\(\(asset\.value = ANY\(:af0\)\) AND \(\(.*:af1.*\) OR NOT COALESCE\(\(.*:af2.*\), false\)\)\)$/);
     expect(Object.keys(r?.params ?? {})).toEqual(['af0', 'af1', 'af2']);
   });
 
@@ -167,8 +174,8 @@ describe('compileAssetFilter', () => {
   });
 
   it('country neq / notIn negate the asset-level match', () => {
-    expect(compile(cond('country', 'neq', 'VN'))?.sql).toMatch(/^\(NOT \(EXISTS \(SELECT 1 FROM ip_observations io JOIN ip_geolocations g/);
-    expect(compile(cond('country', 'notIn', ['VN']))?.sql).toMatch(/^\(NOT \(EXISTS/);
+    expect(compile(cond('country', 'neq', 'VN'))?.sql).toMatch(/^\(NOT COALESCE\(\(EXISTS \(SELECT 1 FROM ip_observations io JOIN ip_geolocations g/);
+    expect(compile(cond('country', 'notIn', ['VN']))?.sql).toMatch(/^\(NOT COALESCE\(\(EXISTS/);
   });
 
   it('country never puts the value into the SQL text', () => {
@@ -256,4 +263,200 @@ describe('legacyParamsToFilter', () => {
     });
     expect(legacyParamsToFilter({ isNew: false })).toBeUndefined();
   });
+});
+
+describe('ASSET_FILTER_SCHEMA', () => {
+  it('has the SQL fragment every allowed op needs', () => {
+    expect(checkFilterSchema(ASSET_FILTER_SCHEMA)).toEqual([]);
+    for (const scope of ['asset', 'url'] as const) {
+      // The scoped schemas only differ in the isNew / created columns.
+      expect(compileAssetFilter({ logic: 'and', items: [cond('created', 'gt', '2026-01-01')] } as never, 'af', scope)).not.toBeNull();
+    }
+  });
+});
+
+describe('NULL-safe negation of nullable asset columns', () => {
+  const compile = (...items: unknown[]) => compileAssetFilter({ logic: 'and', items } as never, 'af');
+
+  it('host neq / notIn keep rows whose value is NULL', () => {
+    expect(compile(cond('host', 'neq', 'a'))?.sql).toBe('(NOT COALESCE((asset.value = ANY(:af0)), false))');
+    expect(compile(cond('host', 'notIn', ['a']))?.sql).toBe('(NOT COALESCE((asset.value = ANY(:af0)), false))');
+  });
+
+  it('host notContains keeps rows whose value is NULL', () => {
+    expect(compile(cond('host', 'notContains', 'a'))?.sql).toBe('(NOT COALESCE((asset.value ILIKE :af0), false))');
+  });
+});
+
+describe('created field', () => {
+  const tree = (...items: unknown[]) => ({ logic: 'and', items }) as never;
+
+  it.each(['gt', 'gte', 'lt', 'lte'])('accepts %s with an ISO date or datetime', (op) => {
+    expect(validateAssetFilter(root(cond('created', op, '2026-01-01')))).toBeNull();
+    expect(validateAssetFilter(root(cond('created', op, '2026-01-01T10:00:00.000Z')))).toBeNull();
+  });
+
+  it.each([
+    ['eq', root(cond('created', 'eq', '2026-01-01'))],
+    ['in', root(cond('created', 'in', ['2026-01-01']))],
+    ['exists', root(cond('created', 'exists'))],
+    ['free text', root(cond('created', 'gt', 'yesterday'))],
+    ['impossible date', root(cond('created', 'gt', '2026-04-31'))],
+    ['SQL', root(cond('created', 'lt', "2026-01-01' OR 1=1"))],
+  ])('rejects %s', (_, input) => {
+    expect(validateAssetFilter(input)).toEqual(expect.any(String));
+  });
+
+  // The asset columns are `timestamp without time zone` holding UTC, so the bound is
+  // turned into UTC wall-clock: a zoned value is converted, a zone-less one is read as UTC.
+  const BOUND =
+    "CASE WHEN CAST(:af0 AS text) ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN (CAST(:af0 AS timestamptz) AT TIME ZONE 'UTC') ELSE CAST(:af0 AS timestamp) END";
+
+  it('is about the service on service-rooted lists', () => {
+    expect(compileAssetFilter(tree(cond('created', 'gte', '2026-01-01')), 'af')).toEqual({
+      sql: `((COALESCE(asset_service."createdAt" >= ${BOUND}, false)))`,
+      params: { af0: '2026-01-01' },
+    });
+  });
+
+  it('is about the host on the Hosts tab', () => {
+    expect(compileAssetFilter(tree(cond('created', 'lt', '2026-01-01')), 'af', 'asset')?.sql).toBe(
+      `((COALESCE(asset."createdAt" < ${BOUND}, false)))`,
+    );
+  });
+
+  it('is about the discovered URL on the URLs tab', () => {
+    expect(compileAssetFilter(tree(cond('created', 'gt', '2026-01-01')), 'af', 'url')?.sql).toBe(
+      `((COALESCE(du."createdAt" > ${BOUND}, false)))`,
+    );
+  });
+
+  it.each(['service', 'asset', 'url'] as const)('%s scope does not depend on the session TimeZone', (scope) => {
+    const sql = compileAssetFilter(tree(cond('created', 'gte', '2026-01-01T10:00:00+07:00')), 'af', scope)?.sql ?? '';
+    expect(sql).toContain("AT TIME ZONE 'UTC'");
+    expect(sql).not.toMatch(/>= CAST\(:af0 AS timestamptz\)/);
+  });
+});
+
+describe('exists / missing', () => {
+  const FIELDS = ['tag', 'tech', 'url', 'tlsHost', 'ip', 'project', 'country'];
+  const compile = (...items: unknown[]) => compileAssetFilter({ logic: 'and', items } as never, 'af');
+
+  it.each(FIELDS.flatMap((f) => [[f, 'exists'], [f, 'missing']]))('accepts %s %s', (field, op) => {
+    expect(validateAssetFilter(root(cond(field, op)))).toBeNull();
+    expect(validateAssetFilter(root(cond(field, op, '')))).toBeNull();
+  });
+
+  it.each(FIELDS)('rejects a value on %s exists', (field) => {
+    expect(validateAssetFilter(root(cond(field, 'exists', 'x')))).toEqual(expect.any(String));
+    expect(validateAssetFilter(root(cond(field, 'missing', ['x'])))).toEqual(expect.any(String));
+  });
+
+  it.each(['host', 'port', 'statusCode', 'isNew', 'hasServices', 'created'])('is not offered on %s', (field) => {
+    expect(validateAssetFilter(root(cond(field, 'missing')))).toEqual(expect.any(String));
+  });
+
+  it.each([
+    ['tag', 'FROM asset_services_tags ast WHERE ast."assetServiceId" = asset_service.id'],
+    ['tech', 'FROM http_response_technologies hrt WHERE hrt."httpResponseId" = latest_http_response.id'],
+    ['url', 'FROM discovered_urls du WHERE du."assetServiceId" = asset_service.id'],
+    ['tlsHost', 'FROM tls_certificates tc WHERE tc."httpResponseId" = latest_http_response.id'],
+    ['ip', "FROM ip_observations io WHERE io.\"assetId\" = asset.id AND io.source IN ('dns_a', 'dns_aaaa')"],
+    ['project', 'FROM project_assets pa WHERE pa."assetId" = asset.id'],
+    ['country', 'JOIN ip_geolocations g ON g.ip = io.ip'],
+  ])('%s presence uses an EXISTS on its source table, without params', (field, fragment) => {
+    const exists = compile(cond(field, 'exists'));
+    expect(exists?.sql).toContain(fragment);
+    expect(exists?.sql).toMatch(/^\(\(EXISTS \(/);
+    expect(exists?.params).toEqual({});
+    const missing = compile(cond(field, 'missing'));
+    expect(missing?.sql).toMatch(/^\(NOT COALESCE\(\(EXISTS \(/);
+  });
+
+  it('presence of the IP counts only DNS A/AAAA observations, like the IP filter', () => {
+    expect(compile(cond('ip', 'exists'))?.sql).toContain("io.source IN ('dns_a', 'dns_aaaa')");
+  });
+
+  it('country presence requires a RESOLVED geolocation, like the country filter', () => {
+    expect(compile(cond('country', 'exists'))?.sql).toContain("g.status = 'RESOLVED'");
+  });
+});
+
+describe('expensive asset conditions', () => {
+  const many = (n: number, field: string, op: string, value?: unknown) =>
+    Array.from({ length: n }, () => ({ field, op, ...(value === undefined ? {} : { value }) }));
+
+  it.each([
+    ['ip', 'eq', '10.0.0.1'],
+    ['country', 'eq', 'VN'],
+    ['tech', 'eq', 'nginx'],
+    ['url', 'eq', 'https://e.com'],
+    ['statusCode', 'eq', '200'],
+    ['tlsHost', 'eq', 'a.example.com'],
+    ['tag', 'eq', 'x'],
+    ['project', 'eq', '11111111-1111-4111-8111-111111111111'],
+    ['isNew', 'eq', 'true'],
+    ['hasServices', 'eq', 'true'],
+    ['host', 'contains', 'api'],
+    ['host', 'notContains', 'api'],
+  ])('counts %s %s as expensive', (field, op, value) => {
+    expect(validateAssetFilter(root(...many(FILTER_LIMITS.heavy, field, op, value)))).toBeNull();
+    expect(validateAssetFilter(root(...many(FILTER_LIMITS.heavy + 1, field, op, value)))).toMatch(/expensive/);
+  });
+
+  it.each([
+    ['host', 'eq', 'a.example.com'],
+    ['port', 'eq', '80'],
+    ['created', 'gte', '2026-01-01'],
+  ])('does not count %s %s', (field, op, value) => {
+    expect(validateAssetFilter(root(...many(FILTER_LIMITS.conditions, field, op, value)))).toBeNull();
+  });
+});
+
+describe('legacy params as conditions', () => {
+  it('legacyConditions lists one condition per non-empty array, and isNew', () => {
+    expect(legacyConditions({ hosts: ['a'], ports: [], techs: ['nginx'], isNew: true })).toEqual([
+      { field: 'host', op: 'in', value: ['a'] },
+      { field: 'tech', op: 'in', value: ['nginx'] },
+      { field: 'isNew', op: 'eq', value: 'true' },
+    ]);
+    expect(legacyConditions({})).toEqual([]);
+  });
+
+  it.each([
+    ['ports', ['80', '443']],
+    ['ports', []],
+    ['statusCodes', ['200']],
+    ['ipAddresses', ['10.0.0.1', '2001:db8::1']],
+    ['hosts', ['anything goes']],
+    ['unknown', ['x']],
+  ])('accepts %s %j', (param, value) => {
+    expect(validateLegacyParam(param, value)).toBeNull();
+  });
+
+  it.each([
+    ['ports', ['abc'], 'ports: value "abc" is not a valid port'],
+    ['ports', ['70000'], 'ports'],
+    ['statusCodes', ['x'], 'statusCodes: value "x" is not a valid statusCode'],
+    ['ipAddresses', ['fe80::1%eth0'], 'ipAddresses'],
+    ['ipAddresses', ['fe80::1%25eth0'], 'ipAddresses'],
+    ['hosts', ['a\u0000b'], 'hosts'],
+    ['hosts', ['a'.repeat(256)], 'hosts'],
+    ['hosts', Array.from({ length: 51 }, () => 'a'), 'hosts'],
+  ])('rejects %s %j', (param, value, message) => {
+    expect(validateLegacyParam(param, value)).toContain(message);
+  });
+});
+
+describe('endOfDayBound', () => {
+  it('turns a date into the last instant of that day', () => {
+    expect(endOfDayBound('2026-01-31')).toBe('2026-01-31 23:59:59.999');
+  });
+
+  it.each(['2026-01-31T10:00:00Z', '2026-01-31T10:00:00', '2026-01-31T10:00:00+07:00', '2026-01-31T10:00:00.5Z'])(
+    'leaves the date-time %s as it is (never a malformed "<datetime> 23:59:59.999")',
+    (value) => {
+      expect(endOfDayBound(value)).toBe(value);
+    },
+  );
 });

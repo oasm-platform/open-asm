@@ -209,7 +209,6 @@
   "hosts.noServices": "Chưa phát hiện dịch vụ nào trên host này",
   "ip.geoPending": "Đang xác định",
   "ip.geoUpdatedAt": "Cập nhật vị trí lúc {date}",
-  "newBadge.count": "{count} mới",
   "newBadge.partialTitle.other": "{count} dịch vụ của nó được phát hiện bởi lần quét hoàn tất gần nhất",
   "newBadge.title": "Được phát hiện bởi lần quét hoàn tất gần nhất",
   "page.description": "Dịch vụ, host và các tài sản khác được phát hiện từ mục tiêu của bạn",

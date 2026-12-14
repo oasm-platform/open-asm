@@ -5,6 +5,7 @@ import { TopTechnologiesSkeleton } from './dashboard-skeleton';
 import { useStatisticControllerGetTopTechnologies } from '@/services/apis/gen/queries';
 import { ChevronRight, Layers, Boxes } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
+import { technologyAssetsSearch } from '@/pages/dashboard/dashboard-links';
 
 const TopTechnologies = () => {
   const t = useT();
@@ -60,17 +61,7 @@ const TopTechnologies = () => {
               <button
                 key={item.name}
                 className="group w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/50"
-                onClick={() =>
-                  navigate({
-                    to: '/assets',
-                    search: {
-                      tab: 'technology',
-                      page: 1,
-                      pageSize: 1,
-                      filter: item.name,
-                    },
-                  })
-                }
+                onClick={() => navigate({ to: '/assets', search: technologyAssetsSearch(item.name) })}
               >
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span className="flex min-w-0 items-center gap-2">

@@ -5,6 +5,7 @@ import { TopPortsSkeleton } from './dashboard-skeleton';
 import { useStatisticControllerGetTopPorts } from '@/services/apis/gen/queries';
 import { ChevronRight, Radio } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
+import { assetTerm } from '@/pages/assets/asset-links';
 
 /**
  * Well-known ports of services that should rarely face the internet, by what
@@ -79,7 +80,7 @@ const TopPorts = () => {
                     search: {
                       tab: 'port',
                       page: 1,
-                      ports: String(item.port),
+                      q: assetTerm('port', String(item.port)),
                     },
                   })
                 }

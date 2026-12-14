@@ -258,7 +258,6 @@
   "switcher.noneAvailable": "Nessun target disponibile",
   "run.cancelled": "Esecuzione annullata",
   "run.cancelFailed": "Impossibile annullare l'esecuzione",
-  "run.new": "+{count} nuove",
   "run.cancelTitle": "Annulla esecuzione",
   "run.cancelDescription": "I job non completati vengono annullati e il workflow non avvia altri passaggi.",
   "run.jobsFinished": "{percent}% dei job completati",

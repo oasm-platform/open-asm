@@ -1,4 +1,5 @@
 import { Tabs, useQueryTab } from '@/components/ui/tabs';
+import { useNavigate } from '@tanstack/react-router';
 import { useT } from '@/lib/i18n-dictionary';
 import type { ReactNode } from 'react';
 import { useWorkspaceSelector } from '@/hooks/useWorkspaceSelector';
@@ -15,6 +16,7 @@ import TlsAssetsTab from './components/tls-assets-tab';
 import UrlAssetsTab from './components/url-assets-tab';
 import { GraphTab } from './components/graph-tab';
 import { DiscoverUrlsDialog } from './components/discover-urls-dialog';
+import { searchForTab } from './legacy-filter';
 
 const VALID_VALUES = [
   'service',
@@ -96,12 +98,18 @@ export function ListAssets({
   const tabList = [assetTabList[0], ...extraTabs, ...assetTabList.slice(1)];
 
   const { workspaces } = useWorkspaceSelector();
-  const [tab, setTab] = useQueryTab({
+  const navigate = useNavigate();
+  const [tab] = useQueryTab({
     tabParam: 'tab',
     defaultValue: 'service',
     validValues: [...VALID_VALUES, ...extraTabs.map((e) => e.value)],
   });
+  // Functional update, so every other param (q, where, paging) is the current one; the TLS expiry window stays on TLS.
+  const setTab = (next: string) =>
+    void navigate({ search: ((prev: Record<string, unknown>) => searchForTab(prev, next)) as never, replace: true });
   const isExtraTab = extraTabs.some((e) => e.value === tab);
+  // The topology graph is not filterable: its endpoint takes a target only, so a bar there would promise a filter it ignores.
+  const showsFilterBar = !isExtraTab && tab !== 'graph';
 
   if (workspaces.length === 0) return <CreateWorkspace />;
 
@@ -110,9 +118,9 @@ export function ListAssets({
       {/* gap-4: the 16px DataTable leaves between its toolbar and table, so tabs, filters and table sit evenly. */}
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TriggerList tabTriggerList={tabList} />
-        {!isExtraTab && (
+        {showsFilterBar && (
           <div className="flex justify-between items-center gap-2">
-            <AssetFilterBar tab={tab} />
+            <AssetFilterBar />
             {/* <ExportDataButton api="api/assets/services/export" prefix="assets" /> */}
             {tab === 'urls' && urlsActions}
           </div>

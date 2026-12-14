@@ -2,6 +2,7 @@ import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
+import { QueryFailedError, SelectQueryBuilder } from 'typeorm';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 
 /**
@@ -371,5 +372,221 @@ describe('Asset filter tree (e2e)', () => {
     expect(await listIds('/api/assets', undefined, {}, otherHeaders)).toEqual(
       [],
     );
+  });
+  describe('hardening', () => {
+    it.each([
+      ['value with a NUL byte', 'value=%00'],
+      ['value over 255 characters', `value=${'a'.repeat(256)}`],
+      ['search with a NUL byte', 'search=%00'],
+      ['a legacy host with a NUL byte', 'hosts=a%00b'],
+      ['more than 50 legacy hosts', Array.from({ length: 51 }, (_, i) => `hosts=h${i}`).join('&')],
+      ['a legacy tech over 255 characters', `techs=${'a'.repeat(256)}`],
+      ['a non-numeric legacy port', 'ports=abc'],
+      ['a legacy port out of range', 'ports=70000'],
+      ['a non-numeric legacy status code', 'statusCodes=x'],
+      ['a legacy IPv6 zone id', 'ipAddresses=fe80::1%25eth0'],
+      ['a plain legacy IP that is not one', 'ipAddresses=300.1.1.1'],
+    ])('rejects %s with 400, not a database 500', async (_name, qs) => {
+      for (const path of ['/api/assets', '/api/assets/host', '/api/assets/port', '/api/assets/tags']) {
+        await request(server).get(`${path}?${qs}`).set(headers).expect(400);
+      }
+    });
+
+    it('still accepts valid legacy params', async () => {
+      await request(server)
+        .get('/api/assets?hosts=a.example.com&ports=80&ports=443&statusCodes=200&ipAddresses=10.0.0.1&techs=nginx&isNew=false')
+        .set(headers)
+        .expect(200);
+    });
+
+    it('counts the legacy params against the 20-condition cap of the filter', async () => {
+      const legacy = 'hosts=a.example.com&ports=80&ipAddresses=10.0.0.1&techs=nginx&urls=https%3A%2F%2Fe.com&statusCodes=200&tlsHosts=a.example.com&isNew=true';
+      const cheap = (n: number) => and(...Array.from({ length: n }, () => ({ field: 'port', op: 'eq', value: '80' })));
+      // 8 legacy conditions + 12 = 20
+      await request(server).get(`/api/assets?${legacy}`).query({ filter: JSON.stringify(cheap(12)) }).set(headers).expect(200);
+      const res = await request(server).get(`/api/assets?${legacy}`).query({ filter: JSON.stringify(cheap(13)) }).set(headers).expect(400);
+      expect(JSON.stringify(res.body)).toMatch(/more than 20 conditions/);
+    });
+
+    it('counts the legacy params against the expensive-condition cap', async () => {
+      // legacy ip, tech, url, statusCode, tlsHost and isNew are expensive: 6 already
+      const legacy = 'ipAddresses=10.0.0.1&techs=nginx&urls=https%3A%2F%2Fe.com&statusCodes=200&tlsHosts=a.example.com&isNew=true';
+      const res = await request(server)
+        .get(`/api/assets?${legacy}`)
+        .query({ filter: JSON.stringify(and({ field: 'tag', op: 'exists' })) })
+        .set(headers)
+        .expect(400);
+      expect(JSON.stringify(res.body)).toMatch(/expensive/);
+    });
+
+    it('rejects more than 6 expensive conditions, accepts 6', async () => {
+      const heavy = (n: number) => and(...Array.from({ length: n }, () => ({ field: 'tag', op: 'exists' })));
+      await request(server).get('/api/assets').query({ filter: JSON.stringify(heavy(6)) }).set(headers).expect(200);
+      await request(server).get('/api/assets').query({ filter: JSON.stringify(heavy(7)) }).set(headers).expect(400);
+    });
+
+    const LISTS = [
+      '/api/assets', '/api/assets/host', '/api/assets/ip', '/api/assets/port', '/api/assets/url',
+      '/api/assets/tech', '/api/assets/status-code', '/api/assets/tags', '/api/assets/tls',
+    ];
+
+    it.each([
+      ['page=1e300', 'page=1e300'],
+      ['page=1.5', 'page=1.5'],
+      ['page=abc', 'page=abc'],
+      ['page=0', 'page=0'],
+      ['page=10001', 'page=10001'],
+      ['limit=1e3x', 'limit=1e3x'],
+      ['limit=101', 'limit=101'],
+      ['limit=2.5', 'limit=2.5'],
+      ['a repeated page', 'page=1&page=2'],
+      ['a non-uuid target', 'targetIds=abc'],
+      ['a non-uuid among targets', 'targetIds=11111111-1111-4111-8111-111111111111&targetIds=nope'],
+      ['startDate Feb 30', 'startDate=2026-02-30'],
+      ['endDate Feb 30', 'endDate=2026-02-30'],
+      ['startDate as a week date', 'startDate=2026-W01-1'],
+      ['endDate as an ordinal date', 'endDate=2026-031'],
+      ['endDate as free text', 'endDate=tomorrow'],
+      ['sortOrder sideways', 'sortOrder=sideways'],
+      ['a lower-case sortOrder', 'sortOrder=desc'],
+      ['a bidi override in value', `value=a${encodeURIComponent('\u202E')}b`],
+      ['a line separator in search', `search=a${encodeURIComponent('\u2028')}b`],
+      ['a bidi isolate in a legacy host', `hosts=a${encodeURIComponent('\u2067')}b`],
+    ])('rejects %s with 400, never a 500, on every list', async (_name, qs) => {
+      // The TLS list has no `value` param (the global whitelist strips it).
+      const paths = qs.startsWith('value=') ? LISTS.filter((p) => p !== '/api/assets/tls') : LISTS;
+      for (const path of paths) {
+        const res = await request(server).get(`${path}?${qs}`).set(headers);
+        if (res.status !== 400) throw new Error(`${path}?${qs}: HTTP ${res.status} ${JSON.stringify(res.body)}`);
+      }
+    });
+
+    it('rejects a TLS cert host filter with a NUL byte, a bidi override or too many entries', async () => {
+      await request(server).get('/api/assets/tls?hosts=a%00b').set(headers).expect(400);
+      await request(server).get(`/api/assets/tls?hosts=a${encodeURIComponent('\u202E')}b`).set(headers).expect(400);
+      await request(server)
+        .get(`/api/assets/tls?${Array.from({ length: 51 }, (_, i) => `hosts=h${i}`).join('&')}`)
+        .set(headers)
+        .expect(400);
+    });
+
+    it.each([
+      ['a date', '2026-01-01'],
+      ['a UTC date-time', '2026-01-01T10:00:00Z'],
+      ['a zone-less date-time', '2026-01-01T10:00:00'],
+      ['an offset date-time', '2026-01-01T10:00:00+07:00'],
+    ])('serves %s as startDate and endDate on every list (the endDate bound is never malformed)', async (_name, value) => {
+      for (const path of LISTS) {
+        const res = await request(server).get(path).query({ startDate: value, endDate: value }).set(headers);
+        if (res.status !== 200) throw new Error(`${path} ${value}: HTTP ${res.status} ${JSON.stringify(res.body)}`);
+      }
+    });
+
+    it('serves the largest page and limit and the plain TLS search', async () => {
+      for (const path of LISTS) {
+        await request(server).get(path).query({ page: 10000, limit: 100 }).set(headers).expect(200);
+      }
+      await request(server).get('/api/assets/tls').query({ search: '50%_x' }).set(headers).expect(200);
+    });
+
+    describe('a database error never reaches the client', () => {
+      const SQL = 'SELECT "secret_column" FROM "secret_table" WHERE "token" = $1';
+      afterEach(() => jest.restoreAllMocks());
+
+      const body500 = async (code: string | undefined) => {
+        const driverError = Object.assign(new Error('invalid input value param-secret-value for column secret_column'), {
+          ...(code ? { code } : {}),
+          detail: 'Key (token)=(param-secret-value) conflicts',
+          where: 'PL/pgSQL function secret_fn()',
+        });
+        jest
+          .spyOn(SelectQueryBuilder.prototype, 'getRawOne')
+          .mockRejectedValueOnce(new QueryFailedError(SQL, ['param-secret-value'], driverError));
+        return request(server).get('/api/assets/tags').set(headers);
+      };
+
+      const expectNoDatabaseDetail = (text: string) => {
+        for (const leak of [
+          'SELECT', 'secret_column', 'secret_table', 'param-secret-value', 'secret_fn', 'QueryFailedError',
+          'node_modules', '.ts:', ' at ', 'stack', 'driverError', 'cause', 'parameters',
+        ]) {
+          expect(text).not.toContain(leak);
+        }
+      };
+
+      it('answers an uncaught database error with the generic 500 and nothing else', async () => {
+        const res = await body500('XX000');
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+        expectNoDatabaseDetail(res.text);
+      });
+
+      it('answers a database error with no code the same way', async () => {
+        const res = await body500(undefined);
+        expect(res.status).toBe(500);
+        expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+        expectNoDatabaseDetail(res.text);
+      });
+
+      it('answers a cast error (22P02) with a fixed 400 message', async () => {
+        const res = await body500('22P02');
+        expect(res.status).toBe(400);
+        expect(Object.keys(res.body as object).sort()).toEqual(['error', 'message', 'statusCode']);
+        expectNoDatabaseDetail(res.text);
+      });
+
+      it('answers a unique violation (23505) with a fixed 409 message', async () => {
+        const res = await body500('23505');
+        expect(res.status).toBe(409);
+        expectNoDatabaseDetail(res.text);
+      });
+    });
+
+    describe('statement timeout', () => {
+      const previous = process.env.LIST_QUERY_TIMEOUT_MS;
+      afterEach(() => {
+        if (previous === undefined) delete process.env.LIST_QUERY_TIMEOUT_MS;
+        else process.env.LIST_QUERY_TIMEOUT_MS = previous;
+      });
+
+      it.each([
+        ['/api/assets', 'asset_services'],
+        ['/api/assets/host', 'assets'],
+        ['/api/assets/ip', 'asset_services'],
+        ['/api/assets/tags', 'asset_services'],
+        ['/api/assets/port', 'asset_services'],
+        ['/api/assets/url', 'asset_services'],
+        ['/api/assets/tech', 'asset_services'],
+        ['/api/assets/status-code', 'asset_services'],
+        ['/api/assets/tls', 'asset_services'],
+        ['/api/assets/graph', 'targets'],
+        ['/api/assets/services/export', 'asset_services'],
+      ])('cancels %s when its query cannot finish, answers 400 and recovers', async (path, table) => {
+        // A table lock stands in for a pathological scan: the list query waits on it and only the timeout ends it.
+        const blocker = dataSource.createQueryRunner();
+        await blocker.startTransaction();
+        try {
+          await blocker.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+          process.env.LIST_QUERY_TIMEOUT_MS = '300';
+          const started = Date.now();
+          const res = await request(server).get(path).set(headers).expect(400);
+          expect(Date.now() - started).toBeLessThan(5_000);
+          expect(JSON.stringify(res.body)).toMatch(/too expensive/);
+          // The cancelled query is a plain 400: no SQL, no driver message, no cause.
+          expect(res.body).toEqual({
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'The filter is too expensive to run; narrow it and try again',
+          });
+          expect(res.text).not.toMatch(/SELECT|statement timeout|canceling|57014|stack/i);
+        } finally {
+          await blocker.rollbackTransaction();
+          await blocker.release();
+        }
+
+        delete process.env.LIST_QUERY_TIMEOUT_MS;
+        await request(server).get(path).set(headers).expect(200);
+      });
+    });
   });
 });
