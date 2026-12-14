@@ -805,7 +805,7 @@
   "exploration.stop.description": "Open intents are called off and running workers are stopped. What was found so far stays in the graph.",
   "exploration.stop.failed": "Could not stop the exploration.",
   "exploration.empty.title": "No exploration yet",
-  "exploration.empty.description": "Start one to let a planner send background workers toward a goal, and watch the graph grow here.",
+  "exploration.empty.description": "In Agent mode the agent starts one by itself when you give it a goal. Watch the graph grow here, or start one yourself below.",
   "exploration.loadFailed": "Could not load the exploration.",
   "exploration.hint.placeholder": "Look at the admin panel first, leave staging alone…",
   "exploration.hint.label": "Hint for the planner",

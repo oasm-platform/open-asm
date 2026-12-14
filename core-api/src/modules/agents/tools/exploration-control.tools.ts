@@ -9,6 +9,23 @@ import { AgentFunction } from './agent-function';
 import { errorMessage } from './helpers';
 import type { AgentFunctionBuildContext, AgentFunctionContext } from './types';
 
+/** One wait call returns after this long if the exploration still runs */
+export const WAIT_FOR_EXPLORATION_MS = 100_000;
+export const POLL_MS = 3_000;
+const FINDINGS_MAX = 30;
+
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+    signal?.addEventListener('abort', done, { once: true });
+  });
+
 /** Only in a chat turn of a workspace that switched the engine on */
 const engineEnabled = (ctx: AgentFunctionBuildContext): boolean =>
   ctx.exploration?.role === 'chat' && ctx.exploration.enabled;
@@ -41,7 +58,7 @@ export class ExplorationControlTools {
   @AgentFunction({
     name: 'start_exploration',
     description:
-      'Hand a goal to the exploration engine: a planner decides the directions, background workers explore them in parallel, and the run ends when the goal is proven, no direction is left, or the budget is spent. Use it for an open-ended goal that needs many parallel lines of work; for a bounded task dispatch a subagent. One exploration runs per conversation. Returns at once; progress shows in the Exploration panel.',
+      'Hand a goal to the exploration engine: a planner decides the directions, background workers explore them in parallel, and the run ends when the goal is proven, no direction is left, or the budget is spent. Use it for an open-ended goal that needs many parallel lines of work; for a bounded task dispatch a subagent. One exploration runs per conversation. Returns at once; progress shows in the Exploration panel. Then call wait_for_exploration until it ends and report its outcome.',
     inputSchema: startInput,
     permissions: ['agent.write'],
     modes: [AgentMode.AGENT],
@@ -63,8 +80,39 @@ export class ExplorationControlTools {
       return {
         taskId: started.taskId,
         scopeSize: started.scopeSize,
-        note: 'The planner wakes in a few seconds. Workers run in the background; their results are not handed back into this chat, see the Exploration panel.',
+        note: 'The planner wakes in a few seconds. Workers run in the background: call wait_for_exploration to wait for the outcome, then report it to the user.',
       };
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  @AgentFunction({
+    name: 'wait_for_exploration',
+    description:
+      'Wait for the exploration of this conversation to end (up to about 100 seconds per call). Returns its outcome once it has ended: the status (proven, exhausted, budget_exhausted, stopped, failed), why it ended, the findings and the coverage. While it still runs it returns status "running" with the counts so far: call it again, and tell the user what is in progress if you stop waiting. Write the final report from what it returns.',
+    permissions: ['agent.read'],
+    readOnly: true,
+    modes: [AgentMode.AGENT],
+    gate: 'none',
+    available: engineEnabled,
+  })
+  async waitForExploration(_input: Record<string, never>, ctx: AgentFunctionContext) {
+    try {
+      const task = ctx.conversationId
+        ? await this.exploration.taskOfConversation(ctx.workspaceId, ctx.conversationId)
+        : null;
+      if (!task) return { error: 'There is no exploration in this conversation: start one first.' };
+
+      const deadline = Date.now() + WAIT_FOR_EXPLORATION_MS;
+      for (;;) {
+        const overview = await this.exploration.overview(task.workspaceId, task.taskId);
+        const stopped = ctx.abortSignal?.aborted === true;
+        if (overview.status !== 'running' || stopped || Date.now() >= deadline) {
+          return outcomeOf(overview);
+        }
+        await sleep(POLL_MS, ctx.abortSignal);
+      }
     } catch (error) {
       return { error: errorMessage(error) };
     }
@@ -79,4 +127,24 @@ export class ExplorationControlTools {
     const goal = conversation?.metadata?.goal;
     return typeof goal === 'string' && goal.trim() ? goal : undefined;
   }
+}
+
+/** What the agent needs to report: how it ended, the findings, how much was covered */
+function outcomeOf(overview: Awaited<ReturnType<ExplorationService['overview']>>) {
+  const running = overview.status === 'running';
+  return {
+    status: overview.status,
+    endReason: overview.endReason,
+    goal: overview.goal,
+    counts: overview.counts,
+    coverage: overview.coverage,
+    findings: overview.nodes
+      .filter((n) => n.kind === 'finding')
+      .slice(0, FINDINGS_MAX)
+      .map((n) => ({ title: n.title, summary: n.summary })),
+    ...(overview.truncated ? { truncated: true } : {}),
+    ...(running
+      ? { note: 'Still running: call wait_for_exploration again, or tell the user it is still in progress.' }
+      : {}),
+  };
 }

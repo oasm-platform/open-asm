@@ -799,7 +799,7 @@
   "exploration.stop.description": "Các hướng đi đang mở sẽ bị huỷ và worker đang chạy sẽ dừng. Những gì đã tìm được vẫn nằm trong đồ thị.",
   "exploration.stop.failed": "Không thể dừng khám phá.",
   "exploration.empty.title": "Chưa có lần khám phá nào",
-  "exploration.empty.description": "Hãy bắt đầu một lần để planner điều phối các worker nền hướng tới mục tiêu, và theo dõi đồ thị lớn dần tại đây.",
+  "exploration.empty.description": "Ở chế độ Agent, agent tự bắt đầu khi bạn giao một mục tiêu. Theo dõi đồ thị phát triển tại đây, hoặc tự bắt đầu bên dưới.",
   "exploration.loadFailed": "Không thể tải lần khám phá.",
   "exploration.hint.placeholder": "Xem trang quản trị trước, bỏ qua staging…",
   "exploration.hint.label": "Gợi ý cho planner",

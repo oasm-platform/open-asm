@@ -805,7 +805,7 @@
   "exploration.stop.description": "Las intenciones abiertas se cancelan y los trabajadores en ejecución se detienen. Lo encontrado hasta ahora permanece en el grafo.",
   "exploration.stop.failed": "No se pudo detener la exploración.",
   "exploration.empty.title": "Aún no hay exploración",
-  "exploration.empty.description": "Inicia una para que un planificador envíe trabajadores en segundo plano hacia un objetivo y ver crecer el grafo aquí.",
+  "exploration.empty.description": "En modo Agent, el agente lo inicia por sí mismo cuando le das un objetivo. Mira crecer el grafo aquí, o inicia uno tú mismo abajo.",
   "exploration.loadFailed": "No se pudo cargar la exploración.",
   "exploration.hint.placeholder": "Revisa primero el panel de administración, deja staging en paz…",
   "exploration.hint.label": "Pista para el planificador",

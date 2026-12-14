@@ -799,7 +799,7 @@
   "exploration.stop.description": "未处理的意图将被取消,运行中的工作器会停止。已有发现保留在图谱中。",
   "exploration.stop.failed": "无法停止探索。",
   "exploration.empty.title": "暂无探索",
-  "exploration.empty.description": "开始后,规划器会调度后台工作器朝目标推进,你可以在这里看到图谱不断扩展。",
+  "exploration.empty.description": "在 Agent 模式下，您给出目标后代理会自动开始。可在此查看图的生长，也可在下方自行开始。",
   "exploration.loadFailed": "无法加载探索。",
   "exploration.hint.placeholder": "先看管理面板,别动 staging…",
   "exploration.hint.label": "给规划器的提示",

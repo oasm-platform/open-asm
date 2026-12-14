@@ -799,7 +799,7 @@
   "exploration.stop.description": "未着手のインテントは取り消され、実行中のワーカーは停止します。ここまでの結果はグラフに残ります。",
   "exploration.stop.failed": "探索を停止できませんでした。",
   "exploration.empty.title": "探索はまだありません",
-  "exploration.empty.description": "開始すると、プランナーがバックグラウンドのワーカーを目標へ向かわせ、グラフが育つ様子をここで確認できます。",
+  "exploration.empty.description": "Agentモードでは、目標を与えるとエージェントが自動で開始します。ここでグラフの成長を確認するか、下から自分で開始できます。",
   "exploration.loadFailed": "探索を読み込めませんでした。",
   "exploration.hint.placeholder": "まず管理パネルを調べて、staging は避けて…",
   "exploration.hint.label": "プランナーへのヒント",

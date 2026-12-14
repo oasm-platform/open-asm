@@ -92,12 +92,13 @@ const EXPLORATION_PLANNER_TOOLS = [
   'prove_goal',
 ];
 const EXPLORATION_WORKER_TOOLS = ['get_intent_assets', 'record_fact', 'ask_operator'];
-const EXPLORATION_CHAT_TOOLS = ['start_exploration'];
+const EXPLORATION_CHAT_TOOLS = ['start_exploration', 'wait_for_exploration'];
 const LEGACY_READ_ONLY_TOOLS = [
   ...LEGACY_MCP_TOOLS,
   'get_exploration_overview',
   'list_intents',
   'get_intent_assets',
+  'wait_for_exploration',
   'display_available_tools',
   'list_tool_config_profiles',
   'inspect_pipeline_tool',
@@ -148,6 +149,7 @@ const LEGACY_TOOL_PERMISSIONS: Record<string, string[]> = {
   get_http_request: ['agent.read'],
   // The engine's own writes use the key of the route that starts or steers it
   start_exploration: ['agent.write'],
+  wait_for_exploration: ['agent.read'],
   get_exploration_overview: ['agent.read'],
   list_intents: ['agent.read'],
   dispatch_intent: ['agent.write'],
