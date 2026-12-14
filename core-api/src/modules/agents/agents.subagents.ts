@@ -114,6 +114,8 @@ export interface DispatchOptions {
   derivedFrom?: string[];
   continuesFrom?: string;
   maxSteps?: number;
+  /** Tokens the run may spend (engine workers: the intent budget). */
+  tokenBudget?: number;
   /** The exploration intent this run serves (set by the engine, never by a model). */
   intent?: { taskId: string; intentId: string };
 }
@@ -509,6 +511,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           ...(options.intent
             ? { taskId: options.intent.taskId, intentId: options.intent.intentId }
             : {}),
+          ...(options.tokenBudget ? { tokenBudget: options.tokenBudget } : {}),
           ...(options.maxSteps
             ? {
                 maxSteps: Math.min(
@@ -550,7 +553,13 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
    */
   enqueueForIntent(
     ctx: { conversationId: string; workspaceId: string; userId: string },
-    input: { taskId: string; intentId: string; brief: SubagentBrief; maxSteps?: number },
+    input: {
+      taskId: string;
+      intentId: string;
+      brief: SubagentBrief;
+      maxSteps?: number;
+      tokenBudget?: number;
+    },
   ): Promise<AgentSubagent> {
     return this.dispatch(
       ctx,
@@ -560,6 +569,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       {
         brief: input.brief,
         maxSteps: input.maxSteps,
+        tokenBudget: input.tokenBudget,
         intent: { taskId: input.taskId, intentId: input.intentId },
       },
     );
@@ -773,7 +783,19 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     let transcriptWrites = Promise.resolve();
     let recordedChars = 0;
     let truncated = false;
+    // An engine worker stops with what it has when its intent budget is gone
+    const tokenBudget = job.metadata?.tokenBudget;
+    let spentTokens = 0;
+    let budgetSpent = false;
+    const partialSteps: StepResult<ToolSet>[] = [];
     const recordStep = (step: StepResult<ToolSet>): void => {
+      partialSteps.push(step);
+      const usage = step.usage;
+      spentTokens += (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
+      if (tokenBudget && spentTokens >= tokenBudget && !budgetSpent) {
+        budgetSpent = true;
+        cancel.abort();
+      }
       if (truncated) return;
       const entry = toTranscriptStep(step);
       recordedChars += JSON.stringify(entry).length;
@@ -1006,7 +1028,10 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       // Steps of the failed run land before the status leaves in_progress
       await transcriptWrites;
-      if (cancel.signal.aborted) {
+      if (cancel.signal.aborted && budgetSpent) {
+        // Out of budget, not out of work: keep what the intent established
+        await this.completeAtBudget(job, partialSteps, spentTokens, workspaceOfRun);
+      } else if (cancel.signal.aborted) {
         // Cancelled: the row already says so
         this.announceEnd(job, workspaceOfRun);
       } else if (this.shutdown.signal.aborted) {
@@ -1046,6 +1071,54 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
    * Tells the exploration engine that the worker of an intent ended, so its
    * intent ends and the planner wakes without waiting for the sweep.
    */
+  /**
+   * An engine worker reached its intent's token budget: the run ends
+   * COMPLETED, not cancelled or failed. What it already established (facts,
+   * proposed findings, recorded output) stands, and its tokens count against
+   * the task, so the planner can spend the rest of the task budget on the
+   * other intents instead of one worker eating all of it.
+   */
+  private async completeAtBudget(
+    job: AgentSubagent,
+    steps: StepResult<ToolSet>[],
+    spentTokens: number,
+    workspaceId: string | undefined,
+  ): Promise<void> {
+    try {
+      await this.subagentRepository.query(
+        `UPDATE agent_subagents
+           SET status = $2, result = $3, "completedAt" = now(), "updatedAt" = now(),
+               version = version + 1,
+               metadata = COALESCE(metadata, '{}'::jsonb) || $4::jsonb
+         WHERE id = $1 AND status = $5`,
+        [
+          job.id,
+          SubagentStatus.COMPLETED,
+          `Stopped at the intent's token budget (${spentTokens} tokens): the facts and findings it recorded stand, and anything still open goes to the planner as a next direction.`,
+          JSON.stringify({
+            budgetSpent: true,
+            toolsUsed: [
+              ...new Set(
+                steps.flatMap((s) =>
+                  (s.toolCalls ?? []).map((c) => c.toolName),
+                ),
+              ),
+            ],
+          }),
+          SubagentStatus.IN_PROGRESS,
+        ],
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to settle worker ${job.id} at its budget`,
+        error,
+      );
+    } finally {
+      this.announceEnd(job, workspaceId);
+      this.notify(job.conversationId);
+    }
+  }
+
   private announceEnd(job: AgentSubagent, workspaceId: string | undefined): void {
     const { taskId, intentId } = job.metadata ?? {};
     if (!this.domainEvents || !workspaceId || !taskId || !intentId) return;

@@ -330,4 +330,32 @@ describe('ContextBudgetManager', () => {
       expect(strategy.removeOldestFirst).toBe(true);
     });
   });
+  describe('shrinkStaleToolPayloads', () => {
+    const big = (n: number) => 'x'.repeat(n);
+    const messages = [
+      { role: 'user', content: 'scan it' },
+      { role: 'assistant', content: '```json\n' + big(20_000) + '\n```', toolCalls: [{ id: 'a' }] },
+      { role: 'tool', content: big(20_000) },
+      { role: 'assistant', content: '```json\n' + big(20_000) + '\n```', toolCalls: [{ id: 'b' }] },
+      { role: 'tool', content: big(20_000) },
+      { role: 'assistant', content: '```json\n' + big(20_000) + '\n```', toolCalls: [{ id: 'c' }] },
+    ];
+
+    it('keeps the newest tool result and its call whole, trimming older payloads', () => {
+      const shrunk = ContextBudgetManager.shrinkStaleToolPayloads(messages, 1);
+      const texts = shrunk.map((m) => m.content);
+      // The last result (index 4) and the call that asked for it (index 3) stay whole
+      expect(texts[3]).not.toContain('[output trimmed');
+      expect(texts[4]).not.toContain('[output trimmed');
+      expect(texts[5]).not.toContain('[output trimmed');
+      // Everything before it is cut to its head
+      expect(texts[1]).toContain('[output trimmed');
+      expect(texts[2]).toContain('[output trimmed');
+    });
+
+    it('leaves everything when there are no more payloads than it keeps', () => {
+      const short = messages.slice(0, 3);
+      expect(ContextBudgetManager.shrinkStaleToolPayloads(short as never, 2)).toEqual(short);
+    });
+  });
 });

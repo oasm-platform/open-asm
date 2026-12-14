@@ -68,6 +68,7 @@ import {
   type TurnStats,
   updateConversationMetadata,
 } from './shared/conversation-metadata';
+import { ContextBudgetManager } from './shared/context-budget-manager';
 import { DEFAULT_MAX_STEPS, stepLimit } from './shared/step-limit';
 import { streamTimeouts } from './shared/stream-timeouts';
 import type { BrowserScreenshotEvent } from './tools/remote-execute.tool';
@@ -88,6 +89,9 @@ import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors'
  * while it runs. Ask mode never plans, but may still have to `finish` the
  * steps an Agent-mode plan left; otherwise `off`.
  */
+/** Tool payloads the model keeps whole across steps; older ones are cut to their head */
+export const RECENT_TOOL_PAYLOADS_KEPT = 2;
+
 export type PlanningState = 'track' | 'finish' | 'off';
 
 export function planningState(
@@ -2112,7 +2116,10 @@ export class AgentsCompletionsService {
             !!conversation?.summary,
             contextWindow,
           );
-          currentModelMessages = this.mapHistoryToModelMessages(prunedMessages);
+          currentModelMessages = ContextBudgetManager.shrinkStaleToolPayloads(
+            this.mapHistoryToModelMessages(prunedMessages),
+            RECENT_TOOL_PAYLOADS_KEPT,
+          );
           currentModelMessages.push({
             role: 'user' as const,
             content: [...deliveredResults, newResults, followUp]
@@ -2306,8 +2313,13 @@ export class AgentsCompletionsService {
       this.logger.error('Failed to save conversation model metadata', err),
     );
 
-    // Step 5: Map history to AI SDK message format
-    const modelMessages = this.mapHistoryToModelMessages(historyMessages);
+    // Step 5: Map history to AI SDK message format. Only the newest tool
+    // payloads stay whole: every step resends the history, so an 8 KB output
+    // from an early step would otherwise be paid for on each following step
+    const modelMessages = ContextBudgetManager.shrinkStaleToolPayloads(
+      this.mapHistoryToModelMessages(historyMessages),
+      RECENT_TOOL_PAYLOADS_KEPT,
+    );
 
     // Step 6: Validate that the model supports tool calling
     await this.llmConfigs.validateToolSupport(llmConfig);

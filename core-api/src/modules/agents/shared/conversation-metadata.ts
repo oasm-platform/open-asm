@@ -100,6 +100,8 @@ export interface SubagentMetadata {
   maxSteps?: number;
   /** What the subagent handed back with submit_result. */
   output?: SubagentOutput;
+  /** Tokens this run may spend; it stops with what it has when they are gone. */
+  tokenBudget?: number;
   /** The exploration task and intent a worker serves (engine workers only). */
   taskId?: string;
   intentId?: string;
