@@ -799,9 +799,9 @@
   "exploration.stop.description": "未着手のインテントは取り消され、実行中のワーカーは停止します。ここまでの結果はグラフに残ります。",
   "exploration.stop.failed": "探索を停止できませんでした。",
   "exploration.empty.title": "探索はまだありません",
-  "exploration.empty.description": "開始すると、プランナーがバックグラウンドのワーカーを目標へ向かわせ、グラフが育つ様子をここで確認できます。",
+  "exploration.empty.description": "Agentモードで目標を与えると、エージェントが自動で開始します。ここでグラフの成長を確認できます。",
   "exploration.loadFailed": "探索を読み込めませんでした。",
-  "exploration.hint.placeholder": "まず管理パネルを調べて、staging は避けて…",
+  "exploration.hint.help": "Ctrl+Enterで送信。プランナーは次のラウンドの前に読みます。",
   "exploration.hint.label": "プランナーへのヒント",
   "exploration.hint.send": "ヒントを送信",
   "exploration.hint.sent": "ヒントを送信しました",
@@ -819,5 +819,9 @@
   "exploration.question.expires": "{time} に期限切れ",
   "exploration.question.failed": "回答を送信できませんでした。もう一度お試しください。",
   "exploration.question.gone": "この質問はすでに回答済みか、期限切れです。",
-  "exploration.question.notice": "エージェントがチャットであなたの回答を待っています。"
+  "exploration.question.notice": "エージェントがチャットであなたの回答を待っています。",
+  "interrupted.title": "サーバーの更新により中断されました",
+  "interrupted.description": "エージェントの回答中にサーバーが再起動しました。会話は保存されています。",
+  "interrupted.continue": "続ける",
+  "interrupted.prompt": "中断したところから続けてください。"
 }

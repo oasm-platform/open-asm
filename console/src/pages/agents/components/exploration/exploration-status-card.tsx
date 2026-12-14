@@ -1,7 +1,6 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
@@ -12,12 +11,10 @@ import {
   CircleSlash,
   Hourglass,
   Loader2,
-  Play,
   Square,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
 import { toast } from 'sonner';
 import { ExplorationCard } from './exploration-card';
 import {
@@ -97,74 +94,6 @@ function BudgetBar({ label, meter }: { label: string; meter: BudgetMeter }) {
         className={cn('h-1.5', hot && 'bg-destructive/20 [&>*]:bg-destructive')}
       />
     </div>
-  );
-}
-
-/** Goal to start with, optional: the API falls back to the conversation's */
-export function StartExplorationForm({
-  exploration,
-  compact = false,
-}: {
-  exploration: ConversationExploration;
-  compact?: boolean;
-}) {
-  const t = useT();
-  const [goal, setGoal] = useState('');
-  const { engineEnabled, start } = exploration;
-  const trimmed = goal.trim();
-  // The API refuses goals under 5 characters
-  const goalValid = trimmed === '' || trimmed.length >= 5;
-
-  const submit = () => {
-    if (!engineEnabled || !goalValid || start.isPending) return;
-    start.mutate(trimmed || undefined, {
-      onSuccess: () => setGoal(''),
-      onError: () => toast.error(t('agents.exploration.start.failed')),
-    });
-  };
-
-  return (
-    <form
-      className="space-y-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <div className="space-y-1">
-        <label
-          htmlFor="exploration-goal"
-          className="text-xs font-medium text-muted-foreground"
-        >
-          {t('agents.exploration.start.goalLabel')}
-        </label>
-        <Input
-          id="exploration-goal"
-          value={goal}
-          maxLength={500}
-          disabled={!engineEnabled || start.isPending}
-          aria-invalid={!goalValid || undefined}
-          onChange={(event) => setGoal(event.target.value)}
-          placeholder={t('agents.exploration.start.goalPlaceholder')}
-        />
-      </div>
-      <Button
-        type="submit"
-        size="sm"
-        className={cn(!compact && 'w-full')}
-        disabled={!engineEnabled || !goalValid || start.isPending}
-      >
-        {start.isPending ? <Loader2 className="animate-spin" /> : <Play />}
-        {compact
-          ? t('agents.exploration.start.again')
-          : t('agents.exploration.start.button')}
-      </Button>
-      {!engineEnabled && (
-        <p className="text-xs text-muted-foreground" role="note">
-          {t('agents.exploration.start.engineOff')}
-        </p>
-      )}
-    </form>
   );
 }
 

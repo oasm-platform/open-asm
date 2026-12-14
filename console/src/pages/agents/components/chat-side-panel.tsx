@@ -17,13 +17,11 @@ import {
   Loader2,
   Network,
   PanelRightClose,
-  Workflow,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { AgentTodoPanel, type AgentTodoItem } from './agent-todo-panel';
-import { AgentWorkflowPanel } from './agent-workflow-panel';
 import { NetworkPanel, type NetworkData } from './network/network-panel';
 import { ExplorationPanel } from './exploration/exploration-panel';
 import { isExplorationRunning } from './exploration/exploration-model';
@@ -40,7 +38,6 @@ import { useT } from '@/lib/i18n-dictionary';
 
 export const SIDE_PANEL_TABS = [
   'plan',
-  'workflow',
   'subagents',
   'exploration',
   'browser',
@@ -81,7 +78,6 @@ export function sidePanelContent({
 }: SidePanelData): Record<SidePanelTab, boolean> {
   return {
     plan: (todos?.length ?? 0) > 0 || !!goal,
-    workflow: subagents.length > 0,
     subagents: subagents.length > 0,
     exploration: !!hasExploration,
     browser: (browserScreenshots?.length ?? 0) > 0,
@@ -211,10 +207,6 @@ export function ChatSidePanel({
   const toolCalls = useMemo(() => extractToolCalls(messages), [messages]);
   const explorationRunning = isExplorationRunning(exploration?.task);
   const questionCount = exploration?.pendingQuestions.length ?? 0;
-  const planVersion = useMemo(
-    () => (todos ?? []).map((t) => `${t.id}:${t.status}`).join(','),
-    [todos],
-  );
   const toolCallsRunning = toolCalls.filter(
     (t) => t.status === 'executing' || t.status === 'pending',
   ).length;
@@ -256,12 +248,6 @@ export function ChatSidePanel({
             icon={ListChecks}
             label={t('agents.sidePanel.tabs.plan')}
             badge={todos?.length ? `${completed}/${todos.length}` : undefined}
-          />
-          <PanelTab
-            value="workflow"
-            active={tab === 'workflow'}
-            icon={Workflow}
-            label={t('agents.sidePanel.tabs.workflow')}
           />
           <PanelTab
             value="subagents"
@@ -352,21 +338,6 @@ export function ChatSidePanel({
             icon={ListChecks}
             title={t('agents.sidePanel.empty.planTitle')}
             description={t('agents.sidePanel.empty.planDescription')}
-          />
-        )}
-      </TabsContent>
-      <TabsContent value="workflow" className={contentClassName}>
-        {has.workflow && conversationId ? (
-          <AgentWorkflowPanel
-            conversationId={conversationId}
-            subagents={subagents}
-            planVersion={planVersion}
-          />
-        ) : (
-          <EmptyTab
-            icon={Workflow}
-            title={t('agents.sidePanel.empty.workflowTitle')}
-            description={t('agents.sidePanel.empty.workflowDescription')}
           />
         )}
       </TabsContent>

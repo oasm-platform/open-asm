@@ -9,15 +9,11 @@ import {
   ExplorationHintCard,
   ExplorationTodosCard,
 } from './exploration-info-cards';
-import {
-  ExplorationStatusCard,
-  StartExplorationForm,
-} from './exploration-status-card';
-import { isExplorationRunning } from './exploration-model';
+import { ExplorationStatusCard } from './exploration-status-card';
 import type { ConversationExploration } from './use-conversation-exploration';
 
-/** The tab before any exploration ran: what it is, and how to start one */
-function EmptyExploration({ exploration }: { exploration: ConversationExploration }) {
+/** The tab before any exploration ran: what it is (the agent starts one by itself) */
+function EmptyExploration() {
   const t = useT();
   return (
     <div className="space-y-5" data-testid="exploration-empty">
@@ -32,7 +28,6 @@ function EmptyExploration({ exploration }: { exploration: ConversationExploratio
           </p>
         </div>
       </div>
-      <StartExplorationForm exploration={exploration} />
     </div>
   );
 }
@@ -71,7 +66,7 @@ export function ExplorationPanel({
   }
   // Every card shows its own skeleton until the snapshot arrives
   const loading = snapshot.isPending;
-  if (!loading && !task) return <EmptyExploration exploration={exploration} />;
+  if (!loading && !task) return <EmptyExploration />;
 
   return (
     <div className="space-y-3" data-testid={loading ? 'exploration-loading' : 'exploration-panel'}>
@@ -96,7 +91,6 @@ export function ExplorationPanel({
       <ExplorationCoverageCard task={task} loading={loading} />
       <ExplorationGraphCard task={task} exploration={exploration} loading={loading} />
       <ExplorationHintCard task={task} exploration={exploration} loading={loading} />
-      {!loading && !isExplorationRunning(task) && <StartExplorationForm exploration={exploration} compact />}
     </div>
   );
 }

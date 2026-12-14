@@ -805,9 +805,9 @@
   "exploration.stop.description": "Gli intenti aperti vengono annullati e i worker in esecuzione si fermano. Ciò che è stato trovato resta nel grafo.",
   "exploration.stop.failed": "Impossibile fermare l’esplorazione.",
   "exploration.empty.title": "Nessuna esplorazione",
-  "exploration.empty.description": "Avviane una per far dirigere al planner dei worker in background verso un obiettivo e vedere il grafo crescere qui.",
+  "exploration.empty.description": "L'agente ne avvia una da solo quando gli dai un obiettivo in modalità Agent. Guarda il grafo crescere qui.",
   "exploration.loadFailed": "Impossibile caricare l’esplorazione.",
-  "exploration.hint.placeholder": "Guarda prima il pannello admin, lascia stare staging…",
+  "exploration.hint.help": "Ctrl+Invio per inviare. Il pianificatore lo legge prima del prossimo ciclo.",
   "exploration.hint.label": "Suggerimento per il planner",
   "exploration.hint.send": "Invia suggerimento",
   "exploration.hint.sent": "Suggerimento inviato",
@@ -825,5 +825,9 @@
   "exploration.question.expires": "Scade alle {time}",
   "exploration.question.failed": "Impossibile inviare la risposta. Riprova.",
   "exploration.question.gone": "Questa domanda ha già ricevuto risposta o è scaduta.",
-  "exploration.question.notice": "Un agente attende la tua risposta nella chat."
+  "exploration.question.notice": "Un agente attende la tua risposta nella chat.",
+  "interrupted.title": "Interrotto da un aggiornamento del server",
+  "interrupted.description": "Il server si è riavviato mentre l'agente rispondeva. La conversazione è salvata.",
+  "interrupted.continue": "Continua",
+  "interrupted.prompt": "Continua da dove ti eri fermato."
 }

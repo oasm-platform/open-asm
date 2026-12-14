@@ -76,6 +76,16 @@ describe('TypeOrmExplorationRepository', () => {
       await expect(repo.save(start())).rejects.toThrow(ConflictError);
     });
 
+    it('turns a deadlock between two writers of the task into a ConflictError, so the write is retried', async () => {
+      const deadlock = new QueryFailedError('update', [], { code: '40P01' } as never);
+      const { repo, manager } = setup(stored(start()));
+      const task = (await repo.load('t1'))!;
+      task.addHint({ title: 'h' });
+      task.addIntent('planner', { title: 'x', parentIds: [] });
+      manager.update.mockRejectedValueOnce(deadlock);
+      await expect(repo.save(task)).rejects.toThrow(ConflictError);
+    });
+
     it('does not hide other insert failures', async () => {
       const { repo, manager } = setup();
       manager.insert.mockRejectedValueOnce(new Error('boom'));
@@ -164,6 +174,12 @@ describe('TypeOrmExplorationRepository', () => {
       expect(await repo.claimIntent(input)).toBeNull();
     });
 
+    it('reads a deadlock as a lost claim, since another writer holds the intent', async () => {
+      const { repo, dataSource } = setup();
+      dataSource.query.mockRejectedValue(new QueryFailedError('update', [], { code: '40P01' } as never));
+      expect(await repo.claimIntent(input)).toBeNull();
+    });
+
     it('claims with one statement that checks status and version', async () => {
       const { repo, dataSource } = setup();
       const claimedAt = new Date();
@@ -191,6 +207,12 @@ describe('TypeOrmExplorationRepository', () => {
         take: 5,
       }),
     );
+  });
+
+  it('skips a requeue sweep that hit a deadlock; the next sweep does it', async () => {
+    const { repo, dataSource } = setup();
+    dataSource.query.mockRejectedValue(new QueryFailedError('update', [], { code: '40001' } as never));
+    expect(await repo.requeueStaleIntents({ claimedBefore: new Date(), maxAttempts: 3 })).toEqual([]);
   });
 
   it('requeues stale claims and reports each affected task', async () => {

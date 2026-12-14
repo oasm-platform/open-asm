@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { ExplorationSettings } from '../application/exploration-settings';
 
 /**
- * `workspaces.settings.agents.explorationEngine` (default off), read through
+ * `workspaces.settings.agents.explorationEngine` (default on), read through
  * `WorkspacesService.getAgentSettings`, which owns that JSON. An unknown
  * workspace has the engine off.
  */

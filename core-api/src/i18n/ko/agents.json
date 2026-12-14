@@ -799,9 +799,9 @@
   "exploration.stop.description": "대기 중인 인텐트는 취소되고 실행 중인 워커는 중지됩니다. 지금까지의 결과는 그래프에 남습니다.",
   "exploration.stop.failed": "탐색을 중지할 수 없습니다.",
   "exploration.empty.title": "아직 탐색이 없습니다",
-  "exploration.empty.description": "시작하면 플래너가 백그라운드 워커를 목표로 보내며, 그래프가 커지는 모습을 여기서 볼 수 있습니다.",
+  "exploration.empty.description": "Agent 모드에서 목표를 주면 에이전트가 스스로 시작합니다. 여기서 그래프가 커지는 것을 지켜보세요.",
   "exploration.loadFailed": "탐색을 불러올 수 없습니다.",
-  "exploration.hint.placeholder": "관리자 패널을 먼저 보고 staging은 건드리지 마세요…",
+  "exploration.hint.help": "Ctrl+Enter로 전송. 플래너가 다음 라운드 전에 읽습니다.",
   "exploration.hint.label": "플래너에 보낼 힌트",
   "exploration.hint.send": "힌트 보내기",
   "exploration.hint.sent": "힌트를 보냈습니다",
@@ -819,5 +819,9 @@
   "exploration.question.expires": "{time}에 만료",
   "exploration.question.failed": "답변을 보낼 수 없습니다. 다시 시도하세요.",
   "exploration.question.gone": "이 질문은 이미 답변되었거나 만료되었습니다.",
-  "exploration.question.notice": "에이전트가 채팅에서 답변을 기다리고 있습니다."
+  "exploration.question.notice": "에이전트가 채팅에서 답변을 기다리고 있습니다.",
+  "interrupted.title": "서버 업데이트로 중단되었습니다",
+  "interrupted.description": "에이전트가 답변하는 동안 서버가 재시작되었습니다. 대화는 저장되어 있습니다.",
+  "interrupted.continue": "계속",
+  "interrupted.prompt": "중단한 곳에서 이어서 진행하세요."
 }

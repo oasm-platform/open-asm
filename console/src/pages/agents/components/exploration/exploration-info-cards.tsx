@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { Textarea } from '@/components/ui/textarea';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import type {
@@ -328,35 +328,44 @@ export function ExplorationHintCard({
       testId="exploration-hint-card"
     >
       <form
-        className="flex items-center gap-2"
+        className="space-y-2"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
-        <Input
+        <Textarea
           value={text}
+          rows={3}
           maxLength={2000}
           disabled={!running || addHint.isPending}
           aria-label={t('agents.exploration.hint.label')}
-          placeholder={t('agents.exploration.hint.placeholder')}
+          className="min-h-20 w-full resize-y"
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // Ctrl/Cmd+Enter sends, like the chat input
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+              event.preventDefault();
+              submit();
+            }
+          }}
         />
-        <Button
-          type="submit"
-          size="icon"
-          variant="outline"
-          disabled={!running || !trimmed || addHint.isPending}
-          aria-label={t('agents.exploration.hint.send')}
-        >
-          {addHint.isPending ? <Loader2 className="animate-spin" /> : <Send />}
-        </Button>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">
+            {running
+              ? t('agents.exploration.hint.help')
+              : t('agents.exploration.hint.ended')}
+          </p>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!running || !trimmed || addHint.isPending}
+          >
+            {addHint.isPending ? <Loader2 className="animate-spin" /> : <Send />}
+            {t('agents.exploration.hint.send')}
+          </Button>
+        </div>
       </form>
-      {!running && (
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          {t('agents.exploration.hint.ended')}
-        </p>
-      )}
     </ExplorationCard>
   );
 }

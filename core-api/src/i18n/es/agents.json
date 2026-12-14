@@ -805,9 +805,9 @@
   "exploration.stop.description": "Las intenciones abiertas se cancelan y los trabajadores en ejecución se detienen. Lo encontrado hasta ahora permanece en el grafo.",
   "exploration.stop.failed": "No se pudo detener la exploración.",
   "exploration.empty.title": "Aún no hay exploración",
-  "exploration.empty.description": "Inicia una para que un planificador envíe trabajadores en segundo plano hacia un objetivo y ver crecer el grafo aquí.",
+  "exploration.empty.description": "El agente lo inicia por sí mismo cuando le das un objetivo en modo Agent. Mira crecer el grafo aquí.",
   "exploration.loadFailed": "No se pudo cargar la exploración.",
-  "exploration.hint.placeholder": "Revisa primero el panel de administración, deja staging en paz…",
+  "exploration.hint.help": "Ctrl+Enter para enviar. El planificador lo lee antes de su próxima ronda.",
   "exploration.hint.label": "Pista para el planificador",
   "exploration.hint.send": "Enviar pista",
   "exploration.hint.sent": "Pista enviada",
@@ -825,5 +825,9 @@
   "exploration.question.expires": "Caduca a las {time}",
   "exploration.question.failed": "No se pudo enviar la respuesta. Inténtalo de nuevo.",
   "exploration.question.gone": "Esta pregunta ya se respondió o ha caducado.",
-  "exploration.question.notice": "Un agente espera tu respuesta en el chat."
+  "exploration.question.notice": "Un agente espera tu respuesta en el chat.",
+  "interrupted.title": "Interrumpido por una actualización del servidor",
+  "interrupted.description": "El servidor se reinició mientras el agente respondía. Tu conversación está guardada.",
+  "interrupted.continue": "Continuar",
+  "interrupted.prompt": "Continúa donde lo dejaste."
 }

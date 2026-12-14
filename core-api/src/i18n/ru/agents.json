@@ -817,9 +817,9 @@
   "exploration.stop.description": "Открытые намерения отменяются, а работающие воркеры останавливаются. Найденное остаётся в графе.",
   "exploration.stop.failed": "Не удалось остановить исследование.",
   "exploration.empty.title": "Исследований пока нет",
-  "exploration.empty.description": "Запустите исследование: планировщик направит фоновых воркеров к цели, а граф будет расти прямо здесь.",
+  "exploration.empty.description": "В режиме Agent агент запускает её сам, когда вы ставите цель. Следите за ростом графа здесь.",
   "exploration.loadFailed": "Не удалось загрузить исследование.",
-  "exploration.hint.placeholder": "Сначала посмотри админку, staging не трогай…",
+  "exploration.hint.help": "Ctrl+Enter — отправить. Планировщик прочтёт это перед следующим раундом.",
   "exploration.hint.label": "Подсказка для планировщика",
   "exploration.hint.send": "Отправить подсказку",
   "exploration.hint.sent": "Подсказка отправлена",
@@ -837,5 +837,9 @@
   "exploration.question.expires": "Истекает в {time}",
   "exploration.question.failed": "Не удалось отправить ответ. Попробуйте ещё раз.",
   "exploration.question.gone": "На этот вопрос уже ответили, или срок истёк.",
-  "exploration.question.notice": "Агент ждёт вашего ответа в чате."
+  "exploration.question.notice": "Агент ждёт вашего ответа в чате.",
+  "interrupted.title": "Прервано обновлением сервера",
+  "interrupted.description": "Сервер перезапустился, пока агент отвечал. Ваша беседа сохранена.",
+  "interrupted.continue": "Продолжить",
+  "interrupted.prompt": "Продолжите с того места, где остановились."
 }

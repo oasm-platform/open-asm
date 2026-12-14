@@ -140,10 +140,10 @@
     "coverageDirectory": "../coverage",
     "coverageThreshold": {
       "global": {
-        "statements": 68,
-        "branches": 63,
-        "functions": 66,
-        "lines": 69
+        "statements": 74,
+        "branches": 70,
+        "functions": 73,
+        "lines": 74
       }
     },
     "testEnvironment": "node",

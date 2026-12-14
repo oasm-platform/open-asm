@@ -634,6 +634,7 @@ describe('AgentsCompletionsService plan execution', () => {
     service.saveAssistantMessage = jest.fn(() =>
       Promise.resolve({ id: 'm2', metadata: {} }),
     );
+    service.exploration = { isEngineEnabled: jest.fn(() => Promise.resolve(false)) };
     service.buildSystemContext = jest.fn(() => Promise.resolve(['ctx']));
     service.persistTurnMetadata = jest.fn(() => Promise.resolve(null));
     service.subagents = {
@@ -1188,8 +1189,10 @@ describe('AgentsCompletionsService plan mode prompt', () => {
     agentConfig: unknown = null,
     goal?: string,
     ltm = '',
+    engineOn = false,
   ) => {
     const service: any = Object.create(AgentsCompletionsService.prototype);
+    service.exploration = { isEngineEnabled: jest.fn(() => Promise.resolve(engineOn)) };
     service.getPrompt = jest.fn((name: string) => `prompt:${name}`);
     service.agentsMemories = {
       stmFormatForPrompt: jest.fn(() => Promise.resolve('')),
@@ -1248,6 +1251,18 @@ describe('AgentsCompletionsService plan mode prompt', () => {
       expect(last).toContain('formulate_plan');
     },
   );
+
+  it('leaves the plan prompt out in Agent mode while the exploration engine drives the work', async () => {
+    const parts = await build(AgentMode.AGENT, AgentApprovalMode.AUTO, [], null, undefined, '', true);
+    const text = parts.join('\n');
+    expect(text).not.toContain('APPROVED PLAN FIRST');
+    expect(text).not.toContain('prompt:PLAN.md');
+  });
+
+  it('still asks for an approved plan when an older plan is unfinished, engine or not', async () => {
+    const parts = await build(AgentMode.AGENT, AgentApprovalMode.AUTO, ['pending'], null, undefined, '', true);
+    expect(parts.join('\n')).toContain('APPROVED PLAN FIRST');
+  });
 
   it('ends with the time so the rest of the prompt can be cached', async () => {
     const parts = await build(AgentMode.AGENT, AgentApprovalMode.MANUAL);
@@ -1396,6 +1411,11 @@ describe('planning state', () => {
   it('plans in Agent mode only', () => {
     expect(planningState([], AgentMode.AGENT)).toBe('track');
     expect(planningState([todo('pending')], AgentMode.AGENT)).toBe('track');
+    // The exploration engine drives the work: no plan to track, nothing to gate on
+    expect(planningState([], AgentMode.AGENT, true)).toBe('off');
+    expect(planningState([todo('completed')], AgentMode.AGENT, true)).toBe('off');
+    // ...unless an older plan is still running
+    expect(planningState([todo('pending')], AgentMode.AGENT, true)).toBe('track');
     expect(planningState([], AgentMode.ASK)).toBe('off');
     expect(planningState([todo('completed')], AgentMode.ASK)).toBe('off');
   });

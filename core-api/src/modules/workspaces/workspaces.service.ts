@@ -573,7 +573,8 @@ export class WorkspacesService implements OnModuleInit {
     }
     return {
       httpLogTlsIntercept: workspace.settings?.agents?.httpLogTlsIntercept === true,
-      explorationEngine: workspace.settings?.agents?.explorationEngine === true,
+      // On unless a workspace admin turned it off
+      explorationEngine: workspace.settings?.agents?.explorationEngine !== false,
     };
   }
 
