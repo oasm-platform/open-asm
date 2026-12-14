@@ -13,6 +13,7 @@ import { agentToolWith } from './agents.tools.testing';
 import { AgentsWorkflowService, SubmitResultTools } from './agents.workflow';
 import { agentFunctionsOf, validateAgentFunctions } from './tools/agent-function';
 import { currentToolName } from './tools/helpers';
+import type { AgentFunctionBuildContext } from './tools/types';
 
 // The tool tables the @AgentFunction decorators replaced, copied from the
 // code before the move: the decorators must describe exactly the same tools.
@@ -81,8 +82,22 @@ const LEGACY_MCP_TOOLS = [
   'describe_attack_surface',
   'query_attack_surface',
 ];
+// The exploration engine's tools: each is offered only to the run that plays its role
+const EXPLORATION_PLANNER_TOOLS = [
+  'get_exploration_overview',
+  'list_intents',
+  'dispatch_intent',
+  'update_planner_todos',
+  'cancel_intent',
+  'prove_goal',
+];
+const EXPLORATION_WORKER_TOOLS = ['get_intent_assets', 'record_fact', 'ask_operator'];
+const EXPLORATION_CHAT_TOOLS = ['start_exploration'];
 const LEGACY_READ_ONLY_TOOLS = [
   ...LEGACY_MCP_TOOLS,
+  'get_exploration_overview',
+  'list_intents',
+  'get_intent_assets',
   'display_available_tools',
   'list_tool_config_profiles',
   'inspect_pipeline_tool',
@@ -131,6 +146,17 @@ const LEGACY_TOOL_PERMISSIONS: Record<string, string[]> = {
   // Same key as GET agents/http-requests[/:id]
   list_http_requests: ['agent.read'],
   get_http_request: ['agent.read'],
+  // The engine's own writes use the key of the route that starts or steers it
+  start_exploration: ['agent.write'],
+  get_exploration_overview: ['agent.read'],
+  list_intents: ['agent.read'],
+  dispatch_intent: ['agent.write'],
+  update_planner_todos: ['agent.write'],
+  ask_operator: ['agent.read'],
+  cancel_intent: ['agent.write'],
+  prove_goal: ['agent.write'],
+  get_intent_assets: ['asset.read'],
+  record_fact: ['agent.write'],
 };
 
 const sorted = (names: Iterable<string>) => [...names].sort();
@@ -255,6 +281,37 @@ describe('built-in tools declared with @AgentFunction', () => {
       'list_http_requests',
       'get_http_request',
     ]);
+  });
+});
+
+describe('exploration engine tools', () => {
+  const ENGINE_TOOLS = [...EXPLORATION_PLANNER_TOOLS, ...EXPLORATION_WORKER_TOOLS, ...EXPLORATION_CHAT_TOOLS];
+  const session = { taskId: 't1', workspaceId: 'w1', wrapUp: false, ownBumps: 0, dispatched: 0, proven: false };
+  const run = (exploration?: AgentFunctionBuildContext['exploration']) =>
+    Object.keys(
+      agentTool.getTools('w1', 'u1', AgentMode.AGENT, undefined, 'c1', undefined, null, undefined, undefined, exploration),
+    ).filter((name) => ENGINE_TOOLS.includes(name));
+
+  it('are hidden from a run outside the engine, in every mode', () => {
+    expect(run(undefined)).toEqual([]);
+    expect(run({ role: 'chat', enabled: false })).toEqual([]);
+    expect(Object.keys(agentTool.getTools('w1', 'u1', AgentMode.ASK, undefined, 'c1')).filter((n) => ENGINE_TOOLS.includes(n))).toEqual([]);
+  });
+
+  it('give each role its own tools and nobody else', () => {
+    expect(run({ role: 'chat', enabled: true })).toEqual(EXPLORATION_CHAT_TOOLS);
+    expect(run({ role: 'worker', taskId: 't1', intentId: 'i1' })).toEqual(EXPLORATION_WORKER_TOOLS);
+    expect(run({ role: 'planner', taskId: 't1', session })).toEqual([...EXPLORATION_PLANNER_TOOLS, 'ask_operator']);
+  });
+
+  it('keep the planner to its own tools and the attack surface reads', () => {
+    const planner = Object.keys(
+      agentTool.getPlannerTools(
+        { workspaceId: 'w1', userId: 'u1', conversationId: 'c1' },
+        { role: 'planner', taskId: 't1', session },
+      ),
+    );
+    expect(sorted(planner)).toEqual(sorted([...EXPLORATION_PLANNER_TOOLS, 'ask_operator', 'describe_attack_surface', 'query_attack_surface']));
   });
 });
 

@@ -677,6 +677,8 @@ describe('AgentsSubagentsService', () => {
       undefined,
       'researcher',
       's1',
+      // Not a worker of the exploration engine
+      undefined,
     );
     const call = (streamText as jest.Mock).mock.calls[0][0];
     const toolNames = Object.keys(call.tools).filter(
@@ -1285,6 +1287,97 @@ describe('AgentsSubagentsService', () => {
       expect(text).toContain('outcome="partial"');
       expect(text).toContain('independent validation subagent');
       expect(text).toContain('Not done: webapp-tester (partial)');
+    });
+  });
+
+  describe('workers of the exploration engine', () => {
+    const intent = { taskId: 'task-1', intentId: 'intent-1' };
+    const brief = { objective: 'Probe login', expectedOutput: 'a verdict' };
+
+    it('queues the exploration worker role with the intent in its metadata and its turn budget', async () => {
+      definitions.listSubagents.mockResolvedValue([definition({ id: 'builtin-exploration-worker', name: 'exploration-worker' })]);
+      await service.enqueueForIntent(
+        { conversationId: 'c1', workspaceId: 'w1', userId: 'u1' },
+        { ...intent, brief, maxSteps: 15 },
+      );
+      expect(tx.create).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          name: 'exploration-worker',
+          status: SubagentStatus.PENDING,
+          metadata: expect.objectContaining({ ...intent, brief, maxSteps: 15 }),
+        }),
+      );
+    });
+
+    it('gives the run the tools of its intent and announces its end', async () => {
+      const emit = jest.fn();
+      const withEvents = new AgentsSubagentsService(
+        repo as never,
+        conversationRepo as never,
+        agentTool as never,
+        agentsConfig as never,
+        { costOf: jest.fn(() => undefined), reasoningOptions: jest.fn(() => ({})) } as never,
+        definitions as never,
+        new AgentsSkillsService(skillRepo as never, {} as never),
+        workflow as never,
+        { emit } as never,
+      );
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await (withEvents as unknown as { run: (j: unknown) => Promise<void> }).run({
+        id: 's1',
+        conversationId: 'c1',
+        name: 'researcher',
+        task: 't',
+        metadata: intent,
+      });
+      expect(agentTool.getTools.mock.calls[0][9]).toEqual({ role: 'worker', ...intent });
+      expect(emit).toHaveBeenCalledWith('agents.subagent.ended', {
+        subagentId: 's1',
+        conversationId: 'c1',
+        workspaceId: 'w1',
+        ...intent,
+      });
+      await withEvents.onModuleDestroy();
+    });
+
+    it('gives an ordinary run no exploration tools and announces nothing', async () => {
+      const emit = jest.fn();
+      const withEvents = new AgentsSubagentsService(
+        repo as never,
+        conversationRepo as never,
+        agentTool as never,
+        agentsConfig as never,
+        { costOf: jest.fn(() => undefined), reasoningOptions: jest.fn(() => ({})) } as never,
+        definitions as never,
+        new AgentsSkillsService(skillRepo as never, {} as never),
+        workflow as never,
+        { emit } as never,
+      );
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await (withEvents as unknown as { run: (j: unknown) => Promise<void> }).run({
+        id: 's2',
+        conversationId: 'c1',
+        name: 'researcher',
+        task: 't',
+      });
+      expect(agentTool.getTools.mock.calls[0][9]).toBeUndefined();
+      expect(emit).not.toHaveBeenCalled();
+      await withEvents.onModuleDestroy();
+    });
+
+    it('cancels a worker when the exploration engine asks for it', async () => {
+      repo.query.mockResolvedValueOnce([[{ id: 's9' }], 1]);
+      await service.onCancelRequested({ conversationId: 'c1', subagentId: 's9' });
+      const cancel = (repo.query.mock.calls as Array<[string, unknown[]]>).find(([, params]) => params[0] === 's9');
+      expect(cancel?.[0]).toContain('UPDATE agent_subagents');
+      expect(cancel?.[1].slice(0, 3)).toEqual(['s9', 'c1', SubagentStatus.CANCELLED]);
+    });
+
+    it('looks up rows by id for the sweep, and none for an empty list', async () => {
+      repo.find.mockResolvedValue([{ id: 's1' }]);
+      await expect(service.findByIds(['s1'])).resolves.toEqual([{ id: 's1' }]);
+      await expect(service.findByIds([])).resolves.toEqual([]);
     });
   });
 });

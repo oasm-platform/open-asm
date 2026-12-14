@@ -44,6 +44,11 @@ tasks:
   test:
     cmds:
       - pnpm run test
+  # Same as `test` with --verbose: one line per test. Same worker and memory
+  # limits. Extra jest args pass through: task api:test:verbose -- agents.approvals
+  test:verbose:
+    cmds:
+      - pnpm run test --verbose {{.CLI_ARGS}}
   # Run a single test file by name/path (keeps the same Jest config and
   # --maxWorkers=50% + --workerIdleMemoryLimit + --silent limits as `task api:test`). Usage:
   #   task api:test:one SPEC=src/modules/storage/storage.service.spec.ts

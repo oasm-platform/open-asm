@@ -17,6 +17,7 @@ import { saveHttpLogSession } from '../http-requests/http-log-session';
 import { AgentFunction } from './agent-function';
 import { pageForModel } from './connector.tools';
 import { deniedMessage } from './helpers';
+import { runOncePerToolCall } from './idempotency';
 import type { AgentFunctionContext } from './types';
 
 /** stderr kept in the model's result; it is not paged like stdout */
@@ -54,6 +55,23 @@ const inputSchema = z.object({
   command: z.string().min(1).describe('Shell command to execute'),
 });
 
+/** The result of a command that did not run: refused, or not checked for a repeat */
+const refusal = (
+  id: string,
+  command: string,
+  error: string,
+  policy?: ToolPolicy,
+) => ({
+  id,
+  command,
+  stdout: '',
+  stderr: '',
+  exitCode: null,
+  error,
+  timedOut: false,
+  ...(policy ? { policy } : {}),
+});
+
 @Injectable()
 export class RemoteExecuteTools {
   constructor(
@@ -88,23 +106,44 @@ export class RemoteExecuteTools {
     networkEgress: true,
   })
   async executeRemoteCommand(
+    input: z.infer<typeof inputSchema>,
+    ctx: AgentFunctionContext,
+  ) {
+    // A retried call (same tool call id) gets the stored result, never a second
+    // run. Fail closed: with Redis down nobody can tell, so the command waits.
+    // A refusal is not kept (the same id may be retried after it); anything
+    // after the push is, since the command may have run.
+    let pushed = false;
+    const outcome = await runOncePerToolCall(
+      this.redisService,
+      {
+        conversationId: ctx.conversationId,
+        toolCallId: ctx.toolCallId,
+        fingerprint: JSON.stringify(input),
+        store: () => pushed,
+      },
+      () =>
+        this.runCommand(input, ctx, () => {
+          pushed = true;
+        }),
+    );
+    if (outcome.kind === 'refused') {
+      return refusal(randomUUID(), input.command, outcome.message);
+    }
+    return outcome.result;
+  }
+
+  private async runCommand(
     { command }: z.infer<typeof inputSchema>,
     ctx: AgentFunctionContext,
+    onPush: () => void,
   ) {
     const { toolCallId, workspaceId, approval, emitter } = ctx;
     const conversationId = ctx.conversationId ?? '';
     const sessionId = randomUUID();
 
-    const refused = (error: string, policy?: ToolPolicy) => ({
-      id: sessionId,
-      command,
-      stdout: '',
-      stderr: '',
-      exitCode: null,
-      error,
-      timedOut: false,
-      ...(policy ? { policy } : {}),
-    });
+    const refused = (error: string, policy?: ToolPolicy) =>
+      refusal(sessionId, command, error, policy);
     // Built-in deny list, workspace rules and scope, in every mode
     const verdict = await this.guard.evaluate({
       tool: 'execute_remote_command',
@@ -148,6 +187,7 @@ export class RemoteExecuteTools {
     const interceptTls = httpLogWriter
       ? await this.interceptTlsFor(workspaceId)
       : false;
+    onPush();
     const { image, ...result } = await this.remoteExecuteService.waitForResult(
       command,
       sessionId,

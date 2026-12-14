@@ -24,6 +24,8 @@ export const CLIENT_EVENTS = [
  */
 export const OWNER_ONLY_EVENTS: readonly string[] = [
   'agent.http_requests.recorded',
+  'agent.exploration.updated',
+  'agent.operator.question',
 ];
 
 /**

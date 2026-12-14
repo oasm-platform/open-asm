@@ -28,6 +28,10 @@ import {
   syncApprovalMode,
 } from '@/hooks/use-approval-mode';
 import { useRemoteExecuteStream } from '@/hooks/use-remote-execute-stream';
+import {
+  createSseCursorTracker,
+  trackSseResponse,
+} from '@/hooks/sse-cursor';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -37,6 +41,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const MAX_AUTO_RETRIES = 3;
 const BASE_RETRY_DELAY_MS = 1_000;
+
+// A stream that drops while the run goes on (a deploy restarts the API, the
+// network blinks) is reconnected through the resume endpoint, from the last
+// event received. Bounded, with exponential backoff.
+const MAX_RECONNECT_ATTEMPTS = 5;
+const RECONNECT_BASE_DELAY_MS = 1_000;
+const RECONNECT_MAX_DELAY_MS = 10_000;
+/** The SDK has not settled a dropped stream yet: look again after this */
+const RECONNECT_SETTLE_POLL_MS = 250;
 
 /** 404: the approval is gone, so the prompt can never be decided. */
 function isGoneApprovalError(error: unknown): boolean {
@@ -108,6 +121,7 @@ class LeftConversationError extends Error {
 
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
+import { invalidateExploration } from '@/pages/agents/components/exploration/use-conversation-exploration';
 import {
   mergeHttpRequestsIntoCache,
   type HttpRequestsPush,
@@ -461,6 +475,24 @@ export function useAgentChat({
   const retryCountRef = useRef(0);
   const abortRetryRef = useRef<AbortController | null>(null);
   const isUserStoppedRef = useRef(false);
+  // Resume after a dropped stream (see MAX_RECONNECT_ATTEMPTS)
+  const sseTracker = useMemo(() => createSseCursorTracker(), []);
+  const [isReconnecting, setIsReconnecting] = useState(false);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const reconnectAttemptsRef = useRef(0);
+  /** Counts dropped streams, so an attempt can tell it was dropped again */
+  const dropCountRef = useRef(0);
+  /** The resume answered 204: the run is over, the database has the answer */
+  const noContentRef = useRef(false);
+  /** The cursor the next resume request continues after; null replays from the start */
+  const resumeFromCursorRef = useRef<string | null>(null);
+  /** The SDK is about to report the error of a drop the reconnect handles */
+  const suppressErrorRef = useRef(false);
+  const streamDroppedRef = useRef<(cause: 'ended' | 'error') => void>(
+    () => undefined,
+  );
   const [todos, setTodos] = useState<AgentTodoItem[]>([]);
   const [goal, setGoal] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -614,21 +646,41 @@ export function useAgentChat({
         headers: selectedWorkspaceId
           ? { 'x-workspace-id': selectedWorkspaceId }
           : {},
-        fetch: (input, init) =>
-          fetch(input, {
+        fetch: async (input, init) => {
+          // A new run starts a new cursor; a resume keeps the one it follows
+          if (init?.method === 'POST') sseTracker.reset();
+          const response = await fetch(input, {
             ...init,
             signal: AbortSignal.any(
               [init?.signal, streamsRef.current?.signal].filter(
                 (s): s is AbortSignal => !!s,
               ),
             ),
-          }),
-        // On mount (resume), reconnect to a run still producing the answer.
-        // A plain GET; the server replays from the start and 204s when there
-        // is nothing to resume. The transport headers (workspace id) carry over.
-        prepareReconnectToStreamRequest: ({ id }) => ({
-          api: `/api/agents/conversations/${id}/stream`,
-        }),
+          });
+          if (init?.method === 'GET' && response.status === 204) {
+            noContentRef.current = true;
+          }
+          return trackSseResponse(response, sseTracker, {
+            // Closed without its terminator: cut short by the server going away
+            onEnd: (sawDone) => {
+              if (!sawDone) streamDroppedRef.current('ended');
+            },
+            onError: () => streamDroppedRef.current('error'),
+          });
+        },
+        // Reconnect to a run still producing the answer: on mount, and after a
+        // dropped stream. A plain GET; the server replays from the start (no
+        // cursor), or only what came after `starting_after`, and 204s when
+        // there is nothing to resume. The transport headers (workspace id)
+        // carry over.
+        prepareReconnectToStreamRequest: ({ id }) => {
+          const cursor = resumeFromCursorRef.current;
+          return {
+            api: `/api/agents/conversations/${id}/stream${
+              cursor ? `?starting_after=${encodeURIComponent(cursor)}` : ''
+            }`,
+          };
+        },
         prepareSendMessagesRequest: ({ messages }) => {
           const lastMessage = messages[messages.length - 1];
           const textContent =
@@ -656,7 +708,7 @@ export function useAgentChat({
           };
         },
       }),
-    [selectedWorkspaceId, conversationId, selectedWorkerId],
+    [selectedWorkspaceId, conversationId, selectedWorkerId, sseTracker],
   );
 
   const {
@@ -677,6 +729,11 @@ export function useAgentChat({
     onError: (error) => {
       // A stream of a conversation the user left, dropped on purpose
       if (error instanceof LeftConversationError) return;
+      // The reconnect below handles the drop that caused this one
+      if (suppressErrorRef.current) {
+        suppressErrorRef.current = false;
+        return;
+      }
       // Ignore errors from user-initiated stops — not a real error
       if (isUserStoppedRef.current) {
         isUserStoppedRef.current = false;
@@ -761,6 +818,16 @@ export function useAgentChat({
           receivedAt: Date.now(),
         };
         setBrowserScreenshots((prev) => mergeBrowserScreenshot(prev, shot));
+      }
+      if (
+        data.type === 'data-exploration-updated' ||
+        data.type === 'data-operator-question' ||
+        data.type === 'data-operator-question-resolved'
+      ) {
+        // Pointers only: the snapshot (which also lists the questions waiting
+        // for an answer) is reloaded through the routes, which check
+        // ownership. An answer never travels on this stream.
+        invalidateExploration(queryClient, selectedWorkspaceId, conversationId);
       }
       if (data.type === 'data-http-requests-updated' && conversationId) {
         // New rows of the Network tab, written straight into its query cache
@@ -971,6 +1038,111 @@ export function useAgentChat({
     }
   }, [conversationId, isLoadingHistory, seedMessages]);
 
+  const resumeStreamRef = useRef(resumeStream);
+  useEffect(() => {
+    resumeStreamRef.current = resumeStream;
+  }, [resumeStream]);
+
+  const cancelReconnect = useCallback(() => {
+    clearTimeout(reconnectTimerRef.current);
+    reconnectTimerRef.current = undefined;
+    reconnectAttemptsRef.current = 0;
+    suppressErrorRef.current = false;
+    setIsReconnecting(false);
+  }, []);
+
+  // Makes the client's copy of the conversation the database's: after a drop
+  // the SDK holds a cut-short answer. Resolves whether the run still goes on.
+  const reseedFromServer = useCallback(async (): Promise<boolean> => {
+    const fresh = await refetchMessagesRef.current().catch(() => undefined);
+    const pages = fresh?.data?.pages;
+    if (!pages) return false;
+    setMessagesRef.current(seedFromSaved(mapDbMessagesToUI(pages), pages));
+    return isServerRunning(pages);
+  }, []);
+
+  const attemptReconnect = useCallback(async () => {
+    reconnectTimerRef.current = undefined;
+    const streams = streamsRef.current;
+    if (!streams || streams.signal.aborted || isUserStoppedRef.current) {
+      cancelReconnect();
+      return;
+    }
+    // The SDK is still settling the dropped stream: resuming now would
+    // interleave with it
+    if (isStreamingRef.current) {
+      reconnectTimerRef.current = setTimeout(
+        () => void attemptReconnect(),
+        RECONNECT_SETTLE_POLL_MS,
+      );
+      return;
+    }
+    const drops = dropCountRef.current;
+    const { cursor, safe } = sseTracker.resumePoint();
+    noContentRef.current = false;
+    try {
+      if (cursor && safe) {
+        // Continue the answer the SDK holds with only what came after
+        resumeFromCursorRef.current = cursor;
+      } else {
+        // No cursor yet, or the stream was cut inside a part the SDK would
+        // reject a continuation of: replay the run from its start over the
+        // saved copy, as when the page opens on a running chat
+        resumeFromCursorRef.current = null;
+        sseTracker.reset();
+        const running = await reseedFromServer();
+        if (streams.signal.aborted) return;
+        if (!running) {
+          // It ended meanwhile: the saved copy is the answer
+          cancelReconnect();
+          return;
+        }
+      }
+      await resumeStreamRef.current();
+    } finally {
+      resumeFromCursorRef.current = null;
+    }
+    if (streams.signal.aborted) return;
+    // Dropped again: that drop scheduled the next attempt
+    if (dropCountRef.current !== drops) return;
+    // Nothing to resume: the run ended since, and the database has it all
+    if (noContentRef.current) await reseedFromServer();
+    cancelReconnect();
+  }, [cancelReconnect, reseedFromServer, sseTracker]);
+
+  // Called by the stream tap (see the transport) when a stream is cut short:
+  // reconnect with exponential backoff, a bounded number of times
+  useEffect(() => {
+    streamDroppedRef.current = (cause) => {
+      dropCountRef.current += 1;
+      const streams = streamsRef.current;
+      if (!conversationId || !streams || streams.signal.aborted) return;
+      if (isUserStoppedRef.current) return;
+      // Already scheduled for this drop
+      if (reconnectTimerRef.current) return;
+      if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+        cancelReconnect();
+        // The SDK reports a read error itself; a clean cut says nothing, so
+        // bring the cut-short answer back in line with the database
+        if (cause === 'ended') void reseedFromServer();
+        return;
+      }
+      const delay =
+        Math.min(
+          RECONNECT_BASE_DELAY_MS * 2 ** reconnectAttemptsRef.current,
+          RECONNECT_MAX_DELAY_MS,
+        ) +
+        Math.random() * 500;
+      reconnectAttemptsRef.current += 1;
+      if (cause === 'error') suppressErrorRef.current = true;
+      setIsReconnecting(true);
+      reconnectTimerRef.current = setTimeout(
+        () => void attemptReconnect(),
+        delay,
+      );
+    };
+  }, [conversationId, attemptReconnect, cancelReconnect, reseedFromServer]);
+
   // Reconnect to a run still producing the answer whenever a conversation
   // opens (reload, or switching to it: the page stays mounted across
   // conversations, only useChat's chat changes) and stream the rest, instead
@@ -982,6 +1154,9 @@ export function useAgentChat({
     if (!conversationId) return;
     const streams = new AbortController();
     streamsRef.current = streams;
+    // The replay below starts from the first chunk: a cursor of the
+    // conversation before is no use
+    sseTracker.reset();
     if (startedHereIdRef.current !== conversationId) {
       // The replay continues the chat's newest message when it is an
       // assistant one, so seed from fresh history first: a cached copy can
@@ -1006,8 +1181,9 @@ export function useAgentChat({
     return () => {
       streams.abort(new LeftConversationError());
       if (streamsRef.current === streams) streamsRef.current = null;
+      cancelReconnect();
     };
-  }, [conversationId, resumeStream]);
+  }, [conversationId, resumeStream, sseTracker, cancelReconnect]);
 
   // Display chatMessages when available, otherwise fall back to savedMessages.
   // A run this page is not streaming (its resume failed or had nothing to
@@ -1030,6 +1206,7 @@ export function useAgentChat({
       retryCountRef.current = 0;
       setRetryCount(0);
       setIsRetrying(false);
+      cancelReconnect();
       isUserStoppedRef.current = false;
       if (options?.agentMode !== undefined) {
         agentModeRef.current = options.agentMode;
@@ -1037,7 +1214,7 @@ export function useAgentChat({
       }
       await sendMessage({ text: content });
     },
-    [sendMessage],
+    [sendMessage, cancelReconnect],
   );
 
   // Read when the first message is sent: the chat is saved in this project
@@ -1070,8 +1247,10 @@ export function useAgentChat({
 
   const handleStop = useCallback(() => {
     isUserStoppedRef.current = true;
-    // A stopped run must not be restarted by a pending auto-retry
+    // A stopped run must not be restarted by a pending auto-retry, nor
+    // reconnected to
     abortRetryRef.current?.abort();
+    cancelReconnect();
     setStreamError(null);
     retryCountRef.current = 0;
     setRetryCount(0);
@@ -1115,7 +1294,7 @@ export function useAgentChat({
         });
     }
     stop();
-  }, [stop, conversationId, queryClient]);
+  }, [stop, conversationId, queryClient, cancelReconnect]);
 
   const onRetryAction = useMemo(() => {
     return lastAssistantIdx !== -1 && !isBusy ? handleRetry : undefined;
@@ -1145,6 +1324,8 @@ export function useAgentChat({
     // Only the stream dropped: the run goes on, and polling shows it. A
     // retry would start a new run that cancels this one
     if (isServerBusy) return;
+    // Reconnecting to the run first; a retry only if that gives up
+    if (isReconnecting) return;
     if (lastAssistantIdx === -1) return;
     if (retryCount >= MAX_AUTO_RETRIES) {
       // Out of retries: show the error with its manual Retry, not a spinner
@@ -1223,6 +1404,7 @@ export function useAgentChat({
     streamError,
     isStreaming,
     isServerBusy,
+    isReconnecting,
     lastAssistantIdx,
     retryCount,
     regenerate,
@@ -1374,7 +1556,8 @@ export function useAgentChat({
 
   return {
     messages,
-    isStreaming: isBusy,
+    // A reconnect in progress is still the run going on
+    isStreaming: isBusy || isReconnecting,
     isLoadingHistory,
     streamError,
     isRetrying,

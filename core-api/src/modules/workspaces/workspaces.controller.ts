@@ -197,11 +197,15 @@ export class WorkspacesController {
   @PublishEvent(EVENT_CATALOG.workspace.config.updated, {
     // Without this the row is indistinguishable from PATCH configs, hiding who enabled decryption.
     changes: (body) => {
-      const after = (body as UpdateWorkspaceAgentSettingsDto | undefined)
-        ?.httpLogTlsIntercept;
+      const sent = body as UpdateWorkspaceAgentSettingsDto | undefined;
       const changes: Record<string, { after?: unknown }> = {};
       // A rejected PATCH is audited before validation: never echo raw input.
-      if (typeof after === 'boolean') changes.httpLogTlsIntercept = { after };
+      if (typeof sent?.httpLogTlsIntercept === 'boolean') {
+        changes.httpLogTlsIntercept = { after: sent.httpLogTlsIntercept };
+      }
+      if (typeof sent?.explorationEngine === 'boolean') {
+        changes.explorationEngine = { after: sent.explorationEngine };
+      }
       return changes;
     },
   })

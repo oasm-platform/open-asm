@@ -13,6 +13,7 @@ import {
 } from './enums/agent.enums';
 import { ConflictError, NotFoundError } from '@/common/errors/domain.errors';
 import { currentToolName } from './tools/helpers';
+import { EXPLORATION_WORKER_AGENT } from './agents.subagents';
 
 const BUILTIN_DIR = path.join(__dirname, 'builtin-agents');
 
@@ -65,6 +66,28 @@ describe('parseBuiltinAgentFile', () => {
       for (const skill of def?.metadata.skills ?? []) {
         expect({ file, skill, shipped: shippedSkills.has(skill) }).toEqual({ file, skill, shipped: true });
       }
+    }
+  });
+});
+
+describe('the exploration worker role', () => {
+  const def = parseBuiltinAgentFile(
+    fs.readFileSync(path.join(BUILTIN_DIR, 'exploration-worker.md'), 'utf-8'),
+  );
+
+  it('ships as a built-in subagent the engine can queue by name', () => {
+    expect(def).toMatchObject({
+      name: EXPLORATION_WORKER_AGENT,
+      mode: AgentDefinitionMode.SUBAGENT,
+      isBuiltin: true,
+    });
+  });
+
+  it('declares the tools of its intent and no way to dispatch more work', () => {
+    const tools = def?.metadata.tools ?? [];
+    expect(tools).toEqual(expect.arrayContaining(['get_intent_assets', 'record_fact', 'propose_vulnerability']));
+    for (const forbidden of ['dispatch_intent', 'dispatch_subagent', 'prove_goal', 'start_exploration']) {
+      expect(tools).not.toContain(forbidden);
     }
   });
 });

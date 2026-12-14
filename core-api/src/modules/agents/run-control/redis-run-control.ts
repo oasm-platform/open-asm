@@ -7,12 +7,16 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  DRAIN_ABORT_GRACE_MS,
+  DRAIN_TIMEOUT_MS,
   LEASE_RELEASE_SCRIPT,
   LEASE_RENEW_MS,
   LEASE_RENEW_SCRIPT,
   LEASE_TTL_MS,
   RUN_STOP_CHANNEL,
   RunControl,
+  RunDrainingError,
+  RunInterruptedError,
   STOP_FLAG_TTL_S,
   leaseKey,
   stopKey,
@@ -56,6 +60,10 @@ export class RedisRunControl
 {
   private readonly logger = new Logger(RedisRunControl.name);
   private readonly runs = new Map<string, LocalRun>();
+  private draining = false;
+  private drainPromise: Promise<void> | undefined;
+  /** Resolve when the last run of this instance cleared (or their wait timed out) */
+  private readonly idleWaiters = new Set<() => void>();
   // `RedisService.subscribe` hangs the callback on the connection's 'message'
   // event, so it also hears every other channel: filter by channel
   private readonly onStopMessage = (channel: string, message: string) => {
@@ -70,10 +78,74 @@ export class RedisRunControl
     await this.redis.subscribe(RUN_STOP_CHANNEL, this.onStopMessage);
   }
 
+  isDraining(): boolean {
+    return this.draining;
+  }
+
+  drain(timeoutMs: number = DRAIN_TIMEOUT_MS): Promise<void> {
+    this.draining = true;
+    return (this.drainPromise ??= this.runDrain(timeoutMs));
+  }
+
+  private async runDrain(timeoutMs: number): Promise<void> {
+    if (this.runs.size > 0) {
+      this.logger.log(
+        `Draining ${this.runs.size} agent run(s), waiting up to ${timeoutMs} ms`,
+      );
+      await this.waitForIdle(timeoutMs);
+    }
+    if (this.runs.size === 0) return;
+    this.logger.warn(
+      `Interrupting ${this.runs.size} agent run(s) still going after the drain bound`,
+    );
+    this.interruptRuns();
+    // The runs keep their lease (and stay "running" for other instances)
+    // until they have saved the interrupted state and cleared themselves
+    await this.waitForIdle(DRAIN_ABORT_GRACE_MS);
+  }
+
+  private interruptRuns(): void {
+    for (const run of this.runs.values()) {
+      if (!run.controller.signal.aborted) {
+        run.controller.abort(new RunInterruptedError());
+      }
+    }
+  }
+
+  /** Resolves when no run of this instance is left, or after `ms` */
+  private waitForIdle(ms: number): Promise<void> {
+    if (this.runs.size === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.idleWaiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      timer.unref();
+      this.idleWaiters.add(done);
+    });
+  }
+
+  private notifyIdleWhenEmpty(): void {
+    if (this.runs.size > 0) return;
+    for (const done of [...this.idleWaiters]) done();
+  }
+
   async onModuleDestroy(): Promise<void> {
+    // The shutdown handler drains first (see `registerGracefulShutdown`); join
+    // that drain so the runs it waits for keep their lease until it is over
+    await this.drainPromise;
     const leases = [...this.runs.entries()];
-    for (const [, run] of leases) clearInterval(run.timer);
+    for (const [, run] of leases) {
+      clearInterval(run.timer);
+      // Whatever is left dies with the process: let it save as interrupted
+      if (!run.controller.signal.aborted) {
+        run.controller.abort(new RunInterruptedError());
+      }
+    }
     this.runs.clear();
+    this.notifyIdleWhenEmpty();
     // The process is going away: do not leave its runs looking alive until
     // the lease runs out
     await Promise.allSettled(
@@ -90,6 +162,7 @@ export class RedisRunControl
     conversationId: string,
     controller: AbortController,
   ): Promise<void> {
+    if (this.draining) throw new RunDrainingError();
     const previous = this.runs.get(conversationId);
     if (previous && previous.controller !== controller) {
       clearInterval(previous.timer);
@@ -135,6 +208,7 @@ export class RedisRunControl
     if (run?.controller !== controller) return;
     clearInterval(run.timer);
     this.runs.delete(conversationId);
+    this.notifyIdleWhenEmpty();
     await this.releaseLease(conversationId, run.token);
     await this.redis.cacheClient
       .del(stopKey(conversationId, run.token))

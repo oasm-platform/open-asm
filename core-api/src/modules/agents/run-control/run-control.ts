@@ -35,7 +35,48 @@ export abstract class RunControl {
    * this instance's own runs when Redis is unreachable.
    */
   abstract isActive(conversationId: string): Promise<boolean>;
+
+  /** True once a drain began: this instance takes no new runs */
+  abstract isDraining(): boolean;
+
+  /**
+   * Winds this instance down for a deploy. From the call on `register` rejects
+   * with `RunDrainingError`; the runs in progress get up to `timeoutMs` to
+   * finish (resolving as soon as the last one cleared), then the ones left are
+   * aborted as interrupted (`isRunInterrupted`) and given
+   * `DRAIN_ABORT_GRACE_MS` to save that state. Only the first call drains;
+   * later ones join it.
+   */
+  abstract drain(timeoutMs?: number): Promise<void>;
 }
+
+/** How long a deploy waits for runs in progress before it interrupts them */
+export const DRAIN_TIMEOUT_MS = 60_000;
+/** How long runs interrupted by a drain get to save their state before shutdown goes on */
+export const DRAIN_ABORT_GRACE_MS = 10_000;
+
+/** `register` refuses a run: this instance is shutting down for a deploy. HTTP 503. */
+export class RunDrainingError extends Error {
+  constructor() {
+    super('The server is restarting and not taking new agent runs. Retry in a moment.');
+    this.name = 'RunDrainingError';
+  }
+}
+
+/**
+ * The abort reason of a run cut off by a drain (not stopped by the user): the
+ * run saves its answer so far flagged `interrupted`, so the chat offers to
+ * continue it.
+ */
+export class RunInterruptedError extends Error {
+  constructor() {
+    super('The run was interrupted because the server is restarting.');
+    this.name = 'RunInterruptedError';
+  }
+}
+
+export const isRunInterrupted = (signal: AbortSignal | undefined): boolean =>
+  signal?.aborted === true && signal.reason instanceof RunInterruptedError;
 
 /** The lease expires this long after the last renewal: how long a crashed run looks alive */
 export const LEASE_TTL_MS = 30_000;

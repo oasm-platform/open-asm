@@ -25,6 +25,8 @@ import {
 } from './common/constants/app.constants';
 import { assertEncryptionKeys } from './common/utils/encryption.util';
 import { mergeBetterAuthSpec } from './common/utils/merge-better-auth.util';
+import { registerGracefulShutdown } from './modules/agents/run-control/graceful-shutdown';
+import { RunControl } from './modules/agents/run-control/run-control';
 async function bootstrap() {
   // Before anything reads or writes a stored credential
   assertEncryptionKeys();
@@ -37,6 +39,10 @@ async function bootstrap() {
     },
   );
   configureApp(app);
+  // SIGTERM/SIGINT: let the agent runs finish (or save as interrupted) before
+  // the app closes, so a deploy does not drop them. Replaces
+  // `app.enableShutdownHooks()`, which would close the app at once.
+  registerGracefulShutdown(app, app.get(RunControl, { strict: false }));
 
   // API docs at http://localhost:6276/api/docs (Scalar)
   const config = new DocumentBuilder()

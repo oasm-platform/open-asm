@@ -100,6 +100,9 @@ export interface SubagentMetadata {
   maxSteps?: number;
   /** What the subagent handed back with submit_result. */
   output?: SubagentOutput;
+  /** The exploration task and intent a worker serves (engine workers only). */
+  taskId?: string;
+  intentId?: string;
 }
 
 export interface SubagentBrief {

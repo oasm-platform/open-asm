@@ -338,5 +338,9 @@
   "proxies.form.headerValueInvalid": "I valori non possono contenere a capo o caratteri di controllo",
   "proxies.form.headersLimit": "Fino a {max} header",
   "proxies.form.headersSocks5": "I proxy SOCKS5 non possono inviare header.",
-  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi."
+  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi.",
+  "agentExploration.title": "Motore di esplorazione",
+  "agentExploration.label": "Consenti agli agenti di esplorare verso un obiettivo",
+  "agentExploration.description": "Un planner assegna intenti ai worker in background e costruisce un grafo di ciò che trovano. Si avvia da una conversazione in modalità Agente. Disattivandolo si nasconde lo strumento, si rifiutano nuove esplorazioni e si fermano quelle in corso.",
+  "agentExploration.loadFailed": "Impossibile caricare l’impostazione del motore di esplorazione."
 }

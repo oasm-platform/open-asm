@@ -16,6 +16,7 @@ describe('AgentsApprovalsService', () => {
   let redisStore: Map<string, string>;
   let redisSets: Map<string, Set<string>>;
   let redisDown: boolean;
+  let redisClient: Record<string, jest.Mock>;
   let service: AgentsApprovalsService;
 
   const ctx = (mode: AgentApprovalMode): ApprovalContext => ({
@@ -97,7 +98,32 @@ describe('AgentsApprovalsService', () => {
         return Promise.resolve(redisStore.get(key) ?? null);
       }),
       expire: jest.fn(() => Promise.resolve(1)),
+      // MULTI/EXEC: the queued commands run together at exec(), whose reply is
+      // one [error, result] pair per command
+      multi: jest.fn(() => {
+        const queued: Array<() => unknown> = [];
+        const chain = {
+          sadd: (key: string, member: string) => {
+            queued.push(() => cacheClient.sadd(key, member));
+            return chain;
+          },
+          expire: (key: string, seconds: number) => {
+            queued.push(() => cacheClient.expire(key, seconds));
+            return chain;
+          },
+          exec: () => {
+            guard();
+            return Promise.all(
+              queued.map((run) =>
+                Promise.resolve(run()).then((result) => [null, result]),
+              ),
+            );
+          },
+        };
+        return chain;
+      }),
     };
+    redisClient = cacheClient;
     service = new AgentsApprovalsService(
       repo as never,
       { cacheClient, publish: jest.fn(() => Promise.resolve(0)) } as never,
@@ -827,7 +853,97 @@ describe('AgentsApprovalsService', () => {
     });
   });
 
+  describe('forgetting conversations with a plan prompt open', () => {
+    const askPlan = (conversationId: string, emitter: EventEmitter) =>
+      service.requestPlanApproval(
+        ['Scan'],
+        'tp-' + conversationId,
+        { ...ctx(AgentApprovalMode.MANUAL), conversationId },
+        emitter,
+      );
+
+    it('settles the plan prompt of a deleted conversation as rejected and tells the UI', async () => {
+      const emitter = new EventEmitter();
+      const resolved: string[] = [];
+      emitter.on('approval-resolved', (e: { approvalId: string }) =>
+        resolved.push(e.approvalId),
+      );
+      const waiting = askPlan('c1', emitter);
+      await new Promise((r) => setImmediate(r));
+
+      await service.forgetConversations(['c1'], 'w1', 'u1');
+
+      await expect(waiting).resolves.toEqual({ allowed: false });
+      expect(resolved).toHaveLength(1);
+    });
+
+    it('leaves the plan prompt of another conversation waiting', async () => {
+      const emitter = new EventEmitter();
+      let settled = false;
+      void askPlan('c2', emitter).then(() => {
+        settled = true;
+      });
+      await new Promise((r) => setImmediate(r));
+
+      await service.forgetConversations(['c1'], 'w1', 'u1');
+      await new Promise((r) => setImmediate(r));
+
+      expect(settled).toBe(false);
+    });
+
+    it('settles it when another instance deleted the conversation (sync message)', async () => {
+      const emitter = new EventEmitter();
+      const waiting = askPlan('c1', emitter);
+      await new Promise((r) => setImmediate(r));
+
+      (service as unknown as { handleSync(raw: string): void }).handleSync(
+        JSON.stringify({
+          type: 'forget',
+          conversationIds: ['c1'],
+          from: 'another-instance',
+        }),
+      );
+
+      await expect(waiting).resolves.toEqual({ allowed: false });
+    });
+  });
+
   describe('allow a tool for the conversation', () => {
+    it('stores the allowed tool and its expiry in one transaction', async () => {
+      const emitter = new EventEmitter();
+      const prompts: { approvalId: string }[] = [];
+      emitter.on('approval-required', (e: { approvalId: string }) =>
+        prompts.push(e),
+      );
+      const first = service.authorize(
+        'fetch {}',
+        't1',
+        ctx(AgentApprovalMode.MANUAL),
+        emitter,
+        { tool: 'fetch', input: {} },
+      );
+      await new Promise((r) => setImmediate(r));
+
+      await service.decide(
+        prompts[0].approvalId,
+        AgentCommandApprovalStatus.APPROVED,
+        'w1',
+        'u1',
+        { allowTool: true },
+      );
+      await first;
+
+      expect(redisClient.multi).toHaveBeenCalledTimes(1);
+      expect(redisClient.sadd).toHaveBeenCalledWith(
+        'agents:approval:tools:c1',
+        'fetch',
+      );
+      expect(redisClient.expire).toHaveBeenCalledWith(
+        'agents:approval:tools:c1',
+        7 * 24 * 60 * 60,
+      );
+    });
+
     const call = (
       command: string,
       tool: string,

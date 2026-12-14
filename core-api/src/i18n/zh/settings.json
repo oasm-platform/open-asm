@@ -330,5 +330,9 @@
   "proxies.form.headerValueInvalid": "值不能包含换行符或控制字符",
   "proxies.form.headersLimit": "最多 {max} 个请求头",
   "proxies.form.headersSocks5": "SOCKS5 代理无法发送请求头。",
-  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。"
+  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。",
+  "agentExploration.title": "探索引擎",
+  "agentExploration.label": "允许代理朝目标探索",
+  "agentExploration.description": "规划器向后台工作器分派意图,并把它们的发现构建成图谱。需在代理模式对话中启动。关闭后将隐藏该工具、拒绝新的探索,并停止正在运行的探索。",
+  "agentExploration.loadFailed": "无法加载探索引擎设置。"
 }

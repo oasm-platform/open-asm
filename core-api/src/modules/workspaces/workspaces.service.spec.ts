@@ -889,6 +889,28 @@ describe('WorkspacesService', () => {
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: false,
+        explorationEngine: false,
+      });
+    });
+
+    it('getAgentSettings reads the exploration engine switch', async () => {
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        settings: { agents: { explorationEngine: true } },
+      });
+      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
+        httpLogTlsIntercept: false,
+        explorationEngine: true,
+      });
+    });
+
+    it('updateAgentSettings patches only the exploration engine switch when that is all that is sent', async () => {
+      const q = qb();
+      (mockWorkspaceRepository.createQueryBuilder as jest.Mock) = jest.fn().mockReturnValue(q);
+      await service.updateAgentSettings(testWorkspaceId, { explorationEngine: true });
+      expect(q.setParameters).toHaveBeenCalledWith({
+        patch: JSON.stringify({ explorationEngine: true }),
+        id: testWorkspaceId,
       });
     });
 
@@ -899,6 +921,7 @@ describe('WorkspacesService', () => {
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: true,
+        explorationEngine: false,
       });
     });
 

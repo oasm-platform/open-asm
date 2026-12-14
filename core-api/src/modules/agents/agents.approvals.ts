@@ -136,6 +136,7 @@ interface PendingRequest {
 interface PendingPlan {
   userId: string;
   workspaceId: string;
+  conversationId: string;
   settle: (decision: PlanDecision) => void;
 }
 
@@ -403,15 +404,9 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
         );
         break;
       }
-      case 'forget': {
-        const deleted = new Set(message.conversationIds);
-        for (const request of [...this.pending.values()]) {
-          if (deleted.has(request.conversationId)) {
-            request.settle({ status: AgentCommandApprovalStatus.REJECTED });
-          }
-        }
+      case 'forget':
+        this.settleForgotten(new Set(message.conversationIds));
         break;
-      }
     }
   }
 
@@ -637,6 +632,7 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
       this.pendingPlans.set(approvalId, {
         userId: ctx.userId,
         workspaceId: ctx.workspaceId,
+        conversationId: ctx.conversationId,
         settle,
       });
       abortSignal?.addEventListener('abort', onAbort, { once: true });
@@ -892,12 +888,7 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
     workspaceId: string,
     userId: string,
   ): Promise<void> {
-    const deleted = new Set(conversationIds);
-    for (const request of [...this.pending.values()]) {
-      if (deleted.has(request.conversationId)) {
-        request.settle({ status: AgentCommandApprovalStatus.REJECTED });
-      }
-    }
+    this.settleForgotten(new Set(conversationIds));
     await this.broadcast({ type: 'forget', conversationIds });
     // Batched: "delete all" can pass thousands of ids
     for (let i = 0; i < conversationIds.length; i += FORGET_BATCH_SIZE) {
@@ -917,6 +908,22 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
           `Could not clear conversation approvals: ${String(error)}`,
         );
       }
+    }
+  }
+
+  /**
+   * Rejects the prompts (command and plan) this instance is waiting on for
+   * deleted conversations: nobody can answer them any more, and the run
+   * blocked on one must not hold its tool call until the timeout.
+   */
+  private settleForgotten(deleted: Set<string>): void {
+    for (const request of [...this.pending.values()]) {
+      if (deleted.has(request.conversationId)) {
+        request.settle({ status: AgentCommandApprovalStatus.REJECTED });
+      }
+    }
+    for (const plan of [...this.pendingPlans.values()]) {
+      if (deleted.has(plan.conversationId)) plan.settle({ allowed: false });
     }
   }
 
@@ -977,8 +984,18 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const key = AgentsApprovalsService.toolsKey(conversationId);
     try {
-      await this.redis.cacheClient.sadd(key, tool);
-      await this.redis.cacheClient.expire(key, CONVERSATION_APPROVAL_TTL_S);
+      // One transaction: a failure between SADD and EXPIRE must not leave a
+      // set that never expires
+      const replies = await this.redis.cacheClient
+        .multi()
+        .sadd(key, tool)
+        .expire(key, CONVERSATION_APPROVAL_TTL_S)
+        .exec();
+      // exec() resolves even when a command inside failed
+      const failed = replies?.find(([error]) => error);
+      if (!replies || failed) {
+        throw failed?.[0] ?? new Error('transaction aborted');
+      }
     } catch (error) {
       // The current request is still allowed; later ones just ask again
       this.logger.warn(`Could not store tool approval: ${String(error)}`);
