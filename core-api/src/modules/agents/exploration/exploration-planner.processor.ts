@@ -14,6 +14,8 @@ import { ExplorationTaskFinisher } from './task-finisher';
 
 /** Longest a planner round may hold the task's lease; the model call is cut shorter */
 export const PLANNER_LEASE_MS = 10 * 60_000;
+/** How long a wake that lost the lease waits before asking again */
+export const PLANNER_LEASE_MISS_DELAY_MS = 20_000;
 export const PLANNER_ROUND_TIMEOUT_MS = 8 * 60_000;
 /** Failed rounds in a row after which the task fails */
 export const MAX_PLANNER_FAILURES = 3;
@@ -70,7 +72,9 @@ export class ExplorationPlannerProcessor extends WorkerHost {
       return 'failed_round';
     }
     if (outcome === null) {
-      await this.scheduler.rewake(taskId, workspaceId);
+      // A round holds the lease for minutes: retrying at the debounce rate would
+      // queue a no-op job every few seconds
+      await this.scheduler.rewake(taskId, workspaceId, PLANNER_LEASE_MISS_DELAY_MS);
       return 'lease_missed';
     }
     return outcome;

@@ -819,5 +819,9 @@
   "exploration.question.expires": "Hết hạn lúc {time}",
   "exploration.question.failed": "Không thể gửi câu trả lời. Hãy thử lại.",
   "exploration.question.gone": "Câu hỏi này đã được trả lời hoặc đã hết hạn.",
-  "exploration.question.notice": "Một agent đang chờ câu trả lời của bạn trong cuộc trò chuyện."
+  "exploration.question.notice": "Một agent đang chờ câu trả lời của bạn trong cuộc trò chuyện.",
+  "interrupted.title": "Bị gián đoạn do máy chủ cập nhật",
+  "interrupted.description": "Máy chủ đã khởi động lại khi agent đang trả lời. Cuộc trò chuyện của bạn đã được lưu.",
+  "interrupted.continue": "Tiếp tục",
+  "interrupted.prompt": "Hãy tiếp tục từ chỗ bạn đã dừng."
 }

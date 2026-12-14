@@ -1176,6 +1176,10 @@ export type I18nTranslations = {
         "exploration.question.failed": string;
         "exploration.question.gone": string;
         "exploration.question.notice": string;
+        "interrupted.title": string;
+        "interrupted.description": string;
+        "interrupted.continue": string;
+        "interrupted.prompt": string;
         "network.linkLabel.few": string;
         "network.linkLabel.many": string;
         "network.linkLabelFailed.few": string;

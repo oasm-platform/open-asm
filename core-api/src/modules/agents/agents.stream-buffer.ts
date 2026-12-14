@@ -226,6 +226,9 @@ export class AgentsStreamBufferService {
         // Live messages that arrive while the backlog is being read wait here,
         // so none is lost between subscribe and the first live drain.
         const pending: string[] = [];
+        // Until the backlog has been sent nothing live may go out: a live chunk
+        // delivered first would move `lastId` past entries still unsent
+        let backlogSent = false;
         let idleTimer: NodeJS.Timeout | undefined;
 
         const close = (): void => {
@@ -278,7 +281,7 @@ export class AgentsStreamBufferService {
         const onMessage = (received: string, raw: string): void => {
           if (received !== channel || closed) return;
           pending.push(raw);
-          drain();
+          if (backlogSent) drain();
         };
         closeStream = close;
 
@@ -313,6 +316,7 @@ export class AgentsStreamBufferService {
             lastId = entry.id;
           }
 
+          backlogSent = true;
           drain();
           if (closed) return;
 

@@ -26,6 +26,7 @@ import { ProjectScopeSelect } from './project-scope-select';
 import { WorkerSelect } from './worker-select';
 import { LoadingSkeleton } from './chat-skeletons';
 import { StreamError } from './chat-stream-error';
+import { InterruptedNotice, isInterrupted } from './chat-interrupted-notice';
 import { ThinkingLabel, TypingDots, getTextContent } from './chat-helpers';
 import {
   Reasoning,
@@ -354,6 +355,12 @@ export const ChatConversation = ({
                 </motion.div>
               )}
             </>
+          )}
+
+          {!isStreaming && !streamError && isInterrupted(messages) && (
+            <InterruptedNotice
+              onContinue={() => onSendMessage(t('agents.interrupted.prompt'))}
+            />
           )}
 
           {(streamError || isRetrying) && (

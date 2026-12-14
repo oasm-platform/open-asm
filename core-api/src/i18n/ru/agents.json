@@ -837,5 +837,9 @@
   "exploration.question.expires": "Истекает в {time}",
   "exploration.question.failed": "Не удалось отправить ответ. Попробуйте ещё раз.",
   "exploration.question.gone": "На этот вопрос уже ответили, или срок истёк.",
-  "exploration.question.notice": "Агент ждёт вашего ответа в чате."
+  "exploration.question.notice": "Агент ждёт вашего ответа в чате.",
+  "interrupted.title": "Прервано обновлением сервера",
+  "interrupted.description": "Сервер перезапустился, пока агент отвечал. Ваша беседа сохранена.",
+  "interrupted.continue": "Продолжить",
+  "interrupted.prompt": "Продолжите с того места, где остановились."
 }

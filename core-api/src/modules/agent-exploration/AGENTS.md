@@ -64,6 +64,7 @@ Beyond the plan's list:
 
 ## Gotchas
 
+- `save` and the claim statements lock the task row and the intent rows in different orders, so two writers can deadlock. The repository reads Postgres `40P01` / `40001` as a lost optimistic write: `save` throws `ConflictError` (the service retries), `claimIntent` returns null, `requeueStaleIntents` returns `[]` (the next sweep runs it).
 - `GraphNode.version` is the intent row's version, not the task's. A claim through `ExplorationRepository.claimIntent` does not touch an already loaded aggregate; reload it.
 - `save` diffs against what `load` returned (a `WeakMap` in the repository), so only an aggregate that was loaded or saved by the same repository instance is diffed; a fresh `ExplorationTask.start` is inserted whole.
 - The migration generator diffs the whole schema; this module's migration was trimmed to its four tables, so a regenerated one may show unrelated drift.

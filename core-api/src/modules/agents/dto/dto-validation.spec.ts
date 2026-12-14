@@ -372,7 +372,8 @@ describe('exploration DTOs', () => {
   });
 
   it('wants an answer with text, and cuts nothing silently', async () => {
-    expect((await check(AnswerOperatorQuestionDto, { answer: ' 482913 ' })).dto.answer).toBe('482913');
+    // Kept as typed: the service trims it unless it is a secret
+    expect((await check(AnswerOperatorQuestionDto, { answer: ' 482913 ' })).dto.answer).toBe(' 482913 ');
     expect((await check(AnswerOperatorQuestionDto, { answer: '' })).errors).toEqual(['answer']);
     expect((await check(AnswerOperatorQuestionDto, { answer: 'x'.repeat(2001) })).errors).toEqual(['answer']);
   });

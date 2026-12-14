@@ -819,5 +819,9 @@
   "exploration.question.expires": "{time} に期限切れ",
   "exploration.question.failed": "回答を送信できませんでした。もう一度お試しください。",
   "exploration.question.gone": "この質問はすでに回答済みか、期限切れです。",
-  "exploration.question.notice": "エージェントがチャットであなたの回答を待っています。"
+  "exploration.question.notice": "エージェントがチャットであなたの回答を待っています。",
+  "interrupted.title": "サーバーの更新により中断されました",
+  "interrupted.description": "エージェントの回答中にサーバーが再起動しました。会話は保存されています。",
+  "interrupted.continue": "続ける",
+  "interrupted.prompt": "中断したところから続けてください。"
 }

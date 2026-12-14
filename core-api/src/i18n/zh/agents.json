@@ -819,5 +819,9 @@
   "exploration.question.expires": "{time} 过期",
   "exploration.question.failed": "无法发送回答,请重试。",
   "exploration.question.gone": "该问题已被回答或已过期。",
-  "exploration.question.notice": "有代理正在聊天中等你回答。"
+  "exploration.question.notice": "有代理正在聊天中等你回答。",
+  "interrupted.title": "因服务器更新而中断",
+  "interrupted.description": "代理回答时服务器重启了。您的对话已保存。",
+  "interrupted.continue": "继续",
+  "interrupted.prompt": "请从中断的地方继续。"
 }

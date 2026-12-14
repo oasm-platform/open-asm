@@ -1,6 +1,7 @@
 import { DEFAULT_BUDGET } from '@/modules/agent-exploration/domain/budget';
 import {
   ExplorationPlannerProcessor,
+  PLANNER_LEASE_MISS_DELAY_MS,
   MAX_PLANNER_FAILURES,
 } from './exploration-planner.processor';
 import type { PlannerSession } from './planner-session';
@@ -67,7 +68,7 @@ describe('ExplorationPlannerProcessor', () => {
   it('asks for another round and does not call the model when it loses the lease', async () => {
     const { run, runner, scheduler, exploration } = setup({ lock: false });
     await expect(run()).resolves.toBe('lease_missed');
-    expect(scheduler.rewake).toHaveBeenCalledWith('t1', 'w1');
+    expect(scheduler.rewake).toHaveBeenCalledWith('t1', 'w1', PLANNER_LEASE_MISS_DELAY_MS);
     expect(runner.run).not.toHaveBeenCalled();
     expect(exploration.getTask).not.toHaveBeenCalled();
   });

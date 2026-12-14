@@ -28,6 +28,7 @@ const SWEEP_INTERVAL_MS = 15_000;
 const DISPATCH_LEASE_MS = 60_000;
 const SETTLE_LEASE_MS = 30_000;
 const RESULT_FACT_CHARS = 3_000;
+const SETTLED_MARK_TTL_MS = 60 * 60_000;
 const SWEEP_CLAIM_BATCH = 200;
 const DEFAULT_EXPECTED_OUTPUT = 'The facts you established and the evidence behind them, and what is still open.';
 
@@ -227,13 +228,21 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
       // the worker the claim is linked to may end it
       if (intent.subagentId !== row.id) return true;
 
-      const stats = row.metadata?.stats;
-      const tokens = (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);
-      if (tokens > 0 || (stats?.steps ?? 0) > 0) {
-        await this.exploration.recordUsage(ref.workspaceId, ref.taskId, { tokens, turns: stats?.steps ?? 0 });
-      }
-      if (row.status !== SubagentStatus.CANCELLED) {
-        await this.recordOutcome(ref, intent, row);
+      // Usage and the result are written once per worker: when endIntent fails
+      // the sweep settles again, and must not count them a second time
+      const firstSettle = await this.locks.lockWithTimeOut(
+        `agents:exploration:settled:${ref.intentId}:${row.id}`,
+        SETTLED_MARK_TTL_MS,
+      );
+      if (firstSettle) {
+        const stats = row.metadata?.stats;
+        const tokens = (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);
+        if (tokens > 0 || (stats?.steps ?? 0) > 0) {
+          await this.exploration.recordUsage(ref.workspaceId, ref.taskId, { tokens, turns: stats?.steps ?? 0 });
+        }
+        if (row.status !== SubagentStatus.CANCELLED) {
+          await this.recordOutcome(ref, intent, row);
+        }
       }
       await this.exploration.endIntent({
         ...ref,

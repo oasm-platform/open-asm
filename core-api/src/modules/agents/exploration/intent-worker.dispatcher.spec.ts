@@ -33,7 +33,10 @@ const detail = (id = 'i1', over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const claimed = new Set<string>();
+
 function setup(options: { task?: Record<string, unknown>; intents?: unknown[]; claimWins?: boolean } = {}) {
+  claimed.clear();
   const exploration = {
     getTask: jest.fn().mockResolvedValue(task(options.task)),
     listIntents: jest.fn((_workspaceId: string, _taskId: string, { status }: { status: string }) =>
@@ -61,6 +64,12 @@ function setup(options: { task?: Record<string, unknown>; intents?: unknown[]; c
   const scheduler = { wake: jest.fn().mockResolvedValue(undefined) };
   const locks = {
     withLock: jest.fn((_key: string, _ttl: number, action: () => Promise<unknown>) => action()),
+    // SET NX: the first caller of a key gets it
+    lockWithTimeOut: jest.fn((key: string) => {
+      if (claimed.has(key)) return Promise.resolve(false);
+      claimed.add(key);
+      return Promise.resolve(true);
+    }),
   };
   const dispatcher = new IntentWorkerDispatcher(exploration as never, subagents as never, scheduler as never, locks as never);
   return { dispatcher, exploration, subagents, scheduler, locks };
@@ -223,6 +232,18 @@ describe('IntentWorkerDispatcher', () => {
 
       expect(exploration.endIntent).not.toHaveBeenCalled();
       expect(exploration.recordUsage).not.toHaveBeenCalled();
+    });
+
+    it('counts the usage and writes the result once when settling is repeated after endIntent failed', async () => {
+      const { dispatcher, exploration } = setup();
+      exploration.endIntent.mockRejectedValueOnce(new Error('db blip'));
+
+      await expect(dispatcher.settle(ref, row() as never)).rejects.toThrow('db blip');
+      await dispatcher.settle(ref, row() as never);
+
+      expect(exploration.recordUsage).toHaveBeenCalledTimes(1);
+      expect(exploration.addFact).toHaveBeenCalledTimes(1);
+      expect(exploration.endIntent).toHaveBeenCalledTimes(2);
     });
 
     it('still ends the intent when the fact cannot be written', async () => {

@@ -825,5 +825,9 @@
   "exploration.question.expires": "Expires at {time}",
   "exploration.question.failed": "Could not send the answer. Try again.",
   "exploration.question.gone": "This question was already answered or has expired.",
-  "exploration.question.notice": "An agent is waiting for your answer in the chat."
+  "exploration.question.notice": "An agent is waiting for your answer in the chat.",
+  "interrupted.title": "Interrupted by a server update",
+  "interrupted.description": "The server restarted while the agent was answering. Your conversation is saved.",
+  "interrupted.continue": "Continue",
+  "interrupted.prompt": "Continue where you stopped."
 }

@@ -81,6 +81,12 @@ describe('PlannerWakeScheduler', () => {
     expect(freed).toBeLessThan(added);
   });
 
+  it('waits longer before retrying when a round holds the lease, instead of polling every debounce', async () => {
+    const { queue, scheduler } = setup();
+    await scheduler.rewake('t1', 'w1', 20_000);
+    expect(queue.add.mock.calls[0][2]).toMatchObject({ delay: 20_000 });
+  });
+
   it('does not re-enqueue a task that ended while the round waited', async () => {
     const { queue, scheduler } = setup(false);
     await scheduler.rewake('t1', 'w1');

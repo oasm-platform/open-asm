@@ -825,5 +825,9 @@
   "exploration.question.expires": "Caduca a las {time}",
   "exploration.question.failed": "No se pudo enviar la respuesta. Inténtalo de nuevo.",
   "exploration.question.gone": "Esta pregunta ya se respondió o ha caducado.",
-  "exploration.question.notice": "Un agente espera tu respuesta en el chat."
+  "exploration.question.notice": "Un agente espera tu respuesta en el chat.",
+  "interrupted.title": "Interrumpido por una actualización del servidor",
+  "interrupted.description": "El servidor se reinició mientras el agente respondía. Tu conversación está guardada.",
+  "interrupted.continue": "Continuar",
+  "interrupted.prompt": "Continúa donde lo dejaste."
 }

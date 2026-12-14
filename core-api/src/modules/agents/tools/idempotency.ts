@@ -12,8 +12,9 @@ export const toolIdempotencyKey = (
   conversationId: string,
   toolCallId: string,
   fingerprint?: string,
+  scope?: string,
 ): string =>
-  `agents:idem:${conversationId}:${toolCallId}${
+  `agents:idem:${conversationId}:${scope ? `${scope}:` : ''}${toolCallId}${
     fingerprint ? `:${createHash('sha256').update(fingerprint).digest('hex').slice(0, 16)}` : ''
   }`;
 
@@ -26,6 +27,17 @@ interface Options<T> {
    * retry.
    */
   fingerprint?: string;
+  /**
+   * Who runs the call (a subagent id): workers of one conversation share it,
+   * and may send the same call id with the same input.
+   */
+  scope?: string;
+  /**
+   * Called when the call throws: true when its effect may already have
+   * happened, so the claim stays and a retry is refused instead of repeating
+   * it. Default: the claim is freed.
+   */
+  keepOnError?: () => boolean;
   /**
    * What to do when Redis cannot be read: true runs the call without the
    * duplicate check, false (default) refuses it. Fail closed for a call whose
@@ -64,12 +76,19 @@ export async function runOncePerToolCall<T>(
   options: Options<T>,
   run: () => Promise<T>,
 ): Promise<OnceOutcome<T>> {
-  const { conversationId, toolCallId, fingerprint, failOpen = false, store } =
-    options;
+  const {
+    conversationId,
+    toolCallId,
+    fingerprint,
+    scope,
+    failOpen = false,
+    store,
+    keepOnError,
+  } = options;
   if (!conversationId || !toolCallId) {
     return { kind: 'ran', result: await run() };
   }
-  const key = toolIdempotencyKey(conversationId, toolCallId, fingerprint);
+  const key = toolIdempotencyKey(conversationId, toolCallId, fingerprint, scope);
   const client = redis.cacheClient;
 
   let claimed: string | null;
@@ -119,7 +138,7 @@ export async function runOncePerToolCall<T>(
   try {
     result = await run();
   } catch (error) {
-    await free(client, key);
+    if (!keepOnError?.()) await free(client, key);
     throw error;
   }
   if (store && !store(result)) {
