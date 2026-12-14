@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 const STORAGE_KEY = 'lang';
-export const DEFAULT_LANGUAGE = 'en';
+// This fork targets Chinese-speaking operators; users can still switch languages.
+export const DEFAULT_LANGUAGE = 'zh';
 
 function readStoredLanguage(): string {
   try {
