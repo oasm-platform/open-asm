@@ -65,6 +65,7 @@ function setup(options: { task?: Record<string, unknown>; intents?: unknown[]; c
   const locks = {
     withLock: jest.fn((_key: string, _ttl: number, action: () => Promise<unknown>) => action()),
     // SET NX: the first caller of a key gets it
+    isWithoutLock: jest.fn((key: string) => Promise.resolve(!claimed.has(key))),
     lockWithTimeOut: jest.fn((key: string) => {
       if (claimed.has(key)) return Promise.resolve(false);
       claimed.add(key);
@@ -244,6 +245,17 @@ describe('IntentWorkerDispatcher', () => {
       expect(exploration.recordUsage).toHaveBeenCalledTimes(1);
       expect(exploration.addFact).toHaveBeenCalledTimes(1);
       expect(exploration.endIntent).toHaveBeenCalledTimes(2);
+    });
+
+    it('still writes the result on the next settle when the usage could not be recorded the first time', async () => {
+      const { dispatcher, exploration } = setup();
+      exploration.recordUsage.mockRejectedValueOnce(new Error('db blip'));
+
+      await expect(dispatcher.settle(ref, row() as never)).rejects.toThrow('db blip');
+      await dispatcher.settle(ref, row() as never);
+
+      expect(exploration.addFact).toHaveBeenCalledTimes(1);
+      expect(exploration.endIntent).toHaveBeenCalledTimes(1);
     });
 
     it('still ends the intent when the fact cannot be written', async () => {

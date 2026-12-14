@@ -230,11 +230,8 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
 
       // Usage and the result are written once per worker: when endIntent fails
       // the sweep settles again, and must not count them a second time
-      const firstSettle = await this.locks.lockWithTimeOut(
-        `agents:exploration:settled:${ref.intentId}:${row.id}`,
-        SETTLED_MARK_TTL_MS,
-      );
-      if (firstSettle) {
+      const settledKey = `agents:exploration:settled:${ref.intentId}:${row.id}`;
+      if (await this.locks.isWithoutLock(settledKey)) {
         const stats = row.metadata?.stats;
         const tokens = (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);
         if (tokens > 0 || (stats?.steps ?? 0) > 0) {
@@ -243,6 +240,9 @@ export class IntentWorkerDispatcher implements OnModuleInit, OnModuleDestroy {
         if (row.status !== SubagentStatus.CANCELLED) {
           await this.recordOutcome(ref, intent, row);
         }
+        // Marked only once both are written: a failure before this leaves the
+        // next settle to write them, a failure after (endIntent) cannot repeat them
+        await this.locks.lockWithTimeOut(settledKey, SETTLED_MARK_TTL_MS);
       }
       await this.exploration.endIntent({
         ...ref,

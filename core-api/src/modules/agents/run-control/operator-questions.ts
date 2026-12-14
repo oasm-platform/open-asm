@@ -207,7 +207,7 @@ export class OperatorQuestionsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundError('Operator question not found');
     }
     // A secret is delivered as typed: its spaces may matter
-    const text = (meta.sensitive ? answer : answer.trim()).slice(0, ANSWER_MAX_CHARS);
+    const text = (meta.sensitive && meta.kind !== 'decision' ? answer : answer.trim()).slice(0, ANSWER_MAX_CHARS);
     if (!text.trim()) throw new InvalidInputError('An answer is required');
     if (meta.kind === 'decision' && meta.options?.length && !meta.options.includes(text)) {
       throw new InvalidInputError('The answer must be one of the offered options');

@@ -290,6 +290,11 @@ export class AgentsStreamBufferService {
           // is buffered in `pending` and de-duplicated by id, so there is no
           // gap between the replayed tail and the live stream.
           await redis.subscribe(channel, onMessage);
+          // The reader left while subscribing: close() ran before the listener existed
+          if (closed) {
+            void redis.unsubscribe(channel, onMessage).catch(() => undefined);
+            return;
+          }
 
           const backlog = await redis.xrange(key);
           // Trimmed since the check above: end it rather than replay a part
