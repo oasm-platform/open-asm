@@ -819,7 +819,7 @@
   "exploration.empty.title": "Исследований пока нет",
   "exploration.empty.description": "В режиме Agent агент запускает её сам, когда вы ставите цель. Следите за ростом графа здесь.",
   "exploration.loadFailed": "Не удалось загрузить исследование.",
-  "exploration.hint.placeholder": "Сначала посмотри админку, staging не трогай…",
+  "exploration.hint.help": "Ctrl+Enter — отправить. Планировщик прочтёт это перед следующим раундом.",
   "exploration.hint.label": "Подсказка для планировщика",
   "exploration.hint.send": "Отправить подсказку",
   "exploration.hint.sent": "Подсказка отправлена",

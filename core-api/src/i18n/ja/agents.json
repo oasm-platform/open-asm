@@ -801,7 +801,7 @@
   "exploration.empty.title": "探索はまだありません",
   "exploration.empty.description": "Agentモードで目標を与えると、エージェントが自動で開始します。ここでグラフの成長を確認できます。",
   "exploration.loadFailed": "探索を読み込めませんでした。",
-  "exploration.hint.placeholder": "まず管理パネルを調べて、staging は避けて…",
+  "exploration.hint.help": "Ctrl+Enterで送信。プランナーは次のラウンドの前に読みます。",
   "exploration.hint.label": "プランナーへのヒント",
   "exploration.hint.send": "ヒントを送信",
   "exploration.hint.sent": "ヒントを送信しました",

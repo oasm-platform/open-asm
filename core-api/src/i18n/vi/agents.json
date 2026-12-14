@@ -801,7 +801,7 @@
   "exploration.empty.title": "Chưa có lần khám phá nào",
   "exploration.empty.description": "Agent tự bắt đầu khi bạn giao một mục tiêu ở chế độ Agent. Theo dõi đồ thị phát triển tại đây.",
   "exploration.loadFailed": "Không thể tải lần khám phá.",
-  "exploration.hint.placeholder": "Xem trang quản trị trước, bỏ qua staging…",
+  "exploration.hint.help": "Ctrl+Enter để gửi. Planner đọc nó trước vòng kế tiếp.",
   "exploration.hint.label": "Gợi ý cho planner",
   "exploration.hint.send": "Gửi gợi ý",
   "exploration.hint.sent": "Đã gửi gợi ý",

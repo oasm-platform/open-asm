@@ -807,7 +807,7 @@
   "exploration.empty.title": "Nessuna esplorazione",
   "exploration.empty.description": "L'agente ne avvia una da solo quando gli dai un obiettivo in modalità Agent. Guarda il grafo crescere qui.",
   "exploration.loadFailed": "Impossibile caricare l’esplorazione.",
-  "exploration.hint.placeholder": "Guarda prima il pannello admin, lascia stare staging…",
+  "exploration.hint.help": "Ctrl+Invio per inviare. Il pianificatore lo legge prima del prossimo ciclo.",
   "exploration.hint.label": "Suggerimento per il planner",
   "exploration.hint.send": "Invia suggerimento",
   "exploration.hint.sent": "Suggerimento inviato",

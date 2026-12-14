@@ -1157,7 +1157,7 @@ export type I18nTranslations = {
         "exploration.empty.title": string;
         "exploration.empty.description": string;
         "exploration.loadFailed": string;
-        "exploration.hint.placeholder": string;
+        "exploration.hint.help": string;
         "exploration.hint.label": string;
         "exploration.hint.send": string;
         "exploration.hint.sent": string;

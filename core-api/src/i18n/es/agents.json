@@ -807,7 +807,7 @@
   "exploration.empty.title": "Aún no hay exploración",
   "exploration.empty.description": "El agente lo inicia por sí mismo cuando le das un objetivo en modo Agent. Mira crecer el grafo aquí.",
   "exploration.loadFailed": "No se pudo cargar la exploración.",
-  "exploration.hint.placeholder": "Revisa primero el panel de administración, deja staging en paz…",
+  "exploration.hint.help": "Ctrl+Enter para enviar. El planificador lo lee antes de su próxima ronda.",
   "exploration.hint.label": "Pista para el planificador",
   "exploration.hint.send": "Enviar pista",
   "exploration.hint.sent": "Pista enviada",

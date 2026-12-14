@@ -807,7 +807,7 @@
   "exploration.empty.title": "No exploration yet",
   "exploration.empty.description": "The agent starts one by itself when you give it a goal in Agent mode. Watch the graph grow here.",
   "exploration.loadFailed": "Could not load the exploration.",
-  "exploration.hint.placeholder": "Look at the admin panel first, leave staging alone…",
+  "exploration.hint.help": "Ctrl+Enter to send. The planner reads it before its next round.",
   "exploration.hint.label": "Hint for the planner",
   "exploration.hint.send": "Send hint",
   "exploration.hint.sent": "Hint sent",

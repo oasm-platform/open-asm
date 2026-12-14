@@ -801,7 +801,7 @@
   "exploration.empty.title": "暂无探索",
   "exploration.empty.description": "在 Agent 模式下给出目标后，代理会自动开始。可在此查看图的生长。",
   "exploration.loadFailed": "无法加载探索。",
-  "exploration.hint.placeholder": "先看管理面板,别动 staging…",
+  "exploration.hint.help": "按 Ctrl+Enter 发送。规划器会在下一轮之前读取。",
   "exploration.hint.label": "给规划器的提示",
   "exploration.hint.send": "发送提示",
   "exploration.hint.sent": "提示已发送",

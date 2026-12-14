@@ -801,7 +801,7 @@
   "exploration.empty.title": "아직 탐색이 없습니다",
   "exploration.empty.description": "Agent 모드에서 목표를 주면 에이전트가 스스로 시작합니다. 여기서 그래프가 커지는 것을 지켜보세요.",
   "exploration.loadFailed": "탐색을 불러올 수 없습니다.",
-  "exploration.hint.placeholder": "관리자 패널을 먼저 보고 staging은 건드리지 마세요…",
+  "exploration.hint.help": "Ctrl+Enter로 전송. 플래너가 다음 라운드 전에 읽습니다.",
   "exploration.hint.label": "플래너에 보낼 힌트",
   "exploration.hint.send": "힌트 보내기",
   "exploration.hint.sent": "힌트를 보냈습니다",
