@@ -47,9 +47,12 @@ export function AgentNetworkSettings() {
       { data: { httpLogTlsIntercept } },
       {
         onSuccess: () => {
-          queryClient.setQueryData<WorkspaceAgentSettingsDto>(queryKey, {
-            httpLogTlsIntercept,
-          });
+          // Keep the other settings of the same payload (explorationEngine)
+          queryClient.setQueryData<WorkspaceAgentSettingsDto | undefined>(
+            queryKey,
+            (previous) =>
+              previous && { ...previous, httpLogTlsIntercept },
+          );
           return refetch();
         },
         onError: () => toast.error(t('settings.workspace.updateFailed')),

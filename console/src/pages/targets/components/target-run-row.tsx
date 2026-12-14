@@ -1,3 +1,4 @@
+import { NewBadge } from '@/components/common/new-badge';
 import { formatDate, fromNow } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
 import { Button } from '@/components/ui/button';
@@ -77,9 +78,10 @@ export function TargetRunRow({ run }: { run: TargetRunDto }) {
             {fromNow(run.createdAt)}
           </span>
         </span>
-        {run.newVulnerabilities > 0 && (
-          <span className="text-primary">{t('targets.run.new', { count: run.newVulnerabilities })}</span>
-        )}
+        <NewBadge
+          count={run.newVulnerabilities}
+          title={t('components.newBadge.vulnerabilitiesTitle')}
+        />
         {active && (
           <ConfirmDialog
             title={t('targets.run.cancelTitle')}

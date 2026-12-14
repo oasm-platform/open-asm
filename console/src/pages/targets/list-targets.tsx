@@ -18,6 +18,7 @@ import Image from '@/components/ui/image';
 import LogoFrame from '@/components/ui/logo-frame';
 import JobStatusBadge from '@/components/ui/job-status';
 import { Progress } from '@/components/ui/progress';
+import { useRowSelectionById } from '@/hooks/use-row-selection-by-id';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import type { GetManyTargetResponseDto } from '@/services/apis/gen/queries';
@@ -254,8 +255,6 @@ export function ListTargets() {
   // Quick view picked on the summary strip.
   const view: TargetView = isView(search.view) ? search.view : 'all';
 
-  const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({});
-
   /** Sync search params to the URL */
   const setSearch = (patch: Record<string, unknown>) =>
     navigate({
@@ -296,7 +295,6 @@ export function ListTargets() {
           ? undefined
           : statusFilter;
     setStatusFilter(status);
-    setRowSelection({});
     setSearch({
       view: next === 'all' ? undefined : next,
       status,
@@ -349,9 +347,21 @@ export function ListTargets() {
 
   const targets = useMemo(() => data?.data ?? [], [data]);
   const total = data?.total ?? 0;
-  const selected = useMemo(
-    () => targets.filter((_, index) => rowSelection[String(index)]),
-    [targets, rowSelection],
+  // By target id: the list refetches every 3 s, and by position a check would follow whatever moved into its row.
+  const { rowSelection, setRowSelection, selected, clear } = useRowSelectionById(
+    targets,
+    [
+      selectedWorkspaceId,
+      page,
+      pageSize,
+      sortBy,
+      sortOrder,
+      filter,
+      typeFilter,
+      statusFilter,
+      scopeFilter,
+      view,
+    ].join('|'),
   );
 
   if (!data && !isLoading)
@@ -377,10 +387,7 @@ export function ListTargets() {
         pageSize={pageSize}
         sortBy={sortBy}
         sortOrder={sortOrder}
-        onPageChange={(next) => {
-          setRowSelection({});
-          setPage(next);
-        }}
+        onPageChange={setPage}
         onPageSizeChange={setPageSize}
         onSortChange={(col, order) => {
           setParams({ sortBy: col, sortOrder: order });
@@ -410,12 +417,13 @@ export function ListTargets() {
         onRowClick={handleRowClick}
         rowClassName="cursor-pointer hover:bg-muted/50 transition-colors"
         showCheckBox
+        getRowId={(row) => row.id}
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}
         selectionHeader={() => (
           <TargetBulkActions
             targets={selected}
-            onDone={() => setRowSelection({})}
+            onDone={clear}
           />
         )}
       />

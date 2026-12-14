@@ -2,9 +2,11 @@ import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums
 import {
   Injectable,
   Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { StepResult, Tool, ToolSet } from 'ai';
 import { streamText } from 'ai';
@@ -36,6 +38,7 @@ import {
 } from './agents.workflow';
 import { AgentFunction, buildAgentFunctions } from './tools/agent-function';
 import { currentToolName } from './tools/helpers';
+import { redactSensitiveOutput } from './tools/sensitive-output';
 import type { BrowserScreenshotEvent } from './tools/remote-execute.tool';
 import type { AgentFunctionContext } from './tools/types';
 import type { AgentDefinitionResponseDto } from './dto/agent-definition.dto';
@@ -58,6 +61,12 @@ import {
 import { DEFAULT_MAX_STEPS, stepLimit } from './shared/step-limit';
 import { addSteps, emptyStats, finalizeStats } from './shared/turn-stats';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import {
+  SUBAGENT_CANCEL_EVENT,
+  SUBAGENT_ENDED_EVENT,
+  type SubagentCancelEvent,
+  type SubagentEndedEvent,
+} from './exploration/subagent-events';
 
 /**
  * Background runs per process. Wide enough that one conversation can fan out
@@ -105,7 +114,12 @@ export interface DispatchOptions {
   derivedFrom?: string[];
   continuesFrom?: string;
   maxSteps?: number;
+  /** The exploration intent this run serves (set by the engine, never by a model). */
+  intent?: { taskId: string; intentId: string };
 }
+
+/** The built-in role the exploration engine runs its workers as. */
+export const EXPLORATION_WORKER_AGENT = 'exploration-worker';
 
 const ACTIVE = [SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS];
 const FINISHED = [SubagentStatus.COMPLETED, SubagentStatus.FAILED];
@@ -199,7 +213,9 @@ export function toTranscriptStep(
       output: null,
       error: null,
     };
-    if (part.type === 'tool-result') call.output = clip(part.output);
+    if (part.type === 'tool-result') {
+      call.output = clip(redactSensitiveOutput(part.toolName, part.output));
+    }
     if (part.type === 'tool-error') call.error = clip(errorMessage(part.error));
     calls.set(part.toolCallId, call);
   }
@@ -268,6 +284,8 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     private readonly definitions: AgentsDefinitionsService,
     private readonly skills: AgentsSkillsService,
     private readonly workflow: AgentsWorkflowService,
+    /** Announces the end of an intent's worker; absent in specs that do not care. */
+    @Optional() private readonly domainEvents?: EventEmitter2,
   ) {
     this.events.setMaxListeners(0);
   }
@@ -488,6 +506,9 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           ...(options.continuesFrom
             ? { continuesFrom: options.continuesFrom }
             : {}),
+          ...(options.intent
+            ? { taskId: options.intent.taskId, intentId: options.intent.intentId }
+            : {}),
           ...(options.maxSteps
             ? {
                 maxSteps: Math.min(
@@ -519,6 +540,36 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     this.notify(ctx.conversationId);
     this.kick();
     return saved;
+  }
+
+  /**
+   * Queues the worker of an exploration intent: the built-in worker role with
+   * the intent as its brief. Called by the engine only, which has already
+   * claimed the intent and checked the task; `maxSteps` is the intent's turn
+   * budget.
+   */
+  enqueueForIntent(
+    ctx: { conversationId: string; workspaceId: string; userId: string },
+    input: { taskId: string; intentId: string; brief: SubagentBrief; maxSteps?: number },
+  ): Promise<AgentSubagent> {
+    return this.dispatch(
+      ctx,
+      EXPLORATION_WORKER_AGENT,
+      renderBrief(input.brief),
+      undefined,
+      {
+        brief: input.brief,
+        maxSteps: input.maxSteps,
+        intent: { taskId: input.taskId, intentId: input.intentId },
+      },
+    );
+  }
+
+  /** Rows by id, for the exploration sweep (it checks which workers ended). */
+  findByIds(ids: string[]): Promise<AgentSubagent[]> {
+    return ids.length === 0
+      ? Promise.resolve([])
+      : this.subagentRepository.find({ where: { id: In(ids) } });
   }
 
   /**
@@ -585,6 +636,12 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     // Rows that waited only on it may be claimable now
     this.kick();
     return true;
+  }
+
+  /** The exploration engine calls off a worker (its task ended or the intent was cancelled). */
+  @OnEvent(SUBAGENT_CANCEL_EVENT, { promisify: true })
+  async onCancelRequested(event: SubagentCancelEvent): Promise<void> {
+    await this.cancelOne(event.conversationId, event.subagentId);
   }
 
   /**
@@ -693,6 +750,8 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
   private async run(job: AgentSubagent): Promise<void> {
     const cancel = new AbortController();
     this.runs.set(job.id, cancel);
+    // Known once the conversation is loaded; the failure path needs it too
+    let workspaceOfRun: string | undefined;
     const heartbeat = setInterval(() => {
       this.updateReturning<{ id: string }>(
         `UPDATE agent_subagents SET "updatedAt" = now() WHERE id = $1 AND status = $2 RETURNING id`,
@@ -733,6 +792,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       if (!conversation) return; // deleted: the row cascaded away
 
       const { workspaceId, createdBy: userId } = conversation;
+      workspaceOfRun = workspaceId;
       // Resolved at run time: edits made after the dispatch apply
       const { def } = await this.find(workspaceId, userId, job.name);
       if (!def) throw new Error(`Subagent "${job.name}" no longer exists`);
@@ -785,6 +845,10 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
         // Provenance of what it records (propose_vulnerability)
         job.name,
         job.id,
+        // A worker of the exploration engine also gets the tools of its intent
+        job.metadata?.taskId && job.metadata.intentId
+          ? { role: 'worker', taskId: job.metadata.taskId, intentId: job.metadata.intentId }
+          : undefined,
       );
       // The skills the definition declares, offered as the main agent's are:
       // listed in the prompt, loaded on demand with load_skill
@@ -918,6 +982,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           SubagentStatus.IN_PROGRESS,
         ],
       );
+      this.announceEnd(job, workspaceOfRun);
       if (output) {
         // Its facts and open questions go to the notebook for later runs
         await this.workflow
@@ -943,6 +1008,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       await transcriptWrites;
       if (cancel.signal.aborted) {
         // Cancelled: the row already says so
+        this.announceEnd(job, workspaceOfRun);
       } else if (this.shutdown.signal.aborted) {
         await this.subagentRepository
           .query(
@@ -967,11 +1033,32 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           .catch((err) =>
             this.logger.error('Failed to mark subagent failed', err),
           );
+        this.announceEnd(job, workspaceOfRun);
       }
     } finally {
       clearInterval(heartbeat);
       this.runs.delete(job.id);
       this.notify(job.conversationId);
+    }
+  }
+
+  /**
+   * Tells the exploration engine that the worker of an intent ended, so its
+   * intent ends and the planner wakes without waiting for the sweep.
+   */
+  private announceEnd(job: AgentSubagent, workspaceId: string | undefined): void {
+    const { taskId, intentId } = job.metadata ?? {};
+    if (!this.domainEvents || !workspaceId || !taskId || !intentId) return;
+    try {
+      this.domainEvents.emit(SUBAGENT_ENDED_EVENT, {
+        subagentId: job.id,
+        conversationId: job.conversationId,
+        workspaceId,
+        taskId,
+        intentId,
+      } satisfies SubagentEndedEvent);
+    } catch (error) {
+      this.logger.warn(`Could not announce the end of subagent ${job.id}: ${String(error)}`);
     }
   }
 

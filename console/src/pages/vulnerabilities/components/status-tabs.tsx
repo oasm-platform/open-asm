@@ -4,17 +4,21 @@ import type { VulnerabilityStatus } from '@/services/apis/gen/queries';
 import { STATUS_TABS } from '../vulnerability-status';
 
 interface StatusTabsProps {
-  value: VulnerabilityStatus;
+  /** The status the query amounts to; undefined (several statuses, a negation) selects no tab. */
+  value: VulnerabilityStatus | undefined;
   onValueChange: (value: VulnerabilityStatus) => void;
   counts: Partial<Record<VulnerabilityStatus, number>>;
 }
 
-/** Status tabs of the vulnerability list, each with its count when known. */
+/**
+ * Status tabs of the vulnerability list, each with its count when known. They edit the `status:` term of the query
+ * (the All tab removes it); the counts come from the statistics endpoint, which is not narrowed by the query.
+ */
 export function VulnerabilityStatusTabs({ value, onValueChange, counts }: StatusTabsProps) {
   const t = useT();
   return (
     <Tabs
-      value={value}
+      value={value ?? ''}
       onValueChange={(next) => onValueChange(next as VulnerabilityStatus)}
     >
       <div className="w-full overflow-x-auto scrollbar-hide">

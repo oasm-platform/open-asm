@@ -238,6 +238,7 @@ export const SelectAssetsDialog: React.FC<SelectAssetsDialogProps> = ({
             totalItems={assetsNotInProjectQuery.data?.total || 0}
             onRowClick={handleRowClick}
             tableState={tableState}
+            getRowId={(row) => row.id}
           />
         </div>
         <DialogFooter className="flex sm:justify-between">

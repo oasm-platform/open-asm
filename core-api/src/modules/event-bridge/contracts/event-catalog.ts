@@ -550,6 +550,18 @@ export const EVENT_CATALOG = {
         summary: 'HTTP requests of agent commands stored for a conversation',
       },
     },
+    exploration: {
+      updated: {
+        name: 'agent.exploration.updated',
+        summary: 'The exploration of a conversation changed (graph, status or budget)',
+      },
+    },
+    operator: {
+      question: {
+        name: 'agent.operator.question',
+        summary: 'An agent run is waiting for an answer from the conversation owner',
+      },
+    },
   },
 } as const satisfies EventNode;
 

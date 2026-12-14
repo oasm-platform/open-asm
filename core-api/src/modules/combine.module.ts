@@ -9,6 +9,7 @@ import { ConnectorsModule } from './connectors/connectors.module';
 import { DataAdapterModule } from './data-adapter/data-adapter.module';
 import { EventsModule } from './events/events.module';
 import { InternalNetworksModule } from './internal-networks/internal-networks.module';
+import { IpGeolocationModule } from './ip-geolocation/ip-geolocation.module';
 import { IssuesModule } from './issues/issues.module';
 import { JobsRegistryModule } from './jobs-registry/jobs-registry.module';
 import { ProvidersModule } from './providers/providers.module';
@@ -27,6 +28,7 @@ import { WorkflowsModule } from './workflows/workflows.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 import { WorkspaceProxiesModule } from './workspace-proxies/workspace-proxies.module';
 import { AgentsModule } from './agents/agents.module';
+import { AgentExplorationModule } from './agent-exploration/agent-exploration.module';
 import { RemoteExecuteModule } from './remote-execute/remote-execute.module';
 import { ReportsModule } from './reports/reports.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
@@ -53,6 +55,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     ToolsModule,
     VulnerabilitiesModule,
     DataAdapterModule,
+    IpGeolocationModule,
     WorkflowsModule,
     StatisticModule,
     ApiKeysModule,
@@ -64,6 +67,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     AdminModule,
     InternalNetworksModule,
     AgentsModule,
+    AgentExplorationModule,
     RemoteExecuteModule,
     ReportsModule,
     ArtifactsModule,

@@ -15,4 +15,11 @@ describe('UpdateWorkspaceAgentSettingsDto', () => {
   it('rejects null', async () => {
     expect(await errorsFor({ httpLogTlsIntercept: null })).not.toHaveLength(0);
   });
+
+  it('accepts the exploration engine switch alone, and rejects anything but a boolean', async () => {
+    expect(await errorsFor({ explorationEngine: true })).toHaveLength(0);
+    expect(await errorsFor({ explorationEngine: false })).toHaveLength(0);
+    expect(await errorsFor({ explorationEngine: null })).not.toHaveLength(0);
+    expect(await errorsFor({ explorationEngine: 'yes' })).not.toHaveLength(0);
+  });
 });

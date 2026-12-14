@@ -1,3 +1,4 @@
+import { NEW_TONE } from '@/components/common/new-badge';
 import { Badge } from '@/components/ui/badge';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
@@ -15,7 +16,7 @@ export { SeverityBadge } from '@/components/ui/severity-badge';
 const chip = 'h-6 rounded-full border px-2 text-xs font-medium';
 
 const DETECTION_STYLES: Record<string, string> = {
-  new: 'border-primary/30 bg-primary/10 text-primary',
+  new: NEW_TONE,
   active: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
   fixed: 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300',
   resurfaced:

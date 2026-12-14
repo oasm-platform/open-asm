@@ -249,7 +249,6 @@
   "switcher.noneAvailable": "利用できるターゲットはありません",
   "run.cancelled": "実行をキャンセルしました",
   "run.cancelFailed": "実行をキャンセルできませんでした",
-  "run.new": "新規 +{count}",
   "run.cancelTitle": "実行をキャンセル",
   "run.cancelDescription": "未完了のジョブはキャンセルされ、ワークフローは以降のステップを開始しません。",
   "run.jobsFinished": "ジョブの {percent}% が完了",

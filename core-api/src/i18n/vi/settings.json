@@ -347,5 +347,9 @@
   "proxies.form.headerValueInvalid": "Giá trị không được chứa xuống dòng hoặc ký tự điều khiển",
   "proxies.form.headersLimit": "Tối đa {max} header",
   "proxies.form.headersSocks5": "Proxy SOCKS5 không gửi được header.",
-  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa."
+  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa.",
+  "agentExploration.title": "Công cụ khám phá",
+  "agentExploration.label": "Cho phép agent khám phá hướng tới mục tiêu",
+  "agentExploration.description": "Planner điều phối các hướng đi tới worker nền và dựng đồ thị những gì chúng tìm được. Bắt đầu từ cuộc trò chuyện ở chế độ Agent. Tắt sẽ ẩn công cụ, từ chối lần khám phá mới và dừng các lần đang chạy.",
+  "agentExploration.loadFailed": "Không thể tải cài đặt công cụ khám phá."
 }

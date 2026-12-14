@@ -5,6 +5,7 @@ import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import { useStatisticControllerGetTopAssetsWithMostVulnerabilities } from '@/services/apis/gen/queries';
 import { Bug, ChevronRight } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
+import { assetTerm } from '@/pages/assets/asset-links';
 import clsx from 'clsx';
 import { SEVERITY_BG_CLASS } from '../severity';
 
@@ -70,7 +71,7 @@ const TopAssetsVulnerabilities = () => {
                   item.value &&
                   navigate({
                     to: '/assets',
-                    search: { tab: 'host', hosts: item.value },
+                    search: { tab: 'host', q: assetTerm('host', item.value) },
                   })
                 }
               >

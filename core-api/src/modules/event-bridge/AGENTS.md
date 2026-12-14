@@ -39,7 +39,7 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 - A group is created from `0` at boot and recreated from `0` on `NOGROUP` (stream evicted or expired), so a new lane replays the whole retained stream.
 - Only `audit` is exclusive. Every other lane runs on every replica.
 - `notifications` must never subscribe to the `notification` domain (it would consume its own output).
-- No lane subscribes to the `agent` domain: `agent.http_requests.recorded` (not persisted) exists only for `/events/stream`, which sends it to the conversation owner alone (`OWNER_ONLY_EVENTS` in the events module).
+- No lane subscribes to the `agent` domain: `agent.http_requests.recorded`, `agent.exploration.updated` and `agent.operator.question` (none persisted) exist only for `/events/stream`, which sends them to the conversation owner alone (`OWNER_ONLY_EVENTS` in the events module). The catalog has 124 leaves.
 
 ## Coupling
 

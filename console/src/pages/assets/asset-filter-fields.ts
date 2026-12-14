@@ -1,96 +1,192 @@
-import type { Filter, FilterFieldConfig, FilterOp, FilterSuggestion } from '@/components/filter-builder/filter-model';
-import {
-  type GetManyGetHostAssetsDTODto, type GetManyGetIpAssetsDTODto, type GetManyGetPortAssetsDTODto,
-  type GetManyGetStatusCodeAssetsDTODto, type GetManyGetTagAssetsDTODto, type GetManyGetTechnologyAssetsDTODto,
-  type GetManyGetTlsResponseDtoDto, type GetManyGetUrlAssetsDTODto, type GetManyProjectListItemDtoDto,
-  useAssetsControllerGetHostAssets, useAssetsControllerGetIpAssets,
-  useAssetsControllerGetPortAssets, useAssetsControllerGetStatusCodeAssets, useAssetsControllerGetTagAssets,
-  useAssetsControllerGetTechnologyAssets, useAssetsControllerGetTlsAssets, useAssetsControllerGetUrlAssets,
-  useProjectsControllerGetMany,
-} from '@/services/apis/gen/queries';
+// Filter registry of the assets page: what users can type in the `q` bar and how it maps to the API's filter tree
+// (core-api/src/modules/assets/asset-filter.ts). Pure data: the suggestion hooks live in asset-suggestions.ts.
+import type { FieldConfig } from '@/components/filter-bar';
+import { plainItemValue, splitTerms } from '@/components/filter-bar/query-edit';
 import { t } from '@/lib/i18n-dictionary';
-import { useAsset } from './context/asset-context';
 
-const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
-// shortcut: loose IPv6 shape check; the server's isIP is authoritative and returns 400 on a miss.
-const IPV6 = /^[0-9a-f:]+(:\d{1,3}(\.\d{1,3}){3})?$/i;
-const isIp = (v: string) => IPV4.test(v) || (v.includes(':') && IPV6.test(v));
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isCidr = (v: string) => {
-  const [addr, prefix, extra] = v.split('/');
-  if (extra !== undefined || !/^\d{1,3}$/.test(prefix ?? '')) return false;
-  const max = IPV4.test(addr) ? 32 : isIp(addr) ? 128 : 0;
-  return max > 0 && Number(prefix) <= max;
+// The query language already checks addresses and CIDR ranges; the server's isIP is authoritative. What it rejects
+// and the parser may let through is a zone id (fe80::1%eth0): inet cannot store it and the request would fail.
+const hasZoneId = (v: string) => v.includes('%');
+
+// Expensive on the server: a correlated subquery per row, or a leading-wildcard ILIKE (see FieldConfig.heavy).
+// Mirrors HEAVY in core-api asset-filter.ts; port and created are plain comparisons.
+const LIKE_OPS = ['contains', 'notContains'] as const;
+const BOOLEAN_OPS = ['eq'] as const;
+const PRESENCE = ['exists', 'missing'] as const;
+
+const key = (name: string) => `assets.filter.${name}`;
+
+/** The services switch is the only field that is not offered on every tab (see assetFilterFieldsFor). */
+const HAS_SERVICES: FieldConfig = {
+  key: 'hasServices',
+  // `has:services` would compile to exists/missing, which the API does not accept for this field; it is a
+  // true/false switch, spelled `is:services` / `-is:services` or `services:true|false`.
+  qualifier: 'services',
+  type: 'boolean',
+  operators: BOOLEAN_OPS,
+  nullable: false,
+  heavy: true,
+  isFlags: [{ name: 'services' }],
+  labelKey: key('hasServices'),
 };
 
-// Suggestions are scoped by target + typed text only (not the applied filter,
-// which would hide every value not already selected).
-function useScope(search: string) {
-  const { targetId } = useAsset();
-  return { targetIds: targetId ? [targetId] : undefined, value: search || undefined, limit: 20, page: 1 };
-}
-const opts = <T,>(enabled: boolean, select: (d: T) => FilterSuggestion[]) => ({ query: { enabled, select } });
-const toOptions = (values: Array<string | number | undefined | null>): FilterSuggestion[] =>
-  [...new Set(values.filter((v) => v !== undefined && v !== null && v !== '').map(String))].map((v) => ({ value: v, label: v }));
-
-const wrap = (r: { data?: FilterSuggestion[]; isFetching: boolean }) => ({ options: r.data ?? [], isFetching: r.isFetching });
-const BOOLEAN_OPTIONS: FilterSuggestion[] = [
-  { value: 'true', label: 'true' },
-  { value: 'false', label: 'false' },
+const COMMON_FIELDS: FieldConfig[] = [
+  {
+    key: 'host',
+    qualifier: 'host',
+    type: 'text',
+    lowercase: true,
+    operators: ['eq', 'neq', 'contains', 'notContains', 'in', 'notIn'],
+    nullable: false,
+    heavy: LIKE_OPS,
+    suggest: { kind: 'remote', id: 'host' },
+    labelKey: key('host'),
+  },
+  {
+    key: 'port',
+    qualifier: 'port',
+    type: 'number',
+    operators: ['eq', 'neq', 'in', 'notIn'],
+    nullable: false,
+    suggest: { kind: 'remote', id: 'port' },
+    validate: (v) => (/^\d{1,5}$/.test(v) && Number(v) <= 65535 ? null : t('assets.filter.portInvalid')),
+    labelKey: key('port'),
+  },
+  {
+    // `ip:10.0.0.0/8` is a subnet match (inSubnet): the query language switches on the CIDR notation.
+    key: 'ip',
+    qualifier: 'ip',
+    type: 'ip',
+    operators: ['eq', 'neq', 'in', 'notIn', 'inSubnet', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'ip' },
+    validate: (v, op) => {
+      if (!hasZoneId(v)) return null;
+      return op === 'inSubnet' ? t('assets.filter.cidrInvalid', { value: v }) : t('assets.filter.ipInvalid', { value: v });
+    },
+    labelKey: key('ip'),
+  },
+  {
+    // The server only accepts upper-case ISO 3166-1 alpha-2 codes.
+    key: 'country',
+    qualifier: 'country',
+    type: 'text',
+    operators: ['eq', 'neq', 'in', 'notIn', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'country' },
+    validate: (v) => (/^[A-Z]{2}$/.test(v) ? null : t('assets.filter.countryInvalid')),
+    labelKey: key('country'),
+  },
+  {
+    key: 'tech',
+    qualifier: 'tech',
+    aliases: ['technology'],
+    type: 'text',
+    operators: ['eq', 'neq', 'contains', 'in', 'notIn', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'tech' },
+    labelKey: key('technology'),
+  },
+  {
+    key: 'url',
+    qualifier: 'url',
+    type: 'text',
+    operators: ['eq', 'contains', 'notContains', 'in', 'notIn', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'url' },
+    labelKey: key('url'),
+  },
+  {
+    // The API has no ranges for status codes: 5xx is not expressible.
+    key: 'statusCode',
+    qualifier: 'status-code',
+    aliases: ['status'],
+    type: 'number',
+    operators: ['eq', 'neq', 'in', 'notIn'],
+    nullable: false,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'statusCode' },
+    validate: (v) => (/^\d{3}$/.test(v) ? null : t('assets.filter.statusCodeInvalid')),
+    labelKey: key('statusCode'),
+  },
+  {
+    key: 'tlsHost',
+    qualifier: 'tls-host',
+    aliases: ['tls'],
+    type: 'text',
+    operators: ['eq', 'neq', 'contains', 'in', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'tlsHost' },
+    labelKey: key('tlsHost'),
+  },
+  {
+    key: 'tag',
+    qualifier: 'tag',
+    type: 'text',
+    operators: ['eq', 'neq', 'contains', 'in', 'notIn', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'tag' },
+    labelKey: key('tag'),
+  },
+  {
+    // Values are project ids; the suggestions show the names.
+    key: 'project',
+    qualifier: 'project',
+    type: 'uuid',
+    operators: ['eq', 'neq', 'in', 'notIn', ...PRESENCE],
+    nullable: true,
+    heavy: true,
+    suggest: { kind: 'remote', id: 'project' },
+    labelKey: key('project'),
+  },
+  {
+    // The column depends on the tab (service, host or discovered URL), like the old date range.
+    key: 'created',
+    qualifier: 'created',
+    type: 'date',
+    operators: ['gt', 'gte', 'lt', 'lte'],
+    nullable: false,
+    labelKey: key('date'),
+  },
+  {
+    // What the latest finished scan found; each tab judges its own rows (host, service or URL).
+    key: 'isNew',
+    qualifier: 'new',
+    type: 'boolean',
+    operators: BOOLEAN_OPS,
+    nullable: false,
+    heavy: true,
+    isFlags: [{ name: 'new' }],
+    labelKey: key('new'),
+  },
 ];
 
-export const ASSET_FILTER_FIELDS: FilterFieldConfig[] = [
-  { key: 'host', get label() { return t('assets.filter.host'); }, operators: ['eq', 'neq', 'contains', 'notContains', 'in', 'notIn'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetHostAssets(useScope(s), opts(on, (d: GetManyGetHostAssetsDTODto) => toOptions(d.data.map((e) => e.host))))) },
-  { key: 'port', get label() { return t('assets.filter.port'); }, operators: ['eq', 'neq', 'in', 'notIn'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetPortAssets(useScope(s), opts(on, (d: GetManyGetPortAssetsDTODto) => toOptions(d.data.map((e) => e.port))))),
-    validate: (v) => (/^\d{1,5}$/.test(v) && Number(v) <= 65535 ? null : t('assets.filter.portInvalid')) },
-  { key: 'ip', get label() { return t('assets.filter.ip'); }, operators: ['eq', 'neq', 'in', 'notIn', 'inSubnet'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetIpAssets(useScope(s), opts(on, (d: GetManyGetIpAssetsDTODto) => toOptions(d.data.map((e) => e.ip))))),
-    validate: (v, op: FilterOp) => (op === 'inSubnet' ? (isCidr(v) ? null : t('assets.filter.cidrInvalid', { value: v })) : isIp(v) ? null : t('assets.filter.ipInvalid', { value: v })) },
-  { key: 'tech', get label() { return t('assets.filter.technology'); }, operators: ['eq', 'neq', 'contains', 'in', 'notIn'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetTechnologyAssets(useScope(s), opts(on, (d: GetManyGetTechnologyAssetsDTODto) => toOptions(d.data.map((e) => e.technology.name))))) },
-  { key: 'url', get label() { return t('assets.filter.url'); }, operators: ['eq', 'contains', 'notContains', 'in', 'notIn'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetUrlAssets(useScope(s), opts(on, (d: GetManyGetUrlAssetsDTODto) => toOptions(d.data.map((e) => e.url))))) },
-  { key: 'statusCode', get label() { return t('assets.filter.statusCode'); }, operators: ['eq', 'neq', 'in', 'notIn'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetStatusCodeAssets(useScope(s), opts(on, (d: GetManyGetStatusCodeAssetsDTODto) => toOptions(d.data.map((e) => e.statusCode))))),
-    validate: (v) => (/^\d{3}$/.test(v) ? null : t('assets.filter.statusCodeInvalid')) },
-  { key: 'tlsHost', get label() { return t('assets.filter.tlsHost'); }, operators: ['eq', 'neq', 'contains', 'in'],
-    useSuggestions: (s, on) => {
-      const { targetIds, limit, page } = useScope(s);
-      return wrap(useAssetsControllerGetTlsAssets({ targetIds, limit, page, search: s || undefined }, opts(on, (d: GetManyGetTlsResponseDtoDto) => toOptions(d.data.map((e) => e.host)))));
-    } },
-  { key: 'tag', get label() { return t('assets.filter.tag'); }, operators: ['eq', 'neq', 'contains', 'in', 'notIn'],
-    useSuggestions: (s, on) => wrap(useAssetsControllerGetTagAssets({ ...useScope(s), sortBy: 'assetCount', sortOrder: 'DESC' }, opts(on, (d: GetManyGetTagAssetsDTODto) => toOptions(d.data.map((e) => e.tag))))) },
-  // What the latest finished scan found; each tab judges its own rows (host,
-  // service or URL). `?isNew=true` links (notifications) migrate to this.
-  { key: 'isNew', get label() { return t('assets.filter.new'); }, operators: ['eq'],
-    useSuggestions: () => ({ options: BOOLEAN_OPTIONS, isFetching: false }),
-    validate: (v) => (v === 'true' || v === 'false' ? null : t('assets.filter.newInvalid')) },
-  // Hosts with (true) or without (false) a discovered service.
-  { key: 'hasServices', get label() { return t('assets.filter.hasServices'); }, operators: ['eq'],
-    useSuggestions: () => ({ options: BOOLEAN_OPTIONS, isFetching: false }),
-    validate: (v) => (v === 'true' || v === 'false' ? null : t('assets.filter.newInvalid')) },
-  { key: 'project', get label() { return t('assets.filter.project'); }, operators: ['eq', 'neq', 'in', 'notIn'],
-    validate: (v) => (UUID.test(v) ? null : t('assets.filter.projectInvalid')),
-    useSuggestions: (s, on) => {
-      const { targetIds, limit, page } = useScope(s);
-      return wrap(useProjectsControllerGetMany({ targetIds, limit, page, search: s || undefined, status: 'all' },
-        opts(on, (d: GetManyProjectListItemDtoDto) => d.data.map((g) => ({ value: g.id, label: g.name })))));
-    } },
-];
+/** Every field of the API, for tests and for trees that mention the services switch. */
+export const ASSET_FILTER_FIELDS: readonly FieldConfig[] = [...COMMON_FIELDS, HAS_SERVICES];
+/** The fields of every tab except Hosts. Stable references: the hooks key their parse caches on them. */
+const BASE_FIELDS: readonly FieldConfig[] = COMMON_FIELDS;
 
-const HOST_ONLY_FIELDS = new Set(['hasServices']);
+/** True when a query already uses the services switch (`is:services`, `services:false`, either one negated). */
+export const usesServicesFilter = (q: string): boolean =>
+  splitTerms(q, ASSET_FILTER_FIELDS).some(
+    (term) =>
+      term.kind === 'field' &&
+      (term.owner === `f:${HAS_SERVICES.key}` ||
+        (term.owner === 'r:is' && term.items.some((item) => plainItemValue(item.raw)?.toLowerCase() === 'services'))),
+  );
 
 /**
- * The fields a tab offers. `hasServices` is about hosts, so only the Hosts tab
- * offers it, unless the applied filter already carries it (the chip must stay
- * editable after switching tabs).
+ * The fields offered on a tab. The services switch (hosts with or without a discovered service) only means
+ * something on Hosts, where it is offered; every other tab lists service rows, for which it is always true.
+ * It stays available on any tab while the committed query uses it, so one `q` survives a tab switch intact:
+ * switching tabs never drops or rewrites a term, and a link or a preset that carries it keeps working.
  */
-export function assetFilterFieldsFor(tab: string, applied?: Filter): FilterFieldConfig[] {
-  if (tab === 'host') return ASSET_FILTER_FIELDS;
-  const used = new Set(
-    (applied?.items ?? []).flatMap((item) => ('conditions' in item ? item.conditions : [item])).map((c) => c.field),
-  );
-  return ASSET_FILTER_FIELDS.filter((f) => !HOST_ONLY_FIELDS.has(f.key) || used.has(f.key));
+export function assetFilterFieldsFor(tab: string, q = ''): readonly FieldConfig[] {
+  return tab === 'host' || usesServicesFilter(q) ? ASSET_FILTER_FIELDS : BASE_FIELDS;
 }

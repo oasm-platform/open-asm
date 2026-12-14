@@ -11,8 +11,10 @@ import type { UIMessage } from 'ai';
 import {
   ArrowLeftRight,
   BarChart3,
+  Compass,
   Globe,
   ListChecks,
+  Loader2,
   Network,
   PanelRightClose,
   Workflow,
@@ -23,6 +25,9 @@ import { useMemo } from 'react';
 import { AgentTodoPanel, type AgentTodoItem } from './agent-todo-panel';
 import { AgentWorkflowPanel } from './agent-workflow-panel';
 import { NetworkPanel, type NetworkData } from './network/network-panel';
+import { ExplorationPanel } from './exploration/exploration-panel';
+import { isExplorationRunning } from './exploration/exploration-model';
+import type { ConversationExploration } from './exploration/use-conversation-exploration';
 import { PanelTab, PanelTabStrip } from './panel-tab-strip';
 import { BrowserPanel, type LiveBrowserScreenshot } from './browser-panel';
 import { isSubagentActive, SubagentsPanel } from './subagents-panel';
@@ -37,6 +42,7 @@ export const SIDE_PANEL_TABS = [
   'plan',
   'workflow',
   'subagents',
+  'exploration',
   'browser',
   'tools',
   'network',
@@ -54,6 +60,8 @@ interface SidePanelData {
   browserScreenshots?: LiveBrowserScreenshot[];
   /** HTTP requests logged for the conversation so far */
   httpRequestCount?: number;
+  /** An exploration ran in this conversation (or a question waits) */
+  hasExploration?: boolean;
 }
 
 /** Stable defaults, so the memos below do not rerun on every render */
@@ -69,11 +77,13 @@ export function sidePanelContent({
   metadata,
   browserScreenshots,
   httpRequestCount,
+  hasExploration,
 }: SidePanelData): Record<SidePanelTab, boolean> {
   return {
     plan: (todos?.length ?? 0) > 0 || !!goal,
     workflow: subagents.length > 0,
     subagents: subagents.length > 0,
+    exploration: !!hasExploration,
     browser: (browserScreenshots?.length ?? 0) > 0,
     tools: extractToolCalls(messages).length > 0,
     network: (httpRequestCount ?? 0) > 0,
@@ -147,6 +157,8 @@ interface ChatSidePanelProps extends SidePanelData {
   remoteExecuteEvents?: Map<string, RemoteExecuteStreamEvent[]>;
   /** The conversation's HTTP requests, for the Network tab */
   network?: NetworkData;
+  /** The conversation's exploration, for the Exploration tab */
+  exploration?: ConversationExploration;
   /** The Network tab shows only this tool call's requests */
   networkToolCallId?: string | null;
   onNetworkToolCallChange?: (toolCallId: string | null) => void;
@@ -157,7 +169,8 @@ interface ChatSidePanelProps extends SidePanelData {
 
 /**
  * The half of a split AI Studio conversation beside the chat (full screen
- * over it below lg): the plan, the workflow of subagents, subagents, browser,
+ * over it below lg): the plan, the workflow of subagents, subagents, the
+ * exploration, browser,
  * tool calls, HTTP requests and turn stats, one tab at a time.
  */
 export function ChatSidePanel({
@@ -174,6 +187,7 @@ export function ChatSidePanel({
   remoteExecuteEvents,
   browserScreenshots = NO_SCREENSHOTS,
   network,
+  exploration,
   networkToolCallId,
   onNetworkToolCallChange,
   networkResetKey = 0,
@@ -195,6 +209,8 @@ export function ChatSidePanel({
   const completed = todos?.filter((t) => t.status === 'completed').length ?? 0;
   const running = subagents.filter(isSubagentActive).length;
   const toolCalls = useMemo(() => extractToolCalls(messages), [messages]);
+  const explorationRunning = isExplorationRunning(exploration?.task);
+  const questionCount = exploration?.pendingQuestions.length ?? 0;
   const planVersion = useMemo(
     () => (todos ?? []).map((t) => `${t.id}:${t.status}`).join(','),
     [todos],
@@ -256,6 +272,26 @@ export function ChatSidePanel({
               subagents.length > 0 ? (running > 0 ? running : subagents.length) : undefined
             }
             badgeClassName={running > 0 ? RUNNING_BADGE : undefined}
+          />
+          <PanelTab
+            value="exploration"
+            active={tab === 'exploration'}
+            icon={Compass}
+            label={t('agents.sidePanel.tabs.exploration')}
+            badge={
+              questionCount > 0 ? (
+                questionCount
+              ) : explorationRunning ? (
+                <Loader2 className="size-3 animate-spin" aria-hidden />
+              ) : undefined
+            }
+            badgeClassName={
+              questionCount > 0
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : explorationRunning
+                  ? RUNNING_BADGE
+                  : undefined
+            }
           />
           <PanelTab
             value="browser"
@@ -346,6 +382,17 @@ export function ChatSidePanel({
             icon={Network}
             title={t('agents.sidePanel.empty.subagentsTitle')}
             description={t('agents.sidePanel.empty.subagentsDescription')}
+          />
+        )}
+      </TabsContent>
+      <TabsContent value="exploration" className={contentClassName}>
+        {exploration ? (
+          <ExplorationPanel exploration={exploration} />
+        ) : (
+          <EmptyTab
+            icon={Compass}
+            title={t('agents.exploration.empty.title')}
+            description={t('agents.exploration.empty.description')}
           />
         )}
       </TabsContent>

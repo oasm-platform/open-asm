@@ -1,8 +1,12 @@
 import type { GetIpAssetsDTO } from '@/services/apis/gen/queries';
-import { t } from '@/lib/i18n-dictionary';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { formatDate } from '@/lib/date-locale';
+import { countryName, t } from '@/lib/i18n-dictionary';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Network } from 'lucide-react';
+import CountryFlag from '@/components/common/country-flag';
 import BadgeList from './badge-list';
+
 
 /** A primary line with an optional muted secondary line; `-` when the IP has no data. */
 function TwoLine({ primary, secondary }: { primary?: string; secondary?: string }) {
@@ -43,8 +47,30 @@ export const ipAssetsColumn: ColumnDef<GetIpAssetsDTO>[] = [
     enableSorting: false,
     size: 160,
     cell: ({ row }) => {
-      const geoIp = row.original.geoIp;
-      return <TwoLine primary={geoIp?.country} secondary={geoIp?.countryCode} />;
+      const { geoIp, geoUpdatedAt } = row.original;
+      // Enrichment runs after the IP is discovered: no data and no lookup yet means it is still queued.
+      if (!geoIp && !geoUpdatedAt) {
+        return <span className="text-muted-foreground">{t('assets.ip.geoPending')}</span>;
+      }
+      const name = countryName(geoIp?.countryCode, geoIp?.country ?? '');
+      if (!name) return <span className="text-muted-foreground">-</span>;
+      const country = (
+        <div className="flex min-w-0 items-center gap-2">
+          <CountryFlag code={geoIp?.countryCode} />
+          <span className="truncate" title={name}>{name}</span>
+        </div>
+      );
+      if (!geoUpdatedAt) return country;
+      return (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div className="min-w-0">{country}</div>
+          </TooltipTrigger>
+          <TooltipContent>
+            {t('assets.ip.geoUpdatedAt', { date: formatDate(geoUpdatedAt, 'PPp') })}
+          </TooltipContent>
+        </Tooltip>
+      );
     },
   },
   {

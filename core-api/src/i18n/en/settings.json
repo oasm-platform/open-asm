@@ -355,5 +355,9 @@
   "proxies.form.headerValueInvalid": "Values cannot contain line breaks or control characters",
   "proxies.form.headersLimit": "Up to {max} headers",
   "proxies.form.headersSocks5": "SOCKS5 proxies cannot send headers.",
-  "proxies.form.headersSocks5Removed": "Saving removes the current headers."
+  "proxies.form.headersSocks5Removed": "Saving removes the current headers.",
+  "agentExploration.title": "Exploration engine",
+  "agentExploration.label": "Let agents explore toward a goal",
+  "agentExploration.description": "A planner dispatches intents to background workers and builds a graph of what they find. Started from an Agent-mode conversation. Turning it off hides the tool, refuses new explorations and stops the ones that are running.",
+  "agentExploration.loadFailed": "Could not load the exploration engine setting."
 }

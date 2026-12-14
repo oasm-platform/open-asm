@@ -1,6 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { RedisService } from '@/services/redis/redis.service';
 
+/** One resumed SSE event: the chunk JSON and, when it was recorded, its stream id (the resume cursor). */
+export interface ResumeChunk {
+  id?: string;
+  data: string;
+}
+
+/** A Redis stream id, "<ms>-<seq>": the only shape accepted as a resume cursor. */
+export const STREAM_ID_PATTERN = /^\d+-\d+$/;
+
+/** Stream ids are "<ms>-<seq>"; compare numerically, not lexically, so "10-0" sorts after "9-0". */
+function isAfter(a: string, b: string): boolean {
+  const [am, as] = a.split('-').map(Number);
+  const [bm, bs] = b.split('-').map(Number);
+  return am !== bm ? am > bm : as > bs;
+}
+
 /**
  * Replayable buffer of one conversation's live answer stream, kept in Redis so
  * a client that reloaded or came back mid-run can reconnect and see the rest in
@@ -15,7 +31,10 @@ import { RedisService } from '@/services/redis/redis.service';
  *
  * Each chunk is stored as the exact JSON string the live endpoint writes after
  * `data: `, so replay reproduces the send stream byte for byte and the AI SDK's
- * reconnect parser handles it with no special casing.
+ * reconnect parser handles it with no special casing. The Redis stream id of a
+ * chunk is its cursor: the SSE writers send it as `id:`, and a client that
+ * lost the connection resumes with it (`starting_after` / `Last-Event-ID`) to
+ * get only what came after, instead of the whole run again.
  *
  * A replay must start at the run's first chunk: the client rejects a delta
  * whose part never started. A long run outgrows {@link MAX_ENTRIES} and loses
@@ -71,10 +90,14 @@ export class AgentsStreamBufferService {
 
   /**
    * Records one chunk (the JSON string written after `data: `) and pushes it to
-   * live resumers. Best-effort: a Redis hiccup must never break the live run,
-   * so it only makes that chunk unresumable.
+   * live resumers. Returns its stream id (the cursor to send as the SSE `id:`),
+   * or null when it could not be recorded. Best-effort: a Redis hiccup must
+   * never break the live run, so it only makes that chunk unresumable.
    */
-  async append(conversationId: string, chunkJson: string): Promise<void> {
+  async append(
+    conversationId: string,
+    chunkJson: string,
+  ): Promise<string | null> {
     try {
       const id = await this.redis.xadd(
         this.key(conversationId),
@@ -88,8 +111,10 @@ export class AgentsStreamBufferService {
         this.channel(conversationId),
         JSON.stringify({ id, chunk: chunkJson }),
       );
+      return id;
     } catch (error) {
       this.logger.warn(`Failed to append stream chunk: ${String(error)}`);
+      return null;
     }
   }
 
@@ -152,26 +177,35 @@ export class AgentsStreamBufferService {
   /**
    * A resumable SSE stream of the conversation's current answer, or null when
    * there is nothing to resume (no buffer and no active run — the caller then
-   * answers 204). Each emitted string is a chunk's JSON, ready to write after
-   * `data: `; the stream closes on the done sentinel or when the run is gone.
+   * answers 204). Each emitted item is a chunk's JSON, ready to write after
+   * `data: `, with its stream id unless it is live-only; the stream closes on
+   * the done sentinel or when the run is gone.
+   *
+   * With `startingAfter` (a stream id the client already received) only the
+   * chunks after it are sent, so the client does not append what it has. Those
+   * are sent even when the run has finished meanwhile (the client holds
+   * everything before the cursor, so the tail completes its copy), but not when
+   * the buffer was trimmed past the cursor: the gap cannot be filled.
    *
    * @param isRunActive Tells a still-open buffer from an abandoned one, so a
    *   run that died without a done marker does not hold the reader forever.
    */
   async createResumeStream(
     conversationId: string,
-    isRunActive: () => boolean,
-  ): Promise<ReadableStream<string> | null> {
+    isRunActive: () => boolean | Promise<boolean>,
+    startingAfter?: string,
+  ): Promise<ReadableStream<ResumeChunk> | null> {
     const key = this.key(conversationId);
     const channel = this.channel(conversationId);
 
-    // A finished run has nothing to resume: the database holds the whole
-    // answer, and replaying it would append it again onto the client's copy.
+    // A finished run has nothing to resume from the start: the database holds
+    // the whole answer, and replaying it would append it again onto the
+    // client's copy. After a cursor only the tail is sent, which is safe.
     const last = await this.redis.xlast(key);
-    if (last?.fields.done === '1') return null;
-    if (!last && !isRunActive()) return null;
-    // Trimmed past its beginning: a replay would break the client
-    if (last && !(await this.startsAtBegin(key))) return null;
+    if (last?.fields.done === '1' && !startingAfter) return null;
+    if (!last && !(await isRunActive())) return null;
+    // Trimmed past its beginning (or past the cursor): a replay would break the client
+    if (last && !(await this.canReplay(key, startingAfter))) return null;
 
     const redis = this.redis;
     const logger = this.logger;
@@ -179,15 +213,15 @@ export class AgentsStreamBufferService {
     // Set by `start`, so a cancelled reader (the client left) closes it too
     let closeStream = (): void => undefined;
 
-    return new ReadableStream<string>({
+    return new ReadableStream<ResumeChunk>({
       async start(controller) {
-        let lastId = '0-0';
+        let lastId = startingAfter ?? '0-0';
         let closed = false;
         // When the last chunk was delivered. The run that owns the buffer may
-        // live on another instance, so `isRunActive` (per-process) can read
-        // false while chunks still flow over pub/sub: treat the stream as alive
-        // as long as chunks keep arriving, and only drop it once it is both
-        // inactive here and genuinely quiet.
+        // live on another instance, and `isRunActive` can read false (its
+        // lease lapsed, Redis blinked) while chunks still flow over pub/sub:
+        // treat the stream as alive as long as chunks keep arriving, and only
+        // drop it once it is both inactive and genuinely quiet.
         let lastActivityAt = Date.now();
         // Live messages that arrive while the backlog is being read wait here,
         // so none is lost between subscribe and the first live drain.
@@ -208,14 +242,6 @@ export class AgentsStreamBufferService {
           }
         };
 
-        // Stream ids are "<ms>-<seq>"; compare numerically, not lexically, so
-        // "10-0" sorts after "9-0".
-        const isAfter = (a: string, b: string): boolean => {
-          const [am, as] = a.split('-').map(Number);
-          const [bm, bs] = b.split('-').map(Number);
-          return am !== bm ? am > bm : as > bs;
-        };
-
         const drain = (): void => {
           while (pending.length > 0 && !closed) {
             const raw = pending.shift()!;
@@ -232,7 +258,7 @@ export class AgentsStreamBufferService {
             }
             if (msg.live !== undefined) {
               // Never recorded, so never replayed: no id to order by
-              controller.enqueue(msg.live);
+              controller.enqueue({ data: msg.live });
               lastActivityAt = Date.now();
               continue;
             }
@@ -243,7 +269,7 @@ export class AgentsStreamBufferService {
               return;
             }
             if (msg.chunk !== undefined) {
-              controller.enqueue(msg.chunk);
+              controller.enqueue({ id: msg.id, data: msg.chunk });
               lastActivityAt = Date.now();
             }
           }
@@ -264,19 +290,24 @@ export class AgentsStreamBufferService {
 
           const backlog = await redis.xrange(key);
           // Trimmed since the check above: end it rather than replay a part
-          if (backlog.length > 0 && backlog[0].fields.begin !== '1') {
+          if (
+            backlog.length > 0 &&
+            !AgentsStreamBufferService.replayable(backlog[0], startingAfter)
+          ) {
             close();
             return;
           }
           for (const entry of backlog) {
             if (closed) return;
+            // Already held by the client
+            if (!isAfter(entry.id, lastId)) continue;
             if (entry.fields.done === '1') {
               lastId = entry.id;
               close();
               return;
             }
             if (entry.fields.chunk !== undefined) {
-              controller.enqueue(entry.fields.chunk);
+              controller.enqueue({ id: entry.id, data: entry.fields.chunk });
               lastActivityAt = Date.now();
             }
             lastId = entry.id;
@@ -288,13 +319,13 @@ export class AgentsStreamBufferService {
           // The done sentinel normally closes the stream; this only catches a
           // run that crashed without writing one.
           idleTimer = setInterval(() => {
-            if (
-              !closed &&
-              !isRunActive() &&
-              Date.now() - lastActivityAt >= idleCheckMs
-            ) {
-              close();
-            }
+            if (closed || Date.now() - lastActivityAt < idleCheckMs) return;
+            void Promise.resolve(isRunActive())
+              .then((active) => {
+                if (!closed && !active) close();
+              })
+              // Could not tell: keep the stream until the next check
+              .catch(() => undefined);
           }, idleCheckMs);
           idleTimer.unref?.();
         } catch (error) {
@@ -308,9 +339,25 @@ export class AgentsStreamBufferService {
     });
   }
 
-  /** Whether the buffer still holds its begin marker (nothing was trimmed). */
-  private async startsAtBegin(key: string): Promise<boolean> {
+  /** Whether the buffer can be replayed from the start, or from the cursor. */
+  private async canReplay(
+    key: string,
+    startingAfter?: string,
+  ): Promise<boolean> {
     const [first] = await this.redis.xrange(key, '-', '+', 1);
-    return first?.fields.begin === '1';
+    return AgentsStreamBufferService.replayable(first, startingAfter);
+  }
+
+  /**
+   * A replay from the start needs the begin marker (nothing trimmed). One from
+   * a cursor needs only that nothing after the cursor was trimmed: the first
+   * entry kept is the begin marker or not newer than the cursor.
+   */
+  private static replayable(
+    first: { id: string; fields: Record<string, string> } | undefined,
+    startingAfter?: string,
+  ): boolean {
+    if (first?.fields.begin === '1') return true;
+    return !!first && !!startingAfter && !isAfter(first.id, startingAfter);
   }
 }

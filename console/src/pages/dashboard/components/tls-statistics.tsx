@@ -3,8 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { TlsStatisticsSkeleton } from './dashboard-skeleton';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import { useStatisticControllerGetTlsStatistics } from '@/services/apis/gen/queries';
-import { format } from 'date-fns';
 import { useNavigate } from '@tanstack/react-router';
+import { tlsBucketWindows, tlsExpirySearch, type TlsExpiryWindow } from '@/pages/dashboard/dashboard-links';
 
 const TlsStatistics = () => {
   const t = useT();
@@ -18,18 +18,9 @@ const TlsStatistics = () => {
     },
   });
 
-  const handleNavigate = (startDate?: Date, endDate?: Date) => {
-    navigate({
-      to: '/assets',
-      search: {
-        tab: 'tls',
-        page: 1,
-        sortBy: 'not_after',
-        sortOrder: 'ASC',
-        ...(startDate ? { startDate: format(startDate, 'yyyy-MM-dd') } : {}),
-        ...(endDate ? { endDate: format(endDate, 'yyyy-MM-dd') } : {}),
-      },
-    });
+  // The certificate expiry window (the TLS tab's own date range, not the `created` filter).
+  const handleNavigate = (window: TlsExpiryWindow) => {
+    void navigate({ to: '/assets', search: tlsExpirySearch(window) });
   };
 
   if (isLoading) return <TlsStatisticsSkeleton />;
@@ -45,19 +36,16 @@ const TlsStatistics = () => {
     );
   }
 
-  const today = new Date();
-  const oneMonthLater = new Date(today);
-  oneMonthLater.setMonth(oneMonthLater.getMonth() + 1);
-  const threeMonthsLater = new Date(today);
-  threeMonthsLater.setMonth(threeMonthsLater.getMonth() + 3);
+  // The links open the same buckets the counts were made over: non-overlapping day windows (see tlsBucketWindows).
+  const windows = tlsBucketWindows(new Date());
 
   // Expiry buckets split every certificate once; "new" overlaps them, so it
   // is shown beside the bar rather than as a segment of it.
   const items = [
-    { label: t('dashboard.tls.expired'), value: data.alreadyExpired, color: 'bg-red-400', endDate: today },
-    { label: t('dashboard.tls.expiresMonth'), value: data.expireInAMonth, color: 'bg-orange-300', startDate: today, endDate: oneMonthLater },
-    { label: t('dashboard.tls.expires3Months'), value: data.expireIn3Months, color: 'bg-yellow-300', startDate: oneMonthLater, endDate: threeMonthsLater },
-    { label: t('dashboard.tls.valid'), value: data.wontExpireAnytimeSoon, color: 'bg-green-300', startDate: threeMonthsLater },
+    { label: t('dashboard.tls.expired'), value: data.alreadyExpired, color: 'bg-red-400', window: windows.expired },
+    { label: t('dashboard.tls.expiresMonth'), value: data.expireInAMonth, color: 'bg-orange-300', window: windows.month },
+    { label: t('dashboard.tls.expires3Months'), value: data.expireIn3Months, color: 'bg-yellow-300', window: windows.threeMonths },
+    { label: t('dashboard.tls.valid'), value: data.wontExpireAnytimeSoon, color: 'bg-green-300', window: windows.valid },
   ];
 
   const total = items.reduce((sum, item) => sum + item.value, 0);
@@ -90,7 +78,7 @@ const TlsStatistics = () => {
             <button
               key={item.label}
               className="flex items-center gap-3 w-full cursor-pointer hover:bg-muted/50 p-1.5 rounded transition-colors text-left"
-              onClick={() => handleNavigate(item.startDate, item.endDate)}
+              onClick={() => handleNavigate(item.window)}
             >
               <span className="text-base font-bold w-12">{item.value >= 1000 ? `${(item.value / 1000).toFixed(1)}K` : item.value}</span>
               <div className={`h-2.5 w-2.5 rounded-full shrink-0 ${item.color}`} />

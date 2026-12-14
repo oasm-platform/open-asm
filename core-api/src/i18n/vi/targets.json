@@ -249,7 +249,6 @@
   "switcher.noneAvailable": "Không có mục tiêu nào",
   "run.cancelled": "Đã hủy lượt chạy",
   "run.cancelFailed": "Không thể hủy lượt chạy",
-  "run.new": "+{count} mới",
   "run.cancelTitle": "Hủy lượt chạy",
   "run.cancelDescription": "Các job chưa hoàn tất sẽ bị hủy và workflow sẽ không bắt đầu thêm bước nào.",
   "run.jobsFinished": "{percent}% job đã hoàn tất",

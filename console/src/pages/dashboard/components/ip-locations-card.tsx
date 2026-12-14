@@ -1,6 +1,6 @@
 import { countryName, useT } from '@/lib/i18n-dictionary';
+import GeoIpAttribution from '@/components/common/geo-ip-attribution';
 import { useTheme } from '@/components/ui/theme-provider';
-import { IpLocationsSkeleton } from './dashboard-skeleton';
 import countriesData from '@/data/countries.json';
 import type { IpLocationData } from '@/hooks/useIpLocationData';
 import ReactEChartsCore from 'echarts-for-react/esm/core';
@@ -8,7 +8,9 @@ import { MapChart } from 'echarts/charts';
 import { TooltipComponent, VisualMapComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useMemo } from 'react';
+import { countryAssetsSearch } from '../country-assets-search';
 import IpLocationsTable from './ip-locations-table';
 
 echarts.use([MapChart, TooltipComponent, VisualMapComponent, CanvasRenderer]);
@@ -19,12 +21,13 @@ echarts.registerMap(
 
 const allCountryNames = (
   countriesData as {
-    features: { properties: { NAME?: string; ISO_A2?: string } }[];
+    features: { properties: { NAME?: string; ISO_A2?: string; ISO_A2_EH?: string } }[];
   }
 ).features
   .map((f) => ({
     name: f.properties.NAME,
-    code: f.properties.ISO_A2,
+    // ISO_A2 is -99 (France, Norway, Kosovo) or CN-TW (Taiwan) in this GeoJSON; ISO_A2_EH holds the real code
+    code: f.properties.ISO_A2_EH ?? f.properties.ISO_A2,
   }))
   .filter((c) => c.name) as { name: string; code?: string }[];
 
@@ -35,40 +38,18 @@ const localName = (name: string) => countryName(codeByName.get(name), name);
 interface IpLocationsCardProps {
   data: IpLocationData[];
   totalIps: number;
-  selectedCountry?: string | null;
-  onCountrySelect?: (countryCode: string | null) => void;
   isLoading?: boolean;
 }
 
 export default function IpLocationsCard({
   data,
   totalIps,
-  selectedCountry,
-  onCountrySelect,
   isLoading = false,
 }: IpLocationsCardProps) {
   const t = useT();
+  const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
-  const chartRef = useRef<ReactEChartsCore>(null);
-
-  useEffect(() => {
-    const chart = chartRef.current?.getEchartsInstance();
-    if (!chart) return;
-
-    chart.dispatchAction({ type: 'downplay', seriesIndex: 0 });
-
-    if (selectedCountry) {
-      const geo = allCountryNames.find((c) => c.code === selectedCountry);
-      if (geo?.name) {
-        chart.dispatchAction({
-          type: 'select',
-          seriesIndex: 0,
-          name: geo.name,
-        });
-      }
-    }
-  }, [selectedCountry]);
 
   const maxIpCount = useMemo(() => {
     return Math.max(...data.map((d) => d.ipCount), 1);
@@ -129,17 +110,6 @@ export default function IpLocationsCard({
           center: [10, 20],
           zoom: 1.1,
           nameProperty: 'NAME',
-          selectedMode: 'single',
-          select: {
-            label: { formatter: (p: { name: string }) => localName(p.name) },
-            itemStyle: {
-              areaColor: isDark
-                ? 'rgba(96, 165, 250, 0.5)'
-                : 'rgba(59, 130, 246, 0.4)',
-              borderColor: isDark ? '#60a5fa' : '#3b82f6',
-              borderWidth: 2,
-            },
-          },
           data: (() => {
             const dataMap = new Map(data.map((d) => [d.countryCode, d]));
             return allCountryNames.map((geo) => {
@@ -149,6 +119,7 @@ export default function IpLocationsCard({
                   name: geo.name,
                   value: d.ipCount,
                   countryCode: d.countryCode,
+                  cursor: 'pointer',
                 };
               }
               return {
@@ -189,19 +160,18 @@ export default function IpLocationsCard({
   const onEvents = useMemo(
     () => ({
       click: (params: { data?: { countryCode?: string } }) => {
-        if (params.data?.countryCode && onCountrySelect) {
-          onCountrySelect(params.data.countryCode);
-        }
+        const code = params.data?.countryCode;
+        if (code) void navigate({ to: '/assets', search: countryAssetsSearch(code) });
       },
     }),
-    [onCountrySelect],
+    [navigate],
   );
-
-  if (isLoading) return <IpLocationsSkeleton />;
 
   return (
     <div
       className={`rounded-xl border h-full relative ${isDark ? 'bg-card-surface' : 'bg-white'}`}
+      // The frame and the map render at once; the countries fill in when the data arrives
+      aria-busy={isLoading}
     >
       <div className="absolute top-4 left-4 z-10">
         <h3 className="font-semibold text-base">{t('dashboard.locations.title')}</h3>
@@ -213,7 +183,6 @@ export default function IpLocationsCard({
       <div className="grid grid-cols-1 @3xl/dashboard-main:grid-cols-4 p-4 pt-0 gap-4">
         <div className="@3xl/dashboard-main:col-span-3 relative overflow-hidden rounded-xl">
           <ReactEChartsCore
-            ref={chartRef}
             echarts={echarts}
             option={option}
             onEvents={onEvents}
@@ -227,14 +196,12 @@ export default function IpLocationsCard({
             // Dark mode: no fill of its own, it sits on the see-through card
             className={`@3xl/dashboard-main:col-span-1 rounded-xl p-2 self-center ${isDark ? '' : 'bg-white'}`}
           >
-            <IpLocationsTable
-              data={data}
-              totalIps={totalIps}
-              selectedCountry={selectedCountry}
-              onCountrySelect={onCountrySelect}
-            />
+            <IpLocationsTable data={data} totalIps={totalIps} />
           </div>
         )}
+      </div>
+      <div className="absolute bottom-3 right-4 z-10">
+        <GeoIpAttribution />
       </div>
     </div>
   );

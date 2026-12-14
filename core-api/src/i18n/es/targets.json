@@ -258,7 +258,6 @@
   "switcher.noneAvailable": "No hay objetivos disponibles",
   "run.cancelled": "Ejecución cancelada",
   "run.cancelFailed": "No se pudo cancelar la ejecución",
-  "run.new": "+{count} nuevas",
   "run.cancelTitle": "Cancelar ejecución",
   "run.cancelDescription": "Los trabajos sin terminar se cancelan y el flujo de trabajo no inicia más pasos.",
   "run.jobsFinished": "{percent}% de los trabajos terminados",

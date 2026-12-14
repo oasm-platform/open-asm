@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm';
+import type { DataSource, QueryRunner } from 'typeorm';
 
 /** Where a listed row came from: the run that first found it, on which target. */
 export interface RowProvenance {
@@ -93,7 +93,8 @@ export function freshRunInCteSql(runColumn: string, targetColumn: string): strin
  * never clears another run's rows.
  */
 export async function findFreshRuns(
-  dataSource: DataSource,
+  // A DataSource, or the QueryRunner of a `withStatementTimeout` transaction so the lookup shares its budget.
+  executor: Pick<DataSource, 'query'> | Pick<QueryRunner, 'query'>,
   rows: RowProvenance[],
 ): Promise<Set<string>> {
   const pairs = new Map<string, [string, string]>();
@@ -105,13 +106,11 @@ export async function findFreshRuns(
   if (pairs.size === 0) return new Set();
 
   const values = [...pairs.values()];
-  const fresh = await dataSource.query<
-    Array<{ jobHistoryId: string; targetId: string }>
-  >(
+  const fresh = (await executor.query(
     `SELECT p."jobHistoryId", p."targetId"
        FROM unnest($1::uuid[], $2::text[]) AS p("jobHistoryId", "targetId")
       WHERE ${freshRunSql('p."jobHistoryId"', 'p."targetId"')}`,
     [values.map(([run]) => run), values.map(([, target]) => target)],
-  );
+  )) as Array<{ jobHistoryId: string; targetId: string }>;
   return new Set(fresh.map((row) => runKey(row.jobHistoryId, row.targetId)));
 }

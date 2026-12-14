@@ -2,8 +2,14 @@ import { CollapsibleDataTable } from '@/components/ui/collapsible-data-table';
 import { DataTableError } from '@/components/ui/data-table-error-boundary';
 import { useT } from '@/lib/i18n-dictionary';
 import { TabsContent } from '@/components/ui/tabs';
-import { useAssetsControllerGetIpAssets } from '@/services/apis/gen/queries';
+import {
+  useAssetsControllerGetIpAssets,
+  type GetIpAssetsDTO,
+} from '@/services/apis/gen/queries';
+import { assetListStatus } from '../asset-query-params';
 import { useAsset } from '../context/asset-context';
+import { AssetResults } from './asset-results';
+import GeoIpAttribution from '@/components/common/geo-ip-attribution';
 import { ipAssetsColumn } from './ip-assets-column';
 import { AssetTable } from './asset-table';
 
@@ -14,48 +20,53 @@ export default function IpAssetsTab() {
     tableParams: { page, pageSize, sortBy, sortOrder },
     queryParams,
     queryOptions,
-    targetId,
+    filterState,
   } = useAsset();
 
-  const { data, isLoading, refetch } = useAssetsControllerGetIpAssets(queryParams, {
+  const { data, isLoading: queryLoading, isError, refetch } = useAssetsControllerGetIpAssets(queryParams, {
     query: {
       ...queryOptions.query,
       queryKey: ['ipAssets', ...queryOptions.query.queryKey],
     },
   });
 
-  const ipAssets = data?.data ?? [];
+  const ipAssets: GetIpAssetsDTO[] = data?.data ?? [];
   const total = data?.total ?? 0;
 
-  if (!data && !isLoading)
+  const { isLoading, failed } = assetListStatus(
+    { data, isLoading: queryLoading, isError },
+    { enabled: queryOptions.query.enabled, invalid: filterState.invalid },
+  );
+
+  if (failed)
     return <DataTableError message={t('assets.errors.ip')} onRetry={refetch} />;
 
   return (
     <>
       <TabsContent value="ip">
-        <CollapsibleDataTable
-          data={ipAssets}
-          columns={ipAssetsColumn}
-          isLoading={isLoading}
-          page={page}
-          pageSize={pageSize}
-          sortBy={sortBy}
-          sortOrder={sortOrder}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-          onSortChange={(col, order) => {
-            setParams({ sortBy: col, sortOrder: order });
-          }}
-          totalItems={total}
-          collapsibleElement={(row) => (
-            <AssetTable
-              filter={{
-                ipAddresses: [row.ip],
-                targetIds: targetId ? [targetId] : undefined,
-              }}
-            />
-          )}
-        />
+        <AssetResults total={total} isLoading={isLoading}>
+          <CollapsibleDataTable
+            data={ipAssets}
+            columns={ipAssetsColumn}
+            isLoading={isLoading}
+            page={page}
+            pageSize={pageSize}
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            onSortChange={(col, order) => {
+              setParams({ sortBy: col, sortOrder: order });
+            }}
+            totalItems={total}
+            collapsibleElement={(row) => (
+              <AssetTable term={{ field: 'ip', value: row.ip }} />
+            )}
+          />
+        </AssetResults>
+        <div className="mt-2 text-right">
+          <GeoIpAttribution />
+        </div>
       </TabsContent>
     </>
   );

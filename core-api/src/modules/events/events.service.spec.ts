@@ -410,6 +410,31 @@ describe('EventsService', () => {
       expect(ownerNoWorkspace).toEqual([]);
     });
 
+    it.each(['agent.exploration.updated', 'agent.operator.question'])(
+      'routes %s to the conversation owner only, as ids',
+      async (type) => {
+        const [owner, otherMember] = await deliver(
+          [
+            entry('e9', type, {
+              workspaceId: 'ws-1',
+              actor: { type: 'agent', id: 'user-1' },
+              resourceType: 'conversation',
+              resourceId: 'conv-1',
+              metadata: { question: 'the OTP, please' },
+            }),
+          ],
+          [
+            ['ws-1', 'user-1'],
+            ['ws-1', 'user-2'],
+          ],
+        );
+        expect(owner.map((e) => e.data)).toEqual([
+          { id: 'e9', type, time: '2026-10-17T00:00:00.000Z', resourceType: 'conversation', resourceId: 'conv-1' },
+        ]);
+        expect(otherMember).toEqual([]);
+      },
+    );
+
     it('is dropped when the actor id is missing', async () => {
       const [owner] = await deliver(
         [

@@ -6,7 +6,6 @@ import { TopTechnologiesResponseDto } from './dto/top-technologies.dto';
 import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
 
 import { CronSchedule, JobStatus, Severity, TargetType } from '@/common/enums/enum';
-import { GeoIp, GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import { RedisService } from '@/services/redis/redis.service';
 import { AssetService } from '../assets/entities/asset-services.entity';
 import { AssetTag } from '../assets/entities/asset-tags.entity';
@@ -59,8 +58,8 @@ interface StatisticFilter {
 /** How long a workspace's live numbers are shared between requests. */
 const CURRENT_STATISTICS_TTL_SECONDS = 60;
 
-/** How long a workspace's IP geolocation breakdown is reused. */
-const ASSET_LOCATIONS_TTL_SECONDS = 10 * 60;
+/** How long a workspace's IP geolocation breakdown is reused (a cheap query; newly resolved IPs show up quickly). */
+const ASSET_LOCATIONS_TTL_SECONDS = 60;
 
 /** How far back the timelines reach. */
 const TIMELINE_MONTHS = 3;
@@ -69,7 +68,6 @@ const TIMELINE_MONTHS = 3;
 export class StatisticService {
   constructor(
     private readonly dataSource: DataSource,
-    private geoIpService: GeoIpService,
     private redisService: RedisService,
     private technologyForwarderService: TechnologyForwarderService,
   ) {}
@@ -358,93 +356,41 @@ export class StatisticService {
   }
 
   /**
-   * Retrieves the top 10 countries by IP count for a workspace.
-   * Fetches all unique IPs, batches them to the geo IP service, then aggregates by country.
+   * IPs per country for a workspace, most IPs first (ties by country code).
+   * One grouped query over the stored geolocations (`ip_geolocations`, filled
+   * by the ip-geolocation module): IPs not resolved yet are not counted.
+   * The population is the IP tab's: DNS A/AAAA IPs of assets with at least one
+   * service, each IP counted once.
    */
   async getAssetLocations(workspaceId: string): Promise<AssetLocationDto[]> {
-    // Every IP of the workspace goes through the geo IP service, so the
-    // breakdown is reused for a while instead of resolved on each visit.
     return this.cached(
       `statistic:asset-locations:${workspaceId}`,
       ASSET_LOCATIONS_TTL_SECONDS,
       async () => {
-        const allIps = await this.getAllWorkspaceIps(workspaceId);
-        if (allIps.length === 0) {
-          return [];
-        }
+        const rows: { countryCode: string; country: string | null; count: string }[] =
+          await this.dataSource.query(
+            `SELECT g."countryCode" AS "countryCode",
+                    MAX(g."countryName") AS "country",
+                    COUNT(DISTINCT io.ip) AS "count"
+             FROM "ip_observations" io
+             JOIN "ip_geolocations" g ON g.ip = io.ip
+             WHERE io."workspaceId" = $1
+               AND io.source IN ('dns_a', 'dns_aaaa')
+               AND g.status = 'RESOLVED'
+               AND g."countryCode" IS NOT NULL
+               AND EXISTS (SELECT 1 FROM "asset_services" s WHERE s."assetId" = io."assetId")
+             GROUP BY g."countryCode"
+             ORDER BY count DESC, g."countryCode" ASC`,
+            [workspaceId],
+          );
 
-        const geoResults = await this.batchGeoIpLookup(allIps);
-
-        return this.aggregateByCountry(geoResults);
+        return rows.map((row) => ({
+          countryCode: row.countryCode,
+          country: row.country || 'Unknown',
+          count: Number(row.count),
+        }));
       },
     );
-  }
-
-  /**
-   * Fetches all unique IP addresses for a workspace across all asset services.
-   */
-  private async getAllWorkspaceIps(workspaceId: string): Promise<string[]> {
-    const rawResults: { ip: string }[] = await this.dataSource.query(
-      `SELECT DISTINCT host(io."ip") AS "ip"
-       FROM "assets" a
-       INNER JOIN "targets" t ON t.id = a."targetId"
-       INNER JOIN "ip_observations" io
-         ON io."assetId" = a.id AND io.source IN ('dns_a', 'dns_aaaa')
-       WHERE t."workspaceId" = $1
-         AND EXISTS (SELECT 1 FROM "asset_services" s WHERE s."assetId" = a.id)`,
-      [workspaceId],
-    );
-
-    return rawResults.map((r) => r.ip);
-  }
-
-  /**
-   * Batches IP addresses in groups of 100 and fetches geo IP data for each batch.
-   */
-  private async batchGeoIpLookup(ips: string[]): Promise<GeoIp[]> {
-    const batchSize = 100;
-    const allGeoIps: GeoIp[] = [];
-
-    for (let i = 0; i < ips.length; i += batchSize) {
-      const batch = ips.slice(i, i + batchSize);
-      const geoIps = await this.geoIpService.getGeoIp(batch);
-      allGeoIps.push(...geoIps);
-    }
-
-    return allGeoIps;
-  }
-
-  /**
-   * Aggregates geo IP results by country code, counts occurrences,
-   * sorts by count descending, and returns the top 10.
-   */
-  private aggregateByCountry(geoIps: GeoIp[]): AssetLocationDto[] {
-    const countryCountMap = new Map<
-      string,
-      { country: string; count: number }
-    >();
-
-    for (const geo of geoIps) {
-      if (!geo.countryCode) continue;
-
-      const existing = countryCountMap.get(geo.countryCode);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        countryCountMap.set(geo.countryCode, {
-          country: geo.country || 'Unknown',
-          count: 1,
-        });
-      }
-    }
-
-    return Array.from(countryCountMap.entries())
-      .map(([countryCode, data]) => ({
-        countryCode,
-        country: data.country,
-        count: data.count,
-      }))
-      .sort((a, b) => b.count - a.count);
   }
 
   /**

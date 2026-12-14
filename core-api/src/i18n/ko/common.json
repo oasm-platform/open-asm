@@ -42,6 +42,7 @@
   "no": "아니요",
   "all": "전체",
   "none": "없음",
+  "geoIpAttribution": "IP Geolocation by DB-IP",
   "unknown": "알 수 없음",
   "optional": "선택 사항",
   "required": "필수",

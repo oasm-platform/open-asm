@@ -55,4 +55,76 @@ describe('validateEnv', () => {
     }
     expect(run).toThrow('proxy.internal');
   });
+
+  describe('GeoIP enrichment settings', () => {
+    it('accepts values inside their ranges, limits included', () => {
+      expect(() =>
+        validateEnv({
+          GEOIP_ENRICHMENT_ENABLED: 'false',
+          GEOIP_REFRESH_DAYS: '365',
+          GEOIP_REFRESH_JITTER_HOURS: '168',
+          GEOIP_BATCH_SIZE: '100',
+          GEOIP_MAX_LOOKUPS_PER_RUN: '100000',
+          GEO_IP_TIMEOUT_MS: '60000',
+        }),
+      ).not.toThrow();
+      expect(() =>
+        validateEnv({
+          GEOIP_REFRESH_DAYS: '1',
+          GEOIP_REFRESH_JITTER_HOURS: '0',
+          GEOIP_BATCH_SIZE: '1',
+          GEOIP_MAX_LOOKUPS_PER_RUN: '100',
+          GEO_IP_TIMEOUT_MS: '500',
+        }),
+      ).not.toThrow();
+    });
+
+    it('treats empty values as unset', () => {
+      expect(() =>
+        validateEnv({ GEOIP_REFRESH_DAYS: '', GEOIP_ENRICHMENT_ENABLED: '', GEO_IP_TIMEOUT_MS: '' }),
+      ).not.toThrow();
+    });
+
+    it.each([
+      ['GEOIP_ENRICHMENT_ENABLED', 'TRUE'],
+      ['GEOIP_ENRICHMENT_ENABLED', 'False'],
+      ['GEOIP_ENRICHMENT_ENABLED', '0'],
+      ['GEOIP_ENRICHMENT_ENABLED', '1'],
+      ['GEOIP_ENRICHMENT_ENABLED', 'yes'],
+      ['GEOIP_ENRICHMENT_ENABLED', 'off'],
+      ['GEOIP_REFRESH_DAYS', '0'],
+      ['GEOIP_REFRESH_DAYS', '366'],
+      ['GEOIP_REFRESH_DAYS', '1.5'],
+      ['GEOIP_REFRESH_JITTER_HOURS', '169'],
+      ['GEOIP_REFRESH_JITTER_HOURS', '-1'],
+      ['GEOIP_BATCH_SIZE', '0'],
+      ['GEOIP_BATCH_SIZE', '101'],
+      ['GEOIP_MAX_LOOKUPS_PER_RUN', '99'],
+      ['GEOIP_MAX_LOOKUPS_PER_RUN', '100001'],
+      ['GEO_IP_TIMEOUT_MS', '499'],
+      ['GEO_IP_TIMEOUT_MS', '60001'],
+      ['GEO_IP_TIMEOUT_MS', 'fast'],
+    ])('refuses %s=%s', (key, value) => {
+      expect(() => validateEnv({ [key]: value })).toThrow(key);
+    });
+
+    it('refuses a jitter that is not shorter than the refresh period', () => {
+      expect(() => validateEnv({ GEOIP_REFRESH_DAYS: '1', GEOIP_REFRESH_JITTER_HOURS: '24' })).toThrow(
+        'GEOIP_REFRESH_JITTER_HOURS',
+      );
+      // The default period is 15 days
+      expect(() => validateEnv({ GEOIP_REFRESH_JITTER_HOURS: '168' })).not.toThrow();
+      expect(() => validateEnv({ GEOIP_REFRESH_DAYS: '2', GEOIP_REFRESH_JITTER_HOURS: '47' })).not.toThrow();
+    });
+  });
+
+  describe('LIST_QUERY_TIMEOUT_MS', () => {
+    it.each(['1', '15000', '600000'])('accepts %s', (value) => {
+      expect(() => validateEnv({ LIST_QUERY_TIMEOUT_MS: value })).not.toThrow();
+    });
+
+    it.each(['0', '600001', '15s', '-1'])('rejects %s', (value) => {
+      expect(() => validateEnv({ LIST_QUERY_TIMEOUT_MS: value })).toThrow('LIST_QUERY_TIMEOUT_MS');
+    });
+  });
 });

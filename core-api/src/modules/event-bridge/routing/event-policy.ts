@@ -180,6 +180,9 @@ export const EVENT_POLICY: Record<EventName, EventPolicy> = {
   // A UI refresh hint for the conversation owner only (`OWNER_ONLY_EVENTS` in
   // the events module); no lane subscribes to the `agent` domain.
   'agent.http_requests.recorded': { persist: false, severity: 'normal' },
+  // Same: pointers for the conversation owner's console, never audited.
+  'agent.exploration.updated': { persist: false, severity: 'normal' },
+  'agent.operator.question': { persist: false, severity: 'normal' },
 };
 
 /** Audit sink filter: does this event belong in `audit_events`? */

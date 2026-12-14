@@ -131,8 +131,33 @@ const timeline = {
 interface Recorded {
   method: string;
   path: string;
+  /** The `status` query param: the client only sends it (as `all`) when the filter tree has no status condition. */
   status?: string | null;
+  /** The status the `filter` tree asks for (`{ field: 'status', op: 'eq', value }`), if any. */
+  filterStatus?: string;
   body?: unknown;
+}
+
+interface FilterNode {
+  field?: string;
+  op?: string;
+  value?: unknown;
+  items?: FilterNode[];
+  conditions?: FilterNode[];
+}
+
+/** The value of the first `status` condition of the list's `filter` JSON tree (groups included). */
+function statusInFilter(raw: string | null): string | undefined {
+  if (!raw) return undefined;
+  const walk = (node: FilterNode): string | undefined => {
+    if (node.field === 'status' && node.op === 'eq' && typeof node.value === 'string') return node.value;
+    for (const child of [...(node.items ?? []), ...(node.conditions ?? [])]) {
+      const found = walk(child);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return walk(JSON.parse(raw) as FilterNode);
 }
 
 async function stubVulnerabilities(page: Page): Promise<Recorded[]> {
@@ -145,6 +170,7 @@ async function stubVulnerabilities(page: Page): Promise<Recorded[]> {
       method: req.method(),
       path,
       status: url.searchParams.get('status'),
+      filterStatus: statusInFilter(url.searchParams.get('filter')),
       body: req.postDataJSON?.() ?? undefined,
     });
     const json = (body: unknown) => route.fulfill({ json: body });
@@ -160,7 +186,8 @@ async function stubVulnerabilities(page: Page): Promise<Recorded[]> {
     if (path.endsWith(`/${proposal.id}`))
       return json({ ...proposal, sources: detailSources, reviewedByUser: null, fixClaimedByUser: null });
     if (path.endsWith('/api/vulnerabilities')) {
-      const status = url.searchParams.get('status') ?? 'open';
+      // Same rule as the server: the status condition of the tree, else the legacy `status` param, else open.
+      const status = statusInFilter(url.searchParams.get('filter')) ?? url.searchParams.get('status') ?? 'open';
       const data =
         status === 'pending_review'
           ? [{ ...proposal, sources: [{ kind: 'ai_agent', agentName: 'pentest' }] }]
@@ -176,6 +203,9 @@ test.describe('Vulnerability lifecycle', () => {
   test('list shows status tabs with counts and filters by tab', async ({ adminPage: page }) => {
     const calls = await stubVulnerabilities(page);
     await page.goto('/vulnerabilities');
+    // The default query `status:open` stays out of the URL but reaches the request as a filter condition.
+    await expect(page).not.toHaveURL(/[?&]q=/);
+    await expect.poll(() => calls.some((c) => c.filterStatus === 'open')).toBe(true);
 
     const tabs = page.getByRole('tablist', { name: 'Vulnerability status' });
     await expect(tabs.getByRole('tab', { name: /Active/ })).toContainText('132');
@@ -184,9 +214,24 @@ test.describe('Vulnerability lifecycle', () => {
     await expect(page.getByText('×6')).toBeVisible();
 
     await tabs.getByRole('tab', { name: /Pending review \(AI\)/ }).click();
-    await expect(page).toHaveURL(/status=pending_review/);
+    await expect(page).toHaveURL(/[?&]q=status(%3A|:)pending_review/);
     await expect(page.getByText('SQL injection (time-based) in id')).toBeVisible();
-    expect(calls.some((c) => c.status === 'pending_review')).toBe(true);
+    expect(calls.some((c) => c.filterStatus === 'pending_review')).toBe(true);
+  });
+
+  test('the All tab drops the status term and asks for every status', async ({ adminPage: page }) => {
+    const calls = await stubVulnerabilities(page);
+    await page.goto('/vulnerabilities');
+    await expect(page.getByText('PHP-CGI argument injection')).toBeVisible();
+
+    const before = calls.length;
+    await page.getByRole('tablist', { name: 'Vulnerability status' }).getByRole('tab', { name: /^All/ }).click();
+    // An empty query is kept in the URL (`?q=`), or the default `status:open` would come back.
+    await expect(page).toHaveURL(/[?&]q=(&|$)/);
+    // No status condition in the tree: the client sends the legacy `status=all`.
+    await expect
+      .poll(() => calls.slice(before).some((c) => c.filterStatus === undefined && c.status === 'all'))
+      .toBe(true);
   });
 
   test('detail shows the lifecycle card and the timeline', async ({ adminPage: page }) => {

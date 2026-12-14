@@ -14,6 +14,7 @@ Ingest layer for scan results: turns a finished job's tool output into rows in t
 - No HTTP routes, no gRPC, no queues. Registered in `combine.module.ts` and imported by `JobsRegistryModule` and `IntegrationsModule`; exports `DataAdapterService`.
 - `syncData({ job, data })` is the entry point. It dispatches on `job.category` (`ToolCategory`): `PORTS_SCANNER` → `portsScanner`, `SUBDOMAINS` → `subdomains`, `HTTP_PROBE` → `httpResponses`, `VULNERABILITIES` → `vulnerabilities`, `SCREENSHOT` → `screenshot`, `URL_DISCOVERY` → `urlDiscovery`. Any other category throws. Only `SCREENSHOT` runs class-validator (`ScreenshotPayload`).
 - `upsertAssetsByTargetId(targetId, assets, isEnabled?, { replaceDnsRecords, jobHistoryId })` is also called directly by integration connectors.
+- After the commit, `upsertAssetsByTargetId` (DNS facets: `dns_a` / `dns_aaaa`) and `httpResponses` (`httpx_a` / `resolver`) pass the IPs they wrote to `IpGeolocationService.requestLookup` (`requestGeolocation`). Best effort and not awaited (`void`): a failure is logged as a warning and never fails or delays the ingest (a stalled queue cannot hold it); nothing is requested on rollback or when no IP was written.
 - Events published (global `EventBridgeService.publishSafely`, always after the commit):
   - `asset.discovered` (`AssetDiscoveredPayload`, only the ids that were new to the target).
   - `vulnerability.detected` for new findings and `vulnerability.resurfaced` for fixed → resurfaced, one event per batch, never one per finding.
@@ -39,12 +40,13 @@ Ingest layer for scan results: turns a finished job's tool output into rows in t
 - `upsertAssetsByTargetId` resolves ids by `value` after the insert; `insertResult.identifiers` does not line up with the input under `.orIgnore()`.
 - The primary asset's `dnsRecords` are merged (never replaced) unless `replaceDnsRecords`; if the apex is missing from the batch the primary row is left alone.
 - `isEnabled` of new assets defaults to the workspace config `isAutoEnableAssetAfterDiscovered`.
+- The geolocation request is made only after commit, is not awaited and is swallowed on error (`requestGeolocation` never rejects), so a queue or Redis outage cannot fail a scan result. Do not move it before the commit.
 - Events are published only after commit, so consumers can read the rows. A job whose workspace cannot be resolved writes rows but publishes nothing.
 
 ## Coupling
 
 - Callers: `jobs-registry/processors/job-result.processor.ts` (`syncData`, only when `job.isSaveData`), and the AWS and Cloudflare connectors in `integrations/connectors/` (`upsertAssetsByTargetId` with `replaceDnsRecords: true`, via `integrations-sync.service.ts`).
-- Imports `WorkspacesModule` and `StorageModule`; uses the global `EventBridgeService`. Writes `assets`/`vulnerabilities` entities directly through `DataSource`, not through `AssetsService` or `VulnerabilitiesService`.
+- Imports `WorkspacesModule`, `StorageModule` and `IpGeolocationModule` (calls `IpGeolocationService.requestLookup`, see `ip-geolocation/AGENTS.md`); uses the global `EventBridgeService`. `ip_geolocations` itself is not written here. Writes `assets`/`vulnerabilities` entities directly through `DataSource`, not through `AssetsService` or `VulnerabilitiesService`.
 - Reuses lifecycle helpers from `vulnerabilities/vulnerability-lifecycle.ts` (`insertInChunks`, `loadVulnerabilitySettings`, `scanScopeKey`) and `vulnerability-settings.ts` (`computeDueAt`). Changes to the vulnerability lifecycle must stay in step with this file.
 
 ## Gotchas
@@ -55,4 +57,4 @@ Ingest layer for scan results: turns a finished job's tool output into rows in t
 
 ## Testing
 
-`data-adapter.service.spec.ts` is large and mocks `DataSource`/query runners; the SQL of `rescanConflictClause` and the per-category routing are asserted there. Run with `task api:test:one SPEC=src/modules/data-adapter/data-adapter.service.spec.ts`.
+`data-adapter.service.spec.ts` is large and mocks `DataSource`/query runners; the SQL of `rescanConflictClause`, the per-category routing and the "IP geolocation enrichment" cases (after commit, logged not thrown, none on rollback) are asserted there. Run with `task api:test:one SPEC=src/modules/data-adapter/data-adapter.service.spec.ts`.
