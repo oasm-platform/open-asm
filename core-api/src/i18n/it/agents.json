@@ -805,7 +805,7 @@
   "exploration.stop.description": "Gli intenti aperti vengono annullati e i worker in esecuzione si fermano. Ciò che è stato trovato resta nel grafo.",
   "exploration.stop.failed": "Impossibile fermare l’esplorazione.",
   "exploration.empty.title": "Nessuna esplorazione",
-  "exploration.empty.description": "In modalità Agent, l'agente ne avvia una da solo quando gli dai un obiettivo. Guarda il grafo crescere qui, oppure avviane una tu sotto.",
+  "exploration.empty.description": "L'agente ne avvia una da solo quando gli dai un obiettivo in modalità Agent. Guarda il grafo crescere qui.",
   "exploration.loadFailed": "Impossibile caricare l’esplorazione.",
   "exploration.hint.placeholder": "Guarda prima il pannello admin, lascia stare staging…",
   "exploration.hint.label": "Suggerimento per il planner",

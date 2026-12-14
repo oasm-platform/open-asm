@@ -817,7 +817,7 @@
   "exploration.stop.description": "Открытые намерения отменяются, а работающие воркеры останавливаются. Найденное остаётся в графе.",
   "exploration.stop.failed": "Не удалось остановить исследование.",
   "exploration.empty.title": "Исследований пока нет",
-  "exploration.empty.description": "В режиме Agent агент запускает её сам, когда вы ставите цель. Следите за ростом графа здесь или запустите её сами ниже.",
+  "exploration.empty.description": "В режиме Agent агент запускает её сам, когда вы ставите цель. Следите за ростом графа здесь.",
   "exploration.loadFailed": "Не удалось загрузить исследование.",
   "exploration.hint.placeholder": "Сначала посмотри админку, staging не трогай…",
   "exploration.hint.label": "Подсказка для планировщика",
