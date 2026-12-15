@@ -14,7 +14,7 @@ import { stripPageContextFromTitle } from '@/lib/page-context';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useParams } from '@tanstack/react-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChatConversation } from './components/chat-conversation';
 import { ChatHeader } from './components/chat-header';
 import {
@@ -125,12 +125,15 @@ export default function AgentsChatPage() {
   const [selectedToolCallId, setSelectedToolCallId] = useState<string | null>(
     null,
   );
+  const clearToolCallTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(clearToolCallTimer.current), []);
   const handleSelectToolCall = useCallback((id: string) => {
     // Full screen, the panel covers the chat: close it to show the call
     setSheetOpen(false);
     setSelectedToolCallId(id);
-    // Reset after scroll animation completes
-    setTimeout(() => setSelectedToolCallId(null), 2500);
+    // Reset after scroll animation completes; a newer pick restarts the wait
+    clearTimeout(clearToolCallTimer.current);
+    clearToolCallTimer.current = setTimeout(() => setSelectedToolCallId(null), 2500);
   }, []);
 
   const network = useConversationHttpRequests(conversationId, {

@@ -279,7 +279,9 @@ export function ExplorationGraphCard({
 
   const layout = useMemo(() => layoutGraph(graph.nodes, graph.edges), [graph.nodes, graph.edges]);
   const lineage = useMemo(() => lineageOf(selectedId, graph.edges), [selectedId, graph.edges]);
-  const selected = selectedId ? graph.nodes.find((n) => n.id === selectedId) : undefined;
+  // One lookup for the picked node and for every edge's target
+  const nodesById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
+  const selected = selectedId ? nodesById.get(selectedId) : undefined;
 
   const nodes = useMemo<Array<Node<ExplorationNodeData>>>(
     () =>
@@ -300,7 +302,7 @@ export function ExplorationGraphCard({
       graph.edges.map((edge) => {
         const lit = lineage.edgeKeys.has(edgeKey(edge));
         const dim = !!selected && !lit;
-        const target = graph.nodes.find((n) => n.id === edge.toId);
+        const target = nodesById.get(edge.toId);
         const color = lit && target ? nodeStyleOf(target).color : NEUTRAL_EDGE;
         return {
           id: edgeKey(edge),
@@ -316,11 +318,12 @@ export function ExplorationGraphCard({
           markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
         };
       }),
-    [graph.edges, graph.nodes, lineage, selected],
+    [graph.edges, nodesById, lineage, selected],
   );
 
   const loadingFirst = loading || (!!task && graphQuery.isPending);
-  const failed = graphQuery.isError;
+  // A failed background reload keeps the graph that is already on screen
+  const failed = graphQuery.isError && graph.nodes.length === 0;
 
   return (
     <ExplorationCard

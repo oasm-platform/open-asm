@@ -207,6 +207,18 @@ export function useConversationExploration(
     },
     [queryClient, selectedWorkspaceId, conversationId],
   );
+  // Ids the server no longer lists (answered and cleared, or another
+  // conversation's) are dropped, so the set cannot outgrow the open questions
+  useEffect(() => {
+    const open = snapshot.data?.pendingQuestions;
+    if (!open) return;
+    setAnsweredIds((previous) => {
+      if (previous.size === 0) return previous;
+      const stillOpen = new Set(open.map((question) => question.id));
+      const kept = [...previous].filter((id) => stillOpen.has(id));
+      return kept.length === previous.size ? previous : new Set(kept);
+    });
+  }, [snapshot.data]);
   const pendingQuestions = useMemo(
     () =>
       (snapshot.data?.pendingQuestions ?? []).filter(

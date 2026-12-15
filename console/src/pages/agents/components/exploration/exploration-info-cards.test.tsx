@@ -35,11 +35,15 @@ const exploration = ({
   specialists = [],
   nodes = [],
   hasNextPage = false,
+  graphPending = false,
+  graphHasNextPage = false,
 }: {
   rows?: ExplorationCoverageRowDto[];
   specialists?: string[];
   nodes?: ExplorationGraphNodeDto[];
   hasNextPage?: boolean;
+  graphPending?: boolean;
+  graphHasNextPage?: boolean;
 } = {}) =>
   ({
     graph: { nodes, edges: [], total: nodes.length },
@@ -51,6 +55,11 @@ const exploration = ({
       hasNextPage,
       isFetchingNextPage: false,
       fetchNextPage: vi.fn(),
+    },
+    graphQuery: {
+      isPending: graphPending,
+      fetchStatus: graphPending ? 'fetching' : 'idle',
+      hasNextPage: graphHasNextPage,
     },
     addHint: { mutate: vi.fn(), isPending: false },
   }) as unknown as ConversationExploration;
@@ -144,6 +153,29 @@ describe('ExplorationHintCard', () => {
 
     expect(within(screen.getByTestId('hints-operator')).getByText('Skip the staging host')).toBeInTheDocument();
     expect(within(screen.getByTestId('hints-subagent')).getByText('Is /admin behind SSO?')).toBeInTheDocument();
+  });
+
+  it('shows a skeleton while the graph loads', () => {
+    render(
+      <ExplorationHintCard
+        task={task()}
+        loading={false}
+        exploration={exploration({ graphPending: true })}
+      />,
+    );
+    expect(screen.getByTestId('exploration-card-skeleton')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('says so when more graph pages exist than are loaded', () => {
+    render(
+      <ExplorationHintCard
+        task={task()}
+        loading={false}
+        exploration={exploration({ graphHasNextPage: true })}
+      />,
+    );
+    expect(screen.getByTestId('hints-partial')).toBeInTheDocument();
   });
 
   it('closes the form once the exploration ended', () => {

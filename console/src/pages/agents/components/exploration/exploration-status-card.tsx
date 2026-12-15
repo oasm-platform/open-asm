@@ -20,7 +20,7 @@ import { isExplorationRunning } from './exploration-model';
 import type { ConversationExploration } from './use-conversation-exploration';
 
 const STATUS: Record<
-  string,
+  ExplorationTaskDto['status'],
   { labelKey: string; icon: LucideIcon; className: string; spin?: boolean }
 > = {
   running: {
@@ -51,9 +51,10 @@ const STATUS: Record<
   },
 };
 
-export function ExplorationStatusBadge({ status }: { status: string }) {
+export function ExplorationStatusBadge({ status }: { status: ExplorationTaskDto['status'] }) {
   const t = useT();
-  const view = STATUS[status] ?? STATUS.stopped;
+  // A status this build does not know counts as running, like isExplorationRunning does
+  const view = STATUS[status] ?? STATUS.running;
   const Icon = view.icon;
   return (
     <Badge variant="soft" className={cn('gap-1.5 border-transparent', view.className)}>

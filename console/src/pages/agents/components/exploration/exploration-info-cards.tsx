@@ -294,10 +294,13 @@ export function ExplorationHintCard({
 }) {
   const t = useT();
   const [text, setText] = useState('');
-  const { addHint, graph } = exploration;
+  const { addHint, graph, graphQuery } = exploration;
   const running = isExplorationRunning(task);
   const trimmed = text.trim();
   const hints = splitHints(graph.nodes);
+  // The hints are read from the graph: wait for its first page, and say so
+  // when later pages are not loaded
+  const loadingGraph = graphQuery.isPending && graphQuery.fetchStatus !== 'idle';
 
   const submit = () => {
     if (!trimmed || !running || addHint.isPending) return;
@@ -313,7 +316,7 @@ export function ExplorationHintCard({
   return (
     <ExplorationCard
       title={t('agents.exploration.card.hint')}
-      loading={loading}
+      loading={loading || loadingGraph}
       skeletonRows={2}
       testId="exploration-hint-card"
     >
@@ -328,6 +331,11 @@ export function ExplorationHintCard({
           hints={hints.subagent}
           testId="hints-subagent"
         />
+        {graphQuery.hasNextPage && (
+          <p className="text-xs text-muted-foreground" data-testid="hints-partial">
+            {t('agents.exploration.hint.partial')}
+          </p>
+        )}
         <form
           className="space-y-2"
           onSubmit={(event) => {
