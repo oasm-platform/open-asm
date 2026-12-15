@@ -1,0 +1,53 @@
+name: Notify Discord on Release
+
+# build-release.yml only creates a draft; this fires when a maintainer publishes it.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to announce (e.g. v1.2.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Load release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases/tags/$TAG" > release.json
+
+      - name: Send to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "::error::Secret DISCORD_RELEASE_WEBHOOK is not set"
+            exit 1
+          fi
+
+          payload=$(jq '
+            def trunc(n): if length > n then .[0:n] + "\n…" else . end;
+            {
+              username: "OASM Release",
+              allowed_mentions: { parse: [] },
+              embeds: [{
+                title: ("🚀 OASM " + .tag_name + (if .prerelease then " (pre-release)" else "" end)),
+                url: .html_url,
+                description: ((.body // "") | trunc(3800)),
+                color: (if .prerelease then 16098851 else 5763719 end),
+                timestamp: .published_at,
+                footer: { text: "oasm-platform/open-asm" }
+              }]
+            }' release.json)
+
+          curl -fsS -H "Content-Type: application/json" -d "$payload" "$WEBHOOK"
