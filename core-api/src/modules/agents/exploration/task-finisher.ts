@@ -1,6 +1,6 @@
 import type { TaskStatus } from '@/modules/agent-exploration/domain/node-kind';
 import { ExplorationService } from '@/modules/agent-exploration/application/exploration.service';
-import { ConflictError } from '@/common/errors/domain.errors';
+import { isConflict } from '@/common/errors/error-checks';
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -57,7 +57,7 @@ export class ExplorationTaskFinisher {
       await this.finish({ ...running, conversationId }, 'stopped', reason);
       return true;
     } catch (error) {
-      if (error instanceof ConflictError) return false;
+      if (isConflict(error)) return false;
       throw error;
     }
   }

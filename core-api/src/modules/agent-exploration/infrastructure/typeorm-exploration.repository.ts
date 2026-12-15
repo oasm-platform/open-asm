@@ -153,15 +153,15 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
     }
   }
 
-  async coverage(taskId: string): Promise<{ anchoredAssets: number }> {
-    const [row] = await this.dataSource.query<Array<{ anchored: string }>>(
-      `SELECT count(DISTINCT a."assetId") AS anchored
+  async anchoredAssetIds(taskId: string): Promise<string[]> {
+    const rows = await this.dataSource.query<Array<{ assetId: string }>>(
+      `SELECT DISTINCT a."assetId"
          FROM agent_exploration_anchors a
          JOIN agent_exploration_nodes n ON n.id = a."nodeId" AND n.kind IN ('fact', 'candidate', 'finding')
         WHERE a."taskId" = $1`,
       [taskId],
     );
-    return { anchoredAssets: Number(row?.anchored ?? 0) };
+    return rows.map((row) => row.assetId);
   }
 
   async anchorCells(taskId: string, assetIds?: readonly string[]): Promise<AnchorCell[]> {

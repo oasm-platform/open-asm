@@ -67,9 +67,8 @@ export class InMemoryExplorationRepository extends ExplorationRepository {
     return Promise.resolve();
   }
 
-  coverage(taskId: string): Promise<{ anchoredAssets: number }> {
-    const cells = this.cellsOf(taskId);
-    return Promise.resolve({ anchoredAssets: new Set(cells.map((c) => c.assetId)).size });
+  anchoredAssetIds(taskId: string): Promise<string[]> {
+    return Promise.resolve([...new Set(this.cellsOf(taskId).map((c) => c.assetId))]);
   }
 
   anchorCells(taskId: string, assetIds?: readonly string[]): Promise<AnchorCell[]> {

@@ -55,7 +55,7 @@ describe('ExplorationUpdateNotifier', () => {
       expect.objectContaining({ name: 'agent.exploration.updated' }),
       expect.objectContaining({
         workspaceId: 'w1',
-        actor: expect.objectContaining({ id: 'u1' }),
+        actor: { type: 'user', id: 'u1' },
         resourceType: 'conversation',
         resourceId: 'c1',
       }),

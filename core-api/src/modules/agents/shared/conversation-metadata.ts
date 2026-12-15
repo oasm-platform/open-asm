@@ -104,6 +104,8 @@ export interface SubagentMetadata {
   taskId?: string;
   /** What the run was assigned inside that task. */
   exploration?: SubagentExploration;
+  /** ISO time the result was recorded in the graph; the recorder's sweep skips flagged rows. */
+  recordedAt?: string;
 }
 
 /** The part of a subagent run that belongs to an exploration task. */

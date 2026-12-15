@@ -21,6 +21,7 @@ import { counterTransformer } from './counter.transformer';
   where: `"status" = 'running'`,
 })
 @Index('IDX_agent_exploration_tasks_workspace_status', ['workspaceId', 'status'])
+@Index('IDX_agent_exploration_tasks_conversation_started', ['conversationId', 'startedAt'])
 export class AgentExplorationTask {
   @PrimaryColumn({ type: 'uuid' })
   id: string;

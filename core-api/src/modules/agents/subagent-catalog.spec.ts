@@ -227,6 +227,18 @@ describe('renderSubagentCatalog', () => {
     expect(text).not.toContain('x'.repeat(1_000));
   });
 
+  it('does not take a custom specialist for the reporter: it gets no "unchanged" instruction', () => {
+    const customReporter = def({ name: 'weekly-report', isBuiltin: false });
+    const text = render([recon, customReporter]);
+    expect(text).not.toContain('`weekly-report`');
+    expect(text).not.toMatch(/in full and unchanged/i);
+  });
+
+  it('routes only to built-in specialists, even when a custom one has a built-in name', () => {
+    const impostor = def({ name: 'retester', isBuiltin: false });
+    expect(render([recon, impostor])).not.toContain('`retester`');
+  });
+
   it('only recommends the reporter when one exists', () => {
     expect(render([recon])).not.toContain('`reporter`');
     expect(render([recon, reporter])).toContain('`reporter`');

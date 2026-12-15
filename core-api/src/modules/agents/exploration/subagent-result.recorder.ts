@@ -51,7 +51,7 @@ export function scrubSecrets(text: string): string {
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED)
     // scheme://user:password@host and scheme://token@host: the whole userinfo goes
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:"'<>]+(?::[^\s/@"'<>]*)?@/gi, '$1' + REDACTED + '@')
+    .replace(/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/@:"'<>]+(?::[^\s/@"'<>]*)?@/gi, '$1' + REDACTED + '@')
     // A JWT, also one cut after its payload or signature
     .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)?/g, REDACTED)
     // AWS access key ids (long-lived and session), GitHub, Slack, GitLab, Google and sk- style tokens
@@ -228,15 +228,18 @@ export class SubagentResultRecorder implements OnModuleInit, OnModuleDestroy {
   async record(workspaceId: string, row: AgentSubagent, taskIdHint?: string): Promise<void> {
     const taskId = row.metadata?.taskId ?? taskIdHint;
     if (!taskId || !ENDED.includes(row.status)) return;
-    if (this.recorded.has(row.id)) return;
+    // The row says it was recorded: no lock, no Redis read, no write
+    if (row.metadata?.recordedAt || this.recorded.has(row.id)) return;
     const mark = 'agents:exploration:recorded:' + row.id;
     await this.locks.withLock('agents:exploration:record:' + row.id, RECORD_LEASE_MS, async () => {
       if (!(await this.locks.isWithoutLock(mark))) {
+        await this.flagRecorded(row.id);
         this.remember(row.id);
         return true;
       }
       if (await this.write(workspaceId, taskId, row)) {
         await this.locks.lockWithTimeOut(mark, RECORDED_MARK_TTL_MS);
+        await this.flagRecorded(row.id);
         this.remember(row.id);
       }
       return true;
@@ -299,8 +302,30 @@ export class SubagentResultRecorder implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
+  /**
+   * Persists `metadata.recordedAt` on the run row, which outlives the Redis
+   * mark and the local cache: the sweep leaves flagged rows alone. Touches
+   * neither `updatedAt` nor `version`. A failure only costs a later retry.
+   */
+  private async flagRecorded(runId: string): Promise<void> {
+    try {
+      await this.subagentRepository.query(
+        `UPDATE agent_subagents
+            SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{recordedAt}', to_jsonb($2::text))
+          WHERE id = $1`,
+        [runId, new Date().toISOString()],
+      );
+    } catch (error) {
+      this.logger.warn('Run ' + runId + ' not flagged as recorded: ' + String(error));
+    }
+  }
+
+  /** Oldest entries go first, one at a time: a full clear would send every run back to Redis */
   private remember(runId: string): void {
-    if (this.recorded.size >= RECORDED_CACHE_MAX) this.recorded.clear();
+    if (this.recorded.size >= RECORDED_CACHE_MAX) {
+      const oldest = this.recorded.values().next();
+      if (!oldest.done) this.recorded.delete(oldest.value);
+    }
     this.recorded.add(runId);
   }
 
@@ -317,7 +342,11 @@ export class SubagentResultRecorder implements OnModuleInit, OnModuleDestroy {
             where: {
               conversationId,
               status: In(ENDED),
-              metadata: Raw((alias) => alias + " ->> 'taskId' = :taskId", { taskId }),
+              // Rows flagged `recordedAt` are in the graph already: not worth a lock or a Redis read
+              metadata: Raw(
+                (alias) => alias + " ->> 'taskId' = :taskId AND " + alias + " ->> 'recordedAt' IS NULL",
+                { taskId },
+              ),
             },
             order: { updatedAt: 'DESC' },
             take: SWEEP_RUNS_PER_TASK,

@@ -59,6 +59,10 @@ const REASON_MAX_LENGTH = 1_000;
 const DATA_MAX_LENGTH = 16_000;
 const MAX_ANCHORS_PER_CALL = 500;
 const MAX_SCOPE_ASSETS = 10_000;
+/** Ids per `IN (...)` of a count over assets */
+const ASSET_COUNT_CHUNK = 5_000;
+/** Findings one proof of the goal may cite */
+const PROOF_MAX_FINDINGS = 20;
 /** A save that loses the optimistic race reloads and applies the write again */
 const MAX_WRITE_ATTEMPTS = 5;
 
@@ -92,7 +96,7 @@ export interface StartExplorationInput {
   conversationId: string;
   createdBy: string;
   goal: string;
-  /** Assets the run may anchor to; absent means the whole workspace */
+  /** Assets the run may anchor to; absent or empty means the whole workspace */
   scopeAssetIds?: string[];
 }
 
@@ -101,6 +105,8 @@ export interface StartedExploration {
   goalNodeId: string;
   /** Number of assets frozen into the scope, null for the whole workspace */
   scopeSize: number | null;
+  /** Requested scope ids left out: not assets of the workspace, not UUIDs, or past the cap */
+  rejectedScopeAssetIds: string[];
 }
 
 export interface AnchorResult {
@@ -283,14 +289,34 @@ function cleanTitle(title: string): string {
   return trimmed.slice(0, NODE_TITLE_MAX);
 }
 
+/**
+ * Data keys only the graph writes (a Result's `result`, a signature, a verdict,
+ * the goal's scope, the review service's evidence verdict): a caller's copy is
+ * dropped so it can never pass for the graph's own.
+ */
+const RESERVED_DATA_KEYS = [
+  'result',
+  'signature',
+  'verdict',
+  'candidateId',
+  'ruledOut',
+  'scopeAssetIds',
+  'evidenceVerdict',
+] as const;
+
 function cleanContent(input: { title: string; summary?: string; data?: Record<string, unknown> }): NodeContent {
   if (input.data && JSON.stringify(input.data).length > DATA_MAX_LENGTH) {
     throw new InvalidInputError('Node data is too large');
   }
+  let data = input.data;
+  if (data) {
+    data = { ...data };
+    for (const key of RESERVED_DATA_KEYS) delete data[key];
+  }
   return {
     title: cleanTitle(input.title),
     summary: input.summary?.slice(0, SUMMARY_MAX_LENGTH),
-    data: input.data,
+    data,
   };
 }
 
@@ -355,12 +381,25 @@ export class ExplorationService {
 
   async start(input: StartExplorationInput): Promise<StartedExploration> {
     const goal = cleanTitle(input.goal);
-    if (!(await this.repo.conversationInWorkspace(input.conversationId, input.workspaceId))) {
+    if (
+      !isUUID(input.conversationId) ||
+      !isUUID(input.workspaceId) ||
+      !(await this.repo.conversationInWorkspace(input.conversationId, input.workspaceId))
+    ) {
       throw new NotFoundError('Conversation not found');
     }
-    const scope = input.scopeAssetIds
-      ? (await this.assetsOfWorkspace(input.workspaceId, input.scopeAssetIds.slice(0, MAX_SCOPE_ASSETS))).found
-      : undefined;
+    // An empty list is no scope at all: the whole workspace
+    const requested = input.scopeAssetIds?.length ? [...new Set(input.scopeAssetIds)] : undefined;
+    let scope: string[] | undefined;
+    let rejectedScopeAssetIds: string[] = [];
+    if (requested) {
+      const { found } = await this.assetsOfWorkspace(input.workspaceId, requested.slice(0, MAX_SCOPE_ASSETS));
+      // A scope that came out empty would freeze a run that can anchor nothing
+      if (found.length === 0) throw new InvalidInputError('None of the requested scope assets could be used');
+      const usable = new Set(found);
+      rejectedScopeAssetIds = requested.filter((id) => !usable.has(id));
+      scope = found;
+    }
 
     const task = ExplorationTask.start({
       conversationId: input.conversationId,
@@ -371,7 +410,7 @@ export class ExplorationService {
     });
     await this.repo.save(task);
     this.publish(task);
-    return { taskId: task.id, goalNodeId: task.goal.id, scopeSize: scope?.length ?? null };
+    return { taskId: task.id, goalNodeId: task.goal.id, scopeSize: scope?.length ?? null, rejectedScopeAssetIds };
   }
 
   /**
@@ -462,6 +501,9 @@ export class ExplorationService {
    */
   async addFinding(input: AddFindingInput): Promise<AddedFindingResult> {
     this.assertSubagentId(input.subagentId);
+    if (input.vulnerabilityId !== undefined && !isUUID(input.vulnerabilityId)) {
+      throw new InvalidInputError('A valid vulnerability id is required');
+    }
     const claimed = input.severity ?? (typeof input.data?.severity === 'string' ? input.data.severity : undefined);
     const severity = normalizeSeverity(claimed);
     // Only the normalized rating is kept; a raw one in the data never reaches the node
@@ -586,8 +628,10 @@ export class ExplorationService {
   }): Promise<ProveGoalResult> {
     return this.mutate<ProveGoalResult>(input.workspaceId, input.taskId, (task) => {
       if (task.status !== 'running') throw new ConflictError('The exploration has ended');
+      const findingIds = [...new Set(input.findingIds)];
+      if (findingIds.length > PROOF_MAX_FINDINGS) throw new InvalidInputError('A proof can cite at most 20 findings');
       const cited: ProofNode[] = [];
-      for (const id of [...new Set(input.findingIds)]) {
+      for (const id of findingIds) {
         const node = task.nodes.find((n) => n.id === id);
         if (!node) {
           return Promise.resolve({
@@ -617,8 +661,8 @@ export class ExplorationService {
   /** What the orchestrator reads: counts, coverage, candidates awaiting a verdict and the newest nodes within a fixed size */
   async overview(workspaceId: string, taskId: string): Promise<ExplorationOverview> {
     const task = await this.loadTask(workspaceId, taskId);
-    const [{ anchoredAssets }, totalAssets] = await Promise.all([
-      this.repo.coverage(task.id),
+    const [anchoredAssets, totalAssets] = await Promise.all([
+      this.repo.anchoredAssetIds(task.id).then((ids) => this.assetsInScope(task, ids)),
       this.assetsInScope(task),
     ]);
 
@@ -642,7 +686,11 @@ export class ExplorationService {
     }
 
     const parents = new Map<string, string[]>();
-    for (const edge of task.edges) parents.set(edge.toId, [...(parents.get(edge.toId) ?? []), edge.fromId]);
+    for (const edge of task.edges) {
+      const list = parents.get(edge.toId);
+      if (list) list.push(edge.fromId);
+      else parents.set(edge.toId, [edge.fromId]);
+    }
     const entryOf = (node: GraphNode): OverviewNode => ({
       id: node.id,
       kind: node.kind,
@@ -707,12 +755,14 @@ export class ExplorationService {
     workspaceId: string,
     conversationId: string,
   ): Promise<{ taskId: string; workspaceId: string; status: TaskStatus } | null> {
+    if (!isUUID(conversationId)) return null;
     const latest = await this.repo.latestTaskOfConversation(conversationId);
     return latest && latest.workspaceId === workspaceId ? latest : null;
   }
 
   /** The task a conversation has running, if any (a stop of the chat run ends it) */
   async runningTaskOfConversation(conversationId: string): Promise<{ taskId: string; workspaceId: string } | null> {
+    if (!isUUID(conversationId)) return null;
     const latest = await this.repo.latestTaskOfConversation(conversationId);
     return latest?.status === 'running' ? { taskId: latest.taskId, workspaceId: latest.workspaceId } : null;
   }
@@ -736,8 +786,8 @@ export class ExplorationService {
     options: { page?: number; limit?: number },
   ): Promise<GraphPage> {
     const task = await this.loadTask(workspaceId, taskId);
-    const limit = Math.min(Math.max(1, Math.floor(options.limit ?? GRAPH_PAGE_DEFAULT)), GRAPH_PAGE_MAX);
-    const page = Math.max(1, Math.floor(options.page ?? 1));
+    const limit = Math.min(Math.max(1, Math.floor(finiteOr(options.limit, GRAPH_PAGE_DEFAULT))), GRAPH_PAGE_MAX);
+    const page = Math.max(1, Math.floor(finiteOr(options.page, 1)));
     const slice = task.nodes.slice((page - 1) * limit, page * limit);
     const ids = new Set(slice.map((n) => n.id));
     return {
@@ -767,10 +817,10 @@ export class ExplorationService {
    * they hold raw bodies, megabytes per asset.
    */
   async assetSummaries(workspaceId: string, assetIds: readonly string[]): Promise<AssetSummary[]> {
-    const { found } = await this.assetsOfWorkspace(workspaceId, assetIds.slice(0, MAX_ANCHORS_PER_CALL));
-    if (found.length === 0) return [];
+    const valid = [...new Set(assetIds)].filter((id) => isUUID(id)).slice(0, MAX_ANCHORS_PER_CALL);
+    if (valid.length === 0) return [];
     const rows = await this.assets.assetRepo.find({
-      where: { id: In(found), workspaceId },
+      where: { id: In(valid), workspaceId },
       select: { id: true, value: true, isEnabled: true, lastSeenAt: true, isPrimary: true },
     });
     return rows.map((r) => ({
@@ -861,14 +911,26 @@ export class ExplorationService {
     return { found: rows.map((r) => r.id) };
   }
 
-  /** Assets coverage is measured against: the frozen scope, else every enabled asset of the workspace */
-  private async assetsInScope(task: ExplorationTask): Promise<number> {
+  /**
+   * Assets coverage is measured against: the frozen scope, else every enabled
+   * asset of the workspace. Given `among` (the assets the task anchored to) it
+   * counts those inside that same set, so the ratio's numerator and
+   * denominator never come from different sets.
+   */
+  private async assetsInScope(task: ExplorationTask, among?: readonly string[]): Promise<number> {
     const scope = task.scopeAssetIds;
-    if (scope === null) {
-      return this.assets.assetRepo.count({ where: { workspaceId: task.workspaceId, isEnabled: true } });
+    const where = scope === null ? { workspaceId: task.workspaceId, isEnabled: true } : { workspaceId: task.workspaceId };
+    let ids: readonly string[] | undefined = scope ?? undefined;
+    if (among) {
+      const inScope = scope ? new Set(scope) : null;
+      ids = inScope ? among.filter((id) => inScope.has(id)) : among;
     }
-    if (scope.length === 0) return 0;
-    return this.assets.assetRepo.count({ where: { id: In(scope), workspaceId: task.workspaceId } });
+    if (!ids) return this.assets.assetRepo.count({ where });
+    let total = 0;
+    for (let from = 0; from < ids.length; from += ASSET_COUNT_CHUNK) {
+      total += await this.assets.assetRepo.count({ where: { ...where, id: In(ids.slice(from, from + ASSET_COUNT_CHUNK)) } });
+    }
+    return total;
   }
 
   /**
@@ -899,6 +961,11 @@ export class ExplorationService {
       this.logger.warn(`Listener of ${type} for exploration ${taskId} failed: ${String(error)}`);
     }
   }
+}
+
+/** A number that is finite, else the default (NaN and Infinity are not a page or a limit) */
+function finiteOr(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? value : fallback;
 }
 
 function verdictOf(value: unknown): ProofNode['evidenceVerdict'] {

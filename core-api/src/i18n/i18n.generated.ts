@@ -2149,6 +2149,7 @@ export type I18nTranslations = {
         "noTargetsFoundWorkspace": string;
         "nodeDataTooLarge": string;
         "nodeLimitReached": string;
+        "noneRequestedScopeAssetsCouldUsed": string;
         "notFound": string;
         "notHostIntegration": string;
         "notOwnerWorkspace": string;
@@ -2177,7 +2178,6 @@ export type I18nTranslations = {
         "permissionGroupNameAlreadyExists": string;
         "permissionGroupNotFound": string;
         "pipelineNeedsLeastOneTool": string;
-        "planApprovalNotFound": string;
         "plannerTodosTooLarge": string;
         "prefixRequired": string;
         "profileDoesNotBelongTool": string;
@@ -2191,6 +2191,7 @@ export type I18nTranslations = {
         "projectNotFound": string;
         "projectWorkflowNotFound": string;
         "projectWorkflowNotFound2": string;
+        "proofCanCiteMost20Findings": string;
         "proposalCannotMergedIntoItself": string;
         "providedUrlDoesNotPointImage": string;
         "providerIdNotFound": string;
@@ -2288,6 +2289,7 @@ export type I18nTranslations = {
         "userNotAuthenticated": string;
         "userNotFound": string;
         "validSubagentIdRequired": string;
+        "validVulnerabilityIdRequired": string;
         "verifiesVulnerabilityIdMustApprovedFinding": string;
         "versionDataNotFound": string;
         "vulnerabilitiesAlreadyDismissed": string;

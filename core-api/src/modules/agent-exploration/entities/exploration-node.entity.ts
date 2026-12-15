@@ -20,6 +20,9 @@ import { AgentExplorationTask } from './exploration-task.entity';
 @Index('IDX_agent_exploration_nodes_subagent', ['subagentId'], {
   where: '"subagentId" IS NOT NULL',
 })
+@Index('IDX_agent_exploration_nodes_vulnerability', ['vulnerabilityId'], {
+  where: '"vulnerabilityId" IS NOT NULL',
+})
 export class AgentExplorationNode {
   @PrimaryColumn({ type: 'uuid' })
   id: string;

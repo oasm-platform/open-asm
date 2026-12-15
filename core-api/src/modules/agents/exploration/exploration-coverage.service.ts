@@ -144,9 +144,10 @@ export class ExplorationCoverageService {
 
     // Assets with activity first, then by id: names are only fetched for the page
     const assetIds = inScope ? [...inScope] : [...cells.keys()];
-    const touched = (id: string): boolean =>
-      [...(cells.get(id)?.values() ?? [])].some((c) => c.status !== 'not_run');
-    assetIds.sort((a, b) => Number(touched(b)) - Number(touched(a)) || a.localeCompare(b));
+    const touched = new Set(
+      assetIds.filter((id) => [...(cells.get(id)?.values() ?? [])].some((c) => c.status !== 'not_run')),
+    );
+    assetIds.sort((a, b) => Number(touched.has(b)) - Number(touched.has(a)) || a.localeCompare(b));
 
     const pageIds = assetIds.slice((page - 1) * limit, page * limit);
     const names = new Map(

@@ -744,8 +744,9 @@ export class AgentsCompletionsService {
 
   /**
    * dispatch_subagent / get_subagent_result / wait_for_subagents, AGENT mode
-   * only. They only read, queue or wait, but stay gated so nothing runs before
-   * a plan is approved.
+   * only. They only read, queue or wait, but go through the approval gate and
+   * the guard like any tool, so the approval mode applies and the targets of a
+   * dispatch stay inside the scope.
    */
   private getSubagentTools(
     agentMode: AgentMode,
@@ -1938,8 +1939,8 @@ export class AgentsCompletionsService {
           // This iteration's prompt consumed the injected subagent results
           pendingDeliveryIds = [];
 
-          // Auto-continue while a plan has pending steps (Agent or Plan
-          // mode), or once background subagents hand their results back
+          // Auto-continue while the todo list has pending steps (Agent mode),
+          // or once background subagents hand their results back
           const todos = continuesPlan
             ? await this.loadTodoItems(conversationId)
             : [];
@@ -1957,7 +1958,7 @@ export class AgentsCompletionsService {
               pendingDeliveryIds = delivered.ids;
             } else if (continuesPlan && hitStepLimit) {
               // The step cap cut the model off mid-work and there is no pending
-              // plan step to drive a follow-up: tell it to carry on so the task
+              // todo to drive a follow-up: tell it to carry on so the task
               // actually finishes. Bounded by MAX_SAFETY_ITERATIONS, mid-loop
               // compaction, and the forced summary on the final pass.
               followUp =
@@ -2183,7 +2184,8 @@ export class AgentsCompletionsService {
       userId,
     );
 
-    // Step 1.5: Apply a changed approval mode and drop any approved plan
+    // Step 1.5: Apply a changed approval mode and forget the conversation's
+    // "allow all" / "allow tool" grants
     if (dto.approvalMode && dto.approvalMode !== conversation.approvalMode) {
       await this.approvals.resetConversation(conversation.id);
       conversation.approvalMode = dto.approvalMode;
@@ -2250,7 +2252,7 @@ export class AgentsCompletionsService {
     const agentMode = dto.agentMode || conversation.agentMode || AgentMode.ASK;
 
     // Step 9: Independent inputs of the run, loaded concurrently: skills,
-    // background subagents the agent can delegate to, the plan and the
+    // background subagents the agent can delegate to, the todo list and the
     // external MCP tools
     const [skillsPrompt, subagentsPrompt, todoItems, mcpTools] =
       await Promise.all([

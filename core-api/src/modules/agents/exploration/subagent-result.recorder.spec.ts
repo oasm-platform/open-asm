@@ -77,7 +77,10 @@ function setup(options: { rows?: ReturnType<typeof row>[]; recorded?: Set<string
       Promise.resolve((options.rows ?? []).find((r) => r.id === id) ?? null),
     ),
   };
-  const repo = { find: jest.fn().mockResolvedValue(options.rows ?? []) };
+  const repo = {
+    find: jest.fn().mockResolvedValue(options.rows ?? []),
+    query: jest.fn().mockResolvedValue([]),
+  };
   const locks = {
     withLock: jest.fn((_key: string, _ttl: number, action: () => Promise<unknown>) => action()),
     isWithoutLock: jest.fn((key: string) => Promise.resolve(!marks.has(key))),
@@ -342,6 +345,63 @@ describe('SubagentResultRecorder', () => {
       expect(marks.size).toBe(1);
     });
 
+    it('flags the run row as recorded, so the sweep stops reading it', async () => {
+      const r = row({ metadata: { output: output() } });
+      const { recorder, repo } = setup({ rows: [r] });
+      await recorder.onSubagentEnded(ended(r));
+      expect(repo.query).toHaveBeenCalledTimes(1);
+      expect(repo.query).toHaveBeenCalledWith(expect.stringContaining('recordedAt'), expect.arrayContaining(['run-1']));
+    });
+
+    it('flags the row too when another instance already recorded the run', async () => {
+      const r = row({ metadata: { output: output() } });
+      const marks = new Set<string>(['agents:exploration:recorded:run-1']);
+      const { recorder, exploration, repo } = setup({ rows: [r], recorded: marks });
+      await recorder.onSubagentEnded(ended(r));
+      expect(exploration.recordRunResult).not.toHaveBeenCalled();
+      expect(repo.query).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not touch the lock or the graph for a row that carries the flag', async () => {
+      const r = row({ metadata: { output: output(), recordedAt: '2026-01-01T00:00:00.000Z' } });
+      const { recorder, exploration, locks, repo } = setup({ rows: [r] });
+      await recorder.onSubagentEnded(ended(r));
+      expect(locks.withLock).not.toHaveBeenCalled();
+      expect(exploration.recordRunResult).not.toHaveBeenCalled();
+      expect(repo.query).not.toHaveBeenCalled();
+    });
+
+    it('does not flag a run whose write failed, so the sweep retries it', async () => {
+      const r = row({ metadata: { output: output() } });
+      const { recorder, exploration, repo } = setup({ rows: [r] });
+      exploration.recordRunResult.mockRejectedValueOnce(new Error('db down'));
+      await recorder.onSubagentEnded(ended(r));
+      expect(repo.query).not.toHaveBeenCalled();
+    });
+
+    it('still counts a run as recorded when flagging its row fails', async () => {
+      const r = row({ metadata: { output: output() } });
+      const { recorder, exploration, repo } = setup({ rows: [r] });
+      repo.query.mockRejectedValueOnce(new Error('db down'));
+      await recorder.onSubagentEnded(ended(r));
+      await recorder.onSubagentEnded(ended(r));
+      expect(exploration.recordRunResult).toHaveBeenCalledTimes(1);
+    });
+
+    it('evicts the oldest remembered run one at a time instead of forgetting all of them', async () => {
+      const { recorder, locks } = setup();
+      const run = (i: number) => row({ id: 'run-' + i, metadata: {} });
+      for (let i = 0; i <= 5_000; i++) await recorder.record('w1', run(i) as never);
+      const before = locks.withLock.mock.calls.length;
+      // Still remembered: no lock taken
+      await recorder.record('w1', run(5_000) as never);
+      await recorder.record('w1', run(1) as never);
+      expect(locks.withLock).toHaveBeenCalledTimes(before);
+      // The oldest was evicted
+      await recorder.record('w1', run(0) as never);
+      expect(locks.withLock).toHaveBeenCalledTimes(before + 1);
+    });
+
     it('gives up on a run whose task is gone', async () => {
       const r = row({ metadata: { output: output() } });
       const { recorder, exploration, marks } = setup({ rows: [r] });
@@ -597,6 +657,16 @@ describe('SubagentResultRecorder', () => {
       );
     });
 
+    it('leaves out the runs already flagged as recorded', async () => {
+      const r = row({ metadata: { output: output() } });
+      const { recorder, repo } = setup({ rows: [r] });
+      await recorder.sweep();
+      const { where } = repo.find.mock.calls[0][0] as { where: { metadata: { getSql: (alias: string) => string } } };
+      const sql = where.metadata.getSql('m');
+      expect(sql).toContain("m ->> 'taskId' = :taskId");
+      expect(sql).toContain("m ->> 'recordedAt' IS NULL");
+    });
+
     it('does not record a cancelled run it comes across', async () => {
       const cancelled = row({ id: 'r-cancelled', status: SubagentStatus.CANCELLED });
       const { recorder, exploration } = setup({ rows: [cancelled] });
@@ -619,6 +689,12 @@ describe('SubagentResultRecorder', () => {
 });
 
 describe('scrubSecrets', () => {
+  it('scans a long run of scheme characters in linear time', () => {
+    const started = Date.now();
+    scrubSecrets('a'.repeat(100_000));
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it.each([
     ['Authorization: Bearer abcdef1234567890abcdef', 'abcdef1234567890abcdef'],
     ['password=hunter2', 'hunter2'],

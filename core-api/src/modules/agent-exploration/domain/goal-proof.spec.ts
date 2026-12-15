@@ -194,4 +194,17 @@ describe('reachesGoal', () => {
     ];
     expect(reachesGoal(cyclic, 'a', 'goal')).toBe(false);
   });
+
+  it('stays linear in the edges: a node with tens of thousands of parents and a long chain', () => {
+    const hub = Array.from({ length: 60_000 }, (_, i) => ({ fromId: 'leaf' + i, toId: 'hub', kind: 'derived_from' as const }));
+    const chain = Array.from({ length: 60_000 }, (_, i) => ({
+      fromId: i === 0 ? 'goal' : 'n' + (i - 1),
+      toId: 'n' + i,
+      kind: 'derived_from' as const,
+    }));
+    const started = performance.now();
+    expect(reachesGoal(hub, 'hub', 'goal')).toBe(false);
+    expect(reachesGoal(chain, 'n59999', 'goal')).toBe(true);
+    expect(performance.now() - started).toBeLessThan(750);
+  });
 });

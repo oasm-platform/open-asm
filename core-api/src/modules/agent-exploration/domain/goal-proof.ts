@@ -8,15 +8,20 @@ export function reachesGoal(
   goalId: string,
 ): boolean {
   const parents = new Map<string, string[]>();
-  for (const edge of edges) parents.set(edge.toId, [...(parents.get(edge.toId) ?? []), edge.fromId]);
+  for (const edge of edges) {
+    const list = parents.get(edge.toId);
+    if (list) list.push(edge.fromId);
+    else parents.set(edge.toId, [edge.fromId]);
+  }
   const seen = new Set<string>();
   const queue = [nodeId];
-  while (queue.length > 0) {
-    const id = queue.shift() as string;
+  // A read index instead of `shift()`, which moves the whole queue each time
+  for (let next = 0; next < queue.length; next += 1) {
+    const id = queue[next];
     if (id === goalId) return true;
     if (seen.has(id)) continue;
     seen.add(id);
-    queue.push(...(parents.get(id) ?? []));
+    for (const parent of parents.get(id) ?? []) queue.push(parent);
   }
   return false;
 }

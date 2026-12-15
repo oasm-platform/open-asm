@@ -14,6 +14,7 @@ import { AgentExplorationTask } from './exploration-task.entity';
 /** A directed edge between two nodes of a task: yields, derived_from, proves or verifies */
 @Entity('agent_exploration_edges')
 @Index('IDX_agent_exploration_edges_to', ['toId'])
+@Index('IDX_agent_exploration_edges_task', ['taskId'])
 export class AgentExplorationEdge {
   @Column({ type: 'uuid' })
   taskId: string;

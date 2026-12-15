@@ -369,9 +369,10 @@ export class ExplorationTask {
     let verdictNode: GraphNode | null = null;
     if (verdict.status === 'confirmed') {
       candidate.status = 'confirmed';
-      // The verifier's Result vouches for it; without one a fact carries the edge
-      const from = source ?? (verdictNode = verdictFact('Confirmed'));
-      this.link(from.id, candidate.id, 'verifies');
+      // The fact keeps the evidence; the verifier's Result vouches for it, and
+      // without one the fact carries the edge
+      verdictNode = verdictFact('Confirmed');
+      this.link((source ?? verdictNode).id, candidate.id, 'verifies');
     } else if (verdict.status === 'ruled_out') {
       candidate.status = 'ruled_out';
       verdictNode = verdictFact('Ruled out', { ruledOut: true });
@@ -487,7 +488,7 @@ export class ExplorationTask {
 
   /** The Result fact of a run, once it was recorded */
   private resultNodeOf(subagentId: string): GraphNode | undefined {
-    return this.nodes.find((n) => n.data?.result === true && n.subagentId === subagentId);
+    return this.nodes.find((n) => n.kind === 'fact' && n.data?.result === true && n.subagentId === subagentId);
   }
 
   private verdictAlreadyApplied(

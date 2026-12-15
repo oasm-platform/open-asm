@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { streamText } from 'ai';
+import { asSchema, streamText } from 'ai';
 import {
   AgentsSubagentsService,
   SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION,
@@ -12,6 +12,7 @@ import {
 } from './agents.subagents';
 import { AgentsSkillsService } from './agents.skills';
 import { READ_ONLY_TOOLS } from './agents.tools';
+import { SUBMIT_RESULT_TOOL } from './agents.workflow';
 import type { AgentDefinitionResponseDto } from './dto/agent-definition.dto';
 import { AgentApprovalMode, SubagentStatus } from './enums/agent.enums';
 
@@ -181,7 +182,12 @@ describe('AgentsSubagentsService', () => {
       save: jest.fn((row: object) => Promise.resolve({ id: 's1', ...row })),
     };
     repo = {
-      query: jest.fn(() => Promise.resolve([[], 0])),
+      // The write that ends a run (done or failed) changes its row; the heartbeat and the claim find none
+      query: jest.fn((sql: string) =>
+        Promise.resolve(
+          /result = \$3|error = \$3/.test(sql) ? [[{ id: 's1' }], 1] : [[], 0],
+        ),
+      ),
       find: jest.fn(() => Promise.resolve([])),
       findOne: jest.fn(() => Promise.resolve(null)),
       count: jest.fn(() => Promise.resolve(0)),
@@ -610,6 +616,7 @@ describe('AgentsSubagentsService', () => {
     it('announces the end of a cancelled run that served an exploration', async () => {
       const emit = jest.fn();
       const subject = build({ events: { emit } });
+      repo.findOne.mockResolvedValue({ id: 's1', status: SubagentStatus.CANCELLED });
       (streamText as jest.Mock).mockImplementationOnce(hangUntilAborted);
       tx.query = jest.fn((): Promise<unknown> =>
         Promise.resolve([[{ id: 's1' }], 1]),
@@ -652,6 +659,56 @@ describe('AgentsSubagentsService', () => {
       expect(String(writes[0][0])).toContain('"startedAt" = NULL');
       expect(writes[0][1]).toEqual(
         expect.arrayContaining(['s1', SubagentStatus.PENDING]),
+      );
+    });
+
+    describe('a run stopped at its heartbeat', () => {
+      /** The heartbeat finds no running row, aborts the run, and the row is now `status` (or gone). */
+      const stoppedWhile = async (status: SubagentStatus | null) => {
+        const emit = jest.fn();
+        const subject = build({ events: { emit } });
+        repo.findOne.mockResolvedValue(status ? { id: 's1', status } : null);
+        (streamText as jest.Mock).mockImplementationOnce(hangUntilAborted);
+        jest.useFakeTimers();
+        try {
+          const running = (subject as unknown as { run: (j: unknown) => Promise<void> }).run({
+            ...job,
+            metadata: { taskId: 'task-1' },
+          });
+          await jest.advanceTimersByTimeAsync(0);
+          await jest.advanceTimersByTimeAsync(SUBAGENT_HEARTBEAT_MS);
+          await running;
+        } finally {
+          jest.useRealTimers();
+        }
+        await subject.onModuleDestroy();
+        return emit;
+      };
+
+      it('re-reads the row before announcing', async () => {
+        await stoppedWhile(SubagentStatus.CANCELLED);
+        const lookup = repo.findOne.mock.calls[0][0] as { where: { id: string } };
+        expect(lookup.where).toEqual({ id: 's1' });
+      });
+
+      it.each([SubagentStatus.CANCELLED, SubagentStatus.COMPLETED, SubagentStatus.FAILED])(
+        'announces it when the row ended as %s',
+        async (status) => {
+          const emit = await stoppedWhile(status);
+          expect(emit).toHaveBeenCalledTimes(1);
+          expect(emit).toHaveBeenCalledWith(
+            'agents.subagent.ended',
+            expect.objectContaining({ subagentId: 's1', taskId: 'task-1' }),
+          );
+        },
+      );
+
+      it.each([SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS, null])(
+        'does not announce a row that is %s (requeued by another instance, claimed again or deleted)',
+        async (status) => {
+          const emit = await stoppedWhile(status);
+          expect(emit).not.toHaveBeenCalled();
+        },
       );
     });
 
@@ -1489,6 +1546,34 @@ describe('AgentsSubagentsService', () => {
         expect(tx.save).not.toHaveBeenCalled();
       });
 
+      it('tells the model that no asset_ids matches every active run with that objective', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active()]));
+        const result = await dispatchTool(withTask, input);
+        expect(String(result.error)).toMatch(/asset_ids/);
+        expect(String(result.error)).toMatch(/every asset|all assets/i);
+      });
+
+      describe('tool description', () => {
+        const properties = async () => {
+          const schema = (await Promise.resolve(
+            asSchema(withTask.createTools(ctx).dispatch_subagent.inputSchema).jsonSchema,
+          )) as { properties: Record<string, { description?: string }> };
+          return schema.properties;
+        };
+
+        it('says allow_duplicate is ignored when no exploration runs', async () => {
+          expect((await properties()).allow_duplicate.description).toContain(
+            'Ignored when no exploration is running',
+          );
+        });
+
+        it('says an empty asset_ids list overlaps every active run with the same objective', async () => {
+          const text = (await properties()).asset_ids.description ?? '';
+          expect(text).toMatch(/every active run|every asset|all assets/i);
+          expect(text).toContain('Ignored when no exploration');
+        });
+      });
+
       it('looks only at the active runs of that specialist in the conversation', async () => {
         tx.find = jest.fn(() => Promise.resolve([]));
         await dispatchTool(withTask, input);
@@ -1557,6 +1642,152 @@ describe('AgentsSubagentsService', () => {
         parentIds: [PARENT],
       });
       expect(saved().metadata).toMatchObject({ taskId: 'task-1', continuesFrom: 'prev' });
+    });
+  });
+
+  describe('a run that finishes while its row changes', () => {
+    const A1 = '11111111-1111-4111-8111-111111111111';
+    const A2 = '22222222-2222-4222-8222-222222222222';
+    const CANDIDATE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const STRANGER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const runOf = (subject: AgentsSubagentsService, job: object) =>
+      (subject as unknown as { run: (j: unknown) => Promise<void> }).run(job);
+    const exploration = { taskId: 'task-1', exploration: { assetIds: [A1], parentNodeIds: [CANDIDATE] } };
+    const job = (metadata: object = exploration) => ({
+      id: 's1',
+      conversationId: 'c1',
+      name: 'researcher',
+      task: 't',
+      metadata,
+    });
+    /** A run that hands back `submit` (snake_case, as the model writes it) and made the call `call-1`. */
+    const submitting = (submit: object) =>
+      (streamText as jest.Mock).mockImplementationOnce(
+        (opts: { tools: Record<string, { execute: (i: unknown) => unknown }> }) => {
+          void opts.tools.submit_result.execute({
+            outcome: 'done',
+            summary: 'Done',
+            facts: [],
+            findings: [],
+            open_questions: [],
+            ...submit,
+          });
+          return streamResult({
+            text: '',
+            steps: [
+              {
+                usage: { inputTokens: 1, outputTokens: 1 },
+                toolCalls: [{ toolName: 'inspect_issue', toolCallId: 'call-1' }],
+              },
+            ],
+          });
+        },
+      );
+    const stored = (): { output?: Record<string, unknown> } => {
+      const completed = repo.query.mock.calls.find((c) => String(c[0]).includes('result = $3'));
+      return JSON.parse(completed?.[1][3] as string) as { output?: Record<string, unknown> };
+    };
+    /** The statement that ends the run changes no row: the row was cancelled or requeued meanwhile. */
+    const rowTakenAway = (status: SubagentStatus) => {
+      repo.query.mockImplementation(() => Promise.resolve([[], 0]));
+      repo.findOne.mockResolvedValue({ id: 's1', status });
+    };
+
+    it('stores only the tool calls, assets and verdict the run can vouch for', async () => {
+      const emit = jest.fn();
+      const subject = build({ events: { emit } });
+      submitting({
+        facts: [{ value: 'v', asset_ids: [A1, A2] }],
+        findings: [{ title: 't', asset_ids: [A2], tool_call_ids: ['call-1', 'invented'] }],
+        verdict: { candidate_id: STRANGER, status: 'confirmed', evidence: 'e' },
+      });
+      await runOf(subject, job());
+      const { output } = stored();
+      expect(output).toMatchObject({
+        facts: [{ value: 'v', assetIds: [A1] }],
+        findings: [{ title: 't', toolCallIds: ['call-1'] }],
+      });
+      expect(output).not.toHaveProperty('verdict');
+      expect((output?.findings as object[])[0]).not.toHaveProperty('assetIds');
+      // The notebook gets the same checked result
+      expect(workflow.recordOutput).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 's1' }),
+        expect.objectContaining({ facts: [{ value: 'v', assetIds: [A1] }] }),
+      );
+      await subject.onModuleDestroy();
+    });
+
+    it('keeps a verdict on a candidate the dispatch named', async () => {
+      const subject = build();
+      submitting({ verdict: { candidate_id: CANDIDATE, status: 'confirmed', evidence: 'e' } });
+      await runOf(subject, job());
+      expect(stored().output?.verdict).toEqual({ candidateId: CANDIDATE, status: 'confirmed', evidence: 'e' });
+      await subject.onModuleDestroy();
+    });
+
+    it('takes the asset ids as they come when the dispatch assigned none', async () => {
+      const subject = build();
+      submitting({ facts: [{ value: 'v', asset_ids: [A2] }] });
+      await runOf(subject, job({ taskId: 'task-1', exploration: { assetIds: [], parentNodeIds: [] } }));
+      expect(stored().output).toMatchObject({ facts: [{ value: 'v', assetIds: [A2] }] });
+      await subject.onModuleDestroy();
+    });
+
+    it('records and announces a run whose row it completed', async () => {
+      const emit = jest.fn();
+      const subject = build({ events: { emit } });
+      submitting({ facts: [{ value: 'v' }] });
+      await runOf(subject, job());
+      expect(workflow.recordOutput).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledTimes(1);
+      const completion = repo.query.mock.calls.find((c) => String(c[0]).includes('result = $3'));
+      expect(String(completion?.[0])).toMatch(/RETURNING/i);
+      await subject.onModuleDestroy();
+    });
+
+    it('records nothing for a run cancelled as it finished, and still announces its end', async () => {
+      const emit = jest.fn();
+      const subject = build({ events: { emit } });
+      rowTakenAway(SubagentStatus.CANCELLED);
+      submitting({ facts: [{ value: 'v' }] });
+      await runOf(subject, job());
+      expect(workflow.recordOutput).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenCalledTimes(1);
+      await subject.onModuleDestroy();
+    });
+
+    it('records and announces nothing for a run requeued as it finished', async () => {
+      const emit = jest.fn();
+      const subject = build({ events: { emit } });
+      rowTakenAway(SubagentStatus.PENDING);
+      submitting({ facts: [{ value: 'v' }] });
+      await runOf(subject, job());
+      expect(workflow.recordOutput).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+      await subject.onModuleDestroy();
+    });
+
+    it('announces nothing for a failed run whose row was requeued meanwhile', async () => {
+      const emit = jest.fn();
+      const subject = build({ events: { emit } });
+      rowTakenAway(SubagentStatus.PENDING);
+      (streamText as jest.Mock).mockImplementationOnce(() => {
+        throw new Error('provider down');
+      });
+      await runOf(subject, job());
+      expect(emit).not.toHaveBeenCalled();
+      await subject.onModuleDestroy();
+    });
+
+    it('still hands a custom read-only specialist submit_result, so it can report to the graph', async () => {
+      definitions.listSubagents.mockResolvedValue([definition({ isBuiltin: false, id: 'd1', metadata: { tools: ['inspect_issue'] } })]);
+      agentsConfig.find.mockResolvedValue({ disabledTools: [SUBMIT_RESULT_TOOL] });
+      const subject = build();
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await runOf(subject, job());
+      const call = (streamText as jest.Mock).mock.calls[0][0] as { tools: Record<string, unknown> };
+      expect(Object.keys(call.tools)).toContain(SUBMIT_RESULT_TOOL);
+      await subject.onModuleDestroy();
     });
   });
 

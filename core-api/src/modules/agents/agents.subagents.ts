@@ -29,6 +29,7 @@ import {
   AgentsWorkflowService,
   briefInputSchema,
   createSubmitResultTool,
+  groundOutput,
   HANDOFF_INSTRUCTIONS,
   neutralizeTags,
   renderBrief,
@@ -163,7 +164,8 @@ export class DuplicateDispatchError extends ConflictError {
     name: string,
   ) {
     super(
-      `A "${name}" subagent (${duplicateOf}) is already running the same objective on the same assets: wait for its result, or set allow_duplicate to true if this run is meant to repeat it`,
+      `A "${name}" subagent (${duplicateOf}) is already running the same objective on the same assets: wait for its result, or set allow_duplicate to true if this run is meant to repeat it. ` +
+        'A run with an empty asset_ids list counts as covering every asset, so it matches any active run with the same objective: pass asset_ids to tell jobs on different assets apart',
     );
   }
 }
@@ -171,7 +173,11 @@ export class DuplicateDispatchError extends ConflictError {
 const normalizeObjective = (text: string): string =>
   text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** Two runs cover the same assets when they share one, or either one names none (it covers them all). */
+/**
+ * Two runs cover the same assets when they share one, or either one names none
+ * (it covers them all): an empty list overlaps every active run, so a model
+ * that omits asset_ids is refused against any run with the same objective.
+ */
 const assetsOverlap = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === 0 || b.length === 0 || a.some((id) => b.includes(id));
 
@@ -193,6 +199,12 @@ export interface DispatchOptions {
 
 const ACTIVE = [SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS];
 const FINISHED = [SubagentStatus.COMPLETED, SubagentStatus.FAILED];
+/** A row in one of these states is over: nothing will run it again. */
+const ENDED = [
+  SubagentStatus.COMPLETED,
+  SubagentStatus.FAILED,
+  SubagentStatus.CANCELLED,
+];
 
 const dispatchInput = z.object({
   name: z
@@ -226,7 +238,8 @@ const dispatchInput = z.object({
     .max(SUBAGENT_MAX_ASSETS)
     .optional()
     .describe(
-      'Assets of the exploration scope this job covers. The reply lists the ids the exploration refused (rejectedAssetIds); a summary of the accepted ones is put in the job context. Ignored when no exploration runs',
+      'Assets of the exploration scope this job covers. The reply lists the ids the exploration refused (rejectedAssetIds); a summary of the accepted ones is put in the job context. ' +
+        'Always pass them: a job with none counts as covering every asset, so the duplicate check matches it against every active run of the same specialist with the same objective. Ignored when no exploration runs',
     ),
   parent_ids: z
     .array(z.string().uuid())
@@ -239,7 +252,7 @@ const dispatchInput = z.object({
     .boolean()
     .optional()
     .describe(
-      'Dispatch even though the same subagent already runs the same objective on the same assets (the reply otherwise names it in duplicateOf)',
+      'Dispatch even though the same subagent already runs the same objective on the same assets (the reply otherwise names it in duplicateOf). Ignored when no exploration is running',
     ),
   max_steps: z
     .number()
@@ -1040,6 +1053,17 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       const stats = finalizeStats(addSteps(emptyStats(startedAt), steps), {
         cost: this.modelsCatalog.costOf(llmConfig.provider, llmConfig.model),
       });
+      // The model wrote the ids in `submit_result`: keep only what this run
+      // can vouch for (its own tool calls, the assets and parents of its dispatch)
+      const grounded = output
+        ? groundOutput(output, {
+            toolCallIds: new Set(
+              steps.flatMap((s) => (s.toolCalls ?? []).map((c) => c.toolCallId)),
+            ),
+            parentNodeIds: job.metadata?.exploration?.parentNodeIds ?? [],
+            assetIds: job.metadata?.exploration?.assetIds ?? [],
+          })
+        : undefined;
       const metadata: SubagentMetadata = {
         model: llmConfig.model,
         provider: llmConfig.provider,
@@ -1054,17 +1078,18 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
             ),
           ),
         ],
-        ...(output ? { output } : {}),
+        ...(grounded ? { output: grounded } : {}),
       };
       const text =
         rawText.trim() ||
-        (output ? renderOutput(output) : '') ||
+        (grounded ? renderOutput(grounded) : '') ||
         '(The subagent returned no summary.)';
-      await this.subagentRepository.query(
+      const completed = await this.updateReturning<{ id: string }>(
         `UPDATE agent_subagents
            SET status = $2, result = $3, "completedAt" = now(), "updatedAt" = now(),
                version = version + 1, metadata = COALESCE(metadata, '{}'::jsonb) || $4::jsonb
-         WHERE id = $1 AND status = $5`,
+         WHERE id = $1 AND status = $5
+         RETURNING id`,
         [
           job.id,
           SubagentStatus.COMPLETED,
@@ -1073,14 +1098,20 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           SubagentStatus.IN_PROGRESS,
         ],
       );
-      this.announceEnd(job, workspaceOfRun);
-      if (output) {
-        // Its facts and open questions go to the notebook for later runs
-        await this.workflow
-          .recordOutput(job, output)
-          .catch((error) =>
-            this.logger.error('Failed to record subagent notes', error),
-          );
+      if (completed.length > 0) {
+        this.announceEnd(job, workspaceOfRun);
+        if (grounded) {
+          // Its facts and open questions go to the notebook for later runs
+          await this.workflow
+            .recordOutput(job, grounded)
+            .catch((error) =>
+              this.logger.error('Failed to record subagent notes', error),
+            );
+        }
+      } else {
+        // Cancelled or requeued as it finished: the row keeps its state and
+        // this result is not the row's, so it reaches no notebook
+        await this.announceIfEnded(job, workspaceOfRun);
       }
       // Subagent tokens count toward the conversation totals (not a turn)
       await updateConversationMetadata(
@@ -1098,8 +1129,9 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       // Steps of the failed run land before the status leaves in_progress
       await transcriptWrites;
       if (cancel.signal.aborted) {
-        // Cancelled: the row already says so
-        this.announceEnd(job, workspaceOfRun);
+        // Cancelled here or elsewhere, or requeued by recoverStale on another
+        // instance (its heartbeat then found no running row): the row says
+        await this.announceIfEnded(job, workspaceOfRun);
       } else if (this.shutdown.signal.aborted) {
         await this.subagentRepository
           .query(
@@ -1110,27 +1142,48 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           .catch((err) => this.logger.error('Failed to requeue subagent', err));
       } else {
         this.logger.error(`Subagent ${job.id} (${job.name}) failed`, error);
-        await this.subagentRepository
-          .query(
-            `UPDATE agent_subagents SET status = $2, error = $3, "completedAt" = now(),
-               "updatedAt" = now(), version = version + 1 WHERE id = $1 AND status = $4`,
-            [
-              job.id,
-              SubagentStatus.FAILED,
-              errorMessage(error).slice(0, 2_000),
-              SubagentStatus.IN_PROGRESS,
-            ],
-          )
-          .catch((err) =>
-            this.logger.error('Failed to mark subagent failed', err),
-          );
-        this.announceEnd(job, workspaceOfRun);
+        const failed = await this.updateReturning<{ id: string }>(
+          `UPDATE agent_subagents SET status = $2, error = $3, "completedAt" = now(),
+             "updatedAt" = now(), version = version + 1 WHERE id = $1 AND status = $4
+           RETURNING id`,
+          [
+            job.id,
+            SubagentStatus.FAILED,
+            errorMessage(error).slice(0, 2_000),
+            SubagentStatus.IN_PROGRESS,
+          ],
+        ).catch((err) => {
+          this.logger.error('Failed to mark subagent failed', err);
+          return null;
+        });
+        // A failed write leaves the row running: the stale sweep deals with it
+        if (failed && failed.length > 0) this.announceEnd(job, workspaceOfRun);
+        else if (failed) await this.announceIfEnded(job, workspaceOfRun);
       }
     } finally {
       clearInterval(heartbeat);
       this.runs.delete(job.id);
       this.notify(job.conversationId);
     }
+  }
+
+  /**
+   * `announceEnd` for a run whose own write changed no row: the row is read
+   * again and announced only when it really ended (cancelled, completed or
+   * failed), never while it is pending (requeued) or running again.
+   */
+  private async announceIfEnded(
+    job: AgentSubagent,
+    workspaceId: string | undefined,
+  ): Promise<void> {
+    if (!this.domainEvents || !workspaceId || !job.metadata?.taskId) return;
+    const row = await this.subagentRepository
+      .findOne({ where: { id: job.id }, select: ['id', 'status'] })
+      .catch((error) => {
+        this.logger.warn(`Could not read subagent ${job.id}: ${String(error)}`);
+        return null;
+      });
+    if (row && ENDED.includes(row.status)) this.announceEnd(job, workspaceId);
   }
 
   /**

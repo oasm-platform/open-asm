@@ -432,8 +432,14 @@ describe('Exploration graph', () => {
 
       const applied = await verdict(taskId, candidateId, verifier.subagentId, 'confirmed');
 
-      expect(applied).toMatchObject({ changed: true, candidateStatus: 'confirmed', verdictNodeId: null });
+      expect(applied).toMatchObject({ changed: true, candidateStatus: 'confirmed', verdictNodeId: expect.any(String) });
       expect(await statusOf(taskId, candidateId)).toBe('confirmed');
+      // The evidence stays in a Confirmed fact of the verifier, next to the verifies edge
+      expect((await nodesOf(taskId)).find((n) => n.id === applied.verdictNodeId)).toMatchObject({
+        kind: 'fact',
+        subagentId: verifier.subagentId,
+        data: expect.objectContaining({ verdict: 'confirmed', candidateId }),
+      });
       expect(await edgesOf(taskId)).toContainEqual({
         fromId: verifier.recorded.resultNodeId,
         toId: candidateId,

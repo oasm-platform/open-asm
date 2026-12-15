@@ -8,6 +8,7 @@ import type {
   WorkflowNoteDto,
   WorkflowResponseDto,
 } from './dto/workflow.dto';
+import { Severity } from '@/common/enums/enum';
 import { TODO_ORDER } from './agents.todo';
 import { AgentConversationTodo } from './entities/agent-conversation-todo.entity';
 import { AgentSubagent } from './entities/agent-subagent.entity';
@@ -150,6 +151,7 @@ export const submitResultSchema = z.object({
     ),
   summary: z
     .string()
+    .trim()
     .min(1)
     .max(BRIEF_TEXT_MAX_CHARS)
     .describe('What you found or did, in a few sentences'),
@@ -174,7 +176,14 @@ export const submitResultSchema = z.object({
     .array(
       z.object({
         title: z.string().min(1).max(300),
-        severity: z.string().max(20).optional(),
+        severity: z
+          .preprocess(
+            (value) =>
+              typeof value === 'string' ? value.trim().toLowerCase() : value,
+            z.nativeEnum(Severity),
+          )
+          .optional()
+          .describe('critical, high, medium, low or info'),
         evidence: z
           .string()
           .max(BRIEF_ITEM_MAX_CHARS)
@@ -268,6 +277,60 @@ export function toOutput(input: SubmitResultInput): SubagentOutput {
     };
   }
   return output;
+}
+
+/** What a subagent run really did and was given; what its `submit_result` may refer to. */
+export interface RunScope {
+  /** Ids of the tool calls in the run's own steps. */
+  toolCallIds: ReadonlySet<string>;
+  /** Graph nodes the dispatch named as parents: the only candidates a verdict may be about. */
+  parentNodeIds: readonly string[];
+  /** Assets assigned to the run; empty = none were assigned, so nothing is checked. */
+  assetIds: readonly string[];
+}
+
+/**
+ * A result keeps only references the run can vouch for. The model writes the
+ * ids in `submit_result`, so it can invent them: a tool call id that is not one
+ * of the run's own, a verdict on a node the dispatch never named, an asset
+ * outside the assignment. The text of every fact and finding stays; only the
+ * dangling reference goes.
+ */
+export function groundOutput(
+  output: SubagentOutput,
+  scope: RunScope,
+): SubagentOutput {
+  const assigned = new Set(scope.assetIds.map((id) => id.toLowerCase()));
+  const assets = (ids: string[] | undefined): { assetIds?: string[] } => {
+    const kept =
+      assigned.size === 0
+        ? (ids ?? [])
+        : (ids ?? []).filter((id) => assigned.has(id.toLowerCase()));
+    return kept.length > 0 ? { assetIds: kept } : {};
+  };
+  const parents = new Set(scope.parentNodeIds.map((id) => id.toLowerCase()));
+
+  const { verdict, ...rest } = output;
+  return {
+    ...rest,
+    facts: output.facts.map(({ assetIds: ids, ...fact }) => ({
+      ...fact,
+      ...assets(ids),
+    })),
+    findings: output.findings.map(
+      ({ assetIds: ids, toolCallIds: calls, ...finding }) => {
+        const ownCalls = (calls ?? []).filter((id) => scope.toolCallIds.has(id));
+        return {
+          ...finding,
+          ...assets(ids),
+          ...(ownCalls.length > 0 ? { toolCallIds: ownCalls } : {}),
+        };
+      },
+    ),
+    ...(verdict && parents.has(verdict.candidateId.toLowerCase())
+      ? { verdict }
+      : {}),
+  };
 }
 
 /** Readable Markdown of a structured result (the text the main agent reads). */

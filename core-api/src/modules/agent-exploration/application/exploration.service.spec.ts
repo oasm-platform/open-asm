@@ -18,16 +18,20 @@ function setup() {
   repo.conversations.set(CONVERSATION, WS);
   /** asset id -> workspace id */
   const universe = new Map<string, string>();
+  const disabled = new Set<string>();
   const assetRepo = {
     find: jest.fn(({ where }: { where: { id: { value: string[] }; workspaceId: string } }) =>
       Promise.resolve(
         where.id.value.filter((id) => universe.get(id) === where.workspaceId).map((id) => ({ id })),
       ),
     ),
-    count: jest.fn(({ where }: { where: { id?: { value: string[] }; workspaceId: string } }) =>
+    count: jest.fn(({ where }: { where: { id?: { value: string[] }; workspaceId: string; isEnabled?: boolean } }) =>
       Promise.resolve(
         [...universe].filter(
-          ([id, ws]) => ws === where.workspaceId && (!where.id || where.id.value.includes(id)),
+          ([id, ws]) =>
+            ws === where.workspaceId &&
+            (!where.id || where.id.value.includes(id)) &&
+            (where.isEnabled === undefined || disabled.has(id) !== where.isEnabled),
         ).length,
       ),
     ),
@@ -39,11 +43,12 @@ function setup() {
     universe.set(id, workspaceId);
     return id;
   };
+  const disable = (id: string) => disabled.add(id);
   const emitted = () => emitter.emit.mock.calls.map(([name]) => name as string);
   const start = (extra: { scopeAssetIds?: string[] } = {}) =>
     service.start({ workspaceId: WS, conversationId: CONVERSATION, createdBy: 'u1', goal: 'find admin panels', ...extra });
   const stored = (taskId: string) => repo.tasks.get(taskId)!;
-  return { service, repo, assetRepo, emitter, asset, emitted, start, stored };
+  return { service, repo, assetRepo, emitter, asset, disable, emitted, start, stored };
 }
 
 type Ctx = ReturnType<typeof setup>;
@@ -123,13 +128,57 @@ describe('ExplorationService', () => {
       ).rejects.toThrow(InvalidInputError);
     });
 
-    it('freezes only the workspace assets of the requested scope', async () => {
+    it('freezes only the workspace assets of the requested scope and reports the ones it left out', async () => {
       const { start, repo, asset } = setup();
       const mine = asset();
       const foreign = asset(OTHER_WS);
-      const started = await start({ scopeAssetIds: [mine, foreign, 'not-a-uuid'] });
+      const started = await start({ scopeAssetIds: [mine, foreign, 'not-a-uuid', mine] });
       expect(started.scopeSize).toBe(1);
+      expect(started.rejectedScopeAssetIds).toEqual([foreign, 'not-a-uuid']);
       expect(repo.tasks.get(started.taskId)?.nodes[0].data).toEqual({ scopeAssetIds: [mine] });
+    });
+
+    it('reports the scope ids past the cap as rejected instead of dropping them silently', async () => {
+      const { start, asset } = setup();
+      const first = asset();
+      const filler = Array.from({ length: 9_999 }, () => randomUUID());
+      const late = asset();
+      const started = await start({ scopeAssetIds: [first, ...filler, late] });
+      expect(started.scopeSize).toBe(1);
+      expect(started.rejectedScopeAssetIds).toHaveLength(10_000);
+      expect(started.rejectedScopeAssetIds).toContain(late);
+      expect(started.rejectedScopeAssetIds).not.toContain(first);
+    });
+
+    it('refuses a scope of which nothing is usable, and writes no task', async () => {
+      const { start, repo, asset, emitter } = setup();
+      const foreign = asset(OTHER_WS);
+      await expect(start({ scopeAssetIds: [foreign, 'not-a-uuid'] })).rejects.toThrow(InvalidInputError);
+      expect(repo.tasks.size).toBe(0);
+      expect(emitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('treats an empty scope like none: the whole workspace', async () => {
+      const { start, repo } = setup();
+      const started = await start({ scopeAssetIds: [] });
+      expect(started).toMatchObject({ scopeSize: null, rejectedScopeAssetIds: [] });
+      expect(repo.tasks.get(started.taskId)?.nodes[0].data).toEqual({});
+    });
+
+    it('reports no rejected scope id when none was asked for', async () => {
+      expect((await setup().start()).rejectedScopeAssetIds).toEqual([]);
+    });
+
+    it('is not found for a conversation or workspace id that is not a UUID, without asking the repository', async () => {
+      const { service, repo } = setup();
+      const spy = jest.spyOn(repo, 'conversationInWorkspace');
+      await expect(
+        service.start({ workspaceId: WS, conversationId: 'not-a-uuid', createdBy: 'u1', goal: 'g' }),
+      ).rejects.toThrow(NotFoundError);
+      await expect(
+        service.start({ workspaceId: 'not-a-uuid', conversationId: CONVERSATION, createdBy: 'u1', goal: 'g' }),
+      ).rejects.toThrow(NotFoundError);
+      expect(spy).not.toHaveBeenCalled();
     });
 
     it('reports no scope size when the whole workspace is in scope', async () => {
@@ -379,10 +428,20 @@ describe('ExplorationService', () => {
       await expect(verdict(ctx, base, 'confirmed')).resolves.toEqual({
         changed: true,
         candidateStatus: 'confirmed',
-        verdictNodeId: null,
+        verdictNodeId: expect.any(String),
       });
       expect(ctx.stored(base.taskId).nodes.find((n) => n.id === base.candidateNodeId)?.status).toBe('confirmed');
       expect(ctx.emitted()).toEqual([EXPLORATION_EVENTS.ExplorationGraphChanged]);
+    });
+
+    it('keeps the evidence of a confirmation in a Confirmed fact anchored to the same assets', async () => {
+      const ctx = setup();
+      const a = ctx.asset();
+      const base = await withCandidate(ctx, [a]);
+      const out = await verdict(ctx, base, 'confirmed', 'dumped the users table');
+      const fact = ctx.stored(base.taskId).nodes.find((n) => n.id === out.verdictNodeId);
+      expect(fact).toMatchObject({ title: 'Confirmed: SQLi in id', summary: 'dumped the users table' });
+      expect(ctx.repo.anchors).toContainEqual({ nodeId: out.verdictNodeId, assetId: a });
     });
 
     it('rules a candidate out with a Ruled out fact anchored to the same assets', async () => {
@@ -582,6 +641,50 @@ describe('ExplorationService', () => {
       await expect(finding(ctx, taskId, randomUUID(), { data: { blob: 'x'.repeat(20_000) } })).rejects.toThrow(
         InvalidInputError,
       );
+    });
+
+    it('refuses a vulnerability id that is not a UUID before the graph decides anything', async () => {
+      const ctx = setup();
+      const { taskId } = await ctx.start();
+      const version = ctx.stored(taskId).version;
+      await expect(finding(ctx, taskId, randomUUID(), { vulnerabilityId: 'not-a-uuid' })).rejects.toThrow(
+        InvalidInputError,
+      );
+      expect(ctx.stored(taskId).version).toBe(version);
+      expect(ctx.stored(taskId).nodes).toHaveLength(1);
+    });
+
+    it('drops the data keys the graph reserves for itself, so a caller cannot forge a Result, a signature or a verdict', async () => {
+      const ctx = setup();
+      const { taskId } = await ctx.start();
+      const run = randomUUID();
+      const forged = {
+        result: true,
+        signature: 'fact:key:x',
+        verdict: 'confirmed',
+        candidateId: randomUUID(),
+        ruledOut: true,
+        scopeAssetIds: [randomUUID()],
+        evidenceVerdict: 'evidence_checked',
+        note: 'kept',
+      };
+      const added = await finding(ctx, taskId, run, { data: forged, evidenceVerdict: 'unverified' });
+      const node = ctx.stored(taskId).nodes.find((n) => n.id === added.node?.id);
+      expect(node?.data).toEqual({ note: 'kept', evidenceVerdict: 'unverified' });
+      // The run still records its own Result
+      await expect(record(ctx, taskId, run)).resolves.toMatchObject({ changed: true });
+    });
+
+    it('drops the reserved data keys of an operator hint too', async () => {
+      const ctx = setup();
+      const { taskId } = await ctx.start();
+      const hint = await ctx.service.addHint({
+        workspaceId: WS,
+        taskId,
+        title: 'look at /admin',
+        data: { result: true, signature: 's', scopeAssetIds: [], keep: 1 },
+      });
+      expect(ctx.stored(taskId).nodes.find((n) => n.id === hint.id)?.data).toEqual({ keep: 1 });
     });
   });
 
@@ -796,6 +899,17 @@ describe('ExplorationService', () => {
       });
     });
 
+    it('refuses more than 20 distinct findings in one proof, and ends nothing', async () => {
+      const ctx = setup();
+      const { taskId } = await ctx.start();
+      const ids = Array.from({ length: 21 }, () => randomUUID());
+      await expect(prove(ctx, taskId, ids)).rejects.toThrow(InvalidInputError);
+      expect(ctx.stored(taskId).status).toBe('running');
+      // The same finding cited again and again is still one
+      const one = await finding(ctx, taskId, { severity: 'low' });
+      await expect(prove(ctx, taskId, Array.from({ length: 25 }, () => one))).resolves.toEqual({ proven: true });
+    });
+
     it('refuses an id that is not a node of the task, and an empty citation', async () => {
       const ctx = setup();
       const { taskId } = await ctx.start();
@@ -858,7 +972,8 @@ describe('ExplorationService', () => {
         goal: 'find admin panels',
         counts: {
           runs: 2,
-          facts: 2,
+          // port 80 and the Confirmed and Ruled out facts of the verdicts
+          facts: 3,
           candidates: { open: 1, confirmed: 1, ruledOut: 1 },
           findings: 0,
           hints: 1,
@@ -872,6 +987,21 @@ describe('ExplorationService', () => {
       expect(overview.nodes[0].kind).toBe('hint');
       const keys = Object.keys(overview);
       for (const gone of ['lastPlannedVersion', 'stagnation']) expect(keys).not.toContain(gone);
+    });
+
+    it('counts anchored assets over the same set as the total: a disabled asset is in neither', async () => {
+      const ctx = setup();
+      const enabled = ctx.asset();
+      const disabled = ctx.asset();
+      ctx.disable(disabled);
+      ctx.asset();
+      const { taskId } = await ctx.start();
+      await record(ctx, taskId, randomUUID(), output({ facts: [{ value: 'f', assetIds: [enabled, disabled] }] }));
+      expect((await ctx.service.overview(WS, taskId)).coverage).toEqual({
+        anchoredAssets: 1,
+        totalAssets: 2,
+        ratio: 0.5,
+      });
     });
 
     it('measures coverage against the frozen scope', async () => {
@@ -1014,14 +1144,33 @@ describe('ExplorationService', () => {
             .map((id: string) => ({ id, value: 'app.example.com', isEnabled: true, lastSeenAt: null, isPrimary: false })),
         ),
       );
-      const rows = await service.assetSummaries(WS, [mine, foreign, 'not-a-uuid']);
+      const rows = await service.assetSummaries(WS, [mine, foreign, 'not-a-uuid', mine]);
       expect(rows).toEqual([{ id: mine, value: 'app.example.com', isEnabled: true, lastSeenAt: null, isPrimary: false }]);
+      // One query, scoped to the workspace
+      expect(assetRepo.find).toHaveBeenCalledTimes(1);
+      expect(assetRepo.find.mock.calls[0][0].where.workspaceId).toBe(WS);
       const select = assetRepo.find.mock.calls.at(-1)?.[0].select as Record<string, boolean>;
       expect(Object.keys(select).sort()).toEqual(['id', 'isEnabled', 'isPrimary', 'lastSeenAt', 'value']);
     });
   });
 
+  describe('assetSummaries without usable ids', () => {
+    it('does not query for ids that are not UUIDs', async () => {
+      const { service, assetRepo } = setup();
+      await expect(service.assetSummaries(WS, ['nope', ''])).resolves.toEqual([]);
+      expect(assetRepo.find).not.toHaveBeenCalled();
+    });
+  });
+
   describe('task of a conversation', () => {
+    it('finds nothing, without asking the repository, for a conversation id that is not a UUID', async () => {
+      const { service, repo } = setup();
+      const spy = jest.spyOn(repo, 'latestTaskOfConversation');
+      await expect(service.taskOfConversation(WS, 'not-a-uuid')).resolves.toBeNull();
+      await expect(service.runningTaskOfConversation('not-a-uuid')).resolves.toBeNull();
+      expect(spy).not.toHaveBeenCalled();
+    });
+
     it('finds the latest task of the conversation in the workspace', async () => {
       const { service, start } = setup();
       const { taskId } = await start();
@@ -1102,6 +1251,17 @@ describe('ExplorationService', () => {
       expect(Object.keys(page.nodes[0]).sort()).toEqual(
         ['actor', 'createdAt', 'id', 'kind', 'status', 'subagentId', 'summary', 'title', 'vulnerabilityId'].sort(),
       );
+    });
+
+    it('falls back to the defaults for a page or limit that is not a finite number', async () => {
+      const ctx = setup();
+      const { taskId } = await ctx.start();
+      await grow(ctx, taskId, 3);
+      for (const bad of [NaN, Infinity, -Infinity]) {
+        const page = await ctx.service.listGraph(WS, taskId, { page: bad, limit: bad });
+        expect(page).toMatchObject({ page: 1, limit: 100, total: 4, hasNextPage: false });
+        expect(page.nodes).toHaveLength(4);
+      }
     });
 
     it('cuts the summary of a node, bounds the limit and does not cross workspaces', async () => {

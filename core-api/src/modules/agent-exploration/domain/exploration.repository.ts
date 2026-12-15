@@ -37,7 +37,7 @@ export abstract class ExplorationRepository {
   abstract save(task: ExplorationTask, options?: SaveOptions): Promise<void>;
 
   /** Distinct assets anchored to at least one fact, candidate or finding of the task */
-  abstract coverage(taskId: string): Promise<{ anchoredAssets: number }>;
+  abstract anchoredAssetIds(taskId: string): Promise<string[]>;
 
   /**
    * Anchors of the task's facts, candidates and findings, counted per asset,

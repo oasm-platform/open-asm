@@ -1,6 +1,7 @@
 import {
   AgentsWorkflowService,
   BRIEF_ITEM_MAX_CHARS,
+  groundOutput,
   neutralizeTags,
   renderBrief,
   renderOutput,
@@ -11,6 +12,7 @@ import {
   WORKFLOW_CONTEXT_MAX_CHARS,
 } from './agents.workflow';
 import { SubagentStatus } from './enums/agent.enums';
+import type { SubagentOutput } from './shared/conversation-metadata';
 
 describe('brief', () => {
   it('trims fields and drops empty ones', () => {
@@ -401,5 +403,149 @@ describe('AgentsWorkflowService', () => {
         order: { sortOrder: 'ASC', createdAt: 'ASC', id: 'ASC' },
       }),
     );
+  });
+});
+
+describe('submit_result input checks', () => {
+  const base = { outcome: 'done', summary: 'S' };
+  const parse = (input: Record<string, unknown>) =>
+    submitResultSchema.safeParse({ ...base, ...input });
+
+  it('refuses a summary that is blank once trimmed', () => {
+    expect(parse({ summary: '   \n ' }).success).toBe(false);
+    expect(parse({ summary: '' }).success).toBe(false);
+  });
+
+  it('stores the trimmed summary', () => {
+    expect(
+      toOutput(submitResultSchema.parse({ ...base, summary: '  Two hosts  ' })).summary,
+    ).toBe('Two hosts');
+  });
+
+  it('takes a finding severity from the severity scale only', () => {
+    for (const severity of ['critical', 'high', 'medium', 'low', 'info']) {
+      expect(parse({ findings: [{ title: 't', severity }] }).success).toBe(true);
+    }
+    expect(parse({ findings: [{ title: 't', severity: 'severe' }] }).success).toBe(false);
+    expect(parse({ findings: [{ title: 't', severity: '' }] }).success).toBe(false);
+  });
+
+  it('still takes a severity written with another case or spaces', () => {
+    const parsed = submitResultSchema.parse({
+      ...base,
+      findings: [{ title: 't', severity: ' High ' }],
+    });
+    expect(toOutput(parsed).findings[0].severity).toBe('high');
+  });
+
+  it('leaves the severity optional', () => {
+    const parsed = submitResultSchema.parse({ ...base, findings: [{ title: 't' }] });
+    expect(toOutput(parsed).findings[0]).not.toHaveProperty('severity');
+  });
+});
+
+describe('groundOutput', () => {
+  const A1 = '11111111-1111-4111-8111-111111111111';
+  const A2 = '22222222-2222-4222-8222-222222222222';
+  const CANDIDATE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const output = (extra: Partial<SubagentOutput> = {}): SubagentOutput => ({
+    outcome: 'done',
+    summary: 'S',
+    facts: [],
+    findings: [],
+    openQuestions: [],
+    ...extra,
+  });
+  const scope = (
+    extra: Partial<Parameters<typeof groundOutput>[1]> = {},
+  ): Parameters<typeof groundOutput>[1] => ({
+    toolCallIds: new Set<string>(),
+    parentNodeIds: [],
+    assetIds: [],
+    ...extra,
+  });
+
+  describe('tool call ids', () => {
+    const withCalls = (ids: string[]) =>
+      output({ findings: [{ title: 'XSS', toolCallIds: ids }] });
+
+    it('keeps the ids of tool calls the run made and drops invented ones', () => {
+      const grounded = groundOutput(
+        withCalls(['call-1', 'invented', 'call-2']),
+        scope({ toolCallIds: new Set(['call-1', 'call-2']) }),
+      );
+      expect(grounded.findings[0].toolCallIds).toEqual(['call-1', 'call-2']);
+    });
+
+    it('leaves no empty list behind when none of them is the run\'s own', () => {
+      const grounded = groundOutput(withCalls(['invented']), scope());
+      expect(grounded.findings[0]).not.toHaveProperty('toolCallIds');
+      expect(grounded.findings[0].title).toBe('XSS');
+    });
+  });
+
+  describe('verdict', () => {
+    const verdict = (candidateId: string): SubagentOutput['verdict'] => ({
+      candidateId,
+      status: 'confirmed',
+      evidence: 'e',
+    });
+
+    it('keeps a verdict on a candidate the dispatch named, whatever its case', () => {
+      const grounded = groundOutput(
+        output({ verdict: verdict(CANDIDATE.toUpperCase()) }),
+        scope({ parentNodeIds: [CANDIDATE] }),
+      );
+      expect(grounded.verdict?.status).toBe('confirmed');
+    });
+
+    it('drops a verdict on any other node', () => {
+      const grounded = groundOutput(
+        output({ verdict: verdict('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb') }),
+        scope({ parentNodeIds: [CANDIDATE] }),
+      );
+      expect(grounded).not.toHaveProperty('verdict');
+    });
+
+    it('drops a verdict when the dispatch named no parent', () => {
+      const grounded = groundOutput(output({ verdict: verdict(CANDIDATE) }), scope());
+      expect(grounded).not.toHaveProperty('verdict');
+    });
+  });
+
+  describe('asset ids', () => {
+    const named = () =>
+      output({
+        facts: [{ key: 'k', value: 'v', assetIds: [A1, A2] }],
+        findings: [{ title: 'f', assetIds: [A2] }],
+      });
+
+    it('keeps only the assets that were assigned to the run, whatever their case', () => {
+      const grounded = groundOutput(
+        named(),
+        scope({ assetIds: [A1.toUpperCase()] }),
+      );
+      expect(grounded.facts[0].assetIds).toEqual([A1]);
+      // The fact keeps its text; the finding that named only an unassigned asset loses the list
+      expect(grounded.findings[0]).not.toHaveProperty('assetIds');
+      expect(grounded.findings[0].title).toBe('f');
+    });
+
+    it('leaves the assets alone when none were assigned', () => {
+      const grounded = groundOutput(named(), scope());
+      expect(grounded.facts[0].assetIds).toEqual([A1, A2]);
+      expect(grounded.findings[0].assetIds).toEqual([A2]);
+    });
+  });
+
+  it('does not change what it was given, nor the rest of the result', () => {
+    const input = output({
+      summary: 'kept',
+      openQuestions: ['q'],
+      facts: [{ value: 'v', assetIds: [A2] }],
+    });
+    const grounded = groundOutput(input, scope({ assetIds: [A1] }));
+    expect(input.facts[0].assetIds).toEqual([A2]);
+    expect(grounded).toMatchObject({ summary: 'kept', openQuestions: ['q'] });
   });
 });

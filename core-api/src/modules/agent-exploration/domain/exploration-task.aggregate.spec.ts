@@ -23,7 +23,7 @@ const links = (extra: { parentNodeIds?: string[]; upstreamSubagentIds?: string[]
 const ofKind = (t: ExplorationTask, kind: GraphNode['kind']) => t.nodes.filter((n) => n.kind === kind);
 const edgesOfKind = (t: ExplorationTask, kind: string) => t.edges.filter((e) => e.kind === kind);
 const resultNode = (t: ExplorationTask, subagentId: string) =>
-  t.nodes.find((n) => n.data?.result === true && n.subagentId === subagentId) as GraphNode;
+  t.nodes.find((n) => n.kind === 'fact' && n.data?.result === true && n.subagentId === subagentId) as GraphNode;
 
 describe('ExplorationTask', () => {
   it('starts running with one goal node and a started event', () => {
@@ -261,6 +261,26 @@ describe('ExplorationTask', () => {
     });
   });
 
+  describe('Result of a run', () => {
+    it('is only a fact: a finding that claims data.result for a run is not that run Result', () => {
+      const t = make();
+      t.addFinding('run-1', { title: 'SQLi', data: { result: true } }, [], null, 'evidence_checked');
+      const out = t.recordRunResult('run-1', result({ summary: 'Real result' }), links());
+      expect(out.changed).toBe(true);
+      expect(resultNode(t, 'run-1')).toMatchObject({ kind: 'fact', summary: 'Real result' });
+    });
+
+    it('is not taken from a hint or a candidate that claims data.result for an upstream run', () => {
+      const t = make();
+      t.addHint({ title: 'steer', data: { result: true } });
+      t.addFinding('up', { title: 'F', data: { result: true } }, [], null, null);
+      const out = t.recordRunResult('down', result(), links({ upstreamSubagentIds: ['up'] }));
+      expect(out.changed).toBe(true);
+      const downResult = resultNode(t, 'down');
+      expect(t.edges.filter((e) => e.toId === downResult.id && e.kind === 'derived_from')).toHaveLength(1);
+    });
+  });
+
   describe('applyVerdict', () => {
     const withCandidate = () => {
       const t = make();
@@ -283,6 +303,33 @@ describe('ExplorationTask', () => {
       expect(t.edges).toContainEqual({ fromId: resultNode(t, 'verifier').id, toId: cand.id, kind: 'verifies' });
       expect(t.graphVersion).toBe(before + 1);
       expect(t.pullEvents().map((e) => e.type)).toEqual(['ExplorationGraphChanged']);
+    });
+
+    it('keeps the evidence of a confirmation in a Confirmed fact linked from the verifier Result', () => {
+      const { t, cand } = withCandidate();
+      const out = t.applyVerdict(cand.id, { status: 'confirmed', evidence: 'dumped users' }, 'verifier');
+      expect(out.verdictNode).toMatchObject({
+        kind: 'fact',
+        title: 'Confirmed: SQLi in id',
+        summary: 'dumped users',
+        subagentId: 'verifier',
+        data: { verdict: 'confirmed', candidateId: cand.id },
+      });
+      expect(out.verdictNode?.data?.ruledOut).toBeUndefined();
+      const verifierResult = resultNode(t, 'verifier');
+      expect(t.edges).toContainEqual({ fromId: verifierResult.id, toId: out.verdictNode?.id, kind: 'yields' });
+      expect(t.edges).toContainEqual({ fromId: cand.id, toId: out.verdictNode?.id, kind: 'derived_from' });
+      // The verifies edge still comes from the Result, not from the fact
+      expect(t.edges).toContainEqual({ fromId: verifierResult.id, toId: cand.id, kind: 'verifies' });
+      expect(edgesOfKind(t, 'verifies')).toHaveLength(1);
+    });
+
+    it('does not write the Confirmed fact twice when the same run repeats the confirmation', () => {
+      const { t, cand } = withCandidate();
+      t.applyVerdict(cand.id, { status: 'confirmed', evidence: 'dumped users' }, 'verifier');
+      const nodes = t.nodes.length;
+      expect(t.applyVerdict(cand.id, { status: 'confirmed', evidence: 'dumped users' }, 'verifier').changed).toBe(false);
+      expect(t.nodes).toHaveLength(nodes);
     });
 
     it('rules a candidate out and records a "Ruled out" fact so the idea is not repeated', () => {

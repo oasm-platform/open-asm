@@ -83,22 +83,26 @@ export class ExplorationControlTools {
   })
   async startExploration(input: z.infer<typeof startInput>, ctx: AgentFunctionContext) {
     try {
-      const goal = input.goal ?? (await this.conversationGoal(ctx.conversationId));
+      const { conversationId, userId } = ctx;
+      if (!conversationId || !userId) {
+        return { error: 'An exploration needs a conversation and a user: this run has none.' };
+      }
+      const goal = input.goal ?? (await this.conversationGoal(ctx.workspaceId, conversationId));
       if (!goal) {
         return { error: 'No goal: state one in the call, or set the conversation goal first.' };
       }
       const started = await this.exploration.start({
         workspaceId: ctx.workspaceId,
-        conversationId: ctx.conversationId ?? '',
-        createdBy: ctx.userId ?? '',
+        conversationId,
+        createdBy: userId,
         goal,
         scopeAssetIds: input.assetIds,
       });
       // Only after a start that went through: a refused one (409) leaves the
       // todos of the exploration that is running
       await this.conversationTodos
-        .resetForNewExploration(ctx.conversationId ?? '', ctx.emitter)
-        .catch((error) => logger.warn(`Todos of ${ctx.conversationId} not reset: ${errorMessage(error)}`));
+        .resetForNewExploration(conversationId, ctx.emitter)
+        .catch((error) => logger.warn(`Todos of ${conversationId} not reset: ${errorMessage(error)}`));
       return {
         taskId: started.taskId,
         scopeSize: started.scopeSize,
@@ -234,14 +238,13 @@ export class ExplorationControlTools {
     }
   }
 
-  private async conversationGoal(conversationId: string | undefined): Promise<string | undefined> {
-    if (!conversationId) return undefined;
+  private async conversationGoal(workspaceId: string, conversationId: string): Promise<string | undefined> {
     const conversation = await this.conversationRepository.findOne({
-      where: { id: conversationId },
+      where: { id: conversationId, workspaceId },
       select: ['id', 'metadata'],
     });
     const goal = conversation?.metadata?.goal;
-    return typeof goal === 'string' && goal.trim() ? goal : undefined;
+    return typeof goal === 'string' && goal.trim() ? goal.trim() : undefined;
   }
 }
 

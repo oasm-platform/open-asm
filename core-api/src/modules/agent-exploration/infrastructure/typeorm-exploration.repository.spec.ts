@@ -159,7 +159,11 @@ describe('TypeOrmExplorationRepository', () => {
       expect(nodeUpdate?.[1]).toEqual({ id: candidate.id });
       expect(nodeUpdate?.[2]).toEqual({ status: 'confirmed' });
       expect(manager.update.mock.calls.filter(([entity]) => entity.name === 'AgentExplorationNode')).toHaveLength(1);
-      expect(kinds(manager.insert.mock.calls)).toEqual(['AgentExplorationEdge']);
+      // The Confirmed fact that keeps the evidence, and the edges around it
+      expect(kinds(manager.insert.mock.calls)).toEqual(['AgentExplorationNode', 'AgentExplorationEdge']);
+      expect(manager.insert.mock.calls[0][1]).toEqual([
+        expect.objectContaining({ kind: 'fact', title: 'Confirmed: XSS', summary: 'yes', subagentId: 'verifier' }),
+      ]);
     });
 
     it('does not rewrite a candidate whose status did not change', async () => {
@@ -199,12 +203,14 @@ describe('TypeOrmExplorationRepository', () => {
     }
   });
 
-  it('counts the assets anchored to facts, candidates and findings', async () => {
+  it('lists the distinct assets anchored to facts, candidates and findings', async () => {
     const { repo, dataSource } = setup();
-    dataSource.query.mockResolvedValue([{ anchored: '7' }]);
-    expect(await repo.coverage('t1')).toEqual({ anchoredAssets: 7 });
-    const [sql] = dataSource.query.mock.calls[0];
+    dataSource.query.mockResolvedValue([{ assetId: 'a1' }, { assetId: 'a2' }]);
+    expect(await repo.anchoredAssetIds('t1')).toEqual(['a1', 'a2']);
+    const [sql, params] = dataSource.query.mock.calls[0];
+    expect(sql).toContain('DISTINCT');
     expect(sql).toContain("n.kind IN ('fact', 'candidate', 'finding')");
+    expect(params).toEqual(['t1']);
   });
 
   describe('anchorCells', () => {

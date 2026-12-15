@@ -143,11 +143,14 @@ export function renderSubagentCatalog(
   ctx: SubagentCatalogContext,
 ): string {
   if (profiles.length === 0) return '';
-  const names = new Set(profiles.map((p) => p.name));
+  const builtin = profiles.filter((p) => p.source === 'builtin');
+  const names = new Set(builtin.map((p) => p.name));
   const has = (name: string): boolean => names.has(name);
   const reporter =
     profiles.find((p) => p.name === 'reporter') ??
-    profiles.find((p) => /report/i.test(p.name));
+    // Only a built-in is trusted to be the reporter: a custom specialist that
+    // happens to be named like one gets no "show it unchanged" instruction
+    profiles.find((p) => p.source === 'builtin' && /report/i.test(p.name));
 
   const playbook: string[] = [];
   if (has('recon')) {

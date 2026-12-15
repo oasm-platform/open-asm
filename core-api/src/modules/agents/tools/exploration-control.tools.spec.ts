@@ -114,6 +114,37 @@ describe('start_exploration', () => {
     expect(result).toMatchObject({ taskId: 't1' });
   });
 
+  it('reads the conversation goal inside the workspace and trims it', async () => {
+    const { chat, conversationRepository, exploration } = setup('  Find every admin panel  ');
+    await call(chat().start_exploration, {});
+    expect(conversationRepository.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'c1', workspaceId: 'w1' } }),
+    );
+    expect(exploration.start).toHaveBeenCalledWith(expect.objectContaining({ goal: 'Find every admin panel' }));
+  });
+
+  it('refuses to start without a conversation or a user, instead of passing empty ids', async () => {
+    const { exploration, conversationTodos, emitter } = setup();
+    const noUser = agentFunctionsWith(
+      ExplorationControlTools,
+      { exploration, conversationRepository: { findOne: jest.fn() }, conversationTodos, explorationFinisher: {}, explorationCoverage: {} },
+      { conversationId: 'c1', mode: AgentMode.AGENT, emitter, exploration: { role: 'chat' } },
+    );
+    await expect(call(noUser.start_exploration, { goal: 'Test the billing API' })).resolves.toMatchObject({
+      error: expect.stringMatching(/user/i),
+    });
+    const noConversation = agentFunctionsWith(
+      ExplorationControlTools,
+      { exploration, conversationRepository: { findOne: jest.fn() }, conversationTodos, explorationFinisher: {}, explorationCoverage: {} },
+      { userId: 'u1', mode: AgentMode.AGENT, emitter, exploration: { role: 'chat' } },
+    );
+    await expect(call(noConversation.start_exploration, { goal: 'Test the billing API' })).resolves.toMatchObject({
+      error: expect.stringMatching(/conversation/i),
+    });
+    expect(exploration.start).not.toHaveBeenCalled();
+    expect(conversationTodos.resetForNewExploration).not.toHaveBeenCalled();
+  });
+
   it('prefers the goal the model passes and freezes the scope it names', async () => {
     const { chat, exploration } = setup();
     await call(chat().start_exploration, { goal: 'Test the billing API', assetIds: [ASSET] });
