@@ -441,6 +441,29 @@ describe('JobResultProcessor', () => {
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('2 items'));
     });
 
+    it('ignores items that are not plain objects and warns with the count', async () => {
+      const job = connectorJob(ToolCategory.SUBDOMAINS, 'subfinder');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      const warn = jest
+        .spyOn(
+          (processor as unknown as { logger: { warn: () => void } }).logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+      const item = { value: 'a.example.com' };
+      result(JSON.stringify([item, 'junk', 7, null, ['x']]));
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: [item],
+        job,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('ignored 4 non-object items'),
+      );
+    });
+
     it.each([
       [ToolCategory.SUBDOMAINS, 'subfinder'],
       [ToolCategory.HTTP_PROBE, 'httpx'],

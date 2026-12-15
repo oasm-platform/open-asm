@@ -88,9 +88,18 @@ function parseStructuredConnectorRaw(
   logger: Logger,
   jobId: string,
 ): JobDataResultType {
-  const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed)) {
+  const all: unknown = JSON.parse(raw);
+  if (!Array.isArray(all)) {
     throw new Error(`Connector result for job ${jobId} is not a JSON array`);
+  }
+  const parsed = all.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === 'object' && item !== null && !Array.isArray(item),
+  );
+  if (parsed.length < all.length) {
+    logger.warn(
+      `Connector result for job ${jobId}: ignored ${all.length - parsed.length} non-object items`,
+    );
   }
   if (parsed.length === 0) return undefined;
   if (category === ToolCategory.SUBDOMAINS) return parsed as Asset[];
