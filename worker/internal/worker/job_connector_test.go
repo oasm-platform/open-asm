@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -188,9 +189,9 @@ func TestHandleConnectorResultNonVulnCategoryKeepsPerChunkRawPath(t *testing.T) 
 	proxy := connector.NewProxy()
 	events := make(chan TuiEvent, 64)
 
-	execID := "exec-sub-1"
+	execID := "exec-raw-1"
 	bridgeMu.Lock()
-	bridge[execID] = &bridgeEntry{jobID: "job-sub-1", category: "subdomains", release: func() {}}
+	bridge[execID] = &bridgeEntry{jobID: "job-raw-1", category: "custom_category", release: func() {}}
 	bridgeMu.Unlock()
 	resultCh := make(chan connector.ResultMsg, 4)
 	proxy.Register(execID, resultCh)
@@ -705,5 +706,99 @@ func TestSeverityFromString(t *testing.T) {
 		if got := severityFromString(c.in); got != c.want {
 			t.Errorf("severityFromString(%q) = %v, want %v", c.in, got, c.want)
 		}
+	}
+}
+
+// runDataCategory drives one connector execution of the given category through
+// handleConnectorResult: each chunk is delivered as Findings carrying Data,
+// then a clean Done. It returns what Core received.
+func runDataCategory(t *testing.T, category string, chunks [][]string, mask *security.SecretMasker) []capturedResult {
+	t.Helper()
+	resetWorkerGlobals()
+
+	client, jobsSrv, _ := newWorkerTestSetup(t)
+	proxy := connector.NewProxy()
+	events := make(chan TuiEvent, 64)
+
+	execID := "exec-" + category
+	bridgeMu.Lock()
+	bridge[execID] = &bridgeEntry{jobID: "job-" + category, category: category, release: func() {}, mask: mask}
+	bridgeMu.Unlock()
+	resultCh := make(chan connector.ResultMsg, 8)
+	proxy.Register(execID, resultCh)
+
+	done := make(chan struct{})
+	go func() {
+		handleConnectorResult(context.Background(), execID, client, events, proxy, resultCh, time.Now(), time.Minute, nil, nil)
+		close(done)
+	}()
+	for _, chunk := range chunks {
+		var findings []*connectorpb.Finding
+		for _, d := range chunk {
+			findings = append(findings, &connectorpb.Finding{Name: "x", Data: d})
+		}
+		proxy.ForwardResult(execID, nil, findings)
+	}
+	proxy.MarkDone(execID)
+	proxy.OnConnectorDown(execID)
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for handleConnectorResult")
+	}
+	return jobsSrv.getResults()
+}
+
+// Three chunks of subdomain findings: ONE submission, raw = JSON array of every
+// Data item verbatim, in order.
+func TestHandleConnectorResultAggregatesSubdomainData(t *testing.T) {
+	results := runDataCategory(t, "subdomains", [][]string{
+		{`{"value":"a.example.com","dnsRecords":{"A":["1.1.1.1"]}}`},
+		{`{"value":"b.example.com"}`, ""},
+		{`{"value":"c.example.com","dnsRecords":{"CNAME":["x."]}}`},
+	}, nil)
+	if len(results) != 1 {
+		t.Fatalf("expected exactly 1 submission, got %d", len(results))
+	}
+	want := `[{"value":"a.example.com","dnsRecords":{"A":["1.1.1.1"]}},{"value":"b.example.com"},{"value":"c.example.com","dnsRecords":{"CNAME":["x."]}}]`
+	if results[0].isError || results[0].raw != want {
+		t.Fatalf("got isError=%t raw=%s, want %s", results[0].isError, results[0].raw, want)
+	}
+	var parsed []map[string]any
+	if err := json.Unmarshal([]byte(results[0].raw), &parsed); err != nil || len(parsed) != 3 {
+		t.Fatalf("raw is not a 3-item JSON array: %v %s", err, results[0].raw)
+	}
+}
+
+func TestHandleConnectorResultAggregatesHttpProbeData(t *testing.T) {
+	results := runDataCategory(t, "http_probe", [][]string{
+		{`{"url":"https://a.example.com","status_code":200}`},
+		{`{"url":"https://b.example.com","status_code":404}`},
+	}, nil)
+	if len(results) != 1 || results[0].isError {
+		t.Fatalf("expected 1 successful submission, got %+v", results)
+	}
+	want := `[{"url":"https://a.example.com","status_code":200},{"url":"https://b.example.com","status_code":404}]`
+	if results[0].raw != want {
+		t.Fatalf("raw = %s, want %s", results[0].raw, want)
+	}
+}
+
+// Zero findings on a clean Done: one submission of "[]", not an error.
+func TestHandleConnectorResultEmptyDataCategorySubmitsEmptyArray(t *testing.T) {
+	for _, category := range []string{"subdomains", "http_probe"} {
+		results := runDataCategory(t, category, nil, nil)
+		if len(results) != 1 || results[0].isError || results[0].raw != "[]" {
+			t.Fatalf("%s: want one non-error submission of [], got %+v", category, results)
+		}
+	}
+}
+
+func TestHandleConnectorResultMasksDataItems(t *testing.T) {
+	mask := security.NewSecretMasker(map[string]any{"apiKey": "sekret-key-1"}, nil)
+	results := runDataCategory(t, "http_probe", [][]string{{`{"url":"https://a.example.com/?k=sekret-key-1"}`}}, mask)
+	if len(results) != 1 || strings.Contains(results[0].raw, "sekret-key-1") || !strings.Contains(results[0].raw, "***") {
+		t.Fatalf("secret must be masked in raw, got %+v", results)
 	}
 }

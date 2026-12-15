@@ -462,6 +462,28 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 	return true, false
 }
 
+// isDataCategory reports whether a connector's findings carry their result in
+// Finding.Data (one JSON object each) rather than in typed fields.
+func isDataCategory(category string) bool {
+	return category == "subdomains" || category == "http_probe"
+}
+
+// dataItemsRaw joins the items into one JSON array, masking job secrets like
+// every other raw result. The items are already valid JSON, so they are
+// concatenated, not re-marshalled.
+func dataItemsRaw(items []json.RawMessage, mask *security.SecretMasker) string {
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, it := range items {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.Write(it)
+	}
+	b.WriteByte(']')
+	return mask.Mask(b.String())
+}
+
 // submitCategoryResult submits the command output to the appropriate category-specific endpoint.
 // Falls back to the deprecated generic endpoint for unknown categories.
 func submitCategoryResult(ctx context.Context, grpcClient *grpcclient.Client, jobID, category string, isError bool, raw string) error {
@@ -1011,6 +1033,9 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	var vulns []*pb.Vulnerability
 	var urls []*pb.DiscoveredUrl
 	var ports []int32
+	// Structured subdomains / http_probe items (Finding.Data, one JSON object
+	// each), submitted once at drain end as a JSON array in raw.
+	var dataItems []json.RawMessage
 
 	// Drain results from connector until channel closes (Done or disconnect)
 	// or the connector fails to connect within connectTimeout.
@@ -1047,6 +1072,13 @@ drain:
 					ports = append(ports, findingTCPPorts(f)...)
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d ports=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
+			} else if isDataCategory(entry.category) {
+				for _, f := range msg.Findings {
+					if f.GetData() != "" {
+						dataItems = append(dataItems, json.RawMessage(f.GetData()))
+					}
+				}
+				log.Info("[%s] connector result chunk: exec=%s bytes=%d items=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
 			} else if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(string(msg.Data))); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector result", entry.jobID), err)
 			} else {
@@ -1208,7 +1240,7 @@ drain:
 	// a success instead and record the reason in the log. With zero results
 	// the same stop stays a failure: nothing to preserve, reason still
 	// matters (e.g. "did not connect within 5m0s").
-	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0)
+	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0)
 
 	// Terminal lifecycle line: execution identity + outcome + duration.
 	errDetail := errMsg
@@ -1252,6 +1284,12 @@ drain:
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial ports", entry.jobID), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
+			}
+		} else if isDataCategory(entry.category) {
+			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataItemsRaw(dataItems, entry.mask)); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s items", entry.jobID, entry.category), err)
+			} else {
+				log.Warning("[%s] Connector stopped early (%s): submitted %d item(s) collected so far", entry.jobID, reason, len(dataItems))
 			}
 		} else {
 			if err := grpcClient.SubmitVulnerabilitiesResult(ctx, entry.jobID, false, "", vulns); err != nil {
@@ -1303,6 +1341,13 @@ drain:
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector ports", entry.jobID), err)
 		} else {
 			log.Info("[%s] connector ports result submitted: exec=%s ports=%d", entry.jobID, execID, len(ports))
+		}
+	case isDataCategory(entry.category):
+		// Clean Done: submit the aggregated items exactly once, "[]" when none.
+		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataItemsRaw(dataItems, entry.mask)); err != nil {
+			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s items", entry.jobID, entry.category), err)
+		} else {
+			log.Info("[%s] connector %s result submitted: exec=%s items=%d", entry.jobID, entry.category, execID, len(dataItems))
 		}
 	case !submittedAny:
 		_ = submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, "")

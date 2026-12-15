@@ -55,6 +55,22 @@ func Resolve(override string, resolvConf io.Reader) ([]string, error) {
 	return resolvers, nil
 }
 
+// Explicit returns the operator's WORKER_DNS_RESOLVERS as the comma-separated
+// "host:port" list forwarded to connector containers (OASM_DNS_RESOLVERS), a
+// port-less entry getting ":53". Empty, "off" and unparsable values yield "":
+// connectors only get resolvers the operator set, never the host's resolv.conf.
+func Explicit(override string) string {
+	override = strings.TrimSpace(override)
+	if override == "" || strings.EqualFold(override, Off) {
+		return ""
+	}
+	resolvers, err := ParseOverride(override)
+	if err != nil {
+		return ""
+	}
+	return strings.Join(resolvers, ",")
+}
+
 // Load is Resolve against the host's ResolvConfPath; a missing file (Windows)
 // just means there is nothing to pin to.
 func Load(override string) ([]string, error) {

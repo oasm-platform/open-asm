@@ -469,6 +469,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				mgrInit = execution.NewManager(dockerRT, 0)
 				mgrInit.SetLogger(log)
 				dockerRT.SetLogger(log)
+				dockerRT.ConfigureDNSResolvers(dnsresolver.Explicit(cfg.DNSResolvers))
 				// Per-execution single-use connector auth: the Manager mints a
 				// token per execution (before container creation) and the
 				// connector server validates Register against it.

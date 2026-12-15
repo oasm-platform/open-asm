@@ -416,7 +416,7 @@ func TestHandleConnectorResultReportsError(t *testing.T) {
 
 	entry := &bridgeEntry{
 		jobID:    "job-err-rpt",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() {},
 	}
 	bridgeMu.Lock()
@@ -785,7 +785,7 @@ func TestHandleConnectorResultCleanupOnClose(t *testing.T) {
 	var mu sync.Mutex
 	entry := &bridgeEntry{
 		jobID:    "job-direct-1",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() { mu.Lock(); releaseCalled = true; mu.Unlock() },
 	}
 
@@ -859,7 +859,7 @@ func TestHandleConnectorResultConnectTimeout(t *testing.T) {
 	var mu sync.Mutex
 	entry := &bridgeEntry{
 		jobID:    "job-timeout-1",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() { mu.Lock(); releaseCalled = true; mu.Unlock() },
 	}
 	bridgeMu.Lock()
@@ -949,7 +949,7 @@ func TestHandleConnectorResultRegisteredIsNotTimedOut(t *testing.T) {
 	var mu sync.Mutex
 	entry := &bridgeEntry{
 		jobID:    "job-registered-1",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() { mu.Lock(); releaseCalled = true; mu.Unlock() },
 	}
 	bridgeMu.Lock()
@@ -1046,7 +1046,7 @@ func TestHandleConnectorResultEmptyCleanDoneSubmitsEmptyResult(t *testing.T) {
 	var mu sync.Mutex
 	entry := &bridgeEntry{
 		jobID:    "job-empty-1",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() { mu.Lock(); releaseCalled = true; mu.Unlock() },
 	}
 	execID := "exec-empty-1"
@@ -1113,7 +1113,7 @@ func TestHandleConnectorResultDisconnectWithoutDoneReportsError(t *testing.T) {
 	var mu sync.Mutex
 	entry := &bridgeEntry{
 		jobID:    "job-crash-1",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() { mu.Lock(); releaseCalled = true; mu.Unlock() },
 	}
 	execID := "exec-crash-1"
@@ -1189,7 +1189,7 @@ func TestHandleConnectorResultLogsLifecycle(t *testing.T) {
 
 	entry := &bridgeEntry{
 		jobID:    "job-log-1",
-		category: "subdomains",
+		category: "custom_category",
 		release:  func() {},
 	}
 	execID := "exec-log-f"

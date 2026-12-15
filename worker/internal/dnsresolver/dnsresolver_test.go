@@ -164,3 +164,19 @@ func TestApplyToCommandWithoutResolvers(t *testing.T) {
 		t.Fatalf("ApplyToCommand with no resolvers changed the command: %q", got)
 	}
 }
+
+func TestExplicit(t *testing.T) {
+	cases := map[string]string{
+		"":                       "",
+		"off":                    "",
+		"OFF":                    "",
+		"not-an-ip":              "",
+		"10.0.0.2":               "10.0.0.2:53",
+		"10.0.0.2, 1.1.1.1:5353": "10.0.0.2:53,1.1.1.1:5353",
+	}
+	for in, want := range cases {
+		if got := Explicit(in); got != want {
+			t.Errorf("Explicit(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
