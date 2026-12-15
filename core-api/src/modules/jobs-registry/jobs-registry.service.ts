@@ -141,17 +141,44 @@ export class JobsRegistryService {
   }
 
   /**
-   * The one job of a run, with the hydration of a `getManyJobs` row (error
-   * logs and asset service included, config masked). Unknown, or a job of
-   * another run or workspace: NotFound.
+   * The one job of a run, as the detail view of its row needs it: the job's
+   * own columns, tool, asset, asset service and error logs, config masked.
+   * Columns are listed one by one: selecting the entity whole would also send
+   * the tool's raw output (`rawResult`, `pathResult`) and `inputs`, which
+   * nothing renders. Unknown, or a job of another run or workspace: NotFound.
    */
   public async getRunJob(
     workspaceId: string,
     jobHistoryId: string,
     jobId: string,
   ): Promise<JobListItemDto> {
-    const job = await this.jobListQuery()
-      .andWhere('job.id = :jobId', { jobId })
+    const job = await this.repo
+      .createQueryBuilder('job')
+      .select([
+        'job.id',
+        'job.status',
+        'job.category',
+        'job.priority',
+        'job.workerId',
+        'job.retryCount',
+        'job.command',
+        'job.config',
+        'job.createdAt',
+        'job.updatedAt',
+        'job.pickJobAt',
+        'job.completedAt',
+        'job.assetServiceId',
+      ])
+      .leftJoin('job.tool', 'tool')
+      .addSelect(['tool.id', 'tool.name', 'tool.logoUrl'])
+      .leftJoin('job.asset', 'asset')
+      .addSelect(['asset.id', 'asset.value', 'asset.targetId'])
+      .leftJoin('asset.target', 'target')
+      .leftJoin('job.assetService', 'assetService')
+      .addSelect(['assetService.id', 'assetService.value'])
+      .leftJoin('job.errorLogs', 'errorLogs')
+      .addSelect(['errorLogs.id', 'errorLogs.logMessage', 'errorLogs.payload'])
+      .where('job.id = :jobId', { jobId })
       .andWhere('job.jobHistoryId = :jobHistoryId', { jobHistoryId })
       // Tenant scope comes from the authenticated request, never from a client value.
       .andWhere('target.workspaceId = :workspaceId', { workspaceId })

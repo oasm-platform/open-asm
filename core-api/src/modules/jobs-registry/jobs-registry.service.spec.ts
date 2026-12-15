@@ -1011,19 +1011,30 @@ describe('JobsRegistryService', () => {
       ]);
     });
 
-    it('hydrates the same relations as the list, error logs included', async () => {
+    it('selects the columns of the detail view, error logs included, and no result or input payload', async () => {
       mockJobRepository.getOne.mockResolvedValue({ id: jobId, config: null });
 
       await service.getRunJob(workspaceId, runId, jobId);
 
-      expect(mockJobRepository.leftJoinAndSelect).toHaveBeenCalledWith(
-        'job.errorLogs',
-        'errorLogs',
+      const selected = [
+        ...mockJobRepository.select.mock.calls,
+        ...mockJobRepository.addSelect.mock.calls,
+      ].flatMap(([columns]) => columns as string[]);
+      expect(selected).toEqual(
+        expect.arrayContaining([
+          'job.id',
+          'job.command',
+          'job.config',
+          'errorLogs.logMessage',
+          'errorLogs.payload',
+          'assetService.value',
+        ]),
       );
-      expect(mockJobRepository.leftJoinAndSelect).toHaveBeenCalledWith(
-        'job.assetService',
-        'assetService',
-      );
+      // Selecting the entity whole would also ship the tool's raw output.
+      for (const column of ['job.rawResult', 'job.pathResult', 'job.inputs']) {
+        expect(selected).not.toContain(column);
+      }
+      expect(mockJobRepository.leftJoinAndSelect).not.toHaveBeenCalled();
     });
 
     it('masks secrets in the config, like the list does', async () => {
