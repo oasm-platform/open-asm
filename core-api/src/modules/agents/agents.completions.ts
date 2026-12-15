@@ -494,10 +494,10 @@ export class AgentsCompletionsService {
       });
     } catch (error) {
       this.logger.error('Failed to reset todos on error', error);
-      return this.todoRepository.find({
-        where: { conversationId },
-        order: TODO_ORDER,
-      });
+      // The database may still be failing: the caller's cleanup must not break
+      return this.todoRepository
+        .find({ where: { conversationId }, order: TODO_ORDER })
+        .catch(() => []);
     }
   }
 
@@ -732,7 +732,7 @@ export class AgentsCompletionsService {
     agentMode: AgentMode,
     workspaceId: string,
     userId: string,
-  approvalMode?: AgentApprovalMode,
+    approvalMode?: AgentApprovalMode,
   ): Promise<string> {
     if (agentMode !== AgentMode.AGENT) return '';
     return this.subagents.buildSubagentsPrompt(
@@ -2083,10 +2083,14 @@ export class AgentsCompletionsService {
           endStatus,
           abortSignal,
         );
-        // A user stop resets the in-progress step in `stopRun`; a deploy
-        // interrupts without it, so do it here for a later "continue"
-        if (isRunInterrupted(abortSignal)) {
-          await this.resetTodosOnError(conversationId);
+        // `stopRun` resets the in-progress step at once, but a todo call that
+        // was already in flight can land after it, and a deploy interrupts
+        // without it: reset again once the run has really ended, so a later
+        // "continue" finds no step stuck in progress
+        if (abortSignal?.aborted || isRunInterrupted(abortSignal)) {
+          await this.resetTodosOnError(conversationId).catch((err) =>
+            this.logger.error('Failed to reset todos after an abort', err),
+          );
         }
         // Results injected into a prompt that never completed go back to
         // the queue so the next message delivers them

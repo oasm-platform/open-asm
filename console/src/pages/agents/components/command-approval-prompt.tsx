@@ -217,6 +217,7 @@ export function CommandApprovalPrompt({
         aria-modal="true"
         aria-label={t('agents.approval.permissionLabel')}
         aria-labelledby={undefined}
+        aria-describedby={undefined}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         onOpenAutoFocus={(event) => {

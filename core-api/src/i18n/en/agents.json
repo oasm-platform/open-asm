@@ -358,6 +358,8 @@
   "workflow.followsUp": "Follows up",
   "workflow.link": "{label}: {agents}",
   "workflow.stop": "Stop",
+
+  "workflow.stopFailed": "Could not stop the agent.",
   "workflow.expand": "Expand",
   "workflow.notebook": "Notebook",
   "workflow.notebookEmpty": "Facts, decisions and open questions the agents share show up here.",

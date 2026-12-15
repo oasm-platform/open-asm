@@ -735,8 +735,8 @@ export class AgentsService {
     }
 
     await this.conversationRepository.remove(conversation);
-    await this.agentsMemories.stmClear(id);
-    await this.approvals.forgetConversations([id], workspaceId, userId);
+    // The row is gone: a failing cleanup must not fail the delete or skip the rest
+    await this.forgetConversations([id], workspaceId, userId);
   }
 
   async deleteAllConversations(
@@ -747,18 +747,34 @@ export class AgentsService {
       where: { workspaceId, createdBy: userId },
       select: ['id'],
     });
+    if (conversations.length === 0) return;
+    const ids = conversations.map((c) => c.id);
+    // Only the chats read above: one created in between is left untouched
     await this.conversationRepository.delete({
+      id: In(ids),
       workspaceId,
       createdBy: userId,
     });
-    await Promise.all(
-      conversations.map((c) => this.agentsMemories.stmClear(c.id)),
-    );
-    await this.approvals.forgetConversations(
-      conversations.map((c) => c.id),
-      workspaceId,
-      userId,
-    );
+    await this.forgetConversations(ids, workspaceId, userId);
+  }
+
+  /** Clears what lives outside the rows of deleted chats; every step runs and a failure is logged. */
+  private async forgetConversations(
+    ids: string[],
+    workspaceId: string,
+    userId: string,
+  ): Promise<void> {
+    const results = await Promise.allSettled([
+      ...ids.map((id) => this.agentsMemories.stmClear(id)),
+      this.approvals.forgetConversations(ids, workspaceId, userId),
+    ]);
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        this.logger.warn(
+          `Could not forget a deleted chat of workspace ${workspaceId}: ${String(result.reason)}`,
+        );
+      }
+    }
   }
 
   /**

@@ -366,6 +366,8 @@
   "workflow.followsUp": "Продолжает",
   "workflow.link": "{label}: {agents}",
   "workflow.stop": "Остановить",
+
+  "workflow.stopFailed": "Не удалось остановить агента.",
   "workflow.expand": "Развернуть",
   "workflow.notebook": "Блокнот",
   "workflow.notebookEmpty": "Здесь появляются факты, решения и открытые вопросы, которыми делятся агенты.",

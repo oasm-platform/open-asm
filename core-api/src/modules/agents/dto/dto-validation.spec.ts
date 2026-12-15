@@ -347,6 +347,7 @@ describe('GetAgentHttpRequestsQueryDto', () => {
 });
 
 describe('exploration DTOs', () => {
+  const DUPLICATE_ASSET_ID = randomUUID();
   const check = async <T extends object>(cls: new () => T, plain: object) => {
     const dto = plainToInstance(cls, plain);
     return { dto, errors: (await validate(dto)).map((e) => e.property) };
@@ -363,6 +364,7 @@ describe('exploration DTOs', () => {
     [{ goal: 'abc' }, 'goal'],
     [{ goal: 'x'.repeat(501) }, 'goal'],
     [{ assetIds: ['not-a-uuid'] }, 'assetIds'],
+    [{ assetIds: [DUPLICATE_ASSET_ID, DUPLICATE_ASSET_ID] }, 'assetIds'],
     [{ assetIds: Array.from({ length: 501 }, () => randomUUID()) }, 'assetIds'],
   ])('rejects the start %j', async (plain, property) => {
     expect((await check(StartExplorationDto, plain)).errors).toEqual([property]);
@@ -379,6 +381,7 @@ describe('exploration DTOs', () => {
     // Kept as typed: the service trims it unless it is a secret
     expect((await check(AnswerOperatorQuestionDto, { answer: ' 482913 ' })).dto.answer).toBe(' 482913 ');
     expect((await check(AnswerOperatorQuestionDto, { answer: '' })).errors).toEqual(['answer']);
+    expect((await check(AnswerOperatorQuestionDto, { answer: ' \t\n ' })).errors).toEqual(['answer']);
     expect((await check(AnswerOperatorQuestionDto, { answer: 'x'.repeat(2001) })).errors).toEqual(['answer']);
   });
 

@@ -44,6 +44,7 @@ import {
   Square,
 } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import {
   buildWorkflowLayout,
   WORKFLOW_EDGE_KINDS,
@@ -176,9 +177,11 @@ const AgentNode = memo(function AgentNode({ data }: NodeProps) {
         )}
       </div>
       <p className="line-clamp-2 text-muted-foreground">
-        {waiting
-          ? t('agents.workflow.waitingFor', { n: node.waitingOn.length })
-          : ''}
+        {waiting && (
+          <span className="mr-1">
+            {t('agents.workflow.waitingFor', { n: node.waitingOn.length })}
+          </span>
+        )}
         {node.objective}
       </p>
       {node.findings.length > 0 && (
@@ -334,7 +337,10 @@ function NodeDetail({
             className="h-6 gap-1 text-muted-foreground hover:cursor-pointer"
             disabled={cancel.isPending}
             onClick={() =>
-              cancel.mutate({ id: conversationId, subagentId: node.id })
+              cancel.mutate(
+                { id: conversationId, subagentId: node.id },
+                { onError: () => toast.error(t('agents.workflow.stopFailed')) },
+              )
             }
           >
             <Square className="size-3" />
@@ -356,7 +362,7 @@ function NodeDetail({
         {node.findings.length > 0 && (
           <ul className="list-disc space-y-0.5 pl-4 text-xs">
             {node.findings.map((f, i) => (
-              <li key={i}>
+              <li key={`${f.severity ?? ''}:${f.title}:${i}`}>
                 {f.severity && <span className="font-medium">[{f.severity}] </span>}
                 {f.title}
               </li>
@@ -497,7 +503,11 @@ export function AgentWorkflowPanel({
       `${planVersion}|${subagents.map((s) => `${s.id}:${s.status}`).join(',')}`,
     [planVersion, subagents],
   );
+  // The query already fetched on mount, so only a later change refetches
+  const lastStreamVersion = useRef(streamVersion);
   useEffect(() => {
+    if (lastStreamVersion.current === streamVersion) return;
+    lastStreamVersion.current = streamVersion;
     void refetch();
   }, [streamVersion, refetch]);
 

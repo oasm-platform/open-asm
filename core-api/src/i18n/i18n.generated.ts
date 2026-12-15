@@ -708,6 +708,7 @@ export type I18nTranslations = {
         "workflow.followsUp": string;
         "workflow.link": string;
         "workflow.stop": string;
+        "workflow.stopFailed": string;
         "workflow.expand": string;
         "workflow.notebook": string;
         "workflow.notebookEmpty": string;

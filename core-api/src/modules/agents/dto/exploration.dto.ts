@@ -2,11 +2,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -53,6 +55,7 @@ export class StartExplorationDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(500)
+  @ArrayUnique()
   @IsUUID('all', { each: true })
   assetIds?: string[];
 }
@@ -71,6 +74,7 @@ export class AnswerOperatorQuestionDto {
   // Not trimmed here: the service trims it unless it is a secret
   @IsString()
   @MinLength(1)
+  @Matches(/\S/, { message: 'answer must not be blank' })
   @MaxLength(2000)
   answer: string;
 }

@@ -354,6 +354,8 @@
   "workflow.followsUp": "Tiếp nối",
   "workflow.link": "{label}: {agents}",
   "workflow.stop": "Dừng",
+
+  "workflow.stopFailed": "Không thể dừng agent.",
   "workflow.expand": "Mở rộng",
   "workflow.notebook": "Sổ ghi chép",
   "workflow.notebookEmpty": "Sự kiện, quyết định và câu hỏi mở mà các agent chia sẻ sẽ hiện ở đây.",

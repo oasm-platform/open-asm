@@ -358,6 +358,8 @@
   "workflow.followsUp": "Da seguimiento a",
   "workflow.link": "{label}: {agents}",
   "workflow.stop": "Detener",
+
+  "workflow.stopFailed": "No se pudo detener el agente.",
   "workflow.expand": "Ampliar",
   "workflow.notebook": "Cuaderno",
   "workflow.notebookEmpty": "Aquí aparecen los hechos, decisiones y preguntas abiertas que comparten los agentes.",

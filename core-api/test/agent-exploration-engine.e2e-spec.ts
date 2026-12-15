@@ -146,8 +146,8 @@ describe('Exploration orchestrator', () => {
 
   const streamTextMock = streamText as unknown as jest.Mock;
   const scriptErrors: string[] = [];
-  /** Releases of the runs that wait in the hold script */
-  const holds: Array<() => void> = [];
+  /** Redis keys of the tool outputs the scripts stored, deleted in afterAll */
+  const outputKeys: string[] = [];
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const until = async <T>(what: string, probe: () => Promise<T | false | null | undefined>, ms = 60_000): Promise<T> => {
@@ -266,8 +266,11 @@ describe('Exploration orchestrator', () => {
     return run.status;
   };
 
-  const storeOutput = (conversationId: string, runId: string, text: string) =>
-    redis.cacheClient.set(toolOutputKey(conversationId, runId), text, 'EX', 3600);
+  const storeOutput = (conversationId: string, runId: string, text: string) => {
+    const key = toolOutputKey(conversationId, runId);
+    outputKeys.push(key);
+    return redis.cacheClient.set(key, text, 'EX', 3600);
+  };
 
   /** The scripts of the subagents; the objective picks one: [script:name key=value ...] */
   const scripts: Record<string, (c: ScriptContext) => Promise<void>> = {
@@ -364,8 +367,9 @@ describe('Exploration orchestrator', () => {
       });
     },
     hold: async ({ tools, signal }) => {
+      // Holds until the run is cancelled (a proven goal, a stop or afterAll)
       await new Promise<void>((resolve) => {
-        holds.push(resolve);
+        if (signal?.aborted) resolve();
         signal?.addEventListener('abort', () => resolve());
       });
       if (signal?.aborted) return;
@@ -450,8 +454,23 @@ describe('Exploration orchestrator', () => {
   });
 
   afterAll(async () => {
-    for (const release of holds) release();
+    if (!app) return;
+    // Cancel the runs still held and wait (bounded) until none is left going,
+    // so no run writes into a conversation that is deleted below
+    for (const id of conversationIds) {
+      await subagents.cancelForConversation(id).catch(() => 0);
+    }
+    if (conversationIds.length > 0) {
+      await until('the held runs to end', async () => {
+        const going = await count(
+          "SELECT count(*) AS n FROM agent_subagents WHERE \"conversationId\" = ANY($1) AND status IN ('pending', 'in_progress')",
+          [conversationIds],
+        );
+        return going === 0;
+      }, 15_000).catch(() => undefined);
+    }
     jest.restoreAllMocks();
+    if (outputKeys.length > 0) await redis.cacheClient.del(...outputKeys);
     for (const id of conversationIds) {
       await app.dataSource.query('DELETE FROM agent_conversations WHERE id = $1', [id]);
     }
@@ -460,9 +479,12 @@ describe('Exploration orchestrator', () => {
   });
 
   afterEach(() => {
-    expect(scriptErrors).toEqual([]);
+    // Drained, so one failing script is reported by its own test only
+    const errors = scriptErrors.splice(0);
+    expect(errors).toEqual([]);
   });
 
+  // The cases (a) to (g) share one conversation and exploration, and run in order
   describe('one exploration, from the goal to the proof', () => {
     let conversationId: string;
     let chat: Tools;
@@ -526,6 +548,7 @@ describe('Exploration orchestrator', () => {
         parentIds: [reconFact?.id as string],
       });
       expect(web.rejectedAssetIds).toEqual([foreignAsset]);
+      expect(web.id).toEqual(expect.any(String));
       webRun = web.id as string;
       netRun = await dispatched(chat, 'network-tester', '[script:net]', { assetIds: [assets[0], assets[1]], after: [reconRun] });
       await recorded(taskId, [reconRun, webRun, netRun]);
@@ -791,6 +814,9 @@ describe('Exploration orchestrator', () => {
     await request(app.server).post(path + '/stop').set(headers).expect(404);
     await request(app.server).post(path).set(other.headers).send({ goal: 'Not my conversation' }).expect(404);
     await request(app.server).post(path).set(headers).send({ goal: 'A fresh exploration' }).expect(201);
+    // Left running it would outlive the spec
+    await request(app.server).post(path + '/stop').set(headers).expect(200);
+    expect(await taskOf(conversationId)).toMatchObject({ status: 'stopped' });
   });
 
   it('(j) writes no graph and no task id for a dispatch outside an exploration', async () => {

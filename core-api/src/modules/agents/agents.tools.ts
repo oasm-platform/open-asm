@@ -87,8 +87,10 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(
 
 /**
  * The only tools on the OASM MCP server (`mcp: true`): workspace data
- * lookups. MCP calls skip the approval flow, so the boot check refuses any
- * that is not read-only.
+ * lookups. MCP calls skip the approval flow, so the read-only filter here and
+ * in `getMcpTools` keeps any other tool off the server. The boot check in
+ * `agent-function.ts` already refuses `mcp: true` without `readOnly: true`;
+ * the filter is the second line of defence.
  */
 export const MCP_TOOLS: ReadonlySet<string> = new Set(
   BUILTIN_FUNCTIONS.filter((o) => o.mcp && o.readOnly).map((o) => o.name),

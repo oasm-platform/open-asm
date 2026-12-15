@@ -354,6 +354,8 @@
   "workflow.followsUp": "后续",
   "workflow.link": "{label}：{agents}",
   "workflow.stop": "停止",
+
+  "workflow.stopFailed": "无法停止该代理。",
   "workflow.expand": "展开",
   "workflow.notebook": "笔记本",
   "workflow.notebookEmpty": "代理共享的事实、决策和待解决问题会显示在这里。",

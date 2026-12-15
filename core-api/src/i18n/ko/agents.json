@@ -354,6 +354,8 @@
   "workflow.followsUp": "후속 대상",
   "workflow.link": "{label}: {agents}",
   "workflow.stop": "중지",
+
+  "workflow.stopFailed": "에이전트를 중지할 수 없습니다.",
   "workflow.expand": "확장",
   "workflow.notebook": "노트북",
   "workflow.notebookEmpty": "에이전트가 공유하는 사실, 결정, 미해결 질문이 여기에 표시됩니다.",

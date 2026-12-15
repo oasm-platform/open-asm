@@ -358,6 +358,8 @@
   "workflow.followsUp": "Segue",
   "workflow.link": "{label}: {agents}",
   "workflow.stop": "Interrompi",
+
+  "workflow.stopFailed": "Impossibile interrompere l'agente.",
   "workflow.expand": "Espandi",
   "workflow.notebook": "Taccuino",
   "workflow.notebookEmpty": "Fatti, decisioni e domande aperte condivisi dagli agenti compaiono qui.",

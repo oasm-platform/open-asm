@@ -2,6 +2,7 @@
 import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
 import { AgentsService } from './agents.service';
 import { NotFoundError } from '@/common/errors/domain.errors';
+import { In } from 'typeorm';
 
 const conversation = {
   id: 'conv-1',
@@ -79,6 +80,68 @@ describe('AgentsService.getConversation', () => {
       (service as unknown as { subagents: { listForConversation: jest.Mock } })
         .subagents.listForConversation,
     ).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentsService.deleteConversation', () => {
+  const build = (stmClear: jest.Mock, forgetConversations = jest.fn()) => {
+    const conversationRepository = {
+      findOne: jest.fn().mockResolvedValue({ id: 'c1' }),
+      remove: jest.fn(),
+    };
+    const logger = { warn: jest.fn() };
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository,
+      approvals: { forgetConversations },
+      agentsMemories: { stmClear },
+      logger,
+    }) as AgentsService;
+    return { service, logger, forgetConversations };
+  };
+
+  it('still forgets the approvals when the short-term memory clear fails', async () => {
+    const { service, logger, forgetConversations } = build(
+      jest.fn().mockRejectedValue(new Error('redis down')),
+    );
+
+    await expect(service.deleteConversation('c1', 'w1', 'u1')).resolves.toBeUndefined();
+
+    expect(forgetConversations).toHaveBeenCalledWith(['c1'], 'w1', 'u1');
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AgentsService.deleteAllConversations', () => {
+  it('deletes only the chats it read, so one created meanwhile survives', async () => {
+    const del = jest.fn();
+    const stmClear = jest.fn();
+    const forgetConversations = jest.fn();
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: {
+        find: jest.fn().mockResolvedValue([{ id: 'c1' }, { id: 'c2' }]),
+        delete: del,
+      },
+      approvals: { forgetConversations },
+      agentsMemories: { stmClear },
+      logger: { warn: jest.fn() },
+    }) as AgentsService;
+
+    await service.deleteAllConversations('w1', 'u1');
+
+    expect(del).toHaveBeenCalledWith({ id: In(['c1', 'c2']), workspaceId: 'w1', createdBy: 'u1' });
+    expect(stmClear).toHaveBeenCalledTimes(2);
+    expect(forgetConversations).toHaveBeenCalledWith(['c1', 'c2'], 'w1', 'u1');
+  });
+
+  it('does nothing when the user has no chats', async () => {
+    const del = jest.fn();
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: { find: jest.fn().mockResolvedValue([]), delete: del },
+    }) as AgentsService;
+
+    await service.deleteAllConversations('w1', 'u1');
+
+    expect(del).not.toHaveBeenCalled();
   });
 });
 

@@ -301,6 +301,8 @@ describe('Exploration graph', () => {
       expect((await taskRow(taskId)).graphVersion).toBe(1);
     });
 
+    // Both calls race for the same run: the service must let one of them write
+    // and answer the other as already recorded (changed: false)
     it('lets exactly one of two concurrent identical calls win', async () => {
       const { taskId } = await begin();
       const subagentId = randomUUID();
@@ -733,6 +735,7 @@ describe('Exploration graph', () => {
       const candidateId = run.recorded.candidates[0].id;
       expect((await service.overview(workspaceA, taskId)).coverage).toEqual({ anchoredAssets: 2, totalAssets: 2, ratio: 1 });
 
+      // Permanently deletes assetsA[4]: later tests of this file must not use it
       await dataSource.query('DELETE FROM assets WHERE id = $1', [assetsA[4]]);
 
       const anchors = await rows<{ assetId: string }>('SELECT "assetId" FROM agent_exploration_anchors WHERE "nodeId" = $1', [

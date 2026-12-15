@@ -354,6 +354,8 @@
   "workflow.followsUp": "フォローアップ元",
   "workflow.link": "{label}：{agents}",
   "workflow.stop": "停止",
+
+  "workflow.stopFailed": "エージェントを停止できませんでした。",
   "workflow.expand": "拡大",
   "workflow.notebook": "ノートブック",
   "workflow.notebookEmpty": "エージェントが共有した事実、決定、未解決の質問がここに表示されます。",
