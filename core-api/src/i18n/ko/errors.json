@@ -272,6 +272,7 @@
   "toolNotFound": "도구 {toolId}을(를) 찾을 수 없습니다",
   "toolNotInstalledWorkspace": "도구 \"{missing}\"이(가) 워크스페이스에 설치되어 있지 않습니다.",
   "toolNotInstalledWorkspace2": "이 워크스페이스에 도구가 설치되어 있지 않습니다.",
+  "toolPreinstalledCannotUninstall": "사전 설치된 도구는 제거할 수 없습니다.",
   "toolRequiresConfigurationProfileInlineConfig": "도구 \"{name}\"에는 구성 프로필 또는 인라인 구성이 필요합니다.",
   "toolRuleNotFound": "도구 규칙을 찾을 수 없습니다",
   "triggerNotFound": "트리거 \"{triggerId}\"을(를) 찾을 수 없습니다",

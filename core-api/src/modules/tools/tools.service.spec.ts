@@ -69,7 +69,7 @@ describe('ToolsService — readiness flags', () => {
       getConnector: jest.fn(),
       getConnectorSchema: jest.fn(),
       getEffectiveSchema: jest.fn(),
-      getAllConnectors: jest.fn(),
+      getAllConnectors: jest.fn().mockReturnValue([]),
     };
 
     service = new ToolsService(
@@ -897,5 +897,88 @@ describe('uninstallTool — cascades config profile deletion', () => {
       workspace: { id: 'ws-A' },
       tool: { id: 'tool-shared' },
     });
+  });
+});
+
+describe('ToolsService — preinstalled connectors', () => {
+  let service: ToolsService;
+  let toolsRepo: ReturnType<typeof mockRepo>;
+  let workspaceToolRepo: ReturnType<typeof mockRepo>;
+  const subfinder = makeTool({ id: 'pre-1', name: 'subfinder' });
+  const preinstalled = { slug: 'subfinder', preinstalled: true, agentTool: false };
+
+  beforeEach(() => {
+    toolsRepo = mockRepo();
+    workspaceToolRepo = mockRepo();
+    const connectorRegistry = {
+      getConnector: jest.fn((name: string) =>
+        name === 'subfinder' ? preinstalled : null,
+      ),
+      // subfinder declares a schema but no profile exists: still ready.
+      getConnectorSchema: jest.fn((name: string) =>
+        name === 'subfinder' ? { type: 'object' } : null,
+      ),
+      getAllConnectors: jest.fn().mockReturnValue([preinstalled]),
+    };
+    service = new ToolsService(
+      toolsRepo as unknown as Repository<Tool>,
+      workspaceToolRepo as unknown as Repository<WorkspaceTool>,
+      mockWorkersService().repo as any,
+      mockRepo() as any,
+      connectorRegistry as any,
+    );
+  });
+
+  it('getInstalledTools lists it, installed and ready, with no workspace_tools row', async () => {
+    toolsRepo.find.mockResolvedValue([subfinder]);
+    workspaceToolRepo.find.mockResolvedValue([]);
+
+    const { data } = await service.getInstalledTools({}, 'ws-001');
+
+    expect(data).toEqual([
+      expect.objectContaining({
+        name: 'subfinder',
+        isInstalled: true,
+        isReady: true,
+        agentTool: true,
+      }),
+    ]);
+  });
+
+  it('getAgentTools includes it for a workspace that never installed it', async () => {
+    workspaceToolRepo.find.mockResolvedValue([]);
+    toolsRepo.find.mockImplementation(({ where }: { where: unknown }) =>
+      Promise.resolve(Array.isArray(where) ? [subfinder] : [{ id: 'pre-1' }]),
+    );
+
+    const result = await service.getAgentTools('ws-001');
+
+    expect(toolsRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: [{ type: WorkerType.BUILT_IN }, { id: In(['pre-1']) }],
+      }),
+    );
+    expect(result).toEqual([
+      expect.objectContaining({
+        name: 'subfinder',
+        isInstalled: true,
+        isReady: true,
+        agentTool: true,
+      }),
+    ]);
+  });
+
+  it('uninstallTool refuses it, with or without a workspace_tools row', async () => {
+    workspaceToolRepo.findOne.mockResolvedValue(null);
+    toolsRepo.findOne.mockResolvedValue(subfinder);
+    await expect(
+      service.uninstallTool({ toolId: 'pre-1' }, 'ws-001'),
+    ).rejects.toThrow('Preinstalled tools cannot be uninstalled.');
+
+    workspaceToolRepo.findOne.mockResolvedValue({ id: 'wt', tool: subfinder });
+    await expect(
+      service.uninstallTool({ toolId: 'pre-1' }, 'ws-001'),
+    ).rejects.toThrow('Preinstalled tools cannot be uninstalled.');
+    expect(workspaceToolRepo.remove).not.toHaveBeenCalled();
   });
 });

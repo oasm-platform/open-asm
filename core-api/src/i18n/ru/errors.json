@@ -272,6 +272,7 @@
   "toolNotFound": "Инструмент {toolId} не найден",
   "toolNotInstalledWorkspace": "Инструмент \"{missing}\" не установлен в рабочем пространстве.",
   "toolNotInstalledWorkspace2": "Инструмент не установлен в этом рабочем пространстве.",
+  "toolPreinstalledCannotUninstall": "Предустановленные инструменты нельзя удалить.",
   "toolRequiresConfigurationProfileInlineConfig": "Инструменту \"{name}\" требуется профиль конфигурации или встроенная конфигурация.",
   "toolRuleNotFound": "Правило инструмента не найдено",
   "triggerNotFound": "Триггер \"{triggerId}\" не найден",

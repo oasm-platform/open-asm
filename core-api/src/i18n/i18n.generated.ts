@@ -2271,6 +2271,7 @@ export type I18nTranslations = {
         "toolNotFound": string;
         "toolNotInstalledWorkspace": string;
         "toolNotInstalledWorkspace2": string;
+        "toolPreinstalledCannotUninstall": string;
         "toolRequiresConfigurationProfileInlineConfig": string;
         "toolRuleNotFound": string;
         "triggerNotFound": string;

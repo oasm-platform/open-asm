@@ -6,6 +6,7 @@ import type { StorageService } from '../storage/storage.service';
 import type { Tool } from './entities/tools.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
 import { ToolSyncService } from './tool-sync.service';
+import { builtInTools } from './tools-provider/built-in-tools';
 
 // NOTE: module-level `jest.mock('fs/promises')` is unreliable here — the SWC
 // transform hoists `require()` above the `jest.mock()` call, so the service
@@ -33,6 +34,8 @@ interface Harness {
   uploadFile: jest.Mock;
   deleteFile: jest.Mock;
   setManifest: (connectors: Array<Record<string, unknown>>) => void;
+  seed: (row: Row) => void;
+  deletedToolIds: string[];
 }
 
 /**
@@ -44,6 +47,7 @@ interface Harness {
 const createHarness = (): Harness => {
   const db = new Map<string, Row>();
   const insertCalls: Array<{ values: Row[]; overwrite: string[] }> = [];
+  const deletedToolIds: string[] = [];
 
   const applyInsert = (values: Row[], overwrite: string[]): void => {
     for (const value of values) {
@@ -113,11 +117,15 @@ const createHarness = (): Harness => {
     createQueryBuilder: jest.fn(() => makeBuilder()),
     delete: jest.fn((arg: string | { id: FindOperator<string> }) => {
       if (typeof arg === 'string') {
+        deletedToolIds.push(arg);
         db.delete(arg);
         return Promise.resolve();
       }
       if (arg?.id instanceof FindOperator) {
-        for (const id of arg.id.value as string[]) db.delete(id);
+        for (const id of arg.id.value as string[]) {
+          deletedToolIds.push(id);
+          db.delete(id);
+        }
       }
       return Promise.resolve();
     }),
@@ -158,6 +166,10 @@ const createHarness = (): Harness => {
     rowByName: (name: string): Row | undefined => [...db.values()].find((r) => r.name === name),
     uploadFile,
     deleteFile,
+    deletedToolIds,
+    seed: (row: Row) => {
+      db.set(row.id, row);
+    },
     setManifest: (connectors: Array<Record<string, unknown>>) => {
       manifestRaw = JSON.stringify({ connectors });
     },
@@ -381,5 +393,40 @@ describe('ToolSyncService categories synchronization', () => {
         produces: [DataKind.HOST],
       },
     ]);
+  });
+});
+
+describe('ToolSyncService built-in to connector conversion', () => {
+  beforeEach(() => readFileSpy.mockReset());
+
+  // A built-in that ships as a connector keeps its row (and so its jobs and
+  // pipeline steps): the connector sync must run before the orphan cleanup,
+  // which would otherwise delete the row and cascade to everything on it.
+  it('converts a built-in row in place when its slug moves to the manifest', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    const index = builtInTools.findIndex((tool) => tool.name === 'naabu');
+    const [naabu] = index === -1 ? [] : builtInTools.splice(index, 1);
+
+    try {
+      await h.service.onModuleInit();
+    } finally {
+      if (naabu) builtInTools.splice(index, 0, naabu);
+    }
+
+    expect(h.rowByName('naabu')).toEqual(
+      expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false }),
+    );
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('still deletes a built-in that is neither declared nor in the manifest', async () => {
+    const h = createHarness();
+    h.seed({ id: 'old-id', name: 'retired-tool', type: WorkerType.BUILT_IN, isBuiltIn: true });
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('retired-tool')).toBeUndefined();
   });
 });

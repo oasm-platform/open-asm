@@ -476,6 +476,122 @@ describe('JobResultProcessor', () => {
     });
   });
 
+  describe('when a connector reports subdomains or http_probe items in raw', () => {
+    const connectorJob = (category: ToolCategory, name: string) =>
+      ({
+        ...baseJob,
+        tool: { name, type: WorkerType.CONNECTOR, categories: [] },
+        category,
+      }) as unknown as Job;
+    const result = (raw: string, extra: object = {}) =>
+      mockStorageService.readJsonFile.mockResolvedValue({
+        jobId: 'job-1',
+        raw,
+        ...extra,
+      });
+
+    it('syncs the subdomains array', async () => {
+      const job = connectorJob(ToolCategory.SUBDOMAINS, 'subfinder');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      const items = [{ value: 'a.example.com', dnsRecords: { A: ['1.2.3.4'] } }];
+      result(JSON.stringify(items), { payload: [] });
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: items,
+        job,
+      });
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        { id: 'job-1', status: JobStatus.IN_PROGRESS },
+        expect.objectContaining({ status: JobStatus.COMPLETED }),
+      );
+    });
+
+    it('syncs the httpx object with its snake_case keys intact', async () => {
+      const job = connectorJob(ToolCategory.HTTP_PROBE, 'httpx');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      const item = { url: 'https://a.example.com', status_code: 200 };
+      result(JSON.stringify([item]));
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: item,
+        job,
+      });
+    });
+
+    it('uses the first http_probe item and warns about the rest', async () => {
+      const job = connectorJob(ToolCategory.HTTP_PROBE, 'httpx');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      const warn = jest
+        .spyOn(
+          (processor as unknown as { logger: { warn: () => void } }).logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+      result(JSON.stringify([{ status_code: 200 }, { status_code: 404 }]));
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: { status_code: 200 },
+        job,
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('2 items'));
+    });
+
+    it.each([
+      [ToolCategory.SUBDOMAINS, 'subfinder'],
+      [ToolCategory.HTTP_PROBE, 'httpx'],
+    ])('completes an empty %s result without syncing', async (category, name) => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        connectorJob(category, name),
+      );
+      result('[]');
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        { id: 'job-1', status: JobStatus.IN_PROGRESS },
+        expect.objectContaining({ status: JobStatus.COMPLETED }),
+      );
+    });
+
+    it('prefers a non-empty typed payload over raw', async () => {
+      const job = connectorJob(ToolCategory.SUBDOMAINS, 'subfinder');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      const payload = [{ value: 'p.example.com', dnsRecords: {} }];
+      result('[{"value":"r.example.com"}]', { payload });
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: payload,
+        job,
+      });
+    });
+
+    it('does not treat a naabu connector failure as benign', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue({
+        ...baseJob,
+        tool: { name: 'naabu', type: WorkerType.CONNECTOR, categories: [] },
+        category: ToolCategory.PORTS_SCANNER,
+      });
+      result('no valid ipv4 or ipv6 targets were found', { error: true });
+      const lastAttempt = {
+        ...baseBullJob,
+        attemptsMade: 2,
+      } as unknown as Parameters<JobResultProcessor['process']>[0];
+
+      await expect(processor.process(lastAttempt)).rejects.toThrow(
+        'no valid ipv4 or ipv6 targets were found',
+      );
+    });
+  });
+
   describe('announcing a synced result', () => {
     const vulnJob = (overrides: Partial<Job> = {}) =>
       ({

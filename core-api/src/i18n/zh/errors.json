@@ -272,6 +272,7 @@
   "toolNotFound": "未找到工具 {toolId}",
   "toolNotInstalledWorkspace": "工作区中未安装工具“{missing}”。",
   "toolNotInstalledWorkspace2": "此工作区中未安装该工具。",
+  "toolPreinstalledCannotUninstall": "无法卸载预装工具。",
   "toolRequiresConfigurationProfileInlineConfig": "工具“{name}”需要配置档案或内联配置。",
   "toolRuleNotFound": "未找到工具规则",
   "triggerNotFound": "未找到触发器“{triggerId}”",

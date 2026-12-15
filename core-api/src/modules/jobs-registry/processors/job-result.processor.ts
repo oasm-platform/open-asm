@@ -1,10 +1,13 @@
 import {
   BullMQName,
   JobStatus,
+  ToolCategory,
   WorkerType,
 } from '@/common/enums/enum';
 import { JOB_RESULT_CONCURRENCY } from '@/common/constants/app.constants';
 import { JobDataResultType } from '@/common/types/app.types';
+import type { Asset } from '@/modules/assets/entities/assets.entity';
+import type { HttpResponse } from '@/modules/assets/entities/http-response.entity';
 import { DataAdapterService } from '@/modules/data-adapter/data-adapter.service';
 import { StorageService } from '@/modules/storage/storage.service';
 import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
@@ -125,6 +128,41 @@ function unresolvableButDiscoveredReason(job: Job): string | undefined {
   );
 }
 
+/** True for the empty typed payload a structured connector result is sent with. */
+function isEmptyPayload(payload: unknown): boolean {
+  if (payload === null || payload === undefined) return true;
+  if (Array.isArray(payload)) return payload.length === 0;
+  return typeof payload === 'object' && Object.keys(payload).length === 0;
+}
+
+/**
+ * The subdomains and http_probe connectors report their items once per job as a
+ * JSON array in `raw`, with an empty typed payload. Turns that array into what
+ * the data adapter takes for the category: subdomains → the array, http_probe →
+ * its first item (one probe per job; extras are dropped with a warning).
+ * @returns undefined for an empty array, i.e. an empty result.
+ * @throws when `raw` is not a JSON array.
+ */
+function parseStructuredConnectorRaw(
+  category: ToolCategory,
+  raw: string,
+  logger: Logger,
+  jobId: string,
+): JobDataResultType {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) {
+    throw new Error(`Connector result for job ${jobId} is not a JSON array`);
+  }
+  if (parsed.length === 0) return undefined;
+  if (category === ToolCategory.SUBDOMAINS) return parsed as Asset[];
+  if (parsed.length > 1) {
+    logger.warn(
+      `http_probe job ${jobId} returned ${parsed.length} items; using the first`,
+    );
+  }
+  return parsed[0] as HttpResponse;
+}
+
 @Processor(BullMQName.JOB_RESULT, {
   concurrency: JOB_RESULT_CONCURRENCY,
 })
@@ -211,7 +249,13 @@ export class JobResultProcessor extends WorkerHost {
       // A built-in tool's "nothing to scan here" outcome takes the opposite
       // path: it is the target's condition, so the job completes with an empty
       // result instead of failing (and retrying, and failing its step).
-      const benignReason = benignBuiltInReason(job.tool.name, rawResult?.raw);
+      // Built-in only: the naabu connector reports an unresolvable host as an
+      // empty success itself, and its failures (a DNS outage) must stay failures
+      // even when the container log tail repeats the naabu line.
+      const benignReason =
+        job.tool.type === WorkerType.BUILT_IN
+          ? benignBuiltInReason(job.tool.name, rawResult?.raw)
+          : undefined;
       const dnsFailure = benignReason
         ? unresolvableButDiscoveredReason(job)
         : undefined;
@@ -271,7 +315,29 @@ export class JobResultProcessor extends WorkerHost {
         // synced by job.category (the guard above rejected a mismatch).
         dataForSync = (payload ?? undefined) as JobDataResultType;
 
-        if (!dataForSync) {
+        const structured =
+          job.category === ToolCategory.SUBDOMAINS ||
+          job.category === ToolCategory.HTTP_PROBE;
+        if (
+          structured &&
+          job.tool.type === WorkerType.CONNECTOR &&
+          isEmptyPayload(payload)
+        ) {
+          // Empty result is `[]`, or no output at all (benign, like built-ins).
+          dataForSync = raw
+            ? parseStructuredConnectorRaw(
+                job.category,
+                raw,
+                this.logger,
+                job.id,
+              )
+            : undefined;
+          if (!dataForSync) {
+            this.logger.log(
+              `Connector ${job.tool.name} returned no ${job.category} items for job ${job.id}; completing with an empty result`,
+            );
+          }
+        } else if (!dataForSync) {
           this.logger.warn(
             `No structured payload for external tool ${job.tool.name} ` +
               `(category: ${category ?? job.category}). Skipping data sync.`,

@@ -19,6 +19,11 @@ export interface ConnectorManifestEntry {
   capabilities: ManifestCapability[];
   /** When true the AI agent exposes this connector as its own callable tool. */
   agentTool?: boolean;
+  /**
+   * True for the connectors that replace former built-in tools: every workspace
+   * has them installed (no `workspace_tools` row) and they cannot be uninstalled.
+   */
+  preinstalled?: boolean;
   configSchema?: Record<string, unknown>;
   /** "direct" skips the worker egress proxy (raw port scanners); omitted = proxy. */
   egress?: 'proxy' | 'direct';

@@ -131,14 +131,17 @@ export class ToolSyncService implements OnModuleInit {
         .execute();
     }
 
-    // Remove built-in tools no longer declared — wrapped in distributed
-    // lock so only one replica runs cleanup across a multi-instance cluster.
-    await this.removeOrphanBuiltInTools();
-
     // Sync connector tools from manifest.json (logo stored as path, upload base64 after commit)
     // This also handles legacy PROVIDER → CONNECTOR takeover and orphan cleanup.
     // With unique(name), connector data overrides any existing tool with same slug.
+    // Runs BEFORE the built-in orphan cleanup: a built-in that became a
+    // connector (same slug) is converted in place, keeping its id, so its jobs
+    // and pipeline steps survive; the cleanup then only sees true orphans.
     await this.syncConnectorTools();
+
+    // Remove built-in tools no longer declared — wrapped in distributed
+    // lock so only one replica runs cleanup across a multi-instance cluster.
+    await this.removeOrphanBuiltInTools();
   }
 
   /**

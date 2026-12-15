@@ -272,6 +272,7 @@
   "toolNotFound": "Herramienta {toolId} no encontrada",
   "toolNotInstalledWorkspace": "La herramienta \"{missing}\" no está instalada en el workspace.",
   "toolNotInstalledWorkspace2": "La herramienta no está instalada en este workspace.",
+  "toolPreinstalledCannotUninstall": "Las herramientas preinstaladas no se pueden desinstalar.",
   "toolRequiresConfigurationProfileInlineConfig": "La herramienta \"{name}\" requiere un perfil de configuración o una configuración en línea.",
   "toolRuleNotFound": "Regla de herramienta no encontrada",
   "triggerNotFound": "Disparador \"{triggerId}\" no encontrado",
