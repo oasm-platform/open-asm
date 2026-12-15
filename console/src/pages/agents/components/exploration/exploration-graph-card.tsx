@@ -404,10 +404,10 @@ const OPENING_HALF_HEIGHT = 420;
 function opening(
   nodes: Array<Node<ExplorationNodeData>>,
 ): Array<Node<ExplorationNodeData>> {
-  const first = nodes.reduce(
-    (a, b) => (b.position.x < a.position.x ? b : a),
-    nodes[0],
-  );
+  // Around the goal; with none, the left-most node
+  const first =
+    nodes.find((n) => n.data.node.kind === 'goal') ??
+    nodes.reduce((a, b) => (b.position.x < a.position.x ? b : a), nodes[0]);
   return nodes.filter(
     (n) =>
       n.position.x < OPENING_WIDTH &&
@@ -428,20 +428,23 @@ function GraphCanvas({
   nodes,
   edges,
   taskId,
+  fitKey,
   expanded,
   onSelect,
 }: {
   nodes: Array<Node<ExplorationNodeData>>;
   edges: Edge[];
   taskId: string | undefined;
+  /** What the layout was filtered by: a new value refits the view */
+  fitKey: string;
   expanded?: boolean;
   onSelect: (id: string | null) => void;
 }) {
   const { resolvedTheme } = useTheme();
   return (
     <ReactFlow
-      // A new task starts on a fresh view
-      key={taskId}
+      // A new task, or a changed filter (the layout moved), starts on a fresh view
+      key={`${taskId}:${fitKey}`}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
@@ -609,6 +612,7 @@ export function ExplorationGraphCard({
         nodes={nodes}
         edges={edges}
         taskId={task?.id}
+        fitKey={[...hidden].sort().join(',')}
         expanded={large}
         onSelect={toggle}
       />
@@ -616,7 +620,7 @@ export function ExplorationGraphCard({
       <ExplorationTimeline
         nodes={shown.nodes}
         edges={shown.edges}
-        selectedId={selectedId}
+        selectedId={selected?.id ?? null}
         lineage={lineage}
         colorOf={(n) => nodeStyleOf(n).color}
         laneLabel={laneLabel}

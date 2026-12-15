@@ -104,18 +104,20 @@ export function ExplorationTimeline({
         });
       });
 
-    const ticks = timed
-      ? Array.from({ length: TICKS }, (_, i) => {
-          const v = min + (span * i) / (TICKS - 1);
-          return {
-            x: x(v),
-            label: new Date(v).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-          };
-        })
-      : [];
+    // One moment (or none apart) has no scale to mark
+    const ticks =
+      timed && span > 0
+        ? Array.from({ length: TICKS }, (_, i) => {
+            const v = min + (span * i) / (TICKS - 1);
+            return {
+              x: x(v),
+              label: new Date(v).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+            };
+          })
+        : [];
     return {
       lanes: ordered,
       dots,
@@ -125,7 +127,8 @@ export function ExplorationTimeline({
   }, [nodes, width, laneLabel]);
 
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const selected = selectedId !== null;
+  // A pick that is not among the nodes (gone after a reload, hidden by a filter) dims nothing
+  const selected = selectedId !== null && byId.has(selectedId);
   return (
     <div className="size-full overflow-auto" data-testid="exploration-timeline">
       <svg
@@ -158,8 +161,8 @@ export function ExplorationTimeline({
             </text>
           </g>
         ))}
-        {view.ticks.map((tick) => (
-          <g key={tick.x}>
+        {view.ticks.map((tick, index) => (
+          <g key={index}>
             <line
               x1={tick.x}
               x2={tick.x}
@@ -212,7 +215,7 @@ export function ExplorationTimeline({
               aria-label={node.title}
               aria-pressed={isSelected}
               className={cn(
-                'cursor-pointer outline-none',
+                'group cursor-pointer outline-none',
                 selected && !on && 'opacity-20',
               )}
               onClick={(event) => {
@@ -247,7 +250,7 @@ export function ExplorationTimeline({
                     : DOT
                 }
                 fill={colorOf(node)}
-                className="stroke-background"
+                className="stroke-background group-focus-visible:stroke-primary"
                 strokeWidth={1.5}
               />
             </g>

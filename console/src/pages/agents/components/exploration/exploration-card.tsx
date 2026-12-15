@@ -49,26 +49,31 @@ export function ExplorationCard({
         aria-busy={loading || undefined}
         className={cn('rounded-xl border bg-card/50', className)}
       >
-        <CollapsibleTrigger
-          className={cn(
-            'flex min-h-9 w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground',
-          )}
-        >
-          <ChevronDown
+        {/* The heading holds the button, not the other way round: a button
+            takes only inline content, and a heading keeps the card findable
+            by screen reader heading navigation */}
+        <h3 className="m-0">
+          <CollapsibleTrigger
             className={cn(
-              'size-3.5 shrink-0 transition-transform duration-200',
-              !open && '-rotate-90',
+              'flex min-h-9 w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground',
             )}
-            aria-hidden
-          />
-          {Icon && <Icon className="size-3.5 shrink-0" aria-hidden />}
-          <h3>{title}</h3>
-          {!loading && meta && (
-            <span className="ml-auto normal-case tracking-normal tabular-nums">
-              {meta}
-            </span>
-          )}
-        </CollapsibleTrigger>
+          >
+            <ChevronDown
+              className={cn(
+                'size-3.5 shrink-0 transition-transform duration-200',
+                !open && '-rotate-90',
+              )}
+              aria-hidden
+            />
+            {Icon && <Icon className="size-3.5 shrink-0" aria-hidden />}
+            <span>{title}</span>
+            {!loading && meta && (
+              <span className="ml-auto normal-case tracking-normal tabular-nums">
+                {meta}
+              </span>
+            )}
+          </CollapsibleTrigger>
+        </h3>
         <CollapsibleContent className="px-3 pb-3">
           {loading ? (
             <div className="space-y-2" data-testid="exploration-card-skeleton">
