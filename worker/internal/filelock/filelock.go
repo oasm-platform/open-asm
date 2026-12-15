@@ -1,21 +1,18 @@
 // Package filelock provides exclusive advisory locks on a file, held until
 // Unlock or process exit. Workers that share a directory — replicas of a
 // scaled compose service mounting one volume, or several worker processes on
-// one host — use it to claim distinct identities and to serialize writes to a
-// shared cache.
+// one host — use it to claim distinct identities.
 package filelock
 
 import (
-	"context"
 	"errors"
 	"os"
-	"time"
 )
 
 // ErrLocked reports that another holder (process or open handle) owns the lock.
 var ErrLocked = errors.New("file is locked")
 
-// Lock is a held lock. Obtain one with TryLock or Acquire.
+// Lock is a held lock. Obtain one with TryLock.
 type Lock struct {
 	f *os.File
 }
@@ -30,22 +27,6 @@ func TryLock(path string) (*Lock, error) {
 		return nil, err
 	}
 	return &Lock{f: f}, nil
-}
-
-// Acquire blocks until the lock on path is taken or ctx ends, retrying every
-// poll interval.
-func Acquire(ctx context.Context, path string, poll time.Duration) (*Lock, error) {
-	for {
-		l, err := TryLock(path)
-		if !errors.Is(err, ErrLocked) {
-			return l, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(poll):
-		}
-	}
 }
 
 // Unlock releases the lock. Safe to call on a nil Lock and more than once.

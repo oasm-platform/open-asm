@@ -30,7 +30,6 @@ const tokenFileName = ".worker-token"
 type Client struct {
 	conn              *grpc.ClientConn
 	apiKey            string
-	toolPath          string
 	runMode           string // "cli", "node", or "" (unknown)
 	name              string // WORKER_NAME; empty = OS hostname
 	logger            Logger
@@ -107,15 +106,12 @@ const maxRecvMsgBytes = 64 * 1024 * 1024
 // gRPC client for the core-api server. A worker token persisted by a previous
 // run is loaded here (before Connect) so the first Join can rejoin with the
 // same identity; a missing file just means the server assigns a new one.
-func NewClient(apiKey, grpcHost, toolPath string, logger Logger, dialOpts ...grpc.DialOption) (*Client, error) {
+func NewClient(apiKey, grpcHost string, logger Logger, dialOpts ...grpc.DialOption) (*Client, error) {
 	if apiKey == "" {
 		return nil, fmt.Errorf("api key must not be empty")
 	}
 	if grpcHost == "" {
 		return nil, fmt.Errorf("grpc host must not be empty")
-	}
-	if toolPath == "" {
-		return nil, fmt.Errorf("tool path must not be empty")
 	}
 	if logger == nil {
 		return nil, fmt.Errorf("logger must not be nil")
@@ -139,7 +135,6 @@ func NewClient(apiKey, grpcHost, toolPath string, logger Logger, dialOpts ...grp
 	c := &Client{
 		conn:                 conn,
 		apiKey:               apiKey,
-		toolPath:             toolPath,
 		logger:               logger,
 		auth:                 auth,
 		workers:              workerPb.NewWorkersServiceClient(conn),

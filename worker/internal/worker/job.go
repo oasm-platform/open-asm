@@ -410,7 +410,7 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 	// subfinder, httpx and naabu run as connectors (job.Image); screenshot is
 	// the only built-in left, so any other command is a core/worker mismatch.
 	completed = true
-	msg := fmt.Sprintf("unsupported built-in tool: %q", firstWord(cmdStr))
+	msg := fmt.Sprintf("unsupported built-in tool %q: subfinder, httpx and naabu run as connectors now; upgrade core-api", firstWord(cmdStr))
 	Emit(events, TuiEvent{
 		Type:     EventJobCompleted,
 		JobID:    job.Id,

@@ -83,7 +83,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	if cfg.TLS.Enabled {
 		dialOpts = append(dialOpts, grpcclient.WithTLS())
 	}
-	grpcClient, err := grpcclient.NewClient(cfg.ApiKey, fmt.Sprintf("%s:%d", cfg.GrpcHost, cfg.GrpcPort), cfg.ToolPath, log, dialOpts...)
+	grpcClient, err := grpcclient.NewClient(cfg.ApiKey, fmt.Sprintf("%s:%d", cfg.GrpcHost, cfg.GrpcPort), log, dialOpts...)
 	if err != nil {
 		log.ErrorE("Failed to create OASM client", err)
 		return

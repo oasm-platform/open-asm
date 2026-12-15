@@ -208,7 +208,7 @@ func newWorkerTestSetup(t *testing.T) (*grpcclient.Client, *testJobsServer, *run
 
 	// Keep the worker token and encryption key out of the real ~/.oasm.
 	t.Setenv("WORKER_TOKEN_FILE", filepath.Join(t.TempDir(), ".worker-token"))
-	client, err := grpcclient.NewClient("test-key", "passthrough:///bufnet", "test-tools", &testLogger{},
+	client, err := grpcclient.NewClient("test-key", "passthrough:///bufnet", &testLogger{},
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return lis.DialContext(ctx)
 		}))
