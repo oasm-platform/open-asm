@@ -349,12 +349,9 @@ export default function Runs() {
   });
   // Each step of the graph is a toggle for the `tool` filter of the list below.
   const selectedTools = state.valuesOf('tool');
-  const toggleTool = useCallback(
-    (tool: string) => state.toggleValue('tool', tool),
-    // `toggleValue` changes with the query it edits; the graph only needs the latest one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.toggleValue],
-  );
+  // `toggleValue` changes with the query it edits; the graph only needs the latest one.
+  const { toggleValue } = state;
+  const toggleTool = useCallback((tool: string) => toggleValue('tool', tool), [toggleValue]);
 
   const hasActiveJobsRef = useRef(false);
   const [isCodeOpen, setCodeOpen] = useState(false);
@@ -447,7 +444,8 @@ export default function Runs() {
         jobHistoryId || '',
       ),
     });
-    const jobsPath = `/api/jobs-registry/histories/${jobHistoryId}/jobs`;
+    // The list and every open job detail share this path prefix (`…/jobs` and `…/jobs/:jobId`).
+    const [jobsPath] = getJobsRegistryControllerGetRunJobsQueryKey(jobHistoryId || '');
     queryClient.invalidateQueries({
       predicate: (query) =>
         typeof query.queryKey[0] === 'string' &&
