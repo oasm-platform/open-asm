@@ -12,6 +12,7 @@ import { JobResultProcessor } from '@/modules/jobs-registry/processors/job-resul
 import { WorkflowRunnerService } from '@/modules/jobs-registry/workflow-runner.service';
 import { JOB_RESULT_SYNCED_EVENT } from '@/modules/jobs-registry/job.events';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 
 describe('JobResultProcessor', () => {
   let processor: JobResultProcessor;
@@ -41,6 +42,14 @@ describe('JobResultProcessor', () => {
 
   const mockJobRepository = {
     update: jest.fn(),
+  };
+
+  const mockConnectorRegistry = {
+    getConnector: jest.fn((slug: string) =>
+      ['subfinder', 'httpx', 'naabu'].includes(slug)
+        ? { slug, preinstalled: true }
+        : null,
+    ),
   };
 
   const mockEvents = {
@@ -101,6 +110,10 @@ describe('JobResultProcessor', () => {
         {
           provide: getRepositoryToken(Job),
           useValue: mockJobRepository,
+        },
+        {
+          provide: ConnectorRegistryService,
+          useValue: mockConnectorRegistry,
         },
         {
           provide: EventEmitter2,
@@ -458,6 +471,56 @@ describe('JobResultProcessor', () => {
         data: payload,
         job,
       });
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['empty', ''],
+      ['null', null],
+    ])(
+      'fails a preinstalled connector job whose raw is %s (old worker)',
+      async (_label, raw) => {
+        mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+          connectorJob(ToolCategory.HTTP_PROBE, 'httpx'),
+        );
+        mockStorageService.readJsonFile.mockResolvedValue({
+          jobId: 'job-1',
+          raw,
+          payload: [],
+        });
+
+        const error = await processor
+          .process(baseBullJob)
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(UnrecoverableError);
+        expect((error as Error).message).toBe(
+          'httpx result arrived without structured data; upgrade the worker',
+        );
+        expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+        expect(mockJobRepository.update).not.toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ status: JobStatus.COMPLETED }),
+        );
+        expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
+      },
+    );
+
+    it('still completes a third-party connector job with no raw', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        connectorJob(ToolCategory.SUBDOMAINS, 'third-party'),
+      );
+      mockStorageService.readJsonFile.mockResolvedValue({
+        jobId: 'job-1',
+        payload: [],
+      });
+
+      await processor.process(baseBullJob);
+
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        { id: 'job-1', status: JobStatus.IN_PROGRESS },
+        expect.objectContaining({ status: JobStatus.COMPLETED }),
+      );
     });
 
     it.each([

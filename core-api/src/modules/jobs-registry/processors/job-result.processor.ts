@@ -8,6 +8,7 @@ import { JOB_RESULT_CONCURRENCY } from '@/common/constants/app.constants';
 import { JobDataResultType } from '@/common/types/app.types';
 import type { Asset } from '@/modules/assets/entities/assets.entity';
 import type { HttpResponse } from '@/modules/assets/entities/http-response.entity';
+import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { DataAdapterService } from '@/modules/data-adapter/data-adapter.service';
 import { StorageService } from '@/modules/storage/storage.service';
 import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
@@ -113,6 +114,7 @@ export class JobResultProcessor extends WorkerHost {
     private readonly dataAdapterService: DataAdapterService,
     private readonly redis: RedisService,
     private readonly storageService: StorageService,
+    private readonly connectorRegistry: ConnectorRegistryService,
     @InjectRepository(Job)
     private readonly jobRepo: Repository<Job>,
     private readonly events: EventEmitter2,
@@ -235,6 +237,18 @@ export class JobResultProcessor extends WorkerHost {
           job.tool.type === WorkerType.CONNECTOR &&
           isEmptyPayload(payload)
         ) {
+          // A preinstalled connector always sends at least `[]` in raw. An
+          // older node-mode worker ignores the structured field and sends
+          // none: that is a lost result, not an empty one.
+          if (
+            !raw &&
+            this.connectorRegistry.getConnector(job.tool.name)?.preinstalled ===
+              true
+          ) {
+            throw new UnrecoverableError(
+              `${job.tool.name} result arrived without structured data; upgrade the worker`,
+            );
+          }
           // Empty result is `[]`, or no output at all.
           try {
             dataForSync = raw
