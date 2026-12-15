@@ -470,18 +470,36 @@ func isDataCategory(category string) bool {
 
 // dataItemsRaw joins the items into one JSON array, masking job secrets like
 // every other raw result. The items are already valid JSON, so they are
-// concatenated, not re-marshalled.
-func dataItemsRaw(items []json.RawMessage, mask *security.SecretMasker) string {
-	var b strings.Builder
-	b.WriteByte('[')
+// concatenated, not re-marshalled. Masking works on text, so a secret holding
+// quotes or backslashes can break the array: then each item is masked on its
+// own and the ones that stop being valid JSON are dropped (counted in dropped).
+func dataItemsRaw(items []json.RawMessage, mask *security.SecretMasker) (raw string, dropped int) {
+	join := func(parts []string) string { return "[" + strings.Join(parts, ",") + "]" }
+	parts := make([]string, len(items))
 	for i, it := range items {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.Write(it)
+		parts[i] = string(it)
 	}
-	b.WriteByte(']')
-	return mask.Mask(b.String())
+	if masked := mask.Mask(join(parts)); json.Valid([]byte(masked)) {
+		return masked, 0
+	}
+	kept := parts[:0]
+	for _, p := range parts {
+		if m := mask.Mask(p); json.Valid([]byte(m)) {
+			kept = append(kept, m)
+		} else {
+			dropped++
+		}
+	}
+	return join(kept), dropped
+}
+
+// dataRaw is dataItemsRaw plus the drop warning.
+func dataRaw(log *TuiLogger, jobID string, items []json.RawMessage, mask *security.SecretMasker) string {
+	raw, dropped := dataItemsRaw(items, mask)
+	if dropped > 0 {
+		log.Warning("[%s] dropped %d item(s) that were not valid JSON after masking", jobID, dropped)
+	}
+	return raw
 }
 
 // submitCategoryResult submits the command output to the appropriate category-specific endpoint.
@@ -1073,10 +1091,22 @@ drain:
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d ports=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
 			} else if isDataCategory(entry.category) {
+				empty, invalid := 0, 0
 				for _, f := range msg.Findings {
-					if f.GetData() != "" {
-						dataItems = append(dataItems, json.RawMessage(f.GetData()))
+					switch d := f.GetData(); {
+					case d == "":
+						empty++
+					case !json.Valid([]byte(d)):
+						invalid++
+					default:
+						dataItems = append(dataItems, json.RawMessage(d))
 					}
+				}
+				if empty > 0 {
+					log.Debug("[%s] connector result chunk: dropped %d %s finding(s) with empty data", entry.jobID, empty, entry.category)
+				}
+				if invalid > 0 {
+					log.Warning("[%s] connector result chunk: dropped %d %s finding(s) with malformed JSON data", entry.jobID, invalid, entry.category)
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d items=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
 			} else if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(string(msg.Data))); err != nil {
@@ -1286,7 +1316,7 @@ drain:
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
 			}
 		} else if isDataCategory(entry.category) {
-			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataItemsRaw(dataItems, entry.mask)); err != nil {
+			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s items", entry.jobID, entry.category), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d item(s) collected so far", entry.jobID, reason, len(dataItems))
@@ -1344,7 +1374,7 @@ drain:
 		}
 	case isDataCategory(entry.category):
 		// Clean Done: submit the aggregated items exactly once, "[]" when none.
-		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataItemsRaw(dataItems, entry.mask)); err != nil {
+		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s items", entry.jobID, entry.category), err)
 		} else {
 			log.Info("[%s] connector %s result submitted: exec=%s items=%d", entry.jobID, entry.category, execID, len(dataItems))

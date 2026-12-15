@@ -802,3 +802,60 @@ func TestHandleConnectorResultMasksDataItems(t *testing.T) {
 		t.Fatalf("secret must be masked in raw, got %+v", results)
 	}
 }
+
+// A malformed Data item is dropped; the valid ones still arrive.
+func TestHandleConnectorResultDropsMalformedDataItem(t *testing.T) {
+	results := runDataCategory(t, "subdomains", [][]string{
+		{`{"value":"a.example.com"}`, `{"value":`},
+		{`not json`, `{"value":"b.example.com"}`},
+	}, nil)
+	want := `[{"value":"a.example.com"},{"value":"b.example.com"}]`
+	if len(results) != 1 || results[0].isError || results[0].raw != want {
+		t.Fatalf("want one submission of %s, got %+v", want, results)
+	}
+}
+
+// Masking can break the array (the secret spans JSON syntax): items that stay
+// valid when masked one by one are still delivered, the broken one is dropped.
+func TestDataItemsRawFallsBackToPerItemMasking(t *testing.T) {
+	mask := security.NewSecretMasker(map[string]any{"apiKey": `secret-value"}`}, nil)
+	items := []json.RawMessage{json.RawMessage(`{"k":"secret-value"}`), json.RawMessage(`{"k":"other"}`)}
+	raw, dropped := dataItemsRaw(items, mask)
+	if raw != `[{"k":"other"}]` || dropped != 1 {
+		t.Fatalf("raw=%s dropped=%d, want [{\"k\":\"other\"}] 1", raw, dropped)
+	}
+}
+
+// Items arrive, then the connector goes down without Done: the platform stop
+// is delivered as ONE successful submission with the array so far.
+func TestHandleConnectorResultDataCategoryPartialDrain(t *testing.T) {
+	resetWorkerGlobals()
+	client, jobsSrv, _ := newWorkerTestSetup(t)
+	proxy := connector.NewProxy()
+
+	execID := "exec-sub-partial"
+	bridgeMu.Lock()
+	bridge[execID] = &bridgeEntry{jobID: "job-sub-partial", category: "subdomains", release: func() {}}
+	bridgeMu.Unlock()
+	resultCh := make(chan connector.ResultMsg, 4)
+	proxy.Register(execID, resultCh)
+
+	done := make(chan struct{})
+	go func() {
+		handleConnectorResult(context.Background(), execID, client, make(chan TuiEvent, 64), proxy, resultCh, time.Now(), time.Minute, nil, nil)
+		close(done)
+	}()
+	proxy.ForwardResult(execID, nil, []*connectorpb.Finding{{Name: "x", Data: `{"value":"a.example.com"}`}, {Name: "y", Data: `{"value":"b.example.com"}`}})
+	proxy.OnConnectorDown(execID) // no MarkDone
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for handleConnectorResult")
+	}
+	results := jobsSrv.getResults()
+	want := `[{"value":"a.example.com"},{"value":"b.example.com"}]`
+	if len(results) != 1 || results[0].isError || results[0].raw != want {
+		t.Fatalf("want one non-error submission of %s, got %+v", want, results)
+	}
+}
