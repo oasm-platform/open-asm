@@ -56,6 +56,11 @@ function createTodoRepo() {
       }
       return Promise.resolve(v);
     }),
+    update: jest.fn((where: Partial<TodoRow>, set: Partial<TodoRow>) => {
+      const hit = rows.filter((r) => matches(r, where));
+      for (const row of hit) Object.assign(row, set, { updatedAt: new Date() });
+      return Promise.resolve({ affected: hit.length });
+    }),
     delete: jest.fn((where: Partial<TodoRow>) => {
       rows = rows.filter((r) => !matches(r, where));
       return Promise.resolve();

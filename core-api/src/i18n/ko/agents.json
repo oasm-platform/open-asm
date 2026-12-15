@@ -791,6 +791,7 @@
   "exploration.hint.ended": "에이전트는 탐색이 실행되는 동안 힌트를 읽습니다.",
   "exploration.hint.operatorTitle": "내 힌트",
   "exploration.hint.subagentTitle": "서브에이전트의 열린 질문",
+  "exploration.hint.partial": "힌트는 불러온 그래프 부분에서만 표시됩니다. 나머지를 보려면 그래프 카드에서 노드를 더 불러오세요.",
   "exploration.question.kind.otp": "일회용 코드",
   "exploration.question.kind.captcha": "캡차",
   "exploration.question.kind.decision": "결정",

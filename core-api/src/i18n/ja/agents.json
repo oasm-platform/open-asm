@@ -791,6 +791,7 @@
   "exploration.hint.ended": "エージェントは探索の実行中にヒントを読みます。",
   "exploration.hint.operatorTitle": "あなたのヒント",
   "exploration.hint.subagentTitle": "サブエージェントの未解決の疑問",
+  "exploration.hint.partial": "ヒントは読み込み済みのグラフ部分からのみ表示されます。残りを見るには、グラフのカードでさらにノードを読み込んでください。",
   "exploration.question.kind.otp": "ワンタイムコード",
   "exploration.question.kind.captcha": "CAPTCHA",
   "exploration.question.kind.decision": "判断",

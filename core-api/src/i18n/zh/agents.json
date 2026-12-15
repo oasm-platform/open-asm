@@ -791,6 +791,7 @@
   "exploration.hint.ended": "代理仅在探索运行期间读取提示。",
   "exploration.hint.operatorTitle": "你的提示",
   "exploration.hint.subagentTitle": "子代理留下的未决问题",
+  "exploration.hint.partial": "仅在已加载的图部分中查找提示；请在图卡片中加载更多节点以查看其余内容。",
   "exploration.question.kind.otp": "一次性验证码",
   "exploration.question.kind.captcha": "验证码",
   "exploration.question.kind.decision": "决策",

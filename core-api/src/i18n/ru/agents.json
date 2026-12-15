@@ -809,6 +809,7 @@
   "exploration.hint.ended": "Агенты читают подсказки, пока исследование идёт.",
   "exploration.hint.operatorTitle": "Ваши подсказки",
   "exploration.hint.subagentTitle": "Открытые вопросы субагентов",
+  "exploration.hint.partial": "Подсказки ищутся только в загруженной части графа; чтобы увидеть остальные, загрузите ещё узлы в карточке графа.",
   "exploration.question.kind.otp": "Одноразовый код",
   "exploration.question.kind.captcha": "Капча",
   "exploration.question.kind.decision": "Решение",

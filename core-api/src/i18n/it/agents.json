@@ -797,6 +797,7 @@
   "exploration.hint.ended": "Gli agenti leggono i suggerimenti mentre l’esplorazione è in corso.",
   "exploration.hint.operatorTitle": "I tuoi suggerimenti",
   "exploration.hint.subagentTitle": "Domande aperte dei subagent",
+  "exploration.hint.partial": "Gli indizi vengono cercati solo nella parte caricata del grafo; carica altri nodi nella scheda del grafo per vedere il resto.",
   "exploration.question.kind.otp": "Codice monouso",
   "exploration.question.kind.captcha": "Captcha",
   "exploration.question.kind.decision": "Decisione",

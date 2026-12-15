@@ -50,9 +50,10 @@ function createTodoRepo() {
     get rows() {
       return sorted(rows, { sortOrder: 'ASC', createdAt: 'ASC', id: 'ASC' });
     },
+    // Copies, like a database read: a caller mutating one changes nothing until it writes
     find: jest.fn(async ({ where, order }: { where: Partial<TodoRow>; order?: Partial<Record<keyof TodoRow, 'ASC' | 'DESC'>> }) => {
       await tick();
-      return sorted(rows.filter((r) => matches(r, where)), order);
+      return sorted(rows.filter((r) => matches(r, where)), order).map((r) => ({ ...r }));
     }),
     count: jest.fn(async ({ where }: { where: Partial<TodoRow> }) => {
       await tick();
@@ -65,9 +66,18 @@ function createTodoRepo() {
         row.id ??= `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`;
         row.createdAt ??= new Date(clock++);
         row.updatedAt = new Date();
-        if (!rows.includes(row)) rows.push(row);
+        // Like TypeORM's save: update the row with this id, insert it when it is gone
+        const stored = rows.find((r) => r.id === row.id);
+        if (stored) Object.assign(stored, row);
+        else rows.push(row);
       }
       return v;
+    }),
+    update: jest.fn(async (where: Partial<TodoRow>, set: Partial<TodoRow>) => {
+      await tick();
+      const hit = rows.filter((r) => matches(r, where));
+      for (const row of hit) Object.assign(row, set, { updatedAt: new Date() });
+      return { affected: hit.length };
     }),
     delete: jest.fn(async (where: Partial<TodoRow>) => {
       await tick();
@@ -461,5 +471,87 @@ describe('transition_todo', () => {
       success: false,
       message: expect.stringContaining('not found'),
     });
+  });
+});
+
+describe('transition_todo under concurrent calls', () => {
+  const started = async () => {
+    const ctx = setup();
+    const t = ctx.tools();
+    await call(t.set_todos, { todos: ['first', 'second'] });
+    const [first, second] = ctx.repo.rows;
+    return { ...ctx, t, first, second };
+  };
+
+  it('reads, checks the order and writes under the conversation lock, in one transaction', async () => {
+    const { repo, t, first } = await started();
+    repo.manager.transaction.mockClear();
+
+    await call(t.transition_todo, { id: first.id, status: 'in_progress' });
+
+    expect(repo.manager.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes with an update scoped by id and conversation, never a save of the whole row', async () => {
+    const { repo, t, first } = await started();
+    repo.save.mockClear();
+
+    await call(t.transition_todo, { id: first.id, status: 'in_progress' });
+
+    expect(repo.update).toHaveBeenCalledWith({ id: first.id, conversationId: 'c1' }, { status: 'in_progress' });
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it('answers "not found" when the update touches no row', async () => {
+    const { repo, t, first, emitted } = await started();
+    repo.update.mockResolvedValueOnce({ affected: 0 });
+    emitted.mockClear();
+
+    const result = await call(t.transition_todo, { id: first.id, status: 'in_progress' });
+
+    expect(result).toMatchObject({ success: false, message: `Todo "${first.id}" not found.` });
+    expect(emitted).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['set_todos first', true],
+    ['transition first', false],
+  ])('never brings back a todo set_todos replaced in the same step (%s)', async (_name, replaceFirst) => {
+    const { repo, t, first } = await started();
+    const transition = () => call(t.transition_todo, { id: first.id, status: 'in_progress' });
+    const replace = () => call(t.set_todos, { todos: ['x', 'y'] });
+
+    const results = await Promise.all(replaceFirst ? [replace(), transition()] : [transition(), replace()]);
+
+    expect(results.every((r) => r.success === true || r.message?.includes('not found'))).toBe(true);
+    expect(repo.rows.map((r) => r.content)).toEqual(['x', 'y']);
+    expect(repo.rows.map((r) => r.sortOrder)).toEqual([0, 1]);
+  });
+
+  it('lets only one of two parallel terminal transitions of the same todo through', async () => {
+    const { t, first, repo } = await started();
+    await call(t.transition_todo, { id: first.id, status: 'in_progress' });
+
+    const results = await Promise.all([
+      call(t.transition_todo, { id: first.id, status: 'completed' }),
+      call(t.transition_todo, { id: first.id, status: 'failed' }),
+    ]);
+
+    expect(results.filter((r) => r.success)).toHaveLength(1);
+    expect(results.find((r) => !r.success)?.message).toContain('REJECTED');
+    expect(repo.rows[0].status).toBe(results[0].success ? 'completed' : 'failed');
+  });
+
+  it('never leaves two todos in progress when two starts and a completion run together', async () => {
+    const { t, first, second, repo } = await started();
+    await call(t.transition_todo, { id: first.id, status: 'in_progress' });
+
+    await Promise.all([
+      call(t.transition_todo, { id: first.id, status: 'completed' }),
+      call(t.transition_todo, { id: second.id, status: 'in_progress' }),
+      call(t.transition_todo, { id: second.id, status: 'in_progress' }),
+    ]);
+
+    expect(repo.rows.filter((r) => r.status === 'in_progress').length).toBeLessThanOrEqual(1);
   });
 });

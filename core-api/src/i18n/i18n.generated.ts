@@ -1147,6 +1147,7 @@ export type I18nTranslations = {
         "exploration.hint.ended": string;
         "exploration.hint.operatorTitle": string;
         "exploration.hint.subagentTitle": string;
+        "exploration.hint.partial": string;
         "exploration.question.kind.otp": string;
         "exploration.question.kind.captcha": string;
         "exploration.question.kind.decision": string;

@@ -791,6 +791,7 @@
   "exploration.hint.ended": "Các agent chỉ đọc gợi ý khi lần khám phá đang chạy.",
   "exploration.hint.operatorTitle": "Gợi ý của bạn",
   "exploration.hint.subagentTitle": "Câu hỏi còn mở từ các subagent",
+  "exploration.hint.partial": "Gợi ý chỉ được lấy từ phần đồ thị đã tải; hãy tải thêm nút trong thẻ đồ thị để xem phần còn lại.",
   "exploration.question.kind.otp": "Mã dùng một lần",
   "exploration.question.kind.captcha": "Captcha",
   "exploration.question.kind.decision": "Quyết định",

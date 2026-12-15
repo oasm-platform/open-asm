@@ -26,6 +26,8 @@ const noConversation = () => ({
   error: 'There is no conversation to keep a todo list in.',
 });
 
+const notFoundMessage = (id: string) => `Todo "${id}" not found.`;
+
 const isActive = (todo: Pick<AgentConversationTodo, 'status'>) =>
   todo.status === 'pending' || todo.status === 'in_progress';
 
@@ -422,44 +424,54 @@ export class TodoTools {
   ) {
     const { conversationId } = ctx;
     if (!conversationId) return noConversation();
-    const { findTodos, emitTodos } = this.planOf(conversationId, ctx);
+    const { emitTodos } = this.planOf(conversationId, ctx);
     return failSoft('update todo', async () => {
-      // One read for the todo and the ordering guard around it
-      const todos = await findTodos();
-      const target = todos.find((t) => t.id === params.id);
-      if (!target) {
-        return { success: false, message: `Todo "${params.id}" not found.` };
-      }
+      // The read, the ordering guard and the write share the conversation
+      // lock: a set_todos of the same step cannot delete the todo in between
+      // and a parallel transition cannot pass the guard on a stale list
+      const outcome = await this.withListLock(conversationId, async (repo) => {
+        const todos = await repo.find({
+          where: { conversationId },
+          order: TODO_ORDER,
+        });
+        const target = todos.find((t) => t.id === params.id);
+        if (!target) return { message: notFoundMessage(params.id) };
 
-      // Server-side ordering guard: enforce sequential execution
-      if (params.status === 'in_progress') {
-        // Only the first pending/in_progress todo (by sortOrder) may be started
-        const currentStep = todos.find(isActive);
-        if (currentStep && currentStep.id !== target.id) {
+        // Server-side ordering guard: enforce sequential execution
+        if (params.status === 'in_progress') {
+          // Only the first pending/in_progress todo (by sortOrder) may be started
+          const currentStep = todos.find(isActive);
+          if (currentStep && currentStep.id !== target.id) {
+            return {
+              message: `REJECTED: Cannot start "${target.content}" (sortOrder ${target.sortOrder}). You must complete the current todo first: "${currentStep.content}" (sortOrder ${currentStep.sortOrder}). Work the list in order.`,
+            };
+          }
+        } else if (
+          (params.status === 'completed' || params.status === 'failed') &&
+          // Can only complete/fail a todo that is currently in_progress
+          target.status !== 'in_progress'
+        ) {
           return {
-            success: false,
-            message: `REJECTED: Cannot start "${target.content}" (sortOrder ${target.sortOrder}). You must complete the current todo first: "${currentStep.content}" (sortOrder ${currentStep.sortOrder}). Work the list in order.`,
+            message: `REJECTED: Cannot mark "${target.content}" as ${params.status}. It is currently "${target.status}". Call transition_todo(id, "in_progress") before completing or failing a todo.`,
           };
         }
-      } else if (
-        (params.status === 'completed' || params.status === 'failed') &&
-        // Can only complete/fail a todo that is currently in_progress
-        target.status !== 'in_progress'
-      ) {
-        return {
-          success: false,
-          message: `REJECTED: Cannot mark "${target.content}" as ${params.status}. It is currently "${target.status}". Call transition_todo(id, "in_progress") before completing or failing a todo.`,
-        };
-      }
 
-      target.status = params.status;
-      await this.todoRepository.save(target);
+        // An UPDATE, never a save: save would insert the row again if it is gone
+        const { affected } = await repo.update(
+          { id: target.id, conversationId },
+          { status: params.status },
+        );
+        if (!affected) return { message: notFoundMessage(params.id) };
+        target.status = params.status;
+        return { target };
+      });
+      if (!outcome.target) return { success: false, message: outcome.message };
 
       await emitTodos();
       return {
         success: true,
-        message: `Updated "${target.content}" -> ${params.status}`,
-        todo: toTodoItem(target),
+        message: `Updated "${outcome.target.content}" -> ${params.status}`,
+        todo: toTodoItem(outcome.target),
       };
     });
   }

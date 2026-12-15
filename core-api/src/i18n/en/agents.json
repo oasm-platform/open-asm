@@ -797,6 +797,7 @@
   "exploration.hint.ended": "Agents read hints while the exploration runs.",
   "exploration.hint.operatorTitle": "Your hints",
   "exploration.hint.subagentTitle": "Open questions from subagents",
+  "exploration.hint.partial": "Only the loaded part of the graph is searched for hints; load more nodes in the graph card to see the rest.",
   "exploration.question.kind.otp": "One-time code",
   "exploration.question.kind.captcha": "Captcha",
   "exploration.question.kind.decision": "Decision",
