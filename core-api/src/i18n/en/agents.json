@@ -736,6 +736,8 @@
   "exploration.card.subagents": "Subagents",
   "exploration.card.coverage": "Coverage",
   "exploration.card.graph": "Graph",
+
+  "exploration.card.timeline": "Timeline",
   "exploration.card.hint": "Steer the agents",
   "exploration.endReason": "Ended because: {reason}",
   "exploration.scope.workspace": "Scope: the whole workspace",
