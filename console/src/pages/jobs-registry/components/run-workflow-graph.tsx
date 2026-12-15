@@ -128,7 +128,9 @@ function WorkflowStepNode({ data }: NodeProps) {
     running,
     reason,
     logoUrl,
-  } = data as StepNodeData;
+    selected,
+    select,
+  } = data as StepNodeData & StepSelection;
   const t = useT();
   const meta = statusMeta(status);
   const skipped = status === 'skipped';
@@ -146,10 +148,25 @@ function WorkflowStepNode({ data }: NodeProps) {
             // Focusable so the tooltip (and the skip reason it carries) is
             // reachable by keyboard, not just by hover.
             tabIndex={0}
+            role={select ? 'button' : undefined}
+            aria-pressed={select ? !!selected : undefined}
+            onKeyDown={
+              select
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      select();
+                    }
+                  }
+                : undefined
+            }
             className={cn(
               'flex h-full items-center rounded-xl border-2 bg-card px-3.5 py-2.5 text-left shadow-sm',
               meta.border,
               skipped && 'opacity-60',
+              select && 'cursor-pointer transition-shadow hover:shadow-md',
+              // The step's tool is a filter of the job list below: ring it while it applies.
+              selected && 'ring-2 ring-primary ring-offset-2 ring-offset-background',
             )}
           >
             {/* React Flow anchors an edge on these. Without a Handle on the
@@ -341,8 +358,18 @@ const edgeTypes = {
   step: AnimatedStepEdge,
 } satisfies EdgeTypes;
 
+/** What a step node needs to act as a filter toggle for the job list. */
+interface StepSelection {
+  selected?: boolean;
+  select?: () => void;
+}
+
 interface RunWorkflowGraphProps {
   steps: WorkflowStepStatusDto[];
+  /** Tools (a step's `run`) the job list is filtered to: their steps are drawn selected. */
+  selectedTools?: readonly string[];
+  /** Click or Enter on a step: toggles its tool as a filter. Without it the graph is read-only. */
+  onToggleTool?: (tool: string) => void;
   /** How the run was started: the first node, feeding every root step. */
   trigger?: RunTrigger;
   /** When the run was created, shown on the trigger node. */
@@ -367,14 +394,34 @@ const MAX_CANVAS_HEIGHT = 720;
 // changes when `steps` does.
 const RunWorkflowGraph = memo(function RunWorkflowGraph({
   steps,
+  selectedTools,
+  onToggleTool,
   trigger = 'manual',
   startedAt,
 }: RunWorkflowGraphProps) {
   const { resolvedTheme } = useTheme();
-  const { nodes, edges, contentHeight } = useMemo(
+  const layout = useMemo(
     () => buildWorkflowGraphLayout(steps, { trigger, startedAt }),
     [steps, trigger, startedAt],
   );
+  const { edges, contentHeight } = layout;
+  // Selection is layered on the layout, which stays a pure function of the steps.
+  const nodes = useMemo(() => {
+    if (!onToggleTool) return layout.nodes;
+    const picked = new Set(selectedTools);
+    return layout.nodes.map((node) => {
+      const run = node.type === 'workflowStep' ? (node.data as StepNodeData).run : undefined;
+      if (!run) return node;
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          selected: picked.has(run),
+          select: () => onToggleTool(run),
+        },
+      };
+    });
+  }, [layout.nodes, selectedTools, onToggleTool]);
 
   const height = Math.min(
     MAX_CANVAS_HEIGHT,
@@ -396,6 +443,15 @@ const RunWorkflowGraph = memo(function RunWorkflowGraph({
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
+        onNodeClick={
+          onToggleTool
+            ? (_, node) => {
+                if (node.type === 'workflowStep') {
+                  onToggleTool((node.data as StepNodeData).run);
+                }
+              }
+            : undefined
+        }
         // The wheel belongs to the page, not the canvas. `zoomOnScroll` stops the
         // wheel from zooming the graph, and `preventScrolling={false}` stops the
         // zoom handler from calling `preventDefault()` on it — without that second

@@ -1,4 +1,5 @@
 import { Link, useParams } from '@tanstack/react-router';
+import { FilterBar, FilterEmptyState, useFilterState } from '@/components/filter-bar';
 import type { ColumnDef } from '@tanstack/react-table';
 
 import { BanLock } from '@/components/common/ban-lock';
@@ -25,24 +26,30 @@ import RunWorkflowGraph from './components/run-workflow-graph';
 import { useBugReportUrl } from '@/hooks/use-bug-report-url';
 import { usePermission } from '@/hooks/usePermission';
 import { useRunWorkflow } from '@/hooks/use-run-workflow';
-import { useServerDataTable } from '@/hooks/useServerDataTable';
 import { t, useT } from '@/lib/i18n-dictionary';
 import type {
   JobListItemDto,
+  RunJobRowDto,
   WorkflowStepStatusDto,
 } from '@/services/apis/gen/queries';
 import {
   JobStatus,
   getJobsRegistryControllerGetJobHistoryDetailQueryKey,
+  getJobsRegistryControllerGetRunJobsQueryKey,
+  jobsRegistryControllerGetRunJobs,
   useJobsRegistryControllerCancelJob,
   useJobsRegistryControllerCancelJobHistory,
   useJobsRegistryControllerDeleteJob,
   useJobsRegistryControllerGetJobHistoryDetail,
-  useJobsRegistryControllerGetManyJobs,
+  useJobsRegistryControllerGetRunJob,
   useJobsRegistryControllerRetryJobHistory,
 } from '@/services/apis/gen/queries';
 import type { BugReport } from '@/utils/bug-report-url';
-import { useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { Skeleton } from '@/components/ui/skeleton';
+import { RUN_JOB_FIELDS } from './run-job-filter-fields';
+import { RUN_JOBS_PAGE_SIZE, runJobsFilterParam } from './run-job-query';
+import { useRunJobSuggestions } from './run-job-suggestions';
 import { differenceInSeconds } from 'date-fns';
 import { formatDate as formatLocalDate } from '@/lib/date-locale';
 import { toast } from 'sonner';
@@ -91,7 +98,9 @@ const formatDate = (value?: string) =>
 formatLocalDate(value, 'yyyy-MM-dd HH:mm:ss');
 
 /** Elapsed time between pickup and completion; only meaningful once completed. */
-const formatDuration = (job: JobListItemDto): string | null => {
+const formatDuration = (
+  job: Pick<RunJobRowDto, 'status' | 'completedAt' | 'pickJobAt'>,
+): string | null => {
   if (job.status !== JobStatus.completed) return null;
 
   // NaN when either date is missing or invalid
@@ -110,8 +119,8 @@ const formatDuration = (job: JobListItemDto): string | null => {
   return parts.join(' ');
 };
 
-const getTitle = (row: JobListItemDto) =>
-  row.assetService?.value || row.asset?.value || row.id;
+const getTitle = (row: RunJobRowDto) =>
+  row.serviceValue || row.assetValue || row.id;
 
 const stripTrailingNewline = (value: unknown) =>
   String(value ?? '').replace(/\n$/, '');
@@ -154,13 +163,50 @@ function Field({
   );
 }
 
-/** Inline detail panel revealed by expanding a job row. Memoized because the
- * page re-renders on every one-second poll and the rows keep their identity. */
+/**
+ * Detail of an expanded row. The list carries only what a row shows; the command,
+ * the (masked) config and the error logs are read when the row opens, and only
+ * for that job. Memoized because the page re-renders on every poll tick.
+ */
 const JobDetailPanel = memo(function JobDetailPanel({
-  job,
+  row,
+  jobHistoryId,
 }: {
-  job: JobListItemDto;
+  row: RunJobRowDto;
+  jobHistoryId: string;
 }) {
+  const t = useT();
+  const active =
+    row.status === JobStatus.pending || row.status === JobStatus.in_progress;
+  const {
+    data: job,
+    isLoading,
+    isError,
+  } = useJobsRegistryControllerGetRunJob(jobHistoryId, row.id, {
+    query: { refetchInterval: active ? ACTIVE_RUN_POLL_MS : false },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3 border-l-2 border-primary/40 bg-muted/30 px-4 py-4">
+        <Skeleton className="h-4 w-1/3" />
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
+  }
+  if (isError || !job) {
+    return (
+      <div className="border-l-2 border-destructive/40 bg-muted/30 px-4 py-4 text-sm text-muted-foreground">
+        {t('jobsRegistry.run.loadJobsFailed')}
+      </div>
+    );
+  }
+  return <JobDetailBody job={job} />;
+});
+
+/** The expanded job: every field of the full record. */
+function JobDetailBody({ job }: { job: JobListItemDto }) {
   const t = useT();
   const duration = formatDuration(job);
   const hasConfig = !!job.config && Object.keys(job.config).length > 0;
@@ -265,7 +311,7 @@ const JobDetailPanel = memo(function JobDetailPanel({
       )}
     </div>
   );
-});
+}
 
 export default function Runs() {
   const t = useT();
@@ -295,13 +341,20 @@ export default function Runs() {
       },
     });
 
-  const { tableParams, tableHandlers } = useServerDataTable({
-    defaultPage: 1,
-    defaultPageSize: 10,
-    defaultSortBy: 'createdAt',
-    defaultSortOrder: 'DESC',
-    isUpdateSearchQueryParam: false,
+  const state = useFilterState({
+    fields: RUN_JOB_FIELDS,
+    // Free text matches the job's host: one more expensive condition next to the tree (see runJobsFilterParam).
+    textHeavy: 1,
+    textConditions: 1,
   });
+  // Each step of the graph is a toggle for the `tool` filter of the list below.
+  const selectedTools = state.valuesOf('tool');
+  const toggleTool = useCallback(
+    (tool: string) => state.toggleValue('tool', tool),
+    // `toggleValue` changes with the query it edits; the graph only needs the latest one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.toggleValue],
+  );
 
   const hasActiveJobsRef = useRef(false);
   const [isCodeOpen, setCodeOpen] = useState(false);
@@ -351,35 +404,56 @@ export default function Runs() {
     hasActiveJobsRef.current = hasActiveJobs;
   }, [hasActiveJobs]);
 
+  const filterParam = runJobsFilterParam(state.filter, state.text);
+  // Forward-only cursor pages: "Load more" fetches the next one. A poll tick re-reads the pages already loaded.
+  const jobsQuery = useInfiniteQuery({
+    queryKey: [
+      ...getJobsRegistryControllerGetRunJobsQueryKey(jobHistoryId || '', {
+        limit: RUN_JOBS_PAGE_SIZE,
+        filter: filterParam,
+      }),
+      'infinite',
+    ],
+    queryFn: ({ pageParam, signal }) =>
+      jobsRegistryControllerGetRunJobs(
+        jobHistoryId || '',
+        { limit: RUN_JOBS_PAGE_SIZE, filter: filterParam, cursor: pageParam },
+        undefined,
+        signal,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: !!jobHistoryId && state.ready,
+    // A new filter keeps the rows on screen until its page arrives.
+    placeholderData: keepPreviousData,
+    refetchInterval: hasActiveJobs ? ACTIVE_RUN_POLL_MS : false,
+  });
   const {
-    data: paginatedJobsData,
     isLoading: isLoadingJobs,
     error: jobsError,
-    queryKey: paginatedJobsQueryKey,
-  } = useJobsRegistryControllerGetManyJobs(
-    {
-      page: tableParams.page,
-      limit: tableParams.pageSize,
-      sortBy: tableParams.sortBy,
-      sortOrder: tableParams.sortOrder,
-      jobHistoryId: jobHistoryId || '',
-    },
-    {
-      query: {
-        refetchInterval: hasActiveJobs ? ACTIVE_RUN_POLL_MS : false,
-      },
-    },
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = jobsQuery;
+  const rows = useMemo(
+    () => jobsQuery.data?.pages.flatMap((page) => page.data) ?? [],
+    [jobsQuery.data],
   );
 
-  /** Re-reads both the run summary (active job count) and the job table. */
+  /** Re-reads the run summary (active job count), the job list and any open job detail. */
   const refresh = useCallback(() => {
     queryClient.invalidateQueries({
       queryKey: getJobsRegistryControllerGetJobHistoryDetailQueryKey(
         jobHistoryId || '',
       ),
     });
-    queryClient.invalidateQueries({ queryKey: paginatedJobsQueryKey });
-  }, [jobHistoryId, paginatedJobsQueryKey, queryClient]);
+    const jobsPath = `/api/jobs-registry/histories/${jobHistoryId}/jobs`;
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        typeof query.queryKey[0] === 'string' &&
+        query.queryKey[0].startsWith(jobsPath),
+    });
+  }, [jobHistoryId, queryClient]);
 
   const activeJobsCount = jobHistoryDetail?.activeJobsCount ?? 0;
   // Stable identity: a fresh `[]` on every render would re-render the graph and
@@ -389,12 +463,12 @@ export default function Runs() {
     [jobHistoryDetail?.steps],
   );
 
-  const columns: ColumnDef<JobListItemDto>[] = useMemo(
+  const columns: ColumnDef<RunJobRowDto>[] = useMemo(
     () => [
     {
       accessorKey: 'status',
       cell: ({ row }) => {
-        const errorCount = row.original.errorLogs?.length ?? 0;
+        const errorCount = row.original.errorCount;
         return (
           <div className="flex min-w-0 items-center gap-2">
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
@@ -625,6 +699,8 @@ export default function Runs() {
             </div>
             <RunWorkflowGraph
               steps={steps}
+              selectedTools={selectedTools}
+              onToggleTool={toggleTool}
               trigger={jobHistoryDetail?.jobRunType}
               startedAt={jobHistoryDetail?.createdAt}
             />
@@ -665,22 +741,57 @@ export default function Runs() {
         )
       )}
 
-      <CollapsibleDataTable
-        isShowHeader={false}
-        rowClassName="group"
-        columns={columns}
-        data={paginatedJobsData?.data || []}
-        isLoading={isLoadingJobs}
-        page={paginatedJobsData?.page ?? tableParams.page}
-        pageSize={paginatedJobsData?.limit ?? tableParams.pageSize}
-        totalItems={paginatedJobsData?.total ?? 0}
-        emptyMessage={
-          jobsError ? t('jobsRegistry.run.loadJobsFailed') : t('jobsRegistry.list.empty')
-        }
-        onPageChange={tableHandlers.setPage}
-        onPageSizeChange={tableHandlers.setPageSize}
-        collapsibleElement={(job) => <JobDetailPanel job={job} />}
-      />
+      <div className="mb-3">
+        <FilterBar
+          fields={RUN_JOB_FIELDS}
+          state={state}
+          suggestionsFor={useRunJobSuggestions}
+          placeholder={t('jobsRegistry.run.filter.placeholder')}
+        />
+      </div>
+
+      {!isLoadingJobs && rows.length === 0 && state.hasFilters && !jobsError ? (
+        <FilterEmptyState state={state} />
+      ) : (
+        <CollapsibleDataTable
+          isShowHeader={false}
+          showPagination={false}
+          rowClassName="group"
+          columns={columns}
+          data={rows}
+          isLoading={isLoadingJobs}
+          page={1}
+          pageSize={RUN_JOBS_PAGE_SIZE}
+          totalItems={rows.length}
+          emptyMessage={
+            jobsError
+              ? t('jobsRegistry.run.loadJobsFailed')
+              : t('jobsRegistry.list.empty')
+          }
+          collapsibleElement={(job) => (
+            <JobDetailPanel row={job} jobHistoryId={jobHistoryId || ''} />
+          )}
+        />
+      )}
+
+      {rows.length > 0 && (
+        <div className="mt-3 flex flex-col items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {t('jobsRegistry.run.shown', { count: rows.length })}
+          </span>
+          {hasNextPage && (
+            <Button
+              variant="outline"
+              disabled={isFetchingNextPage}
+              onClick={() => void fetchNextPage()}
+            >
+              {isFetchingNextPage
+                ? t('common.loading')
+                : t('jobsRegistry.run.loadMore')}
+            </Button>
+          )}
+        </div>
+      )}
     </Page>
   );
 }
