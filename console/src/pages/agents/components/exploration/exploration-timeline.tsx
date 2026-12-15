@@ -15,6 +15,8 @@ const DOT = 6;
 /** Dots closer than this along a lane step up and down so they stay apart */
 const CROWDED = 16;
 const TICKS = 5;
+/** Height offsets of the three heights a crowded run of dots steps through */
+const STEP_OFFSET = [0, -11, 11] as const;
 
 interface TimelineLane {
   key: string;
@@ -98,7 +100,7 @@ export function ExplorationTimeline({
         const centre = (row.get(key) ?? 0) * LANE_HEIGHT + LANE_HEIGHT / 2;
         dots.set(n.id, {
           x: px,
-          y: centre + (step === 0 ? 0 : step === 1 ? -11 : 11),
+          y: centre + STEP_OFFSET[step],
         });
       });
 
@@ -122,6 +124,7 @@ export function ExplorationTimeline({
     };
   }, [nodes, width, laneLabel]);
 
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selected = selectedId !== null;
   return (
     <div className="size-full overflow-auto" data-testid="exploration-timeline">
@@ -181,7 +184,7 @@ export function ExplorationTimeline({
             if (!lineage.edgeKeys.has(edgeKey(edge))) return null;
             const from = view.dots.get(edge.fromId);
             const to = view.dots.get(edge.toId);
-            const target = nodes.find((n) => n.id === edge.toId);
+            const target = byId.get(edge.toId);
             if (!from || !to || !target) return null;
             return (
               <line

@@ -42,7 +42,7 @@ import {
   Waypoints,
   type LucideIcon,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { ExplorationCard } from './exploration-card';
 import { ExplorationTimeline } from './exploration-timeline';
 import {
@@ -513,12 +513,15 @@ export function ExplorationGraphCard({
   const [expanded, setExpanded] = useState(false);
   const [view, setView] = useState<'graph' | 'timeline'>('graph');
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const toggleKind = (labelKey: string) =>
+  const toggleKind = (labelKey: string) => {
+    // A picked node may be the one that goes: start over rather than show it
+    setSelectedId(null);
     setHidden((current) => {
       const next = new Set(current);
       if (!next.delete(labelKey)) next.add(labelKey);
       return next;
     });
+  };
   const toggle = (id: string | null) =>
     setSelectedId((current) => (id === null || current === id ? null : id));
 
@@ -591,11 +594,14 @@ export function ExplorationGraphCard({
     [shown.edges, nodesById, lineage, selected],
   );
 
-  const laneLabel = (n: ExplorationGraphNodeDto): string => {
-    if (!n.subagentId) return t(`agents.exploration.graph.actor.${n.actor}`);
-    const name = subagentNames?.get(n.subagentId);
-    return name ? `@${name}` : n.subagentId.slice(0, 8);
-  };
+  const laneLabel = useCallback(
+    (n: ExplorationGraphNodeDto): string => {
+      if (!n.subagentId) return t(`agents.exploration.graph.actor.${n.actor}`);
+      const name = subagentNames?.get(n.subagentId);
+      return name ? `@${name}` : n.subagentId.slice(0, 8);
+    },
+    [t, subagentNames],
+  );
   /** The same nodes in the view that is picked, at the size asked for */
   const body = (large: boolean) =>
     view === 'graph' ? (
@@ -665,7 +671,7 @@ export function ExplorationGraphCard({
         <Legend hidden={hidden} onToggle={toggleKind} />
       </div>
       <div
-        role="img"
+        role="group"
         aria-label={t('agents.exploration.graph.label')}
         className="h-80 overflow-hidden rounded-lg border bg-background"
       >
@@ -721,7 +727,7 @@ export function ExplorationGraphCard({
           </div>
           <div className="flex min-h-0 flex-1 gap-4">
             <div
-              role="img"
+              role="group"
               aria-label={t('agents.exploration.graph.label')}
               className="min-w-0 flex-1 overflow-hidden rounded-lg border bg-background"
             >
