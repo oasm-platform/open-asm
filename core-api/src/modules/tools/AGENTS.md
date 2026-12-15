@@ -9,7 +9,7 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 - `tool-config-profiles.service.ts`: profile CRUD, the single-default rule, `resolveConfigForJob` / `resolveConfigForDispatch` / `assertProfileOwnership`.
 - `tool-sync.service.ts`: `ToolSyncService.onModuleInit` syncs built-ins and manifest connectors into `tools`. Not exported.
 - `tool-categories.ts`, `tool-io.ts`, `tool-target-types.ts`: pure helpers (`resolveToolCategory`, `resolveStepInputs`, `resolveToolTargetTypes`, manifest parsing) shared with workflows, projects and jobs-registry.
-- `tools-provider/built-in-tools.ts`: `builtInTools` (command templates and result parsers).
+- `tools-provider/built-in-tools.ts`: `builtInTools` (command templates and result parsers); only `screenshot` is left, subfinder/httpx/naabu are `preinstalled` connectors in the manifest.
 - `validators/tool-config-profiles.crypto.ts`: sensitive-field detection, encrypt/decrypt/mask. `validators/tool-config-profiles.validator.ts`: cached AJV validation against the connector `configSchema` (`validateProfileOrThrow`; `validatePartialConfigOrThrow` ignores top-level `required`, used by the agent's project pipeline steps).
 
 ## Public surface
@@ -35,6 +35,7 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 
 - Connector lookup everywhere is `ConnectorRegistryService.getConnector(tool.name)`.
 - **Readiness.** A built-in tool, and a connector whose manifest entry has `preinstalled: true` (the former built-ins subfinder/httpx/naabu), is always installed, ready and an agent tool, with no `workspace_tools` row (`isAlwaysInstalled` in `tools.service.ts`; `getInstalledTools`, `getAgentTools`, `getToolByNames` and `getToolById` add them by slug). `uninstallTool` rejects a preinstalled connector. Any other connector is installed when its `workspace_tools` row has `isEnabled`. It is ready when it is installed and either its manifest has no `configSchema` or the workspace has a profile for it. `agentTool` means built-in, or manifest `agentTool: true`. The AI agent ignores `isReady` (`getAgentTools` still computes it): it sets non-secret config inline per run.
+- **Worker count.** `getManyTools` reports `availableWorkersCount` for a built-in from the live BUILT_IN workers, and for a preinstalled connector from the live node-mode ones only (`countBuiltInWorkers(workspaceId, true)`): job-dispatch lets only node-mode workers claim connector jobs.
 - **Sensitive fields** are the schema properties with `ui:widget: password`, or whose name matches `/(password|passwd|secret|token|api_?key|access_?key)/i`. They are encrypted at rest and masked (`****…`) in every response.
 - **Profile update.** An incoming masked value (`isMaskedValue`) keeps the stored ciphertext. A rename-only update saves without re-encrypting, because re-encrypting would double-encrypt the stored values.
 - The first profile for a workspace+tool becomes the default. Deleting the default promotes the oldest remaining profile. `setDefault` runs in a transaction.

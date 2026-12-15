@@ -6,7 +6,6 @@ import type { StorageService } from '../storage/storage.service';
 import type { Tool } from './entities/tools.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
 import { ToolSyncService } from './tool-sync.service';
-import { builtInTools } from './tools-provider/built-in-tools';
 
 // NOTE: module-level `jest.mock('fs/promises')` is unreliable here — the SWC
 // transform hoists `require()` above the `jest.mock()` call, so the service
@@ -246,7 +245,7 @@ describe('ToolSyncService connector logo synchronization', () => {
     // Assert (built-in regression)
     const builtInInsert = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN));
     expect(builtInInsert).toBeDefined();
-    expect(builtInInsert!.values.find((v) => v.name === 'subfinder')!.logoUrl).toBe('/static/images/subfinder.png');
+    expect(builtInInsert!.values.find((v) => v.name === 'screenshot')!.logoUrl).toBe('/static/images/screenshot.png');
     expect(h.rowByName('gau')!.logoUrl).toBeNull();
     expect(h.deleteFile).not.toHaveBeenCalled();
 
@@ -385,12 +384,12 @@ describe('ToolSyncService categories synchronization', () => {
     const builtIns = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN))!;
     expect(builtIns.overwrite).toContain('categories');
     expect(builtIns.overwrite).not.toContain('category');
-    expect(builtIns.values.find((v) => v.name === 'subfinder')!.categories).toEqual([
+    expect(builtIns.values.find((v) => v.name === 'screenshot')!.categories).toEqual([
       {
-        name: ToolCategory.SUBDOMAINS,
-        targetTypes: [TargetType.DOMAIN],
-        inputs: [DataKind.TARGET],
-        produces: [DataKind.HOST],
+        name: ToolCategory.SCREENSHOT,
+        targetTypes: [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR],
+        inputs: [DataKind.WEB],
+        produces: [],
       },
     ]);
   });
@@ -406,14 +405,8 @@ describe('ToolSyncService built-in to connector conversion', () => {
     const h = createHarness();
     h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
     h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
-    const index = builtInTools.findIndex((tool) => tool.name === 'naabu');
-    const [naabu] = index === -1 ? [] : builtInTools.splice(index, 1);
 
-    try {
-      await h.service.onModuleInit();
-    } finally {
-      if (naabu) builtInTools.splice(index, 0, naabu);
-    }
+    await h.service.onModuleInit();
 
     expect(h.rowByName('naabu')).toEqual(
       expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false }),

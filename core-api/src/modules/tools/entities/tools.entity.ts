@@ -155,4 +155,8 @@ export class Tool {
   /** From the connector manifest: the AI agent exposes this tool as a callable tool. */
   @ApiProperty({ required: false })
   agentTool?: boolean;
+
+  /** From the connector manifest: installed in every workspace and cannot be uninstalled. */
+  @ApiProperty({ required: false })
+  preinstalled?: boolean;
 }

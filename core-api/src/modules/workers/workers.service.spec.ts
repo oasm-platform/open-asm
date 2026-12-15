@@ -1587,7 +1587,7 @@ describe('WorkersService', () => {
     it('getWorkers returns toolsCount without the tools array', async () => {
       const result = await runGetWorkers(
         [{ id: 'w-1' }, { id: 'w-2' }, { id: 'w-3' }],
-        [{ id: 'bt-1', name: 'subfinder', type: WorkerType.BUILT_IN }],
+        [{ id: 'bt-1', name: 'screenshot', type: WorkerType.BUILT_IN }],
       );
 
       expect(mockToolsService.getBuiltInTools).toHaveBeenCalledTimes(1);
@@ -1602,7 +1602,7 @@ describe('WorkersService', () => {
       const result = await runGetWorkers(
         [{ id: 'w-node', runMode: 'node' }, { id: 'w-cli' }],
         [
-          { id: 'bt-1', name: 'subfinder', type: WorkerType.BUILT_IN },
+          { id: 'bt-1', name: 'screenshot', type: WorkerType.BUILT_IN },
           { id: 'bt-2', name: 'nuclei', type: WorkerType.BUILT_IN },
         ],
         [

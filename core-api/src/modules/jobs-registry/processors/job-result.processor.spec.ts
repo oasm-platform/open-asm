@@ -277,118 +277,6 @@ describe('JobResultProcessor', () => {
     });
   });
 
-  describe('when a built-in tool finds nothing to scan', () => {
-    const naabuJob = () =>
-      ({
-        ...baseJob,
-        tool: {
-          name: 'naabu',
-          type: WorkerType.BUILT_IN,
-          categories: [{ name: ToolCategory.PORTS_SCANNER, targetTypes: [] }],
-        },
-        category: ToolCategory.PORTS_SCANNER,
-      }) as unknown as Job;
-
-    // naabu exits non-zero when the host does not resolve. That is the target's
-    // condition, not the tool's failure: the job must complete with an empty
-    // result (previously it failed, and with the DAG engine a failed job skipped
-    // every step that needed it — one unroutable host killed the whole chain).
-    it('should complete the job instead of failing it', async () => {
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(naabuJob());
-      mockStorageService.readJsonFile.mockResolvedValue({
-        jobId: 'job-1',
-        error: true,
-        raw: '[FTL] Could not run enumeration = no valid ipv4 or ipv6 targets were found',
-        payload: [],
-      });
-
-      await processor.process(baseBullJob);
-
-      expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
-      expect(mockJobsRegistryService.handleJobError).not.toHaveBeenCalled();
-      expect(mockJobRepository.update).toHaveBeenCalledWith(
-        { id: 'job-1', status: JobStatus.IN_PROGRESS },
-        expect.objectContaining({ status: JobStatus.COMPLETED }),
-      );
-      expect(mockWorkflowRunnerService.onJobTerminal).toHaveBeenCalled();
-    });
-
-    // The FTL line is the same when the worker's resolver is unreachable. A host
-    // that discovery already resolved is not "nothing to scan": completing it
-    // hid a broken worker DNS behind a `done` step with zero ports.
-    it.each([
-      ['an A record', { A: ['104.18.10.66'] }],
-      ['only an AAAA record', { AAAA: ['2606:4700::6812:a42'] }],
-    ])(
-      'should fail the job when discovery resolved the host to %s',
-      async (_label, dnsRecords) => {
-        mockJobsRegistryService.findJobForUpdate.mockResolvedValue({
-          ...naabuJob(),
-          asset: { value: 'opencode.ai', dnsRecords },
-        });
-        mockStorageService.readJsonFile.mockResolvedValue({
-          jobId: 'job-1',
-          error: true,
-          raw: '[FTL] Could not run enumeration: no valid ipv4 or ipv6 targets were found',
-        });
-        const lastAttemptBullJob = {
-          ...baseBullJob,
-          attemptsMade: 2,
-        } as unknown as Parameters<JobResultProcessor['process']>[0];
-
-        await expect(processor.process(lastAttemptBullJob)).rejects.toThrow(
-          /opencode\.ai resolved during discovery.*worker's DNS/,
-        );
-
-        expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
-        expect(mockJobRepository.update).not.toHaveBeenCalled();
-      },
-    );
-
-    it('should complete the job when discovery found no address for the host', async () => {
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue({
-        ...naabuJob(),
-        asset: {
-          value: 'stats.dev.opencode.ai',
-          dnsRecords: { SOA: ['dns.cloudflare.com'], A: [] },
-        },
-      });
-      mockStorageService.readJsonFile.mockResolvedValue({
-        jobId: 'job-1',
-        error: true,
-        raw: '[FTL] Could not run enumeration: no valid ipv4 or ipv6 targets were found',
-      });
-
-      await processor.process(baseBullJob);
-
-      expect(mockJobsRegistryService.handleJobError).not.toHaveBeenCalled();
-      expect(mockJobRepository.update).toHaveBeenCalledWith(
-        { id: 'job-1', status: JobStatus.IN_PROGRESS },
-        expect.objectContaining({ status: JobStatus.COMPLETED }),
-      );
-    });
-
-    it('should still fail the job on a real tool error', async () => {
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(naabuJob());
-      mockStorageService.readJsonFile.mockResolvedValue({
-        jobId: 'job-1',
-        error: true,
-        raw: 'naabu: permission denied',
-      });
-      const lastAttemptBullJob = {
-        ...baseBullJob,
-        attemptsMade: 2,
-      } as unknown as Parameters<JobResultProcessor['process']>[0];
-
-      await expect(processor.process(lastAttemptBullJob)).rejects.toThrow(
-        'permission denied',
-      );
-
-      expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
-      expect(mockJobRepository.update).not.toHaveBeenCalled();
-    });
-  });
-
   describe('when processing succeeds for an external tool', () => {
     it('should complete the job and delete the result file', async () => {
       mockJobsRegistryService.findJobForUpdate.mockResolvedValue(baseJob);
@@ -420,22 +308,20 @@ describe('JobResultProcessor', () => {
       );
     });
 
-    // Regression: naabu (and the other built-ins) exit 0 with an empty stdout
-    // when they find nothing — a host with no open port, a name that does not
-    // resolve, or a target dropping the probes. Failing the job there turns a
-    // normal "nothing here" into a failed step whose dependents are then
-    // skipped, so the whole recon chain died on wildcard-heavy domains.
+    // Regression: a built-in CLI exits 0 with an empty stdout when it finds
+    // nothing. Failing the job there turns a normal "nothing here" into a
+    // failed step whose dependents are then skipped.
     it('should complete a built-in job that produced no output instead of failing it', async () => {
-      const naabuJob = {
+      const screenshotJob = {
         ...baseJob,
         tool: {
-          name: 'naabu',
+          name: 'screenshot',
           type: WorkerType.BUILT_IN,
-          categories: [{ name: ToolCategory.PORTS_SCANNER, targetTypes: [] }],
+          categories: [{ name: ToolCategory.SCREENSHOT, targetTypes: [] }],
         },
-        category: ToolCategory.PORTS_SCANNER,
+        category: ToolCategory.SCREENSHOT,
       } as unknown as Job;
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(naabuJob);
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(screenshotJob);
       mockStorageService.readJsonFile.mockResolvedValue({
         jobId: 'job-1',
         error: false,
@@ -574,22 +460,36 @@ describe('JobResultProcessor', () => {
       });
     });
 
-    it('does not treat a naabu connector failure as benign', async () => {
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue({
-        ...baseJob,
-        tool: { name: 'naabu', type: WorkerType.CONNECTOR, categories: [] },
-        category: ToolCategory.PORTS_SCANNER,
-      });
-      result('no valid ipv4 or ipv6 targets were found', { error: true });
-      const lastAttempt = {
-        ...baseBullJob,
-        attemptsMade: 2,
-      } as unknown as Parameters<JobResultProcessor['process']>[0];
+    it.each([
+      ['a log line', 'resolving 3 hosts'],
+      ['a JSON value that is not an array', '{"value":"a.example.com"}'],
+    ])(
+      'skips the sync and completes the job when raw is %s',
+      async (_label, raw) => {
+        mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+          connectorJob(ToolCategory.SUBDOMAINS, 'third-party'),
+        );
+        const warn = jest
+          .spyOn(
+            (processor as unknown as { logger: { warn: () => void } }).logger,
+            'warn',
+          )
+          .mockImplementation(() => undefined);
+        result(raw);
 
-      await expect(processor.process(lastAttempt)).rejects.toThrow(
-        'no valid ipv4 or ipv6 targets were found',
-      );
-    });
+        await processor.process(baseBullJob);
+
+        expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+        expect(mockJobsRegistryService.handleJobError).not.toHaveBeenCalled();
+        expect(mockJobRepository.update).toHaveBeenCalledWith(
+          { id: 'job-1', status: JobStatus.IN_PROGRESS },
+          expect.objectContaining({ status: JobStatus.COMPLETED }),
+        );
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('unparseable'),
+        );
+      },
+    );
   });
 
   describe('announcing a synced result', () => {
@@ -672,21 +572,10 @@ describe('JobResultProcessor', () => {
       expect(mockEvents.emitAsync).not.toHaveBeenCalled();
     });
 
-    it('announces any category, but never a benign "nothing to scan"', async () => {
+    it('announces any category', async () => {
       mockJobsRegistryService.findJobForUpdate.mockResolvedValue(baseJob);
       mockStorageService.readJsonFile.mockResolvedValue({ error: false, raw: null, payload: [] });
-      await processor.process(baseBullJob);
-      expect(mockEvents.emitAsync).toHaveBeenCalledTimes(1);
 
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue({
-        ...baseJob,
-        tool: { name: 'naabu', type: WorkerType.BUILT_IN, categories: [] },
-        category: ToolCategory.PORTS_SCANNER,
-      });
-      mockStorageService.readJsonFile.mockResolvedValue({
-        error: true,
-        raw: 'no valid ipv4 or ipv6 targets were found',
-      });
       await processor.process(baseBullJob);
 
       expect(mockEvents.emitAsync).toHaveBeenCalledTimes(1);

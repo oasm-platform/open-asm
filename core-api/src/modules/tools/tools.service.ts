@@ -95,18 +95,26 @@ export class ToolsService {
    * All built-in tools share the same worker pool, so the count is computed
    * once per page instead of once per tool.
    * @param workspaceId The workspace ID to filter workspace-scoped workers.
+   * @param nodeModeOnly Only node-mode workers: they alone run Docker
+   * connectors (job-dispatch), so that is who can claim a preinstalled one.
    * @returns The number of available BUILT_IN workers.
    */
-  private async countBuiltInWorkers(workspaceId: string): Promise<number> {
-    return this.workerRepository
+  private async countBuiltInWorkers(
+    workspaceId: string,
+    nodeModeOnly = false,
+  ): Promise<number> {
+    const query = this.workerRepository
       .createQueryBuilder('w')
       .where('(w."workspaceId" = :workspaceId OR w."scope" = :cloudScope)', {
         workspaceId,
         cloudScope: WorkerScope.CLOUD,
       })
       .andWhere('w.type = :type', { type: WorkerType.BUILT_IN })
-      .andWhere('w."lastSeenAt" >= :liveSince', liveWorkersSince())
-      .getCount();
+      .andWhere('w."lastSeenAt" >= :liveSince', liveWorkersSince());
+    if (nodeModeOnly) {
+      query.andWhere('w."runMode" = :nodeMode', { nodeMode: 'node' });
+    }
+    return query.getCount();
   }
 
   /**
@@ -499,8 +507,13 @@ export class ToolsService {
 
       // Batch worker counts — one query for the shared built-in pool and one
       // grouped query for all connector/provider tools (replaces N+1).
-      const builtInWorkersCount = data.some((t) => this.isAlwaysInstalled(t))
+      const builtInWorkersCount = data.some(
+        (t) => t.type === WorkerType.BUILT_IN,
+      )
         ? await this.countBuiltInWorkers(workspaceId)
+        : 0;
+      const preinstalledWorkersCount = data.some((t) => this.isPreinstalled(t))
+        ? await this.countBuiltInWorkers(workspaceId, true)
         : 0;
 
       const nonBuiltInIds = data
@@ -527,7 +540,10 @@ export class ToolsService {
           return {
             ...tool,
             isInstalled: true,
-            availableWorkersCount: builtInWorkersCount,
+            preinstalled: this.isPreinstalled(tool),
+            availableWorkersCount: this.isPreinstalled(tool)
+              ? preinstalledWorkersCount
+              : builtInWorkersCount,
             isReady: true,
           };
         }
@@ -652,7 +668,13 @@ export class ToolsService {
 
     return tools.map((tool) => {
       if (this.isAlwaysInstalled(tool)) {
-        return { ...tool, isInstalled: true, isReady: true, agentTool: true };
+        return {
+          ...tool,
+          isInstalled: true,
+          isReady: true,
+          agentTool: true,
+          preinstalled: this.isPreinstalled(tool),
+        };
       }
       const hasConfigProfile = profileToolIds.has(tool.id!);
       // Connector without a config schema needs no config → installed means ready.
@@ -715,7 +737,13 @@ export class ToolsService {
     const enrichedTools = combinedTools.map((tool) => {
       const agentTool = this.isAgentTool(tool);
       if (this.isAlwaysInstalled(tool)) {
-        return { ...tool, isInstalled: true, isReady: true, agentTool };
+        return {
+          ...tool,
+          isInstalled: true,
+          isReady: true,
+          agentTool,
+          preinstalled: this.isPreinstalled(tool),
+        };
       }
       const hasConfigProfile = workspaceId
         ? profileToolIds.has(tool.id!)
@@ -760,6 +788,7 @@ export class ToolsService {
     if (this.isAlwaysInstalled(tool)) {
       tool.isInstalled = true;
       tool.isReady = true;
+      tool.preinstalled = this.isPreinstalled(tool);
       return tool;
     }
 
@@ -845,6 +874,7 @@ export class ToolsService {
       });
     }
 
+    const preinstalledSlugs = this.preinstalledSlugs();
     return await this.toolsRepository.find({
       where: [
         {
@@ -852,7 +882,7 @@ export class ToolsService {
           type: WorkerType.BUILT_IN,
         },
         {
-          name: In(names.filter((n) => this.preinstalledSlugs().includes(n))),
+          name: In(names.filter((n) => preinstalledSlugs.includes(n))),
           type: WorkerType.CONNECTOR,
         },
         {

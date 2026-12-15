@@ -28,9 +28,9 @@ describe('upstreamDispatchDenial', () => {
     [
       'proxies on, built-in job',
       capable,
-      { isBuiltIn: true, toolName: 'subfinder', directEgress: false },
+      { isBuiltIn: true, toolName: 'screenshot', directEgress: false },
       true,
-      'subfinder cannot run through upstream proxies, which are enabled in this workspace',
+      'screenshot cannot run through upstream proxies, which are enabled in this workspace',
     ],
     [
       'proxies on, direct-egress connector',
