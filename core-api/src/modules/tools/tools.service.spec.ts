@@ -177,6 +177,42 @@ describe('ToolsService — readiness flags', () => {
   });
 
   describe('getManyTools — preinstalled connector worker count', () => {
+    it('lists preinstalled connectors under the built-in type filter', async () => {
+      connectorRegistry.getAllConnectors.mockReturnValue([
+        { slug: 'subfinder', preinstalled: true },
+        { slug: 'nuclei' },
+      ]);
+      toolsRepo.findAndCount.mockResolvedValue([[], 0]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+      mockWorkerCount();
+
+      await service.getManyTools(
+        { page: 1, limit: 10, type: WorkerType.BUILT_IN } as any,
+        'ws-001',
+      );
+
+      const where = toolsRepo.findAndCount.mock.calls[0][0].where;
+      expect(where).toHaveLength(2);
+      expect(where[0]).toEqual({ type: WorkerType.BUILT_IN });
+      expect(where[1]).toMatchObject({ type: WorkerType.CONNECTOR });
+      expect(where[1].name.value).toEqual(['subfinder']);
+    });
+
+    it('keeps the connector type filter free of the built-in branch', async () => {
+      toolsRepo.findAndCount.mockResolvedValue([[], 0]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+      mockWorkerCount();
+
+      await service.getManyTools(
+        { page: 1, limit: 10, type: WorkerType.CONNECTOR } as any,
+        'ws-001',
+      );
+
+      expect(toolsRepo.findAndCount.mock.calls[0][0].where).toEqual({
+        type: WorkerType.CONNECTOR,
+      });
+    });
+
     it('counts only node-mode workers, the ones that can claim a connector', async () => {
       const builtIn = makeTool({
         id: 'tool-builtin', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,

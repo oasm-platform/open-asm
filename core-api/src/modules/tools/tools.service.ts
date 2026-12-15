@@ -432,7 +432,11 @@ export class ToolsService {
     query: ToolsQueryDto,
   ): FindOptionsWhere<Tool>[] | FindOptionsWhere<Tool> | undefined {
     const base: FindOptionsWhere<Tool> = {};
-    if (query.type) base.type = query.type;
+    // The "built-in" listing also holds the preinstalled connectors: they were
+    // built-ins and the console still presents them as such.
+    const withPreinstalled =
+      query.type === WorkerType.BUILT_IN && query.agentTool === undefined;
+    if (query.type && !withPreinstalled) base.type = query.type;
     if (query.category) base.categories = hasCategory(query.category);
     if (query.providerId) base.provider = { id: query.providerId };
 
@@ -442,14 +446,27 @@ export class ToolsService {
         ? [{}]
         : this.buildAgentToolWhere(query.agentTool, query.type);
 
+    const typeBranches: FindOptionsWhere<Tool>[] = withPreinstalled
+      ? [
+          { type: WorkerType.BUILT_IN },
+          { type: WorkerType.CONNECTOR, name: In(this.preinstalledSlugs()) },
+        ]
+      : [{}];
+
     const branches: FindOptionsWhere<Tool>[] = agentBranches.flatMap((agent) =>
-      searchBranches.map((search) => ({
-        ...base,
-        ...agent,
-        ...search,
-        // Both constrain the name (agent slugs vs. search pattern) → need both.
-        ...(agent.name && search.name && { name: And(agent.name, search.name) }),
-      })),
+      searchBranches.flatMap((search) =>
+        typeBranches.map((typed) => ({
+          ...base,
+          ...typed,
+          ...agent,
+          ...search,
+          // Both constrain the name (slugs vs. search pattern) → need both.
+          ...((agent.name ?? typed.name) &&
+            search.name && {
+              name: And((agent.name ?? typed.name) as never, search.name),
+            }),
+        })),
+      ),
     );
     if (branches.length > 1) return branches;
     return Object.keys(branches[0]).length ? branches[0] : undefined;
