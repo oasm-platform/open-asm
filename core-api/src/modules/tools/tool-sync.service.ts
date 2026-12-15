@@ -444,6 +444,8 @@ export class ToolSyncService implements OnModuleInit {
       }
       existing.type = WorkerType.CONNECTOR;
       existing.isBuiltIn = false;
+      // A converted built-in must not keep its CLI template.
+      existing.command = null;
       existing.isOfficialSupport = entry.insert.isOfficialSupport;
       existing.description = entry.insert.description;
       existing.categories = entry.insert.categories;

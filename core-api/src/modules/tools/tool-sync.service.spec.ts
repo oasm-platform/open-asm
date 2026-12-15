@@ -403,13 +403,13 @@ describe('ToolSyncService built-in to connector conversion', () => {
   // which would otherwise delete the row and cascade to everything on it.
   it('converts a built-in row in place when its slug moves to the manifest', async () => {
     const h = createHarness();
-    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'naabu -host {{target}}' });
     h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
 
     await h.service.onModuleInit();
 
     expect(h.rowByName('naabu')).toEqual(
-      expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false }),
+      expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
     );
     expect(h.deletedToolIds).not.toContain('naabu-id');
   });

@@ -60,7 +60,7 @@ export class Tool {
   @IsOptional()
   @IsString()
   @Column({ nullable: true })
-  command?: string;
+  command?: string | null;
 
   @OneToMany(() => WorkspaceTool, (workspaceTool) => workspaceTool.tool)
   workspaceTools?: Relation<WorkspaceTool[]>;
