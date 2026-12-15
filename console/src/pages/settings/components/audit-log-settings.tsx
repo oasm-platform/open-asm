@@ -15,7 +15,7 @@ import { isGroup, type Filter } from '@/components/filter-builder/filter-model';
 import { FilterToolbar } from '@/components/filter-builder/filter-toolbar';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { badgeVariants, type VariantProps } from '@/components/ui/badge-variants';
+import type { BadgeTone } from '@/components/ui/badge-tones';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DatePickerWithRange } from '@/components/ui/date-picker-range';
@@ -49,13 +49,11 @@ import { t, useT } from '@/lib/i18n-dictionary';
 import { AUDIT_FILTER_FIELDS, auditFilterParams } from '../audit-filter-fields';
 import { parseUserAgent } from '../user-agent';
 
-type BadgeVariant = NonNullable<VariantProps<typeof badgeVariants>['variant']>;
-
 const PAGE_SIZE = 50;
 
-const OUTCOME_VARIANT: Record<AuditOutcome, BadgeVariant> = {
+const OUTCOME_VARIANT: Record<AuditOutcome, BadgeTone> = {
   success: 'success',
-  failure: 'destructive',
+  failure: 'danger',
   denied: 'warning',
 };
 
@@ -233,7 +231,7 @@ function AuditEventSheet({ event, label, onClose }: AuditEventSheetProps) {
 
         <div className="mt-4 space-y-4">
           <div className="flex items-center gap-2">
-            <Badge variant={OUTCOME_VARIANT[event.outcome]}>
+            <Badge tone={OUTCOME_VARIANT[event.outcome]} shape="pill" dot>
               {outcomeLabel(event.outcome)}
             </Badge>
             <span className="text-sm text-muted-foreground">{event.action}</span>
@@ -592,7 +590,7 @@ export default function AuditLogSettings() {
               {event.action}
             </button>
             {event.outcome !== 'success' && (
-              <Badge variant={OUTCOME_VARIANT[event.outcome]}>
+              <Badge tone={OUTCOME_VARIANT[event.outcome]} shape="pill" dot>
                 {outcomeLabel(event.outcome)}
               </Badge>
             )}

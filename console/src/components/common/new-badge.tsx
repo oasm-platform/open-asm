@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge';
+import { BADGE_TONES } from '@/components/ui/badge-tones';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 
@@ -9,8 +10,7 @@ import { cn } from '@/lib/utils';
  * colour. The light text is mixed toward black and the dark text toward white
  * to keep small caps readable on the translucent fill in both themes.
  */
-export const NEW_TONE =
-  'border-primary/25 bg-primary/10 text-[color:color-mix(in_oklab,var(--primary)_85%,black)] dark:text-[color:color-mix(in_oklab,var(--primary)_80%,white)]';
+export const NEW_TONE = BADGE_TONES.primary.soft;
 
 const SIZES = {
   sm: 'h-4 gap-1 px-1.5 text-[10px]',
@@ -50,7 +50,8 @@ export function NewBadge({
 
   return (
     <Badge
-      variant="outline"
+      tone="primary"
+      shape="pill"
       role="img"
       // The label is the name; the title is the description (a screen reader reads it after the name, once).
       aria-label={label}
@@ -58,7 +59,6 @@ export function NewBadge({
       data-slot="new-badge"
       className={cn(
         'shrink-0 self-center whitespace-nowrap rounded-full py-0 font-semibold uppercase leading-none tracking-wide',
-        NEW_TONE,
         SIZES[size],
         className,
       )}

@@ -1,4 +1,7 @@
 import { CodeBlockContent } from '@/components/ai-elements/code-block';
+import { Badge } from '@/components/ui/badge';
+import type { BadgeTone } from '@/components/ui/badge-tones';
+import { METHOD_TONES } from '@/pages/agents/components/network/tones';
 import { cn } from '@/lib/utils';
 import { ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
@@ -10,32 +13,14 @@ import {
   type HttpMessage,
 } from './http-message';
 
-const chip =
-  'inline-flex h-6 shrink-0 items-center rounded-md border px-2 font-mono text-xs font-semibold';
-
-const TONE = {
-  ok: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  info: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  warn: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  bad: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
-  neutral: 'bg-muted text-muted-foreground',
-};
-
-const METHOD_TONES: Record<string, string> = {
-  GET: TONE.ok,
-  HEAD: TONE.ok,
-  POST: TONE.info,
-  PUT: TONE.warn,
-  PATCH: TONE.warn,
-  DELETE: TONE.bad,
-};
+const chip = 'shrink-0 font-mono font-semibold';
 
 /** Tone by status class: 5xx and 4xx call attention, 3xx informs, 2xx is calm. */
-const statusTone = (status: number) => {
-  if (status >= 500) return TONE.bad;
-  if (status >= 400) return TONE.warn;
-  if (status >= 300) return TONE.info;
-  return TONE.ok;
+const statusTone = (status: number): BadgeTone => {
+  if (status >= 500) return 'danger';
+  if (status >= 400) return 'warning';
+  if (status >= 300) return 'info';
+  return 'success';
 };
 
 const caption =
@@ -53,11 +38,12 @@ function StartLine({ message }: { message: HttpMessage }) {
     const { path } = splitTarget(message.target);
     return (
       <div className="flex min-w-0 items-start gap-2 px-3 py-2.5">
-        <span
-          className={cn(chip, METHOD_TONES[message.method] ?? TONE.neutral)}
+        <Badge
+          tone={METHOD_TONES[message.method] ?? 'neutral'}
+          className={chip}
         >
           {message.method}
-        </span>
+        </Badge>
         <span
           className="min-w-0 break-all pt-0.5 font-mono text-[13px]"
           title={message.target}
@@ -70,9 +56,9 @@ function StartLine({ message }: { message: HttpMessage }) {
   if (message.kind === 'response' && message.status) {
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5">
-        <span className={cn(chip, statusTone(message.status))}>
+        <Badge tone={statusTone(message.status)} className={chip}>
           {message.status}
-        </span>
+        </Badge>
         {message.note && (
           <span className="min-w-0 break-words font-mono text-[13px] text-muted-foreground">
             {message.note}

@@ -1,5 +1,5 @@
-import { NEW_TONE } from '@/components/common/new-badge';
 import { Badge } from '@/components/ui/badge';
+import type { BadgeTone } from '@/components/ui/badge-tones';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import { Link } from '@tanstack/react-router';
@@ -13,21 +13,17 @@ import {
 
 export { SeverityBadge } from '@/components/ui/severity-badge';
 
-const chip = 'h-6 rounded-full border px-2 text-xs font-medium';
-
-const DETECTION_STYLES: Record<string, string> = {
-  new: NEW_TONE,
-  active: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300',
-  fixed: 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300',
-  resurfaced:
-    'border-pink-500/30 bg-pink-500/10 text-pink-700 dark:text-pink-300',
+const DETECTION_TONES: Record<string, BadgeTone> = {
+  new: 'primary',
+  active: 'cyan',
+  fixed: 'success',
+  resurfaced: 'pink',
 };
 
-const REVIEW_STYLES: Record<string, string> = {
-  pending_review:
-    'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  approved: 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300',
-  rejected: 'border-muted-foreground/30 bg-muted text-muted-foreground',
+const REVIEW_TONES: Record<string, BadgeTone> = {
+  pending_review: 'warning',
+  approved: 'success',
+  rejected: 'neutral',
 };
 
 /** Detection lifecycle chip: new, active, fixed, resurfaced. */
@@ -42,8 +38,9 @@ export function DetectionStatusBadge({
   if (!status) return null;
   return (
     <Badge
-      variant="outline"
-      className={cn(chip, DETECTION_STYLES[status], className)}
+      tone={DETECTION_TONES[status] ?? 'neutral'}
+      shape="pill"
+      className={className}
       data-status={status}
     >
       {labelOf(DETECTION_STATUS_LABELS, status)}
@@ -63,8 +60,9 @@ export function ReviewStatusBadge({
   if (!status) return null;
   return (
     <Badge
-      variant="outline"
-      className={cn(chip, REVIEW_STYLES[status], className)}
+      tone={REVIEW_TONES[status] ?? 'neutral'}
+      shape="pill"
+      className={className}
       data-status={status}
     >
       {labelOf(REVIEW_STATUS_LABELS, status)}

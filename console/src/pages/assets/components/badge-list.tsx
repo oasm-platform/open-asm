@@ -15,13 +15,13 @@ export default function BadgeList({
   return (
     <div className="flex flex-wrap gap-1">
       {displayList?.map((item: string | number) => (
-        <Badge variant="outline" className="h-7" key={item}>
+        <Badge appearance="outline" key={item}>
           {Icon && <Icon />}
           {item}
         </Badge>
       ))}
       {remainCount > 0 && (
-        <Badge variant="outline" className="text-xs">
+        <Badge appearance="outline">
           +{remainCount}
         </Badge>
       )}

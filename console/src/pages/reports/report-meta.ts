@@ -34,11 +34,13 @@ export const EMPTY_DRAFT: ReportDraft = {
   cron: '',
 };
 
+import type { BadgeTone } from '@/components/ui/badge-tones';
+
 interface TemplateMeta {
   labelKey: string;
   descriptionKey: string;
-  /** Badge colours. */
-  tone: string;
+  /** Badge tone. */
+  tone: BadgeTone;
   /** The template's colour on its own: dots and accent bars. */
   dot: string;
 }
@@ -47,19 +49,19 @@ export const TEMPLATE_META: Record<ReportTemplate, TemplateMeta> = {
   SUMMARY: {
     labelKey: 'reports.type.summary',
     descriptionKey: 'reports.generate.summaryDescription',
-    tone: 'bg-primary/12 text-primary',
+    tone: 'primary',
     dot: 'bg-primary',
   },
   VULNERABILITY: {
     labelKey: 'reports.type.vulnerability',
     descriptionKey: 'reports.generate.vulnerabilityDescription',
-    tone: 'bg-destructive/12 text-destructive',
+    tone: 'danger',
     dot: 'bg-destructive',
   },
   QUERY: {
     labelKey: 'reports.type.query',
     descriptionKey: 'reports.generate.queryDescription',
-    tone: 'bg-chart-2/12 text-chart-2',
+    tone: 'violet',
     dot: 'bg-chart-2',
   },
 };
