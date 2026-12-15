@@ -9,58 +9,51 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge } from './badge';
+import type { BadgeTone } from './badge-tones';
 
 interface StatusConfig {
   icon: React.ReactNode;
-  className: string;
+  tone: BadgeTone;
   labelKey: string;
-  variant: 'default' | 'outline';
 }
 
 const statusConfigs: Record<JobStatus, StatusConfig> = {
   [JobStatus.pending]: {
-    icon: <ClockIcon className="h-4 w-4" />,
-    className: 'text-yellow-500',
+    icon: <ClockIcon />,
+    tone: 'warning',
     labelKey: 'components.jobStatus.pending',
-    variant: 'outline',
   },
   [JobStatus.in_progress]: {
-    icon: <Loader2Icon className="animate-spin h-4 w-4" />,
-    className: 'text-purple-500',
+    icon: <Loader2Icon className="animate-spin" />,
+    tone: 'violet',
     labelKey: 'components.jobStatus.inProgress',
-    variant: 'outline',
   },
   [JobStatus.completed]: {
-    icon: <BadgeCheckIcon className="h-4 w-4" />,
-    className: 'text-green-500',
+    icon: <BadgeCheckIcon />,
+    tone: 'success',
     labelKey: 'components.jobStatus.completed',
-    variant: 'outline',
   },
   [JobStatus.failed]: {
-    icon: <XCircleIcon className="h-4 w-4" />,
-    className: 'text-red-500',
+    icon: <XCircleIcon />,
+    tone: 'danger',
     labelKey: 'components.jobStatus.failed',
-    variant: 'outline',
   },
   [JobStatus.cancelled]: {
-    icon: <XCircleIcon className="h-4 w-4" />,
-    className: 'text-gray-500',
+    icon: <XCircleIcon />,
+    tone: 'neutral',
     labelKey: 'components.jobStatus.cancelled',
-    variant: 'outline',
   },
   [JobStatus.skipped]: {
-    icon: <CircleAlert className="h-4 w-4" />,
-    className: 'text-gray-400',
+    icon: <CircleAlert />,
+    tone: 'neutral',
     labelKey: 'components.jobStatus.skipped',
-    variant: 'outline',
   },
 };
 
 const defaultConfig: StatusConfig = {
   icon: null,
-  className: 'text-gray-500 text-white',
+  tone: 'neutral',
   labelKey: 'common.unknown',
-  variant: 'outline',
 };
 
 interface JobStatusProps {
@@ -80,19 +73,28 @@ const JobStatusBadge = ({
 }: JobStatusProps) => {
   const t = useT();
   const config = statusConfigs[status] || defaultConfig;
+  const label = t(config.labelKey);
+  // An icon alone needs a role for its label to be announced; a clickable one is a button.
+  let role: 'button' | 'img' | undefined;
+  if (onClick) role = 'button';
+  else if (onlyIcon) role = 'img';
   return (
     <Badge
-      variant={config.variant}
+      tone={config.tone}
+      shape="pill"
+      // Icon only: a solid disc with a bold glyph, the way CI runs mark a step.
+      // A soft tint is too faint to read as a state at this size.
+      appearance={onlyIcon ? 'solid' : undefined}
+      role={role}
+      aria-label={onlyIcon ? label : undefined}
+      title={onlyIcon ? label : undefined}
       className={cn(
-        config.className +
-          // The border is always transparent, so the badge variant's padding
-          // only adds dead space around the icon/label.
-          ' h-8 px-0 flex items-center border-transparent select-none' +
-          (onClick ? ' cursor-pointer' : ' cursor-default'),
+        'select-none',
+        onlyIcon && 'size-5 p-0 [&>svg]:size-3 [&>svg]:stroke-[3]',
+        onClick ? 'cursor-pointer' : 'cursor-default',
         className,
       )}
       onClick={onClick}
-      role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       onKeyDown={
         onClick
@@ -105,10 +107,8 @@ const JobStatusBadge = ({
           : undefined
       }
     >
-      <span className="flex items-center">
-        {config.icon}
-        {!onlyIcon && <span className="ml-1">{t(config.labelKey)}</span>}
-      </span>
+      {config.icon}
+      {!onlyIcon && label}
     </Badge>
   );
 };

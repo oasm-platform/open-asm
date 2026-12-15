@@ -94,5 +94,16 @@
   "graph.skipped": "Omitido: {reason}",
   "graph.trigger.schedule": "Programación",
   "graph.trigger.assetsAdded": "Activos añadidos",
-  "graph.trigger.title": "Disparador"
+  "graph.trigger.title": "Disparador",
+  "run.filter.placeholder": "Filtrar jobs: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "Estado",
+  "run.filter.tool": "Herramienta",
+  "run.filter.host": "Host",
+  "run.filter.service": "Servicio",
+  "run.filter.category": "Categoría",
+  "run.filter.error": "Con errores",
+  "run.filter.updated": "Actualizado",
+  "run.loadMore": "Cargar más",
+  "run.shown.one": "{count} job mostrado",
+  "run.shown.other": "{count} jobs mostrados"
 }

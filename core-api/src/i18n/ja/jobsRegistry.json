@@ -88,5 +88,15 @@
   "graph.skipped": "スキップ: {reason}",
   "graph.trigger.schedule": "スケジュール",
   "graph.trigger.assetsAdded": "アセット追加",
-  "graph.trigger.title": "トリガー"
+  "graph.trigger.title": "トリガー",
+  "run.filter.placeholder": "ジョブを絞り込み: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "ステータス",
+  "run.filter.tool": "ツール",
+  "run.filter.host": "ホスト",
+  "run.filter.service": "サービス",
+  "run.filter.category": "カテゴリ",
+  "run.filter.error": "エラーあり",
+  "run.filter.updated": "更新日時",
+  "run.loadMore": "さらに読み込む",
+  "run.shown.other": "{count} 件のジョブを表示中"
 }

@@ -33,6 +33,9 @@
   --warning: oklch(0.7625 0.1573 70.08);
   --warning-foreground: oklch(0.1805 0.0233 264.05);
 
+  --info: oklch(0.62 0.15 232);
+  --info-foreground: oklch(0.9911 0.0035 247.86);
+
   --border: oklch(0.9276 0.0118 253.95);
   --input: oklch(0.9276 0.0118 253.95);
   --ring: oklch(0.6 0.2333 264.05);
@@ -92,6 +95,9 @@
 
   --warning: oklch(0.8041 0.1475 70.08);
   --warning-foreground: oklch(0.1452 0.018 264.05);
+
+  --info: oklch(0.72 0.13 232);
+  --info-foreground: oklch(0.1452 0.018 264.05);
 
   /* A soft line for dividers, tracks and scrollbars: element outlines are off
      in dark mode (index.css), so this no longer frames every surface.
@@ -160,6 +166,8 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

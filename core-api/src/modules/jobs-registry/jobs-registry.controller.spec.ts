@@ -89,6 +89,14 @@ describe('JobsRegistryController', () => {
       expect(required('getJobHistoryDetail')).toEqual(['job.read']);
     });
 
+    it('requires job.read on getRunJobs', () => {
+      expect(required('getRunJobs')).toEqual(['job.read']);
+    });
+
+    it('requires job.read on getRunJob', () => {
+      expect(required('getRunJob')).toEqual(['job.read']);
+    });
+
     it('requires job.write on reRunJob', () => {
       expect(required('reRunJob')).toEqual(['job.write']);
     });

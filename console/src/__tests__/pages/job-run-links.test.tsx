@@ -13,10 +13,26 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/apis/gen/queries')>();
   return {
     ...actual,
-    useJobsRegistryControllerGetManyJobs: () => ({
-      data: { data: jobs.value, total: jobs.value.length, page: 1, limit: 10 },
+    // The list reads slim rows by cursor; the full job is read when a row opens.
+    jobsRegistryControllerGetRunJobs: async () => ({
+      data: jobs.value.map((job) => ({
+        id: job.id,
+        status: job.status,
+        category: job.category,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+        assetServiceId: job.assetServiceId ?? undefined,
+        tool: job.tool ?? undefined,
+        assetValue: (job.asset as { value?: string } | null)?.value || undefined,
+        serviceValue: (job.assetService as { value?: string } | null)?.value || undefined,
+        errorCount: (job.errorLogs as unknown[]).length,
+      })),
+      nextCursor: null,
+    }),
+    useJobsRegistryControllerGetRunJob: (_id: string, jobId: string) => ({
+      data: jobs.value.find((job) => job.id === jobId),
       isLoading: false,
-      queryKey: ['test-jobs'],
+      isError: false,
     }),
     useJobsRegistryControllerGetJobHistoryDetail: () => ({ data: undefined }),
     useJobsRegistryControllerDeleteJob: () => ({ mutate: vi.fn() }),
@@ -25,6 +41,12 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
     useJobsRegistryControllerRetryJobHistory: () => ({ mutate: vi.fn() }),
     useRootControllerGetMetadata: () => ({ data: undefined }),
   };
+});
+
+// A fresh array per render: the memory history pushes its navigations into the one it is given.
+const runPage = () => ({
+  routePath: '/jobs/runs/$id',
+  initialEntries: ['/jobs/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
 });
 
 beforeEach(() => {
@@ -44,7 +66,7 @@ beforeEach(() => {
 
 describe('Job run asset links', () => {
   it('opens the host inventory for a host job without a service', async () => {
-    const { user, router } = renderWithProviders(<Runs />);
+    const { user, router } = renderWithProviders(<Runs />, runPage());
     await user.click(await screen.findByText('scan-host.example.com'));
     const hostLink = await screen.findByRole('link', { name: 'scan-host.example.com' });
     const destination = new URL(hostLink.getAttribute('href')!, 'https://console.example.com');
@@ -61,7 +83,7 @@ describe('Job run asset links', () => {
 
   it('quotes a host value that holds a space or a colon, so it stays one equality term', async () => {
     jobs.value[0].asset = { id: '22222222-2222-4222-8222-222222222222', value: 'weird host:8080' };
-    const { user } = renderWithProviders(<Runs />);
+    const { user } = renderWithProviders(<Runs />, runPage());
     await user.click(await screen.findByText('weird host:8080'));
     const hostLink = await screen.findByRole('link', { name: 'weird host:8080' });
     const destination = new URL(hostLink.getAttribute('href')!, 'https://console.example.com');
@@ -70,7 +92,7 @@ describe('Job run asset links', () => {
 
   it('renders no link for an asset without a value instead of linking to an empty search', async () => {
     jobs.value[0].asset = { id: '22222222-2222-4222-8222-222222222222', value: '' };
-    const { user } = renderWithProviders(<Runs />);
+    const { user } = renderWithProviders(<Runs />, runPage());
     await user.click(await screen.findByText(String(jobs.value[0].id)));
     const assetField = (await screen.findByText('Asset')).parentElement!;
     expect(within(assetField).queryByRole('link')).toBeNull();
@@ -81,7 +103,7 @@ describe('Job run asset links', () => {
     const serviceId = '33333333-3333-4333-8333-333333333333';
     jobs.value[0].assetServiceId = serviceId;
     jobs.value[0].assetService = { id: serviceId, value: 'https://scan-host.example.com' };
-    const { user, router } = renderWithProviders(<Runs />);
+    const { user, router } = renderWithProviders(<Runs />, runPage());
     await user.click(await screen.findByText('https://scan-host.example.com'));
     const serviceLink = await screen.findByRole('link', { name: 'https://scan-host.example.com' });
     expect(serviceLink).toHaveAttribute('href', `/assets/services/${serviceId}`);
@@ -91,7 +113,7 @@ describe('Job run asset links', () => {
 
   it('does not create asset links when the job has no host or service', async () => {
     jobs.value[0].asset = null;
-    const { user } = renderWithProviders(<Runs />);
+    const { user } = renderWithProviders(<Runs />, runPage());
     await user.click(await screen.findByText(String(jobs.value[0].id)));
     const assetField = (await screen.findByText('Asset')).parentElement!;
     expect(within(assetField).getByText('—')).toBeInTheDocument();
