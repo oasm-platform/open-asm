@@ -18,7 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
-import { SIDE_PANEL_INDENT, SIDE_PANEL_ROW } from './side-panel-layout';
+import { SIDE_PANEL_ROW } from './side-panel-layout';
 import { SubagentTranscript } from './subagent-transcript';
 import { formatDuration } from './turn-stats-panel';
 import { useT } from '@/lib/i18n-dictionary';
@@ -55,7 +55,10 @@ export interface SubagentStatusView {
   className: string;
 }
 
-export const SUBAGENT_STATUS: Record<SubagentResponseDto['status'], SubagentStatusView> = {
+export const SUBAGENT_STATUS: Record<
+  SubagentResponseDto['status'],
+  SubagentStatusView
+> = {
   pending: {
     labelKey: 'agents.subagents.status.pending',
     icon: Clock,
@@ -111,9 +114,20 @@ function SubagentRow({
   const status = SUBAGENT_STATUS[subagent.status];
   const Icon = status.icon;
   const time = elapsed(subagent, now);
+  const running = isSubagentActive(subagent);
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className={cn(
+        // Each run is its own card: an open transcript stays inside its row
+        embedded &&
+          'overflow-hidden rounded-xl border bg-card/40 transition-colors',
+        embedded && running && 'border-sky-500/40',
+        embedded && open && 'bg-card',
+      )}
+    >
       <CollapsibleTrigger
         disabled={!conversationId}
         className={cn(
@@ -121,6 +135,8 @@ function SubagentRow({
           embedded
             ? SIDE_PANEL_ROW
             : 'flex items-start gap-2 rounded-lg px-2 py-1.5',
+          // A running row stands out from the finished ones
+          running && 'bg-sky-500/5',
         )}
       >
         <Icon
@@ -149,11 +165,16 @@ function SubagentRow({
             )}
           </div>
           {stepTitle && (
-            <p className="line-clamp-1 text-xs font-medium text-sky-600 dark:text-sky-400">
+            <p className="mt-0.5 line-clamp-1 w-fit max-w-full rounded-md bg-sky-500/10 px-1.5 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400">
               {t('agents.subagents.serves', { todo: stepTitle })}
             </p>
           )}
-          <p className="line-clamp-2 text-xs text-muted-foreground">
+          <p
+            className={cn(
+              'mt-0.5 text-xs text-muted-foreground',
+              open ? 'line-clamp-none' : 'line-clamp-2',
+            )}
+          >
             {subagent.task}
           </p>
         </div>
@@ -163,8 +184,7 @@ function SubagentRow({
           {/* Lined up with the row's text, past its status icon */}
           <div
             className={cn(
-              'pt-2 pr-2 pb-4',
-              embedded ? SIDE_PANEL_INDENT : 'pl-7.5',
+              embedded ? 'border-t px-3 py-3' : 'pt-2 pr-2 pb-4 pl-7.5',
             )}
           >
             <SubagentTranscript
@@ -175,6 +195,40 @@ function SubagentRow({
         </CollapsibleContent>
       )}
     </Collapsible>
+  );
+}
+
+const PROGRESS_SEGMENTS: Array<{
+  status: SubagentResponseDto['status'];
+  className: string;
+}> = [
+  { status: 'completed', className: 'bg-emerald-500' },
+  { status: 'in_progress', className: 'bg-sky-500 animate-pulse' },
+  { status: 'pending', className: 'bg-muted-foreground/30' },
+  { status: 'failed', className: 'bg-destructive' },
+  { status: 'cancelled', className: 'bg-muted-foreground/50' },
+];
+
+/** The runs at a glance: one bar, a segment per status, in proportion */
+function SubagentProgress({ subagents }: { subagents: SubagentResponseDto[] }) {
+  const t = useT();
+  const done = subagents.filter((s) => s.status === 'completed').length;
+  return (
+    <div
+      role="progressbar"
+      aria-label={t('agents.subagents.title')}
+      aria-valuemin={0}
+      aria-valuemax={subagents.length}
+      aria-valuenow={done}
+      className="flex h-1.5 gap-0.5 overflow-hidden rounded-full"
+    >
+      {PROGRESS_SEGMENTS.map(({ status, className }) => {
+        const count = subagents.filter((s) => s.status === status).length;
+        return count > 0 ? (
+          <span key={status} className={className} style={{ flex: count }} />
+        ) : null;
+      })}
+    </div>
   );
 }
 
@@ -218,10 +272,11 @@ export const SubagentsPanel = memo(function SubagentsPanel({
   const list = (
     <div
       className={cn(
-        'space-y-0.5',
+        collapsible ? 'space-y-0.5' : 'space-y-2',
         collapsible && 'max-h-72 overflow-y-auto px-1.5 pb-1.5',
       )}
     >
+      {!collapsible && <SubagentProgress subagents={subagents} />}
       {subagents.map((s) => (
         <SubagentRow
           key={s.id}

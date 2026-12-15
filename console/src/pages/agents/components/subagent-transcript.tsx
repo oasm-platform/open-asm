@@ -14,7 +14,12 @@ import {
   type SubagentToolCallDto,
 } from '@/services/apis/gen/queries';
 import type { UIMessage } from 'ai';
-import { ChevronRight } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ChevronRight,
+  ListTodo,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChatMessage } from './chat-message';
 import { formatTokens } from './turn-stats-panel';
@@ -102,13 +107,57 @@ export function toSubagentMessages(
   return messages;
 }
 
+/**
+ * What the main agent asked this run to do, as a folded note above the run
+ * rather than a chat bubble: the run is the story, the task is its context.
+ */
+function TaskNote({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => setOpen((value) => !value)}
+      className="flex w-full cursor-pointer items-start gap-2 rounded-lg border border-dashed bg-muted/30 px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted/60"
+    >
+      <ListTodo
+        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+        aria-hidden
+      />
+      <span
+        className={cn(
+          'min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground',
+          !open && 'line-clamp-2',
+        )}
+      >
+        {text}
+      </span>
+      <ChevronRight
+        className={cn(
+          'mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform',
+          open && 'rotate-90',
+        )}
+        aria-hidden
+      />
+    </button>
+  );
+}
+
 function ToolCallDetail({ call }: { call: SubagentToolCallDto }) {
   const [open, setOpen] = useState(false);
   const result = call.error ?? call.output;
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="flex w-full items-center gap-1 rounded px-1 py-1 text-left hover:bg-muted/50 cursor-pointer">
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className={cn(
+        'rounded-lg border bg-card/40 transition-colors',
+        call.error && 'border-destructive/30',
+        open && 'bg-card',
+      )}
+    >
+      <CollapsibleTrigger className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-muted/50 cursor-pointer">
         <ChevronRight
           className={cn(
             'size-3.5 shrink-0 text-muted-foreground transition-transform',
@@ -125,21 +174,36 @@ function ToolCallDetail({ call }: { call: SubagentToolCallDto }) {
           }}
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="space-y-1.5 py-1 pl-5 text-xs">
+      <CollapsibleContent className="space-y-1.5 border-t px-2 py-2 text-xs">
         {call.input && (
-          <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2">
-            {formatJson(call.input)}
-          </pre>
+          <div className="flex items-start gap-1.5">
+            <ArrowUpFromLine
+              className="mt-1.5 size-3 shrink-0 text-sky-500"
+              aria-hidden
+            />
+            <pre className="max-h-60 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2">
+              {formatJson(call.input)}
+            </pre>
+          </div>
         )}
         {result && (
-          <pre
-            className={cn(
-              'max-h-60 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2',
-              call.error && 'text-destructive',
-            )}
-          >
-            {formatJson(result)}
-          </pre>
+          <div className="flex items-start gap-1.5">
+            <ArrowDownToLine
+              className={cn(
+                'mt-1.5 size-3 shrink-0 text-emerald-500',
+                call.error && 'text-destructive',
+              )}
+              aria-hidden
+            />
+            <pre
+              className={cn(
+                'max-h-60 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2',
+                call.error && 'text-destructive',
+              )}
+            >
+              {formatJson(result)}
+            </pre>
+          </div>
         )}
       </CollapsibleContent>
     </Collapsible>
@@ -200,6 +264,8 @@ export function SubagentTranscript({
     [detail],
   );
   const truncated = detail?.transcriptTruncated ?? false;
+  // The task is the first message; the rest is the run itself
+  const [taskMessage, ...runMessages] = messages;
   // Status and run time are on the row above
   const stats = subagent.stats && [
     t('agents.transcript.steps', { count: subagent.stats.steps }),
@@ -210,11 +276,18 @@ export function SubagentTranscript({
     <Tabs value={tab} onValueChange={setTab} className="gap-3">
       <div className="flex items-center gap-3">
         {/* A segmented control: the selected tab is a raised pill */}
-        <TabsList indicator={false} className="h-7 gap-0.5 rounded-lg bg-muted p-0.5">
+        <TabsList
+          indicator={false}
+          className="h-7 gap-0.5 rounded-lg bg-muted p-0.5"
+        >
           <TabsTrigger value="conversation" className={SEGMENT}>
             {t('agents.transcript.conversation')}
           </TabsTrigger>
-          <TabsTrigger value="tools" className={SEGMENT} badge={calls.length || undefined}>
+          <TabsTrigger
+            value="tools"
+            className={SEGMENT}
+            badge={calls.length || undefined}
+          >
             {t('agents.transcript.toolCalls')}
           </TabsTrigger>
         </TabsList>
@@ -225,21 +298,29 @@ export function SubagentTranscript({
         )}
       </div>
 
-      <TabsContent value="conversation" className="flex flex-col gap-5">
+      <TabsContent value="conversation" className="flex flex-col gap-3">
         {truncated && (
           <p className="text-xs text-muted-foreground">
             {t('agents.transcript.truncated')}
           </p>
         )}
-        {messages.map((message, i) => (
-          <ChatMessage
-            key={message.id}
-            message={message}
-            idx={i}
-            messagesLength={messages.length}
-            isStreaming={running}
-          />
-        ))}
+        {taskMessage?.parts[0]?.type === 'text' && (
+          <TaskNote text={taskMessage.parts[0].text} />
+        )}
+        {runMessages.length > 0 && (
+          // A rail down the run, so its steps read as one thread
+          <div className="space-y-4 border-l-2 border-sky-500/30 pl-3">
+            {runMessages.map((message, i) => (
+              <ChatMessage
+                key={message.id}
+                message={message}
+                idx={i}
+                messagesLength={runMessages.length}
+                isStreaming={running}
+              />
+            ))}
+          </div>
+        )}
         {subagent.status === SubagentResponseDtoStatus.pending && (
           <p className="text-sm text-muted-foreground">
             {t('agents.transcript.queued')}
@@ -259,7 +340,7 @@ export function SubagentTranscript({
 
       {/* -ml-1 cancels the rows' px-1 so their chevrons line up with the
           toggle above */}
-      <TabsContent value="tools" className="-ml-1">
+      <TabsContent value="tools" className="space-y-1.5">
         {calls.length === 0 ? (
           <p className="px-1 text-sm text-muted-foreground">
             {active
