@@ -39,7 +39,9 @@ function EmptyExploration() {
           <Compass className="size-5 text-muted-foreground" />
         </div>
         <div className="space-y-1">
-          <p className="text-sm font-medium">{t('agents.exploration.empty.title')}</p>
+          <p className="text-sm font-medium">
+            {t('agents.exploration.empty.title')}
+          </p>
           <p className="text-sm text-muted-foreground">
             {t('agents.exploration.empty.description')}
           </p>
@@ -96,9 +98,12 @@ function SubagentsSection({
   const t = useT();
   const running = subagents.filter(isSubagentActive).length;
   // Same query as the workflow below: one request serves both
-  const workflow = useAgentsControllerGetConversationWorkflow(conversationId ?? '', {
-    query: { enabled: !!conversationId, refetchOnWindowFocus: false },
-  });
+  const workflow = useAgentsControllerGetConversationWorkflow(
+    conversationId ?? '',
+    {
+      query: { enabled: !!conversationId, refetchOnWindowFocus: false },
+    },
+  );
   const stepTitles = useMemo(
     () => stepTitleBySubagent(workflow.data),
     [workflow.data],
@@ -163,8 +168,9 @@ const NO_SUBAGENTS: SubagentResponseDto[] = [];
 
 /**
  * The one tab for a run of the agent, top to bottom: the question waiting for
- * you, status and goal, the todos, the subagents, the graph the runs built and
- * your hints, and how much of the scope each specialist covered. Everything
+ * you, status and goal, the graph the runs built, the subagents, the todos,
+ * your hints, and how much of the scope each specialist covered. Every card
+ * folds, so a long run stays navigable. Everything
  * reloads from the live signals (see `useConversationExploration`), nothing
  * polls.
  */
@@ -184,11 +190,15 @@ export function ExplorationPanel({
 
   // Every exploration card shows its own skeleton until the snapshot arrives
   const loading = snapshot.isPending;
-  const hasConversationWork = todos.length > 0 || !!goal || subagents.length > 0;
+  const hasConversationWork =
+    todos.length > 0 || !!goal || subagents.length > 0;
 
   if (snapshot.isError && !snapshot.data && !hasConversationWork) {
     return (
-      <div className="rounded-xl border border-dashed p-6 text-center" role="alert">
+      <div
+        className="rounded-xl border border-dashed p-6 text-center"
+        role="alert"
+      >
         <p className="text-sm text-muted-foreground">
           {t('agents.exploration.loadFailed')}
         </p>
@@ -204,7 +214,12 @@ export function ExplorationPanel({
       </div>
     );
   }
-  if (!loading && !task && !hasConversationWork && pendingQuestions.length === 0) {
+  if (
+    !loading &&
+    !task &&
+    !hasConversationWork &&
+    pendingQuestions.length === 0
+  ) {
     return <EmptyExploration />;
   }
 
@@ -219,7 +234,10 @@ export function ExplorationPanel({
           role="status"
           className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
         >
-          <MessageCircleQuestion className="mt-0.5 size-4 shrink-0 text-amber-500" aria-hidden />
+          <MessageCircleQuestion
+            className="mt-0.5 size-4 shrink-0 text-amber-500"
+            aria-hidden
+          />
           <div className="min-w-0">
             <p>{t('agents.exploration.question.notice')}</p>
             <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">
@@ -229,10 +247,21 @@ export function ExplorationPanel({
         </div>
       )}
       {showExploration && (
-        <ExplorationStatusCard task={task} exploration={exploration} loading={loading} />
+        <ExplorationStatusCard
+          task={task}
+          exploration={exploration}
+          loading={loading}
+        />
       )}
-      {/* The exploration's goal is in the status card: pinned once, not twice */}
-      <TodosSection todos={todos} goal={task ? undefined : goal} />
+      {/* The graph is what the run builds: right under its status */}
+      {showExploration && (
+        <ExplorationGraphCard
+          task={task}
+          exploration={exploration}
+          loading={loading}
+          subagentNames={subagentNames}
+        />
+      )}
       {subagents.length > 0 && (
         <SubagentsSection
           subagents={subagents}
@@ -240,16 +269,20 @@ export function ExplorationPanel({
           conversationId={conversationId}
         />
       )}
+      {/* The exploration's goal is in the status card: pinned once, not twice */}
+      <TodosSection todos={todos} goal={task ? undefined : goal} />
       {showExploration && (
         <>
-          <ExplorationGraphCard
+          <ExplorationHintCard
             task={task}
             exploration={exploration}
             loading={loading}
-            subagentNames={subagentNames}
           />
-          <ExplorationHintCard task={task} exploration={exploration} loading={loading} />
-          <ExplorationCoverageCard task={task} exploration={exploration} loading={loading} />
+          <ExplorationCoverageCard
+            task={task}
+            exploration={exploration}
+            loading={loading}
+          />
         </>
       )}
     </div>
