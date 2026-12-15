@@ -89,8 +89,8 @@ export class RemoteExecuteTools {
   @AgentFunction({
     name: 'execute_remote_command',
     description: [
-      "Run a shell command on this conversation's worker: built-in tools (display_available_tools type=built_in, called by name) and OS utilities such as dig, curl, ping, whois.",
-      'Connector tools (type=connector) do not run here: use run_tool_connector for them.',
+      "Run a shell command on this conversation's worker: built-in tools (display_available_tools type=built_in: only screenshot, called by name) and OS utilities such as dig, curl, ping, whois.",
+      'Connector tools (type=connector, such as subfinder, httpx and naabu) do not run here: use run_tool_connector for them.',
       'Params: command (required shell command string).',
       'Output: stdout (first 8KB), stderr, exitCode, error, timedOut, truncated, totalLines.',
       'The full stdout (not stderr) is kept for 1 hour under runId: when truncated is true read it with read_tool_output(runId), filtering with pattern. Cite runId in propose_vulnerability evidence.',

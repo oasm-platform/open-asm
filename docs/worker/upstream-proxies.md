@@ -31,7 +31,7 @@ A worker advertises `upstream_proxy` only when all of these hold. It decides onc
 
 | Prerequisite | Setting |
 |---|---|
-| Node mode | `WORKER_MODE=node` (CLI mode runs only built-in tools) |
+| Node mode | `WORKER_MODE=node` (CLI mode runs only `screenshot`) |
 | Egress proxy listening | `WORKER_EGRESS_PROXY` not `off`, and the listener started |
 | Connector network | `WORKER_CONNECTOR_NETWORK` set |
 | Internal network | `docker network inspect` reports `"Internal": true` for it (compose: `oasm-connectors` is `internal: true`). An inspect error counts as not internal |
@@ -43,7 +43,7 @@ If the egress listener dies after startup, the capability stays advertised, but 
 
 ## Not supported
 
-- **Built-in tools** (`subfinder`/`dnsx`, `naabu`, `httpx`, `screenshot`): they run on the worker host, outside the egress proxy. Jobs are failed with the tool name.
+- **`screenshot`**, the only built-in tool: it runs on the worker host, outside the egress proxy. Jobs are failed with the tool name. `subfinder`, `httpx` and `naabu` are connectors on the `oasm-connectors` network, so they are routed like any other connector.
 - **`egress: direct` connectors** (`nmap`, `rustscan`): they bypass the egress proxy. Jobs are failed with the tool name.
 - **Agent network tools**: `run_tool_connector`, `execute_remote_command` (host and sandboxed) and `retrieve_web_page` are refused while the workspace has an enabled proxy.
 - **core-api's own egress**: LLM providers, external MCP servers and search providers are not routed through workspace proxies.

@@ -22,6 +22,7 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 | `GET/POST tools/:toolId/config-profiles`, `GET :id` | `workspace.read` / `workspace.write` |
 | `PATCH/DELETE tools/:toolId/config-profiles/:id`, `POST :id/set-default` | `workspace.write` |
 
+- `GET tools?type=built_in` (without `agentTool`) also returns the preinstalled connectors (`buildToolsWhere`), because the console lists them under "Built-in". Their own `type` stays `connector`, and so does what `display_available_tools` reports: agents see only `screenshot` as `built_in`.
 - `POST /admin/tools` (admin module) calls `ToolsService.createTool`, which creates a `PROVIDER` tool.
 - Exports `ToolsService` and `ToolConfigProfilesService`. Not global: imported by `WorkersModule`, `JobsRegistryModule`, `AdminModule`, `AgentsModule`, `ProjectsModule`, `TemplatesModule` and `VulnerabilitiesModule`.
 
