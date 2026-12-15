@@ -71,6 +71,16 @@ Office,http,proxy.example.com,8080,alice,s3cret
 Backup,socks5,socks.example.com,1080,,
 ```
 
+## Upgrading
+
+subfinder, httpx and naabu are preinstalled connectors now (they were built-in CLIs run on the worker host). When you move an existing install:
+
+- **Upgrade core and workers together.** An older node-mode worker does not send the structured result a connector job needs; core fails such a job with "<tool> result arrived without structured data; upgrade the worker" instead of recording an empty scan.
+- **The images must be pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your registry or preload them on every worker.
+- **DNS default changed.** Connector DNS used to come from the host `resolv.conf`. It now goes to 1.1.1.1 and 8.8.8.8 over TCP/53 through the egress proxy. Where public DNS is blocked, or names are split-horizon, set `WORKER_DNS_RESOLVERS`. A private resolver IP must also be in `WORKER_EGRESS_ALLOW`.
+- **Internal targets need `WORKER_EGRESS_ALLOW`.** naabu and httpx obey the egress policy now, so an RFC1918 target that is not allowed shows its ports as closed. Add the ranges you scan.
+- **Cleanup.** The `worker-tools-cache` volume no longer receives tool binaries and can be removed once the stack is down.
+
 ## Configuration
 
 ```
