@@ -31,6 +31,7 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
     useToolsControllerGetManyTools: (...args: unknown[]) =>
       getManyToolsMock(...args),
     useToolsControllerGetConnectorBySlug: () => ({ data: undefined }),
+    useToolsControllerGetToolSchema: () => ({ data: { schema: null, source: null } }),
     useToolsControllerInstallTool: () => ({
       mutate: (vars: unknown, options?: { onSuccess?: () => void }) =>
         installMock(vars, options),
