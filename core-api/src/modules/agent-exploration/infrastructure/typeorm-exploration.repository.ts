@@ -2,18 +2,10 @@ import { ConflictError } from '@/common/errors/domain.errors';
 import { Injectable } from '@nestjs/common';
 import { DataSource, QueryFailedError, type EntityManager } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
-import {
-  ExplorationTask,
-  type GraphNode,
-} from '../domain/exploration-task.aggregate';
+import { ExplorationTask } from '../domain/exploration-task.aggregate';
 import {
   ExplorationRepository,
-  type ClaimedIntent,
-  type ClaimedIntentRef,
-  type ClaimIntentInput,
-  type OpenIntent,
-  type RequeuedTask,
-  type RequeueStaleInput,
+  type AnchorCell,
   type SaveOptions,
 } from '../domain/exploration.repository';
 import { AgentExplorationEdge } from '../entities/exploration-edge.entity';
@@ -34,22 +26,19 @@ const RUNNING_CONVERSATION_INDEX = 'UQ_agent_exploration_tasks_running_conversat
 interface Persisted {
   nodeIds: Set<string>;
   edgeKeys: Set<string>;
-  /** Intent id -> the mutable columns, to find the intents that changed */
-  intents: Map<string, string>;
+  /** Candidate id -> its status, to find the candidates that were judged */
+  candidateStatus: Map<string, string | null>;
 }
 
 const edgeKey = (e: { fromId: string; toId: string; kind: string }) =>
   `${e.fromId}|${e.toId}|${e.kind}`;
 
-const intentSignature = (n: GraphNode) =>
-  JSON.stringify([n.status, n.claimedBy ?? null, n.claimedAt ?? null, n.subagentId ?? null, n.attempts ?? 0]);
-
 function persistedOf(task: ExplorationTask): Persisted {
   return {
     nodeIds: new Set(task.nodes.map((n) => n.id)),
     edgeKeys: new Set(task.edges.map(edgeKey)),
-    intents: new Map(
-      task.nodes.filter((n) => n.kind === 'intent').map((n) => [n.id, intentSignature(n)]),
+    candidateStatus: new Map(
+      task.nodes.filter((n) => n.kind === 'candidate').map((n) => [n.id, n.status]),
     ),
   };
 }
@@ -60,7 +49,7 @@ function isRunningConversationViolation(error: unknown): boolean {
   return driver?.code === '23505' && driver.constraint === RUNNING_CONVERSATION_INDEX;
 }
 
-/** deadlock_detected / serialization_failure */
+/** deadlock_detected / serialization_failure: two writers of one task raced */
 function isLockConflict(error: unknown): boolean {
   const code =
     (error as { code?: string; driverError?: { code?: string } } | null)?.driverError?.code ??
@@ -97,7 +86,6 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
     const before = this.persisted.get(task);
     const isNew = task.version === 0;
     const nextVersion = isNew ? 1 : task.version + 1;
-    const changedIntents: GraphNode[] = [];
 
     await this.lockConflictAsConflict(() => this.dataSource.transaction(async (manager) => {
       if (isNew) {
@@ -112,11 +100,6 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
             status: row.status,
             goalNodeId: row.goalNodeId,
             graphVersion: row.graphVersion,
-            lastPlannedVersion: row.lastPlannedVersion,
-            plannerTodos: row.plannerTodos as QueryDeepPartialEntity<AgentExplorationTask>['plannerTodos'],
-            budget: row.budget,
-            usage: row.usage,
-            maxWorkers: row.maxWorkers,
             endReason: row.endReason,
             endedAt: row.endedAt,
             updatedAt: () => 'now()',
@@ -136,17 +119,12 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
         );
       }
 
+      // The one thing a node does after it is written: a candidate is judged.
+      // The task's version above already guards the write, so the node needs none.
       for (const node of task.nodes) {
-        const signature = before?.intents.get(node.id);
-        if (signature === undefined || signature === intentSignature(node)) continue;
-        const { claimedBy, claimedAt, subagentId, attempts, status } = nodeToRow(node);
-        const result = await manager.update(
-          AgentExplorationNode,
-          { id: node.id, version: node.version ?? 1 },
-          { status, claimedBy, claimedAt, subagentId, attempts, version: () => '"version" + 1' },
-        );
-        if (!result.affected) throw new ConflictError('The exploration was changed by another request');
-        changedIntents.push(node);
+        if (node.kind !== 'candidate' || !before?.candidateStatus.has(node.id)) continue;
+        if (before.candidateStatus.get(node.id) === node.status) continue;
+        await manager.update(AgentExplorationNode, { id: node.id }, { status: node.status });
       }
 
       const anchors = options.anchors ?? [];
@@ -162,15 +140,10 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
 
     // Only after the commit, so a failed save leaves the aggregate as loaded
     task.version = nextVersion;
-    for (const node of changedIntents) node.version = (node.version ?? 1) + 1;
     this.persisted.set(task, persistedOf(task));
   }
 
-  /**
-   * The task row and its intent rows are locked in different orders by save
-   * and by the claim statements, so two writers can deadlock (or fail to
-   * serialize): the loser is a lost optimistic write, which callers retry.
-   */
+  /** Two writers that deadlock or fail to serialize: the loser is a lost optimistic write, which callers retry */
   private async lockConflictAsConflict<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action();
@@ -180,120 +153,29 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
     }
   }
 
-  async claimIntent(input: ClaimIntentInput): Promise<ClaimedIntent | null> {
-    try {
-      return await this.claimIntentOnce(input);
-    } catch (error) {
-      // Another writer holds the intent or its task: this claim is lost
-      if (isLockConflict(error)) return null;
-      throw error;
-    }
-  }
-
-  private async claimIntentOnce(input: ClaimIntentInput): Promise<ClaimedIntent | null> {
-    // One statement: the intent flips only while it is open at the version the
-    // caller saw and its task still runs; the task's graphVersion and version
-    // move with it, so an optimistic save that read the task earlier loses.
-    const rows = await this.dataSource.query<
-      Array<Omit<ClaimedIntent, 'graphVersion'> & { graphVersion: string }>
-    >(
-      `WITH claimed AS (
-         UPDATE agent_exploration_nodes n
-            SET status = 'claimed', "claimedBy" = $4, "claimedAt" = now(),
-                attempts = n.attempts + 1, version = n.version + 1
-           FROM agent_exploration_tasks t
-          WHERE n.id = $2 AND n."taskId" = $1 AND t.id = n."taskId"
-            AND t."workspaceId" = $3 AND t.status = 'running'
-            AND n.kind = 'intent' AND n.status = 'open' AND n.version = $5
-        RETURNING n.id, n."taskId", n.title, n."claimedBy", n."claimedAt", n.attempts, n.version
-       ), bumped AS (
-         UPDATE agent_exploration_tasks t
-            SET "graphVersion" = t."graphVersion" + 1, version = t.version + 1, "updatedAt" = now()
-           FROM claimed c
-          WHERE t.id = c."taskId"
-        RETURNING t."graphVersion"
-       )
-       SELECT c.*, b."graphVersion" FROM claimed c CROSS JOIN bumped b`,
-      [input.taskId, input.intentId, input.workspaceId, input.claimedBy, input.expectedVersion],
-    );
-    const row = rows[0];
-    if (!row) return null;
-    return { ...row, graphVersion: Number(row.graphVersion) };
-  }
-
-  async listOpenIntents(taskId: string, limit: number): Promise<OpenIntent[]> {
-    const rows = await this.dataSource.getRepository(AgentExplorationNode).find({
-      where: { taskId, kind: 'intent', status: 'open' },
-      order: { createdAt: 'ASC', id: 'ASC' },
-      select: { id: true, title: true, version: true },
-      take: limit,
-    });
-    return rows.map(({ id, title, version }) => ({ id, title, version }));
-  }
-
-  async requeueStaleIntents(input: RequeueStaleInput): Promise<RequeuedTask[]> {
-    try {
-      return await this.requeueStaleOnce(input);
-    } catch (error) {
-      // A concurrent writer holds the rows; the next sweep does it
-      if (isLockConflict(error)) return [];
-      throw error;
-    }
-  }
-
-  private async requeueStaleOnce(input: RequeueStaleInput): Promise<RequeuedTask[]> {
-    const rows = await this.dataSource.query<
-      Array<{
-        taskId: string;
-        workspaceId: string;
-        graphVersion: string;
-        requeued: string;
-        failed: string;
-      }>
-    >(
-      `WITH stale AS (
-         UPDATE agent_exploration_nodes n
-            SET status = CASE WHEN n.attempts >= $2 THEN 'failed' ELSE 'open' END,
-                "claimedBy" = NULL, "claimedAt" = NULL, "subagentId" = NULL,
-                version = n.version + 1
-           FROM agent_exploration_tasks t
-          WHERE n."taskId" = t.id AND t.status = 'running'
-            AND n.kind = 'intent' AND n.status = 'claimed' AND n."claimedAt" < $1
-        RETURNING n."taskId", n.status
-       ), affected AS (
-         SELECT "taskId",
-                count(*) FILTER (WHERE status = 'open') AS requeued,
-                count(*) FILTER (WHERE status = 'failed') AS failed
-           FROM stale GROUP BY "taskId"
-       ), bumped AS (
-         UPDATE agent_exploration_tasks t
-            SET "graphVersion" = t."graphVersion" + 1, version = t.version + 1, "updatedAt" = now()
-           FROM affected a
-          WHERE t.id = a."taskId"
-        RETURNING t.id, t."workspaceId", t."graphVersion"
-       )
-       SELECT b.id AS "taskId", b."workspaceId", b."graphVersion", a.requeued, a.failed
-         FROM bumped b JOIN affected a ON a."taskId" = b.id`,
-      [input.claimedBefore, input.maxAttempts],
-    );
-    return rows.map((r) => ({
-      taskId: r.taskId,
-      workspaceId: r.workspaceId,
-      graphVersion: Number(r.graphVersion),
-      requeued: Number(r.requeued),
-      failed: Number(r.failed),
-    }));
-  }
-
   async coverage(taskId: string): Promise<{ anchoredAssets: number }> {
     const [row] = await this.dataSource.query<Array<{ anchored: string }>>(
       `SELECT count(DISTINCT a."assetId") AS anchored
          FROM agent_exploration_anchors a
-         JOIN agent_exploration_nodes n ON n.id = a."nodeId" AND n.kind = 'intent'
+         JOIN agent_exploration_nodes n ON n.id = a."nodeId" AND n.kind IN ('fact', 'candidate', 'finding')
         WHERE a."taskId" = $1`,
       [taskId],
     );
     return { anchoredAssets: Number(row?.anchored ?? 0) };
+  }
+
+  async anchorCells(taskId: string, assetIds?: readonly string[]): Promise<AnchorCell[]> {
+    const rows = await this.dataSource.query<
+      Array<{ assetId: string; subagentId: string | null; kind: AnchorCell['kind']; nodes: string }>
+    >(
+      `SELECT a."assetId", n."subagentId", n.kind, count(*) AS nodes
+         FROM agent_exploration_anchors a
+         JOIN agent_exploration_nodes n ON n.id = a."nodeId" AND n.kind IN ('fact', 'candidate', 'finding')
+        WHERE a."taskId" = $1 AND ($2::uuid[] IS NULL OR a."assetId" = ANY($2::uuid[]))
+        GROUP BY a."assetId", n."subagentId", n.kind`,
+      [taskId, assetIds ? [...assetIds] : null],
+    );
+    return rows.map((r) => ({ ...r, nodes: Number(r.nodes) }));
   }
 
   async latestTaskOfConversation(
@@ -315,34 +197,12 @@ export class TypeOrmExplorationRepository extends ExplorationRepository {
     return rows.map((r) => r.assetId);
   }
 
-  async taskStatus(taskId: string): Promise<TaskStatus | null> {
-    const row = await this.dataSource
-      .getRepository(AgentExplorationTask)
-      .findOne({ where: { id: taskId }, select: { id: true, status: true } });
-    return row?.status ?? null;
-  }
-
-  async listRunningTasks(): Promise<Array<{ taskId: string; workspaceId: string }>> {
+  async listRunningTasks(): Promise<Array<{ taskId: string; workspaceId: string; conversationId: string }>> {
     const rows = await this.dataSource.getRepository(AgentExplorationTask).find({
       where: { status: 'running' },
-      select: { id: true, workspaceId: true },
+      select: { id: true, workspaceId: true, conversationId: true },
     });
-    return rows.map((r) => ({ taskId: r.id, workspaceId: r.workspaceId }));
-  }
-
-  async listClaimedIntents(limit: number): Promise<ClaimedIntentRef[]> {
-    const rows = await this.dataSource.query<
-      Array<{ taskId: string; workspaceId: string; intentId: string; subagentId: string | null; claimedAt: Date }>
-    >(
-      `SELECT n."taskId", t."workspaceId", n.id AS "intentId", n."subagentId", n."claimedAt"
-         FROM agent_exploration_nodes n
-         JOIN agent_exploration_tasks t ON t.id = n."taskId"
-        WHERE t.status = 'running' AND n.kind = 'intent' AND n.status = 'claimed'
-        ORDER BY n."claimedAt" ASC
-        LIMIT $1`,
-      [limit],
-    );
-    return rows;
+    return rows.map((r) => ({ taskId: r.id, workspaceId: r.workspaceId, conversationId: r.conversationId }));
   }
 
   async conversationInWorkspace(conversationId: string, workspaceId: string): Promise<boolean> {

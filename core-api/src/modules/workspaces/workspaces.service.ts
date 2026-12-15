@@ -573,8 +573,6 @@ export class WorkspacesService implements OnModuleInit {
     }
     return {
       httpLogTlsIntercept: workspace.settings?.agents?.httpLogTlsIntercept === true,
-      // On unless a workspace admin turned it off
-      explorationEngine: workspace.settings?.agents?.explorationEngine !== false,
     };
   }
 
@@ -589,9 +587,6 @@ export class WorkspacesService implements OnModuleInit {
     const patch: Partial<WorkspaceAgentSettingsDto> = {};
     if (dto.httpLogTlsIntercept !== undefined) {
       patch.httpLogTlsIntercept = dto.httpLogTlsIntercept;
-    }
-    if (dto.explorationEngine !== undefined) {
-      patch.explorationEngine = dto.explorationEngine;
     }
     if (Object.keys(patch).length === 0) {
       // Writes nothing, and a success would audit a change that never happened.

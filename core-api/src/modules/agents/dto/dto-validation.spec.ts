@@ -7,10 +7,7 @@ import {
 } from 'class-validator';
 import { randomUUID } from 'node:crypto';
 import { AgentModeDto, GetAgentModesResponseDto } from './agent-mode.dto';
-import {
-  DecideCommandApprovalDto,
-  DecidePlanApprovalDto,
-} from './command-approval.dto';
+import { DecideCommandApprovalDto } from './command-approval.dto';
 import {
   AgentTodoItemDto,
   CreateConversationDto,
@@ -46,6 +43,14 @@ import { WorkspaceMemoryResponseDto } from './workspace-memory.dto';
 import {
   AddExplorationHintDto,
   AnswerOperatorQuestionDto,
+  ExplorationCountsDto,
+  ExplorationCoverageCellDto,
+  ExplorationCoverageMatrixDto,
+  ExplorationGraphEdgeDto,
+  ExplorationGraphNodeDto,
+  ExplorationSnapshotDto,
+  ExplorationTaskDto,
+  GetExplorationCoverageQueryDto,
   GetExplorationGraphQueryDto,
   StartExplorationDto,
 } from './exploration.dto';
@@ -76,7 +81,6 @@ const describedDtos: DtoClass[] = [
   AgentModeDto,
   GetAgentModesResponseDto,
   DecideCommandApprovalDto,
-  DecidePlanApprovalDto,
   AgentTodoItemDto,
   CreateConversationDto,
   UpdateConversationDto,
@@ -383,5 +387,68 @@ describe('exploration DTOs', () => {
     for (const plain of [{ page: '0' }, { limit: '201' }, { limit: '0' }, { page: 'x' }]) {
       expect((await check(GetExplorationGraphQueryDto, plain)).errors).toHaveLength(1);
     }
+  });
+
+  it('bounds the coverage page to 100 rows', async () => {
+    expect((await check(GetExplorationCoverageQueryDto, {})).errors).toEqual([]);
+    expect((await check(GetExplorationCoverageQueryDto, { page: '3', limit: '100' })).dto).toMatchObject({
+      page: 3,
+      limit: 100,
+    });
+    for (const plain of [{ page: '0' }, { limit: '101' }, { limit: '0' }, { limit: 'x' }]) {
+      expect((await check(GetExplorationCoverageQueryDto, plain)).errors).toHaveLength(1);
+    }
+  });
+
+  describe('response shape', () => {
+    const swaggerProperties = (dto: DtoClass): string[] =>
+      ((Reflect.getMetadata(SWAGGER_MODEL_PROPERTIES_ARRAY, dto.prototype) as string[] | undefined) ?? []).map((p) =>
+        p.slice(1),
+      );
+    const swaggerOf = (dto: DtoClass, property: string) =>
+      Reflect.getMetadata(SWAGGER_MODEL_PROPERTIES, dto.prototype, property) as { enum?: string[] } | undefined;
+
+    it('describes a task without budget, usage, worker limit, planner state, intents, stagnation or frontier', () => {
+      expect(swaggerProperties(ExplorationTaskDto).sort()).toEqual(
+        ['id', 'status', 'endReason', 'goal', 'scopeSize', 'graphVersion', 'counts', 'coverage'].sort(),
+      );
+      expect(swaggerProperties(ExplorationCountsDto).sort()).toEqual(['candidates', 'facts', 'findings', 'hints']);
+    });
+
+    it('never offers budget_exhausted as a status, and the snapshot has no engine flag', () => {
+      expect(swaggerOf(ExplorationTaskDto, 'status')?.enum).toEqual([
+        'running',
+        'proven',
+        'exhausted',
+        'stopped',
+        'failed',
+      ]);
+      expect(swaggerProperties(ExplorationSnapshotDto).sort()).toEqual(['pendingQuestions', 'task']);
+    });
+
+    it('describes the graph with candidates, no intents, and the verifies edge', () => {
+      expect(swaggerOf(ExplorationGraphNodeDto, 'kind')?.enum).toEqual(['goal', 'fact', 'candidate', 'finding', 'hint']);
+      expect(swaggerOf(ExplorationGraphNodeDto, 'actor')?.enum).toEqual(['worker', 'operator', 'system']);
+      expect(swaggerProperties(ExplorationGraphNodeDto)).toContain('subagentId');
+      expect(swaggerOf(ExplorationGraphEdgeDto, 'kind')?.enum).toEqual(['yields', 'derived_from', 'proves', 'verifies']);
+    });
+
+    it('describes the coverage matrix by specialist and asset', () => {
+      expect(swaggerProperties(ExplorationCoverageMatrixDto).sort()).toEqual(['page', 'rows', 'specialists', 'total']);
+      expect(swaggerProperties(ExplorationCoverageCellDto).sort()).toEqual([
+        'candidates',
+        'facts',
+        'findings',
+        'specialist',
+        'status',
+      ]);
+      expect(swaggerOf(ExplorationCoverageCellDto, 'status')?.enum).toEqual([
+        'not_run',
+        'running',
+        'done',
+        'partial',
+        'blocked',
+      ]);
+    });
   });
 });

@@ -278,58 +278,34 @@ describe('AgentsApprovalsService across instances', () => {
       await expect(decision).resolves.toEqual({ allowed: true });
     });
   });
-
-  describe('plan prompts', () => {
-    const steps = ['scan', 'report'];
-
-    const askPlanOnA = async () => {
+  it('ignores a settle-plan message from an instance that still has the plan gate', async () => {
+    const { decision, approvalId } = await (async () => {
       const emitter = new EventEmitter();
       const prompts: Array<{ approvalId: string }> = [];
       emitter.on('approval-required', (e: { approvalId: string }) =>
         prompts.push(e),
       );
-      const decision = nodeA.requestPlanApproval(steps, 't1', ctx(), emitter);
+      const decision = nodeA.authorize('nmap host', 't1', ctx(), emitter);
       await flush();
       return { decision, approvalId: prompts[0].approvalId };
-    };
-
-    it('lets the other instance approve the plan and pick the mode', async () => {
-      const { decision, approvalId } = await askPlanOnA();
-
-      await nodeB.decidePlan(approvalId, 'w1', 'u1', {
-        allowed: true,
-        mode: AgentApprovalMode.AUTO,
-      });
-
-      await expect(decision).resolves.toEqual({
-        allowed: true,
-        mode: AgentApprovalMode.AUTO,
-      });
+    })();
+    let settled = false;
+    void decision.then(() => {
+      settled = true;
     });
 
-    it("does not let another user decide someone else's plan", async () => {
-      const { approvalId } = await askPlanOnA();
+    (nodeA as unknown as { handleSync(raw: string): void }).handleSync(
+      JSON.stringify({
+        type: 'settle-plan',
+        approvalId,
+        decision: { allowed: true },
+        from: 'old-instance',
+      }),
+    );
+    await flush();
+    expect(settled).toBe(false);
 
-      await expect(
-        nodeB.decidePlan(approvalId, 'w1', 'u2', { allowed: true }),
-      ).rejects.toThrow('Plan approval not found');
-    });
-
-    it('settles a plan once when two answers arrive together', async () => {
-      const { decision, approvalId } = await askPlanOnA();
-
-      await Promise.all([
-        nodeB.decidePlan(approvalId, 'w1', 'u1', { allowed: true }),
-        nodeB.decidePlan(approvalId, 'w1', 'u1', {
-          allowed: false,
-          feedback: 'no',
-        }),
-      ]);
-
-      await expect(decision).resolves.toEqual({
-        allowed: true,
-        mode: AgentApprovalMode.MANUAL,
-      });
-    });
+    await nodeB.decide(approvalId, AgentCommandApprovalStatus.REJECTED, 'w1', 'u1');
+    await expect(decision).resolves.toMatchObject({ allowed: false });
   });
 });

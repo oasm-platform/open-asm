@@ -38,7 +38,6 @@ export class ExplorationUpdateNotifier implements OnModuleDestroy {
 
   @OnEvent(EXPLORATION_EVENTS.ExplorationStarted)
   @OnEvent(EXPLORATION_EVENTS.ExplorationGraphChanged)
-  @OnEvent(EXPLORATION_EVENTS.IntentEnded)
   @OnEvent(EXPLORATION_EVENTS.ExplorationEnded)
   onChange(event: ExplorationEventPayload): void {
     const ended = event.type === 'ExplorationEnded';

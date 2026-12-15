@@ -3,6 +3,10 @@ import { ExplorationService } from '@/modules/agent-exploration/application/expl
 import { ConflictError } from '@/common/errors/domain.errors';
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { AgentSubagent } from '../entities/agent-subagent.entity';
+import { SubagentStatus } from '../enums/agent.enums';
 import { SUBAGENT_CANCEL_EVENT, type SubagentCancelEvent } from './subagent-events';
 
 export interface FinishedTask {
@@ -12,8 +16,9 @@ export interface FinishedTask {
 }
 
 /**
- * Ends a task and stops the workers it leaves behind: the graph call off
- * every intent, this stops the subagent runs that served them.
+ * Ends a task and stops the subagent runs it leaves behind: the graph ends
+ * the task, this cancels the pending and running runs that were dispatched
+ * for it (`metadata.taskId`).
  */
 @Injectable()
 export class ExplorationTaskFinisher {
@@ -22,6 +27,8 @@ export class ExplorationTaskFinisher {
   constructor(
     private readonly exploration: ExplorationService,
     private readonly events: EventEmitter2,
+    @InjectRepository(AgentSubagent)
+    private readonly subagents: Repository<AgentSubagent>,
   ) {}
 
   async finish(
@@ -29,13 +36,13 @@ export class ExplorationTaskFinisher {
     status: Exclude<TaskStatus, 'running'>,
     reason: string,
   ): Promise<void> {
-    const { cancelledSubagentIds } = await this.exploration.end({
+    await this.exploration.end({
       workspaceId: task.workspaceId,
       taskId: task.taskId,
       status,
       reason,
     });
-    await this.stopWorkers(task.conversationId, cancelledSubagentIds);
+    await this.stopTaskRuns(task.conversationId, task.taskId);
   }
 
   /**
@@ -52,6 +59,26 @@ export class ExplorationTaskFinisher {
     } catch (error) {
       if (error instanceof ConflictError) return false;
       throw error;
+    }
+  }
+
+  /**
+   * Stops the pending and running runs of a task that has ended (for a caller
+   * that ended it through the service itself). Never throws: the task already
+   * ended, and a stray run also stops at its next heartbeat.
+   */
+  async stopTaskRuns(conversationId: string, taskId: string): Promise<void> {
+    try {
+      const active = await this.subagents.find({
+        where: { conversationId, status: In([SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS]) },
+        select: ['id', 'metadata'],
+      });
+      await this.stopWorkers(
+        conversationId,
+        active.filter((run) => run.metadata?.taskId === taskId).map((run) => run.id),
+      );
+    } catch (error) {
+      this.logger.warn(`Could not stop the runs of task ${taskId}: ${String(error)}`);
     }
   }
 

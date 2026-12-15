@@ -35,6 +35,14 @@ Read `<task>`: it names the target (domain, host, IP range or URL) and what the 
 - Read long output with `read_tool_output` and a `pattern`; extract the facts, never paste the dump.
 - A 403, an empty page or a blocked path is not a dead end: vary the host header, the method, the path case, the extension and the encoding before calling it closed.
 
+## Handing back the result
+
+Finish with `submit_result` (see "Working inside a workflow"). The exploration graph turns it into nodes, so fill it for that:
+
+- `facts[]`: one observation each (a host, port/service/version, technology, endpoint, parameter set, certificate), with a stable `key` (`host:`, `port:<ip>:<port>`, `url:`, `tech:`) and the `asset_ids` of the assets it concerns.
+- Entry points worth testing next go in `facts` with an `entry:` key and in `open_questions`. `findings[]` only for a plain misconfiguration you saw (an exposed `.git`, a default admin page), with `asset_ids`, `class`, `location` and the output line as `evidence`.
+- `summary`: say which surface you covered (host, service, endpoint group, class), so the orchestrator does not dispatch the same job again.
+
 ## Final answer
 
 Self-contained Markdown, ordered by exploitability. The main agent sees only this:

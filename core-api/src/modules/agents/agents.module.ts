@@ -8,14 +8,13 @@ import { AgentSettingsController } from './agent-settings.controller';
 import { ContextCompactionService } from './context-compaction.service';
 import { ConversationTitleService } from './conversation-title.service';
 import { LlmConfigResolver } from './llm-config.resolver';
-import { ExplorationPlannerProcessor } from './exploration/exploration-planner.processor';
-import { IntentWorkerDispatcher } from './exploration/intent-worker.dispatcher';
+import { ExplorationAssignment } from './exploration/exploration-assignment';
+import { ExplorationCoverageService } from './exploration/exploration-coverage.service';
+import { SubagentResultRecorder } from './exploration/subagent-result.recorder';
+import { ConversationTodosService } from './conversation-todos.service';
 import { ExplorationUpdateNotifier } from './exploration/exploration-update.notifier';
-import { PlannerSessionRunner } from './exploration/planner-session.runner';
 import { ExplorationTaskFinisher } from './exploration/task-finisher';
 import { AgentExplorationModule } from '@/modules/agent-exploration/agent-exploration.module';
-import { BullMQName } from '@/common/enums/enum';
-import { BullModule } from '@nestjs/bullmq';
 import { RedisRunControl } from './run-control/redis-run-control';
 import { OperatorQuestionsService } from './run-control/operator-questions';
 import { RunControl } from './run-control/run-control';
@@ -123,10 +122,6 @@ export const AGENT_FUNCTION_HOSTS = [
     JobsRegistryModule,
     WorkspaceProxiesModule,
     AgentExplorationModule,
-    BullModule.registerQueue({
-      name: BullMQName.AGENT_EXPLORATION_PLANNER,
-      defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
-    }),
   ],
   controllers: [
     AgentsController,
@@ -164,11 +159,12 @@ export const AGENT_FUNCTION_HOSTS = [
     AgentHttpIngestService,
     AgentHttpRequestsService,
     AgentHttpRequestRetentionCron,
-    ExplorationPlannerProcessor,
-    IntentWorkerDispatcher,
+    ExplorationAssignment,
+    SubagentResultRecorder,
+    ExplorationCoverageService,
+    ConversationTodosService,
     ExplorationUpdateNotifier,
     ExplorationApiService,
-    PlannerSessionRunner,
     ExplorationTaskFinisher,
     ...AGENT_TOOL_CLASSES,
   ],

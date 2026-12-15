@@ -52,6 +52,7 @@ import { AgentSubagent } from './entities/agent-subagent.entity';
 import { SubagentStatus } from './enums/agent.enums';
 import {
   type SubagentBrief,
+  type SubagentExploration,
   type SubagentMetadata,
   type SubagentOutput,
   type SubagentStep,
@@ -60,7 +61,19 @@ import {
 } from './shared/conversation-metadata';
 import { DEFAULT_MAX_STEPS, stepLimit } from './shared/step-limit';
 import { addSteps, emptyStats, finalizeStats } from './shared/turn-stats';
-import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+} from '@/common/errors/domain.errors';
+import {
+  ExplorationAssignment,
+  withAssetContext,
+} from './exploration/exploration-assignment';
+import {
+  buildSpecialistProfiles,
+  renderSubagentCatalog,
+} from './subagent-catalog';
 import {
   SUBAGENT_CANCEL_EVENT,
   SUBAGENT_ENDED_EVENT,
@@ -70,11 +83,19 @@ import {
 
 /**
  * Background runs per process. Wide enough that one conversation can fan out
- * over several independent surfaces at once without starving the others.
+ * over several independent surfaces at once without starving the others;
+ * several instances each drain the queue up to this many. Set with
+ * `AGENT_SUBAGENT_MAX_CONCURRENCY`.
  */
-export const SUBAGENT_MAX_CONCURRENCY = 4;
-/** Pending + running subagents allowed per conversation. */
-export const SUBAGENT_MAX_ACTIVE_PER_CONVERSATION = 10;
+export const SUBAGENT_DEFAULT_MAX_CONCURRENCY = 8;
+/**
+ * Pending + running subagents allowed per conversation: the one ceiling on
+ * how much an exploration may fan out. Set with
+ * `AGENT_SUBAGENT_MAX_ACTIVE_PER_CONVERSATION`.
+ */
+export const SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION = 32;
+/** Highest value either limit accepts from the environment. */
+const SUBAGENT_LIMIT_ENV_MAX = 1_000;
 export const SUBAGENT_TASK_MAX_CHARS = 8_000;
 /** Rendered length of a structured brief (its fields are capped one by one). */
 export const SUBAGENT_BRIEF_MAX_CHARS = 20_000;
@@ -103,6 +124,56 @@ export const SUBAGENT_TRANSCRIPT_MAX_CHARS = 200_000;
 export const SUBAGENT_MAX_DEPENDENCIES = 10;
 /** Highest step budget a dispatch may set. */
 export const SUBAGENT_MAX_STEPS_OVERRIDE = 200;
+/** Assets and graph nodes one dispatch may name. */
+export const SUBAGENT_MAX_ASSETS = 50;
+export const SUBAGENT_MAX_PARENTS = 20;
+
+/** A whole number from 1 to the cap; anything else (unset, text, zero, a fraction, too large) is the fallback. */
+function limitFromEnv(raw: string | undefined, fallback: number): number {
+  const text = raw?.trim() ?? '';
+  if (!/^\d+$/.test(text)) return fallback;
+  const value = Number(text);
+  return value >= 1 && value <= SUBAGENT_LIMIT_ENV_MAX ? value : fallback;
+}
+
+/** The two limits as the environment sets them; an invalid value keeps the default. */
+export function subagentLimits(env: NodeJS.ProcessEnv = process.env): {
+  maxConcurrency: number;
+  maxActivePerConversation: number;
+} {
+  return {
+    maxConcurrency: limitFromEnv(
+      env.AGENT_SUBAGENT_MAX_CONCURRENCY,
+      SUBAGENT_DEFAULT_MAX_CONCURRENCY,
+    ),
+    maxActivePerConversation: limitFromEnv(
+      env.AGENT_SUBAGENT_MAX_ACTIVE_PER_CONVERSATION,
+      SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION,
+    ),
+  };
+}
+
+/**
+ * A run of the same subagent on the same assets with the same objective is
+ * already pending or running. Carries its id so the caller can wait for it.
+ */
+export class DuplicateDispatchError extends ConflictError {
+  constructor(
+    readonly duplicateOf: string,
+    name: string,
+  ) {
+    super(
+      `A "${name}" subagent (${duplicateOf}) is already running the same objective on the same assets: wait for its result, or set allow_duplicate to true if this run is meant to repeat it`,
+    );
+  }
+}
+
+const normalizeObjective = (text: string): string =>
+  text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Two runs cover the same assets when they share one, or either one names none (it covers them all). */
+const assetsOverlap = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === 0 || b.length === 0 || a.some((id) => b.includes(id));
 
 /** Extras of one dispatch beyond the task text. */
 export interface DispatchOptions {
@@ -114,12 +185,11 @@ export interface DispatchOptions {
   derivedFrom?: string[];
   continuesFrom?: string;
   maxSteps?: number;
-  /** The exploration intent this run serves (set by the engine, never by a model). */
-  intent?: { taskId: string; intentId: string };
+  /** The running exploration task it serves, as the assignment accepted it (never set by a model). */
+  exploration?: SubagentExploration & { taskId: string };
+  /** Dispatch even when the same subagent already runs the same objective on the same assets. */
+  allowDuplicate?: boolean;
 }
-
-/** The built-in role the exploration engine runs its workers as. */
-export const EXPLORATION_WORKER_AGENT = 'exploration-worker';
 
 const ACTIVE = [SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS];
 const FINISHED = [SubagentStatus.COMPLETED, SubagentStatus.FAILED];
@@ -151,6 +221,26 @@ const dispatchInput = z.object({
     .uuid()
     .optional()
     .describe('Plan step this job serves (defaults to the step in progress)'),
+  asset_ids: z
+    .array(z.string().uuid())
+    .max(SUBAGENT_MAX_ASSETS)
+    .optional()
+    .describe(
+      'Assets of the exploration scope this job covers. The reply lists the ids the exploration refused (rejectedAssetIds); a summary of the accepted ones is put in the job context. Ignored when no exploration runs',
+    ),
+  parent_ids: z
+    .array(z.string().uuid())
+    .max(SUBAGENT_MAX_PARENTS)
+    .optional()
+    .describe(
+      'Exploration graph nodes this job continues from (the candidate it verifies, the fact it builds on). The goal stands in when none is valid (lineageFallback). Ignored when no exploration runs',
+    ),
+  allow_duplicate: z
+    .boolean()
+    .optional()
+    .describe(
+      'Dispatch even though the same subagent already runs the same objective on the same assets (the reply otherwise names it in duplicateOf)',
+    ),
   max_steps: z
     .number()
     .int()
@@ -265,6 +355,8 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AgentsSubagentsService.name);
   private readonly events = new EventEmitter();
   private readonly shutdown = new AbortController();
+  /** Limits of this process, read once from the environment at start. */
+  readonly limits = subagentLimits();
   private running = 0;
   /** A dispatch arrived while every slot was busy (maybe about to exit) */
   private kickRequested = false;
@@ -284,8 +376,10 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     private readonly definitions: AgentsDefinitionsService,
     private readonly skills: AgentsSkillsService,
     private readonly workflow: AgentsWorkflowService,
-    /** Announces the end of an intent's worker; absent in specs that do not care. */
+    /** Announces the end of a run that served an exploration; absent in specs that do not care. */
     @Optional() private readonly domainEvents?: EventEmitter2,
+    /** Links a dispatch to the running exploration of its conversation; absent in specs that do not care. */
+    @Optional() private readonly assignment?: ExplorationAssignment,
   ) {
     this.events.setMaxListeners(0);
   }
@@ -341,52 +435,21 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** System prompt section listing the subagents, or '' when there are none. */
+  /**
+   * System prompt section listing the specialists (built-in and custom) and
+   * how to delegate to them, or '' when there are none. `approvalMode` is the
+   * conversation's: it decides which specialists can run commands; unset, the
+   * stricter non-AUTO reading applies.
+   */
   async buildSubagentsPrompt(
     workspaceId: string,
     userId: string,
+    approvalMode: AgentApprovalMode = AgentApprovalMode.MANUAL,
   ): Promise<string> {
     const defs = await this.list(workspaceId, userId);
-    if (defs.length === 0) return '';
-    const lines = defs.map((d) => {
-      const title = d.title ? ` (${d.title})` : '';
-      return `- **${d.name}**${title}: ${d.description}`;
+    return renderSubagentCatalog(buildSpecialistProfiles(defs, approvalMode), {
+      approvalMode,
     });
-    // A reporter-style subagent, if the user has one, gets the closing step
-    const reporter = defs.find(
-      (d) => d.name === 'reporter' || /report/i.test(d.name),
-    );
-    const closing = reporter
-      ? `\n\nTo finish a multi-step task, dispatch \`${reporter.name}\` with the findings and ids you gathered (and the user's language) to produce the final report, then show the user the report it returns in full and unchanged, followed by one line on what to fix first. Do this before ending the task; do not ask whether to report.`
-      : '';
-    return (
-      '## Available Subagents\n' +
-      'You are the main agent: you orchestrate and talk with the user, subagents do the work. ' +
-      'Anything that touches a target — scanning, enumeration, crawling, fuzzing, payload spraying, reproducing a finding, reading a repository — ' +
-      'is a subagent\'s job, even when it looks small; dispatch it with `dispatch_subagent` while you execute the plan step whose outcome it serves. ' +
-      'Plan steps are outcomes, never "dispatch X": the step you write says what is produced, and you decide which subagents deliver it when you run it.\n' +
-      'Keep for yourself only small talk, workspace lookups, plan and memory bookkeeping, reading subagent output, and the final answer.\n' +
-      'How to delegate well:\n' +
-      '- A step is complete only once its subagents\' results are back and read, not when they were dispatched: dispatching is not completing.\n' +
-      '- Dispatch wide in ONE step: independent subagents go in the same step so they run in parallel; never dispatch one and wait while nothing else runs.\n' +
-      '- One job per subagent, one target per job. Split a surface into as many subagents as it has independent dimensions (per host, per endpoint group, per vulnerability class, per validation).\n' +
-      '- Re-dispatch on every new surface: a new host, endpoint group, parameter cluster, JS bundle, login form or technology version is a new subagent, not a new step inside the one that found it.\n' +
-      '- Every candidate finding gets its own validation subagent, and that verifier is not told the expected verdict or the payload that supposedly worked.\n' +
-      '- Every dispatch is a brief that stands alone: `objective` (the exact target, ids and the question), `expected_output` (what to hand back and the evidence that ends the job), ' +
-      '`context` (what is known, what is missing), `must_do` and `must_not`. A subagent sees nothing else of this conversation, so a vague brief returns a vague result.\n' +
-      '- Chain dependent work instead of waiting for it: a job that needs another job\'s result is dispatched right away with `after: [ids]`. ' +
-      'It starts once those finish and receives their results, so you do not relay them by hand. Independent jobs get no `after`.\n' +
-      "- Say where a job came from: a job you dispatch because of another subagent's result (validating its finding, exploring the surface it found) names that subagent in `from: [ids]`, so the workflow shows how the work branched.\n" +
-      '- The workflow notebook is shared: facts and open questions every subagent hands back, and your own entries from `add_workflow_note` (scope decisions, what to skip and why), ' +
-      'reach each subagent dispatched later. Record a decision there once instead of repeating it in every brief.\n' +
-      '- A result that is incomplete or raises a follow-up goes back to the same subagent with `continue_subagent(id, message)`, which keeps its earlier task and answer; ' +
-      'a job that is no longer needed is stopped with `cancel_subagent(id)`.\n' +
-      '- A subagent runs in the background and returns a structured result (outcome, summary, facts, candidate findings, open questions). Its result reaches you on its own at your next step once it finishes or fails: never poll for it. ' +
-      'Keep working on whatever does not depend on it; when only waiting is left, call `wait_for_subagents`. Judge a result against the goal and read the raw lines behind it with `read_tool_output` before calling anything confirmed. ' +
-      'An outcome of `partial` or `blocked` is not done: continue it, re-dispatch differently, or record why in the notebook.\n' +
-      lines.join('\n') +
-      closing
-    );
   }
 
   // ---------------------------------------------------------------
@@ -453,9 +516,28 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           throw new InvalidInputError('The run was stopped');
         }
 
+        // A follow-up continues a finished run, so it cannot repeat an active one
+        if (
+          options.exploration &&
+          !options.allowDuplicate &&
+          !options.continuesFrom
+        ) {
+          const duplicate = await this.findDuplicate(
+            m,
+            ctx.conversationId,
+            def.name,
+            options.brief?.objective ?? text,
+            options.exploration.assetIds,
+          );
+          if (duplicate) throw new DuplicateDispatchError(duplicate.id, def.name);
+        }
+
         const active = await m.count(AgentSubagent, {
           where: { conversationId: ctx.conversationId, status: In(ACTIVE) },
         });
+        // Named like the placeholder of this message in the `errors` i18n namespace
+        const SUBAGENT_MAX_ACTIVE_PER_CONVERSATION =
+          this.limits.maxActivePerConversation;
         if (active >= SUBAGENT_MAX_ACTIVE_PER_CONVERSATION) {
           throw new InvalidInputError(
             `At most ${SUBAGENT_MAX_ACTIVE_PER_CONVERSATION} subagents can be active per conversation; wait for running ones to finish`,
@@ -506,8 +588,14 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           ...(options.continuesFrom
             ? { continuesFrom: options.continuesFrom }
             : {}),
-          ...(options.intent
-            ? { taskId: options.intent.taskId, intentId: options.intent.intentId }
+          ...(options.exploration
+            ? {
+                taskId: options.exploration.taskId,
+                exploration: {
+                  assetIds: options.exploration.assetIds,
+                  parentNodeIds: options.exploration.parentNodeIds,
+                },
+              }
             : {}),
           ...(options.maxSteps
             ? {
@@ -542,30 +630,28 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     return saved;
   }
 
-  /**
-   * Queues the worker of an exploration intent: the built-in worker role with
-   * the intent as its brief. Called by the engine only, which has already
-   * claimed the intent and checked the task; `maxSteps` is the intent's turn
-   * budget.
-   */
-  enqueueForIntent(
-    ctx: { conversationId: string; workspaceId: string; userId: string },
-    input: { taskId: string; intentId: string; brief: SubagentBrief; maxSteps?: number },
-  ): Promise<AgentSubagent> {
-    return this.dispatch(
-      ctx,
-      EXPLORATION_WORKER_AGENT,
-      renderBrief(input.brief),
-      undefined,
-      {
-        brief: input.brief,
-        maxSteps: input.maxSteps,
-        intent: { taskId: input.taskId, intentId: input.intentId },
-      },
+  /** The active run of this subagent that already does the same job, if any. */
+  private async findDuplicate(
+    m: EntityManager,
+    conversationId: string,
+    name: string,
+    objective: string,
+    assetIds: readonly string[],
+  ): Promise<AgentSubagent | undefined> {
+    const active = await m.find(AgentSubagent, {
+      where: { conversationId, name, status: In(ACTIVE) },
+      select: ['id', 'name', 'task', 'metadata'],
+    });
+    const wanted = normalizeObjective(objective);
+    return active.find(
+      (row) =>
+        normalizeObjective(row.metadata?.brief?.objective ?? row.task ?? '') ===
+          wanted &&
+        assetsOverlap(row.metadata?.exploration?.assetIds ?? [], assetIds),
     );
   }
 
-  /** Rows by id, for the exploration sweep (it checks which workers ended). */
+  /** Rows by id (the exploration sweeps check which runs ended). */
   findByIds(ids: string[]): Promise<AgentSubagent[]> {
     return ids.length === 0
       ? Promise.resolve([])
@@ -638,7 +724,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
-  /** The exploration engine calls off a worker (its task ended or the intent was cancelled). */
+  /** The exploration calls off a run (its task ended). */
   @OnEvent(SUBAGENT_CANCEL_EVENT, { promisify: true })
   async onCancelRequested(event: SubagentCancelEvent): Promise<void> {
     await this.cancelOne(event.conversationId, event.subagentId);
@@ -685,7 +771,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
   private kick(): void {
     this.kickRequested = true;
     while (
-      this.running < SUBAGENT_MAX_CONCURRENCY &&
+      this.running < this.limits.maxConcurrency &&
       !this.shutdown.signal.aborted
     ) {
       this.kickRequested = false;
@@ -845,9 +931,14 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
         // Provenance of what it records (propose_vulnerability)
         job.name,
         job.id,
-        // A worker of the exploration engine also gets the tools of its intent
-        job.metadata?.taskId && job.metadata.intentId
-          ? { role: 'worker', taskId: job.metadata.taskId, intentId: job.metadata.intentId }
+        // A run dispatched for an exploration task also gets its worker tools
+        job.metadata?.taskId
+          ? {
+              role: 'worker',
+              taskId: job.metadata.taskId,
+              subagentId: job.id,
+              parentNodeIds: job.metadata.exploration?.parentNodeIds,
+            }
           : undefined,
       );
       // The skills the definition declares, offered as the main agent's are:
@@ -1043,19 +1134,19 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Tells the exploration engine that the worker of an intent ended, so its
-   * intent ends and the planner wakes without waiting for the sweep.
+   * Tells the exploration that a run dispatched for its task ended (done,
+   * failed or cancelled), so its result reaches the graph without waiting for
+   * the sweep.
    */
   private announceEnd(job: AgentSubagent, workspaceId: string | undefined): void {
-    const { taskId, intentId } = job.metadata ?? {};
-    if (!this.domainEvents || !workspaceId || !taskId || !intentId) return;
+    const { taskId } = job.metadata ?? {};
+    if (!this.domainEvents || !workspaceId || !taskId) return;
     try {
       this.domainEvents.emit(SUBAGENT_ENDED_EVENT, {
         subagentId: job.id,
         conversationId: job.conversationId,
         workspaceId,
         taskId,
-        intentId,
       } satisfies SubagentEndedEvent);
     } catch (error) {
       this.logger.warn(`Could not announce the end of subagent ${job.id}: ${String(error)}`);
@@ -1345,9 +1436,20 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     ctx: AgentFunctionContext,
   ) {
     try {
-      const brief = toBrief(input);
+      const run = this.runOf(ctx);
+      // Null when no exploration runs: the dispatch is then the plain one
+      const prepared = await this.assignment?.prepare({
+        conversationId: run.conversationId,
+        workspaceId: run.workspaceId,
+        assetIds: input.asset_ids,
+        parentIds: input.parent_ids,
+      });
+      const brief = withAssetContext(
+        toBrief(input),
+        prepared?.assetContext ?? '',
+      );
       const row = await this.dispatch(
-        this.runOf(ctx),
+        run,
         input.name,
         input.targets?.length
           ? `${renderBrief(brief)}\n\n## Targets\n${input.targets.map((t) => `- ${t}`).join('\n')}`
@@ -1359,6 +1461,10 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           derivedFrom: input.from,
           stepId: input.step_id,
           maxSteps: input.max_steps,
+          allowDuplicate: input.allow_duplicate,
+          ...(prepared
+            ? { exploration: { taskId: prepared.taskId, ...prepared.exploration } }
+            : {}),
         },
       );
       return {
@@ -1368,9 +1474,18 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
         ...(row.metadata?.after?.length
           ? { waitsFor: row.metadata.after }
           : {}),
+        ...(prepared
+          ? {
+              rejectedAssetIds: prepared.rejectedAssetIds,
+              lineageFallback: prepared.lineageFallback,
+            }
+          : {}),
         note: 'Runs in the background; the result reaches you on its own at your next step once it finishes. Do not poll: keep working, or call wait_for_subagents when only waiting is left.',
       };
     } catch (error) {
+      if (error instanceof DuplicateDispatchError) {
+        return { error: error.message, duplicateOf: error.duplicateOf };
+      }
       return { error: errorMessage(error) };
     }
   }
@@ -1491,16 +1606,21 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       };
     }
     try {
-      const row = await this.dispatch(
-        this.runOf(ctx),
-        previous.name,
-        message,
-        ctx.abortSignal,
-        {
-          continuesFrom: previous.id,
-          stepId: previous.metadata?.stepId ?? undefined,
-        },
-      );
+      const run = this.runOf(ctx);
+      // The follow-up serves the same assets and parents inside the running exploration
+      const prepared = await this.assignment?.prepare({
+        conversationId: run.conversationId,
+        workspaceId: run.workspaceId,
+        assetIds: previous.metadata?.exploration?.assetIds,
+        parentIds: previous.metadata?.exploration?.parentNodeIds,
+      });
+      const row = await this.dispatch(run, previous.name, message, ctx.abortSignal, {
+        continuesFrom: previous.id,
+        stepId: previous.metadata?.stepId ?? undefined,
+        ...(prepared
+          ? { exploration: { taskId: prepared.taskId, ...prepared.exploration } }
+          : {}),
+      });
       return {
         id: row.id,
         name: row.name,

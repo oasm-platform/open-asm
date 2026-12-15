@@ -106,13 +106,9 @@ describe('WorkspacesController audit wiring (M4.1 decorator events)', () => {
     [{ httpLogTlsIntercept: true }, { httpLogTlsIntercept: { after: true } }],
     [{ httpLogTlsIntercept: false }, { httpLogTlsIntercept: { after: false } }],
     [{}, {}],
-    [{ explorationEngine: true }, { explorationEngine: { after: true } }],
-    [
-      { httpLogTlsIntercept: false, explorationEngine: false },
-      { httpLogTlsIntercept: { after: false }, explorationEngine: { after: false } },
-    ],
+    // The exploration engine has no switch any more: a stale key is not audited
+    [{ explorationEngine: true }, {}],
     // A failed PATCH is audited too, before validation: no raw values.
-    [{ explorationEngine: 'yes' }, {}],
     [{ httpLogTlsIntercept: 'yes' }, {}],
     [{ httpLogTlsIntercept: { x: 'y' } }, {}],
   ])('updateAgentSettings records changes for body %j', (body, expected) => {

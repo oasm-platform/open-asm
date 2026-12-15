@@ -29,6 +29,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { firstValueFrom } from 'rxjs';
 import { In, Repository } from 'typeorm';
+import { TODO_ORDER } from './agents.todo';
 import { AgentsApprovalsService } from './agents.approvals';
 import {
   AgentsConfigService,
@@ -508,7 +509,7 @@ export class AgentsService {
 
     const todoEntities = await this.todoRepository.find({
       where: { conversationId: id },
-      order: { sortOrder: 'ASC' },
+      order: TODO_ORDER,
     });
     const todos = todoEntities.map((t) => ({
       id: t.id,

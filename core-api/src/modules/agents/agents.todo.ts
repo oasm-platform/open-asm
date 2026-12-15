@@ -6,6 +6,17 @@ export interface AgentTodoItem {
   updatedAt: string;
 }
 
+/**
+ * The order a conversation's todos are listed and worked in. Two racing
+ * writers may share a sortOrder, so the tie is broken by age, then id: every
+ * reader sees the same sequence.
+ */
+export const TODO_ORDER = {
+  sortOrder: 'ASC',
+  createdAt: 'ASC',
+  id: 'ASC',
+} as const;
+
 const STATUS_SYMBOLS: Record<AgentTodoItem['status'], string> = {
   pending: '[ ]',
   in_progress: '[/]',
@@ -22,12 +33,12 @@ function formatGoal(goal: string, finished: boolean): string {
     ? [
         '# GOAL OF THE FINISHED PLAN:',
         goal,
-        'Your final answer must say whether this goal was met, with the evidence. A new request needs a new goal and plan (formulate_plan).',
+        'Your final answer must say whether this goal was met, with the evidence. A new request needs a new goal and todo list (set_todos).',
       ].join('\n')
     : [
         '# PINNED GOAL (stays pinned until every step is completed or failed):',
         goal,
-        'Every step, tool call and answer must move toward this goal. Do not drift into unrelated work. If the user changes the goal, call scrap_plan, then formulate_plan with the new goal.',
+        'Every step, tool call and answer must move toward this goal. Do not drift into unrelated work. If the user changes the goal, call set_todos with a new list and the corrected goal.',
       ].join('\n');
 }
 
@@ -71,7 +82,7 @@ export function formatTodosToPrompt(
     '# HOW TO WORK THROUGH THE PLAN:',
     '',
     'Rule 1 (ORDER): Steps run in order. Your current step is the one marked "<<<< YOU ARE HERE"; the system only lets you start the first unfinished step.',
-    'Rule 2 (TRANSITIONS): Call transition_step(id, "in_progress") before working on a step and transition_step(id, "completed") (or "failed") as soon as it is done, then start the next one.',
+    'Rule 2 (TRANSITIONS): Call transition_todo(id, "in_progress") before working on a step and transition_todo(id, "completed") (or "failed") as soon as it is done, then start the next one.',
     'Rule 3 (PARALLEL INSIDE A STEP): Within the current step, independent tool calls may run in parallel (e.g. several lookups, or dispatching several subagents at once).',
     'Rule 4 (DELEGATE): A step that subagents deliver is completed only once their results are back, read and judged against the goal — dispatching is not completing. Dispatch every independent job of the step at once, chain dependent ones with `after`, and keep working on whatever does not depend on them while they run.',
     "Rule 5 (KEEP GOING): Work through the steps without stopping to ask, unless a decision is really the user's (scope change, risky action).",
@@ -80,9 +91,8 @@ export function formatTodosToPrompt(
     '',
     '# PLAN CHANGES:',
     '',
-    '- formulate_plan is rejected while this plan has pending/in_progress steps.',
-    '- If the user cancels or replaces the task, call scrap_plan first — that is the ONLY way to drop this plan.',
-    '- Work the goal needs that you discover on the way: append_step (Agent mode). Do not reorder or skip steps.',
+    '- set_todos replaces the whole list: use it to re-plan when the picture changed or the user replaces the task.',
+    '- Work the goal needs that you discover on the way: append_todo (Agent mode). Do not reorder or skip steps.',
     '',
   ].join('\n');
 }

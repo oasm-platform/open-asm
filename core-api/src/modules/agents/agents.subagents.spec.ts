@@ -2,16 +2,18 @@ import { Logger } from '@nestjs/common';
 import { streamText } from 'ai';
 import {
   AgentsSubagentsService,
+  SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION,
+  SUBAGENT_DEFAULT_MAX_CONCURRENCY,
   SUBAGENT_HEARTBEAT_MS,
-  SUBAGENT_MAX_ACTIVE_PER_CONVERSATION,
   SUBAGENT_TRANSCRIPT_FIELD_MAX_CHARS,
+  subagentLimits,
   subagentToolNames,
   toTranscriptStep,
 } from './agents.subagents';
 import { AgentsSkillsService } from './agents.skills';
 import { READ_ONLY_TOOLS } from './agents.tools';
 import type { AgentDefinitionResponseDto } from './dto/agent-definition.dto';
-import { SubagentStatus } from './enums/agent.enums';
+import { AgentApprovalMode, SubagentStatus } from './enums/agent.enums';
 
 jest.mock('ai', () => ({
   ...jest.requireActual<Record<string, unknown>>('ai'),
@@ -145,6 +147,23 @@ describe('AgentsSubagentsService', () => {
   let tx: Record<string, jest.Mock>;
   let workflow: Record<string, jest.Mock>;
 
+  /** The service over the doubles of the current test; `events` and `assignment` are its optional parts. */
+  const build = (
+    extra: { events?: { emit: jest.Mock }; assignment?: { prepare: jest.Mock } } = {},
+  ): AgentsSubagentsService =>
+    new AgentsSubagentsService(
+      repo as never,
+      conversationRepo as never,
+      agentTool as never,
+      agentsConfig as never,
+      { costOf: jest.fn(() => undefined), reasoningOptions: jest.fn(() => ({})) } as never,
+      definitions as never,
+      new AgentsSkillsService(skillRepo as never, {} as never),
+      workflow as never,
+      extra.events as never,
+      extra.assignment as never,
+    );
+
   beforeEach(() => {
     (streamText as jest.Mock).mockClear();
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
@@ -215,16 +234,7 @@ describe('AgentsSubagentsService', () => {
       findOne: jest.fn(() => Promise.resolve(null)),
       find: jest.fn(() => Promise.resolve([])),
     };
-    service = new AgentsSubagentsService(
-      repo as never,
-      conversationRepo as never,
-      agentTool as never,
-      agentsConfig as never,
-      { costOf: jest.fn(() => undefined), reasoningOptions: jest.fn(() => ({})) } as never,
-      definitions as never,
-      new AgentsSkillsService(skillRepo as never, {} as never),
-      workflow as never,
-    );
+    service = build();
   });
 
   afterEach(async () => {
@@ -236,9 +246,8 @@ describe('AgentsSubagentsService', () => {
     const prompt = await service.buildSubagentsPrompt('w1', 'u1');
     expect(definitions.listSubagents).toHaveBeenCalledWith('w1', 'u1');
     expect(prompt).toContain('dispatch_subagent');
-    expect(prompt).toContain(
-      '- **researcher** (Vulnerability researcher): Researches vulnerabilities',
-    );
+    expect(prompt).toContain('**researcher** (Vulnerability researcher)');
+    expect(prompt).toContain('Researches vulnerabilities');
 
     definitions.listSubagents.mockResolvedValueOnce([]);
     await expect(service.buildSubagentsPrompt('w1', 'u1')).resolves.toBe('');
@@ -255,6 +264,14 @@ describe('AgentsSubagentsService', () => {
     ]);
     const prompt = await service.buildSubagentsPrompt('w1', 'u1');
     expect(prompt).toContain('dispatch `reporter` with the findings');
+  });
+
+  it("tells the catalog the conversation's approval mode, which decides what a custom specialist may run", async () => {
+    definitions.listSubagents.mockResolvedValue([definition({ isBuiltin: false, id: 'd1' })]);
+    expect(await service.buildSubagentsPrompt('w1', 'u1')).toContain('custom, read_only');
+    expect(
+      await service.buildSubagentsPrompt('w1', 'u1', AgentApprovalMode.AUTO),
+    ).toContain('custom, exec');
   });
 
   it('runs with the model, sampling and step overrides of the agent', async () => {
@@ -480,7 +497,7 @@ describe('AgentsSubagentsService', () => {
     });
 
     it('scopes to the owner and caps active subagents', async () => {
-      tx.count.mockResolvedValueOnce(SUBAGENT_MAX_ACTIVE_PER_CONVERSATION);
+      tx.count.mockResolvedValueOnce(SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION);
       await expect(service.dispatch(ctx, 'researcher', 'task')).rejects.toThrow(
         'At most',
       );
@@ -588,6 +605,29 @@ describe('AgentsSubagentsService', () => {
       // Neither completed, failed nor requeued
       expect(statusWrites()).toHaveLength(0);
       expect(Logger.prototype.error).not.toHaveBeenCalled();
+    });
+
+    it('announces the end of a cancelled run that served an exploration', async () => {
+      const emit = jest.fn();
+      const subject = build({ events: { emit } });
+      (streamText as jest.Mock).mockImplementationOnce(hangUntilAborted);
+      tx.query = jest.fn((): Promise<unknown> =>
+        Promise.resolve([[{ id: 's1' }], 1]),
+      );
+      const running = (subject as unknown as { run: (j: unknown) => Promise<void> }).run({
+        ...job,
+        metadata: { taskId: 'task-1' },
+      });
+      await untilStreaming();
+      await subject.cancelForConversation('c1');
+      await running;
+      expect(emit).toHaveBeenCalledWith('agents.subagent.ended', {
+        subagentId: 's1',
+        conversationId: 'c1',
+        workspaceId: 'w1',
+        taskId: 'task-1',
+      });
+      await subject.onModuleDestroy();
     });
 
     it('does not store a run aborted after its first step as completed', async () => {
@@ -1290,83 +1330,306 @@ describe('AgentsSubagentsService', () => {
     });
   });
 
-  describe('workers of the exploration engine', () => {
-    const intent = { taskId: 'task-1', intentId: 'intent-1' };
-    const brief = { objective: 'Probe login', expectedOutput: 'a verdict' };
-
-    it('queues the exploration worker role with the intent in its metadata and its turn budget', async () => {
-      definitions.listSubagents.mockResolvedValue([definition({ id: 'builtin-exploration-worker', name: 'exploration-worker' })]);
-      await service.enqueueForIntent(
-        { conversationId: 'c1', workspaceId: 'w1', userId: 'u1' },
-        { ...intent, brief, maxSteps: 15 },
-      );
-      expect(tx.create).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          name: 'exploration-worker',
-          status: SubagentStatus.PENDING,
-          metadata: expect.objectContaining({ ...intent, brief, maxSteps: 15 }),
-        }),
-      );
+  describe('limits', () => {
+    it('defaults to 8 concurrent runs and 32 active per conversation', () => {
+      expect(SUBAGENT_DEFAULT_MAX_CONCURRENCY).toBe(8);
+      expect(SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION).toBe(32);
+      expect(subagentLimits({})).toEqual({ maxConcurrency: 8, maxActivePerConversation: 32 });
     });
 
-    it('gives the run the tools of its intent and announces its end', async () => {
-      const emit = jest.fn();
-      const withEvents = new AgentsSubagentsService(
-        repo as never,
-        conversationRepo as never,
-        agentTool as never,
-        agentsConfig as never,
-        { costOf: jest.fn(() => undefined), reasoningOptions: jest.fn(() => ({})) } as never,
-        definitions as never,
-        new AgentsSkillsService(skillRepo as never, {} as never),
-        workflow as never,
-        { emit } as never,
-      );
-      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
-      await (withEvents as unknown as { run: (j: unknown) => Promise<void> }).run({
-        id: 's1',
+    it('reads both limits from the environment', () => {
+      expect(
+        subagentLimits({
+          AGENT_SUBAGENT_MAX_CONCURRENCY: '3',
+          AGENT_SUBAGENT_MAX_ACTIVE_PER_CONVERSATION: '50',
+        }),
+      ).toEqual({ maxConcurrency: 3, maxActivePerConversation: 50 });
+    });
+
+    it.each(['', ' ', 'abc', '0', '-4', '2.5', '1e3', 'NaN', '99999999'])(
+      'falls back to the defaults on the invalid value %j',
+      (value) => {
+        expect(
+          subagentLimits({
+            AGENT_SUBAGENT_MAX_CONCURRENCY: value,
+            AGENT_SUBAGENT_MAX_ACTIVE_PER_CONVERSATION: value,
+          }),
+        ).toEqual({ maxConcurrency: 8, maxActivePerConversation: 32 });
+      },
+    );
+
+    it('applies the active cap the environment sets when the service starts', async () => {
+      process.env.AGENT_SUBAGENT_MAX_ACTIVE_PER_CONVERSATION = '2';
+      try {
+        const capped = build();
+        tx.count.mockResolvedValueOnce(2);
+        await expect(
+          capped.dispatch({ conversationId: 'c1', workspaceId: 'w1', userId: 'u1' }, 'researcher', 'task'),
+        ).rejects.toThrow('At most 2 subagents');
+        await capped.onModuleDestroy();
+      } finally {
+        delete process.env.AGENT_SUBAGENT_MAX_ACTIVE_PER_CONVERSATION;
+      }
+      expect(build().limits).toEqual({ maxConcurrency: 8, maxActivePerConversation: 32 });
+    });
+  });
+
+  describe('runs of an exploration', () => {
+    const ctx = { conversationId: 'c1', workspaceId: 'w1', userId: 'u1' };
+    const A1 = '11111111-1111-4111-8111-111111111111';
+    const A2 = '22222222-2222-4222-8222-222222222222';
+    const A3 = '33333333-3333-4333-8333-333333333333';
+    const PARENT = '44444444-4444-4444-8444-444444444444';
+    const input = {
+      name: 'researcher',
+      objective: 'Find CVEs of nginx 1.18',
+      expected_output: 'CVE ids with links',
+    };
+    const prepared = (over: object = {}) => ({
+      taskId: 'task-1',
+      exploration: { assetIds: [A1], parentNodeIds: [PARENT] },
+      rejectedAssetIds: [A3],
+      lineageFallback: false,
+      assetContext: '## Assets\n- ' + A1 + ' api.example.com',
+      ...over,
+    });
+    const dispatchTool = (service2: AgentsSubagentsService, params: object) =>
+      service2.createTools(ctx).dispatch_subagent.execute!(params, {} as never) as Promise<Record<string, unknown>>;
+    const saved = () =>
+      tx.save.mock.calls[0][0] as { task: string; metadata: Record<string, unknown> & { brief?: { context?: string } } };
+
+    let assignment: { prepare: jest.Mock };
+    let withTask: AgentsSubagentsService;
+
+    beforeEach(() => {
+      assignment = { prepare: jest.fn(() => Promise.resolve(prepared())) };
+      withTask = build({ assignment });
+      // No active run of that subagent
+      tx.find = jest.fn(() => Promise.resolve([]));
+    });
+    afterEach(async () => {
+      await withTask.onModuleDestroy();
+    });
+
+    it('links the run to the running task and tells what the task refused', async () => {
+      const result = await dispatchTool(withTask, { ...input, asset_ids: [A1, A3], parent_ids: [PARENT] });
+      expect(assignment.prepare).toHaveBeenCalledWith({
         conversationId: 'c1',
-        name: 'researcher',
-        task: 't',
-        metadata: intent,
+        workspaceId: 'w1',
+        assetIds: [A1, A3],
+        parentIds: [PARENT],
       });
-      expect(agentTool.getTools.mock.calls[0][9]).toEqual({ role: 'worker', ...intent });
+      expect(saved().metadata).toMatchObject({
+        taskId: 'task-1',
+        exploration: { assetIds: [A1], parentNodeIds: [PARENT] },
+      });
+      expect(result).toMatchObject({ id: 's1', rejectedAssetIds: [A3], lineageFallback: false });
+    });
+
+    it('says when the goal stands in for a parent', async () => {
+      assignment.prepare.mockResolvedValue(prepared({ lineageFallback: true, rejectedAssetIds: [] }));
+      const result = await dispatchTool(withTask, input);
+      expect(result).toMatchObject({ rejectedAssetIds: [], lineageFallback: true });
+    });
+
+    it('puts the summary of the assets into the brief the run reads', async () => {
+      await dispatchTool(withTask, { ...input, context: 'Known: nginx', asset_ids: [A1] });
+      const row = saved();
+      expect(row.metadata.brief?.context).toBe('Known: nginx\n\n## Assets\n- ' + A1 + ' api.example.com');
+      expect(row.task).toContain('## Context\nKnown: nginx\n\n## Assets');
+    });
+
+    it('still serves the plan step in progress', async () => {
+      tx.findOne.mockResolvedValueOnce({ id: 'c1' }).mockResolvedValueOnce({ id: 'step1' });
+      await dispatchTool(withTask, input);
+      expect(saved().metadata).toMatchObject({ stepId: 'step1', taskId: 'task-1' });
+    });
+
+    it('leaves the run alone when the conversation runs no exploration', async () => {
+      assignment.prepare.mockResolvedValue(null);
+      const result = await dispatchTool(withTask, { ...input, asset_ids: [A1] });
+      const row = saved();
+      expect(row.metadata).not.toHaveProperty('taskId');
+      expect(row.metadata).not.toHaveProperty('exploration');
+      expect(row.metadata.brief).toEqual({ objective: input.objective, expectedOutput: input.expected_output });
+      expect(result).not.toHaveProperty('rejectedAssetIds');
+      expect(result).not.toHaveProperty('lineageFallback');
+    });
+
+    it('dispatches as before when no assignment is wired', async () => {
+      const result = await dispatchTool(service, input);
+      expect(result).toMatchObject({ id: 's1' });
+      expect(saved().metadata).not.toHaveProperty('taskId');
+    });
+
+    it('does not dispatch when the assignment cannot be prepared', async () => {
+      assignment.prepare.mockRejectedValue(new Error('db down'));
+      const result = await dispatchTool(withTask, input);
+      expect(result).toEqual({ error: 'db down' });
+      expect(tx.save).not.toHaveBeenCalled();
+    });
+
+    describe('duplicates', () => {
+      const active = (over: object = {}) => ({
+        id: 's0',
+        name: 'researcher',
+        task: 'x',
+        metadata: {
+          brief: { objective: 'find  CVEs of NGINX 1.18 ', expectedOutput: 'x' },
+          exploration: { assetIds: [A1, A2], parentNodeIds: [] },
+        },
+        ...over,
+      });
+
+      it('refuses a run the same specialist already does on the same assets, and names it', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active()]));
+        const result = await dispatchTool(withTask, input);
+        expect(result).toMatchObject({ duplicateOf: 's0' });
+        expect(String(result.error)).toContain('allow_duplicate');
+        expect(tx.save).not.toHaveBeenCalled();
+      });
+
+      it('looks only at the active runs of that specialist in the conversation', async () => {
+        tx.find = jest.fn(() => Promise.resolve([]));
+        await dispatchTool(withTask, input);
+        const query = (tx.find.mock.calls[0] as [unknown, { where: { conversationId: string; name: string; status: { value: string[] } } }])[1];
+        expect(query.where).toMatchObject({ conversationId: 'c1', name: 'researcher' });
+        expect(query.where.status.value).toEqual([SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS]);
+      });
+
+      it('lets it through with allow_duplicate', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active()]));
+        const result = await dispatchTool(withTask, { ...input, allow_duplicate: true });
+        expect(result).toMatchObject({ id: 's1' });
+        expect(tx.save).toHaveBeenCalled();
+      });
+
+      it('lets through another objective', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active({ metadata: { brief: { objective: 'Test the login form' }, exploration: { assetIds: [A1] } } })]));
+        await expect(dispatchTool(withTask, input)).resolves.toMatchObject({ id: 's1' });
+      });
+
+      it('lets through the same objective on other assets', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active({ metadata: { brief: { objective: input.objective }, exploration: { assetIds: [A2] } } })]));
+        await expect(dispatchTool(withTask, input)).resolves.toMatchObject({ id: 's1' });
+      });
+
+      it('takes a run with no asset for one covering every asset', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active({ metadata: { brief: { objective: input.objective }, exploration: { assetIds: [] } } })]));
+        await expect(dispatchTool(withTask, input)).resolves.toMatchObject({ duplicateOf: 's0' });
+      });
+
+      it('compares the task text of a run that had no brief', async () => {
+        tx.find = jest.fn(() => Promise.resolve([active({ task: input.objective, metadata: { exploration: { assetIds: [A1] } } })]));
+        await expect(dispatchTool(withTask, input)).resolves.toMatchObject({ duplicateOf: 's0' });
+      });
+
+      it('does not look for duplicates outside an exploration', async () => {
+        assignment.prepare.mockResolvedValue(null);
+        tx.find = jest.fn(() => Promise.resolve([active()]));
+        await expect(dispatchTool(withTask, input)).resolves.toMatchObject({ id: 's1' });
+        expect(tx.find).not.toHaveBeenCalled();
+      });
+    });
+
+    it('keeps the assets and parents of a run when it is continued', async () => {
+      repo.findOne.mockResolvedValue({
+        id: 'prev',
+        name: 'researcher',
+        task: 'old',
+        status: SubagentStatus.COMPLETED,
+        metadata: { exploration: { assetIds: [A1], parentNodeIds: [PARENT] } },
+      });
+      // The run it continues is listed too: a follow-up is not a duplicate of it
+      tx.find = jest.fn(() =>
+        Promise.resolve([
+          { id: 'prev', name: 'researcher', task: 'dig deeper', metadata: { exploration: { assetIds: [A1] } } },
+        ]),
+      );
+      await withTask.createTools(ctx).continue_subagent.execute!(
+        { id: '55555555-5555-4555-8555-555555555555', message: 'dig deeper' },
+        {} as never,
+      );
+      expect(assignment.prepare).toHaveBeenCalledWith({
+        conversationId: 'c1',
+        workspaceId: 'w1',
+        assetIds: [A1],
+        parentIds: [PARENT],
+      });
+      expect(saved().metadata).toMatchObject({ taskId: 'task-1', continuesFrom: 'prev' });
+    });
+  });
+
+  describe('workers of an exploration', () => {
+    const emitterOf = () => {
+      const emit = jest.fn();
+      return { emit, subject: build({ events: { emit } }) };
+    };
+    const runOf = (subject: AgentsSubagentsService, job: object) =>
+      (subject as unknown as { run: (j: unknown) => Promise<void> }).run(job);
+
+    it('gives the run the tools of its task from the task alone, and announces its end', async () => {
+      const { emit, subject } = emitterOf();
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await runOf(subject, { id: 's1', conversationId: 'c1', name: 'researcher', task: 't', metadata: { taskId: 'task-1' } });
+      expect(agentTool.getTools.mock.calls[0][9]).toEqual({ role: 'worker', taskId: 'task-1', subagentId: 's1' });
       expect(emit).toHaveBeenCalledWith('agents.subagent.ended', {
         subagentId: 's1',
         conversationId: 'c1',
         workspaceId: 'w1',
-        ...intent,
+        taskId: 'task-1',
       });
-      await withEvents.onModuleDestroy();
+      await subject.onModuleDestroy();
     });
 
-    it('gives an ordinary run no exploration tools and announces nothing', async () => {
-      const emit = jest.fn();
-      const withEvents = new AgentsSubagentsService(
-        repo as never,
-        conversationRepo as never,
-        agentTool as never,
-        agentsConfig as never,
-        { costOf: jest.fn(() => undefined), reasoningOptions: jest.fn(() => ({})) } as never,
-        definitions as never,
-        new AgentsSkillsService(skillRepo as never, {} as never),
-        workflow as never,
-        { emit } as never,
-      );
+    it('hands the worker the parents its dispatch was accepted with', async () => {
+      const { subject } = emitterOf();
       (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
-      await (withEvents as unknown as { run: (j: unknown) => Promise<void> }).run({
-        id: 's2',
+      await runOf(subject, {
+        id: 's1',
         conversationId: 'c1',
         name: 'researcher',
         task: 't',
+        metadata: { taskId: 'task-1', exploration: { assetIds: ['a1'], parentNodeIds: ['n1', 'n2'] } },
       });
-      expect(agentTool.getTools.mock.calls[0][9]).toBeUndefined();
-      expect(emit).not.toHaveBeenCalled();
-      await withEvents.onModuleDestroy();
+      expect(agentTool.getTools.mock.calls[0][9]).toEqual({
+        role: 'worker',
+        taskId: 'task-1',
+        subagentId: 's1',
+        parentNodeIds: ['n1', 'n2'],
+      });
+      await subject.onModuleDestroy();
     });
 
-    it('cancels a worker when the exploration engine asks for it', async () => {
+    it('announces a run that failed', async () => {
+      const { emit, subject } = emitterOf();
+      (streamText as jest.Mock).mockImplementation(() => {
+        throw new Error('provider down');
+      });
+      await runOf(subject, { id: 's1', conversationId: 'c1', name: 'researcher', task: 't', metadata: { taskId: 'task-1' } });
+      expect(emit).toHaveBeenCalledWith('agents.subagent.ended', expect.objectContaining({ subagentId: 's1', taskId: 'task-1' }));
+      await subject.onModuleDestroy();
+    });
+
+    it('gives an ordinary run no exploration tools and announces nothing', async () => {
+      const { emit, subject } = emitterOf();
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await runOf(subject, { id: 's2', conversationId: 'c1', name: 'researcher', task: 't' });
+      expect(agentTool.getTools.mock.calls[0][9]).toBeUndefined();
+      expect(emit).not.toHaveBeenCalled();
+      await subject.onModuleDestroy();
+    });
+
+    it('ignores a run whose old metadata names an intent instead of a task', async () => {
+      const { emit, subject } = emitterOf();
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await runOf(subject, { id: 's3', conversationId: 'c1', name: 'researcher', task: 't', metadata: { intentId: 'old' } });
+      expect(agentTool.getTools.mock.calls[0][9]).toBeUndefined();
+      expect(emit).not.toHaveBeenCalled();
+      await subject.onModuleDestroy();
+    });
+
+    it('cancels a worker when the exploration asks for it', async () => {
       repo.query.mockResolvedValueOnce([[{ id: 's9' }], 1]);
       await service.onCancelRequested({ conversationId: 'c1', subagentId: 's9' });
       const cancel = (repo.query.mock.calls as Array<[string, unknown[]]>).find(([, params]) => params[0] === 's9');
@@ -1374,7 +1637,7 @@ describe('AgentsSubagentsService', () => {
       expect(cancel?.[1].slice(0, 3)).toEqual(['s9', 'c1', SubagentStatus.CANCELLED]);
     });
 
-    it('looks up rows by id for the sweep, and none for an empty list', async () => {
+    it('looks up rows by id, and none for an empty list', async () => {
       repo.find.mockResolvedValue([{ id: 's1' }]);
       await expect(service.findByIds(['s1'])).resolves.toEqual([{ id: 's1' }]);
       await expect(service.findByIds([])).resolves.toEqual([]);

@@ -2,7 +2,7 @@ import {
   GetManyBaseQueryParams,
   SortOrder,
 } from '@/common/dtos/get-many-base.dto';
-import { AgentApprovalMode, AgentCommandApprovalStatus } from '@/modules/agents/enums/agent.enums';
+import { AgentCommandApprovalStatus } from '@/modules/agents/enums/agent.enums';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
@@ -118,43 +118,6 @@ export class DecideCommandApprovalDto {
   @ApiPropertyOptional({
     description: 'Feedback describing what the agent should do after rejection',
     example: 'Use the read-only command instead.',
-    maxLength: 1000,
-  })
-  @IsOptional()
-  @IsString()
-  @MaxLength(1000)
-  feedback?: string;
-}
-
-export class DecidePlanApprovalDto {
-  @ApiProperty({
-    description: 'Decision for the proposed agent plan',
-    enum: [
-      AgentCommandApprovalStatus.APPROVED,
-      AgentCommandApprovalStatus.REJECTED,
-    ],
-    example: AgentCommandApprovalStatus.APPROVED,
-  })
-  @IsIn([
-    AgentCommandApprovalStatus.APPROVED,
-    AgentCommandApprovalStatus.REJECTED,
-  ])
-  status:
-    AgentCommandApprovalStatus.APPROVED | AgentCommandApprovalStatus.REJECTED;
-
-  @ApiPropertyOptional({
-    enum: [AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL],
-    description:
-      'How an approved plan runs: automatically or with approval for each tool request',
-    example: AgentApprovalMode.MANUAL,
-  })
-  @IsOptional()
-  @IsIn([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])
-  mode?: AgentApprovalMode.AUTO | AgentApprovalMode.MANUAL;
-
-  @ApiPropertyOptional({
-    description: 'Feedback describing how the agent should revise a rejected plan',
-    example: 'Remove the destructive step and propose the plan again.',
     maxLength: 1000,
   })
   @IsOptional()

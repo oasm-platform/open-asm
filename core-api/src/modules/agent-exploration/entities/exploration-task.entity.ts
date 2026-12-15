@@ -1,8 +1,3 @@
-import type {
-  ExplorationBudget,
-  ExplorationUsage,
-} from '../domain/budget';
-import type { PlannerTodo } from '../domain/exploration-task.aggregate';
 import type { TaskStatus } from '../domain/node-kind';
 import {
   Column,
@@ -52,21 +47,6 @@ export class AgentExplorationTask {
 
   @Column({ type: 'bigint', default: 0, transformer: counterTransformer })
   graphVersion: number;
-
-  @Column({ type: 'bigint', default: 0, transformer: counterTransformer })
-  lastPlannedVersion: number;
-
-  @Column({ type: 'jsonb', default: () => "'[]'" })
-  plannerTodos: PlannerTodo[];
-
-  @Column({ type: 'jsonb' })
-  budget: ExplorationBudget;
-
-  @Column({ type: 'jsonb', default: () => "'{}'" })
-  usage: ExplorationUsage;
-
-  @Column({ type: 'smallint', default: 3 })
-  maxWorkers: number;
 
   @Column({ type: 'text', nullable: true })
   endReason: string | null;

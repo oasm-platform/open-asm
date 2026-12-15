@@ -4,7 +4,6 @@ import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
 import { IdQueryParamDto } from '@/common/dtos/id-query-param.dto';
-import { AgentCommandApprovalStatus } from '@/modules/agents/enums/agent.enums';
 import { AuthGuard } from '@/common/guards/auth.guard';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
 import { Body, Controller, Delete, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
@@ -15,11 +14,10 @@ import { AgentCommandApproval } from './entities/agent-command-approval.entity';
 import {
   CommandApprovalResponseDto,
   DecideCommandApprovalDto,
-  DecidePlanApprovalDto,
   GetCommandApprovalsQueryDto,
 } from './dto/command-approval.dto';
 
-/** Command and plan approvals of chat runs (`agents/command-approvals`, `agents/plan-approvals`). */
+/** Command approvals of chat runs (`agents/command-approvals`). */
 @ApiTags('Agents')
 @Controller('agents')
 @UseGuards(AuthGuard)
@@ -77,34 +75,6 @@ export class AgentApprovalsController {
         feedback: dto.feedback,
       },
     );
-  }
-
-  @WorkspaceAccess('agent.write')
-  @Patch('plan-approvals/:id')
-  @Doc({
-    operationId: 'AgentsController_decidePlanApproval',
-    summary: 'Approve or reject a plan',
-    description:
-      'Decide a plan the agent is waiting on (PLAN approval mode); approving picks whether it runs in auto or manual mode',
-    request: {
-      getWorkspaceId: true,
-      params: [{ name: 'id', description: 'Approval ID' }],
-    },
-    response: { serialization: DefaultMessageResponseDto },
-  })
-  async decidePlanApproval(
-    @Param() { id }: IdQueryParamDto,
-    @Body() dto: DecidePlanApprovalDto,
-    @WorkspaceId() workspaceId: string,
-    @UserId() userId: string,
-  ): Promise<DefaultMessageResponseDto> {
-    const allowed = dto.status === AgentCommandApprovalStatus.APPROVED;
-    await this.agentsApprovalsService.decidePlan(id, workspaceId, userId, {
-      allowed,
-      mode: dto.mode,
-      feedback: dto.feedback,
-    });
-    return { message: allowed ? 'Plan approved' : 'Plan rejected' };
   }
 
   @WorkspaceAccess('agent.write')

@@ -41,6 +41,14 @@ The task names the target app or API and what recon already found (hosts, endpoi
 - Write each candidate to `stm_write` the moment you confirm it, with its evidence, so a crash or a budget overrun does not lose it.
 - A response you cannot reproduce twice is not evidence. A payload the edge blocks is not a ruling-out either — that is a different tool's job.
 
+## Handing back the result
+
+Finish with `submit_result` (see "Working inside a workflow"). The exploration graph turns it into nodes, so fill it for that:
+
+- `findings[]`: every candidate you confirmed or could not rule out, each with `asset_ids`, `class` (a CWE or a short class such as `idor`, `sqli`), `location` (URL plus the parameter), `replay` (the requests that reproduce it), `evidence` and `tool_call_ids` (the stored outputs behind it). A candidate you ruled out goes in `facts` with a `ruled-out:` key, naming the control, so nobody retests it.
+- `facts[]`: what you established about the surface (endpoints, auth scheme, WAF behaviour), with a stable `key` and `asset_ids`.
+- `summary`: say which surface you covered (host, service, endpoint group, class), so the orchestrator does not dispatch the same job again.
+
 ## Final answer
 
 - **Verdicts**: one row per candidate — class, endpoint and parameter, state (confirmed / ruled out / open), one-line why.

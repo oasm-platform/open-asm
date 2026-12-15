@@ -1,9 +1,12 @@
 import {
   AgentsWorkflowService,
+  BRIEF_ITEM_MAX_CHARS,
   neutralizeTags,
   renderBrief,
   renderOutput,
+  submitResultSchema,
   toBrief,
+  toOutput,
   toWorkflowNode,
   WORKFLOW_CONTEXT_MAX_CHARS,
 } from './agents.workflow';
@@ -53,6 +56,139 @@ describe('renderOutput', () => {
     expect(text).toContain('- host:a: live');
     expect(text).toContain('- [high] XSS — reflected');
     expect(text).toContain('- q');
+  });
+});
+
+describe('submit_result schema', () => {
+  const ID = '3f2b8c1e-8a47-4d7e-9b0a-1c2d3e4f5a6b';
+  const base = { outcome: 'done', summary: 'S' };
+  const parse = (input: Record<string, unknown>) =>
+    submitResultSchema.safeParse({ ...base, ...input });
+
+  it('still accepts the input of before the exploration contract', () => {
+    const parsed = submitResultSchema.parse({
+      ...base,
+      facts: [{ key: 'host:a', value: 'live' }],
+      findings: [{ title: 'XSS', severity: 'high', evidence: 'reflected' }],
+      open_questions: ['q'],
+    });
+    expect(toOutput(parsed)).toEqual({
+      outcome: 'done',
+      summary: 'S',
+      facts: [{ key: 'host:a', value: 'live' }],
+      findings: [{ title: 'XSS', severity: 'high', evidence: 'reflected' }],
+      openQuestions: ['q'],
+    });
+  });
+
+  it('takes asset ids, class, location, replay and tool call ids on a finding', () => {
+    const parsed = parse({
+      findings: [
+        {
+          title: 'IDOR',
+          asset_ids: [ID],
+          class: 'CWE-639',
+          location: 'https://a.example.com/api/orders/7',
+          replay: 'GET /api/orders/7 as user B',
+          tool_call_ids: ['call-1'],
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    expect(toOutput(submitResultSchema.parse({ ...base, ...{ findings: [{ title: 'IDOR', asset_ids: [ID], class: 'CWE-639', location: 'https://a.example.com/api/orders/7', replay: 'GET /api/orders/7 as user B', tool_call_ids: ['call-1'] }] } })).findings).toEqual([
+      {
+        title: 'IDOR',
+        assetIds: [ID],
+        class: 'CWE-639',
+        location: 'https://a.example.com/api/orders/7',
+        replay: 'GET /api/orders/7 as user B',
+        toolCallIds: ['call-1'],
+      },
+    ]);
+  });
+
+  it('takes asset ids on a fact', () => {
+    const output = toOutput(
+      submitResultSchema.parse({
+        ...base,
+        facts: [{ key: 'host:a', value: 'live', asset_ids: [ID] }],
+      }),
+    );
+    expect(output.facts).toEqual([{ key: 'host:a', value: 'live', assetIds: [ID] }]);
+  });
+
+  it('rejects an asset id that is not a uuid', () => {
+    expect(parse({ findings: [{ title: 't', asset_ids: ['a.example.com'] }] }).success).toBe(false);
+    expect(parse({ facts: [{ value: 'v', asset_ids: ['nope'] }] }).success).toBe(false);
+  });
+
+  it('caps the asset ids, class, location and replay of a finding', () => {
+    const tooMany = Array.from({ length: 21 }, () => ID);
+    expect(parse({ findings: [{ title: 't', asset_ids: tooMany }] }).success).toBe(false);
+    expect(parse({ findings: [{ title: 't', class: 'x'.repeat(61) }] }).success).toBe(false);
+    expect(parse({ findings: [{ title: 't', location: 'x'.repeat(501) }] }).success).toBe(false);
+    expect(
+      parse({ findings: [{ title: 't', replay: 'x'.repeat(BRIEF_ITEM_MAX_CHARS + 1) }] }).success,
+    ).toBe(false);
+    expect(
+      parse({ findings: [{ title: 't', replay: 'x'.repeat(BRIEF_ITEM_MAX_CHARS) }] }).success,
+    ).toBe(true);
+  });
+
+  it('takes a verdict with a uuid candidate, a status and evidence', () => {
+    const output = toOutput(
+      submitResultSchema.parse({
+        ...base,
+        verdict: { candidate_id: ID, status: 'confirmed', evidence: 'GET /x returned 200 with B data' },
+      }),
+    );
+    expect(output.verdict).toEqual({
+      candidateId: ID,
+      status: 'confirmed',
+      evidence: 'GET /x returned 200 with B data',
+    });
+  });
+
+  it('refuses a verdict without a uuid candidate, with an unknown status or without evidence', () => {
+    expect(parse({ verdict: { status: 'confirmed', evidence: 'e' } }).success).toBe(false);
+    expect(parse({ verdict: { candidate_id: 'n1', status: 'confirmed', evidence: 'e' } }).success).toBe(false);
+    expect(parse({ verdict: { candidate_id: ID, status: 'maybe', evidence: 'e' } }).success).toBe(false);
+    expect(parse({ verdict: { candidate_id: ID, status: 'ruled_out' } }).success).toBe(false);
+    for (const status of ['confirmed', 'ruled_out', 'inconclusive']) {
+      expect(parse({ verdict: { candidate_id: ID, status, evidence: 'e' } }).success).toBe(true);
+    }
+  });
+
+  it('leaves the verdict out of the output of an ordinary run', () => {
+    expect(toOutput(submitResultSchema.parse(base))).not.toHaveProperty('verdict');
+  });
+});
+
+describe('renderOutput of the extended result', () => {
+  it('shows a verdict, and where and how a finding reproduces', () => {
+    const text = renderOutput({
+      outcome: 'done',
+      summary: 'S',
+      facts: [],
+      findings: [
+        {
+          title: 'IDOR',
+          severity: 'high',
+          assetIds: ['a1'],
+          class: 'CWE-639',
+          location: 'https://a/api/orders/7',
+          replay: 'GET as B',
+        },
+      ],
+      openQuestions: [],
+      verdict: { candidateId: 'c1', status: 'ruled_out', evidence: 'blocked by authz check' },
+    });
+    expect(text).toContain('**Verdict:** ruled_out');
+    expect(text).toContain('c1');
+    expect(text).toContain('blocked by authz check');
+    expect(text).toContain('CWE-639');
+    expect(text).toContain('https://a/api/orders/7');
+    expect(text).toContain('GET as B');
   });
 });
 
@@ -256,5 +392,14 @@ describe('AgentsWorkflowService', () => {
     ]);
     expect(snapshot.nodes[0]).toMatchObject({ id: 's1', stepId: 't1', objective: 'Map a' });
     expect(snapshot.notes.map((n) => n.id)).toEqual(['n1', 'n2']);
+  });
+
+  it('lists the steps by sortOrder, then createdAt, then id', async () => {
+    await service.getWorkflow('c1', null);
+    expect(todos.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: { sortOrder: 'ASC', createdAt: 'ASC', id: 'ASC' },
+      }),
+    );
   });
 });

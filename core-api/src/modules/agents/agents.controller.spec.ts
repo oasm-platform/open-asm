@@ -67,6 +67,7 @@ describe('Agents controllers workspace permission guards', () => {
     ['getHttpRequest', 'GET /http-requests/:id'],
     ['getExploration', 'GET /conversations/:id/exploration'],
     ['getExplorationGraph', 'GET /conversations/:id/exploration/graph'],
+    ['getExplorationCoverage', 'GET /conversations/:id/exploration/coverage'],
   ];
 
   const write: Array<[string, string]> = [
@@ -92,7 +93,6 @@ describe('Agents controllers workspace permission guards', () => {
     ['toggleSkill', 'PATCH /skills/:id/toggle'],
     ['decideCommandApproval', 'PATCH /command-approvals/:id'],
     ['revokeCommandApproval', 'DELETE /command-approvals/:id'],
-    ['decidePlanApproval', 'PATCH /plan-approvals/:id'],
     ['upsertAgentConfig', 'PUT /config'],
     ['startExploration', 'POST /conversations/:id/exploration'],
     ['stopExploration', 'POST /conversations/:id/exploration/stop'],
@@ -108,6 +108,18 @@ describe('Agents controllers workspace permission guards', () => {
   it.each(write)('%s (%s) requires agent.write', (method, _route) => {
     const required = reflector.getAllAndOverride(WorkspacePermissions, handlerOf(method));
     expect(required).toEqual(['agent.write']);
+  });
+
+  // The user no longer approves a plan: that route is gone, not just hidden
+  it('has no route that decides a plan', () => {
+    expect(
+      AGENT_CONTROLLERS.some((c) =>
+        Object.prototype.hasOwnProperty.call(c.prototype, 'decidePlanApproval'),
+      ),
+    ).toBe(false);
+    expect(() => handlerOf('decidePlanApproval')).toThrow(
+      'no agents controller declares decidePlanApproval',
+    );
   });
 
   const execute: Array<[string, string]> = [

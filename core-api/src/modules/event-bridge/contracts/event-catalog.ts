@@ -553,7 +553,7 @@ export const EVENT_CATALOG = {
     exploration: {
       updated: {
         name: 'agent.exploration.updated',
-        summary: 'The exploration of a conversation changed (graph, status or budget)',
+        summary: 'The exploration of a conversation changed (graph or status)',
       },
     },
     operator: {

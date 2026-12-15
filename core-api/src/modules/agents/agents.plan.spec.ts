@@ -2,12 +2,7 @@ import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums
 import type { ApprovalSettings } from './agents.approvals';
 import { Logger } from '@nestjs/common';
 import { EventEmitter } from 'node:events';
-import {
-  AgentsCompletionsService,
-  planningState,
-  type PlanningState,
-  withStepResults,
-} from './agents.completions';
+import { AgentsCompletionsService, withStepResults } from './agents.completions';
 import { ConversationTitleService } from './conversation-title.service';
 import { SUBAGENT_MAX_ROUNDS_PER_TURN } from './agents.subagents';
 import { formatTodosToPrompt, type AgentTodoItem } from './agents.todo';
@@ -78,9 +73,12 @@ function createTodoRepo() {
     }),
   };
   const manager = {
-    transaction: jest.fn(
-      (cb: (m: { getRepository: () => unknown }) => Promise<unknown>) =>
-        cb({ getRepository: () => repo }),
+    // findOne is the conversation row lock the todo tools take first
+    transaction: jest.fn((cb: (m: unknown) => Promise<unknown>) =>
+      cb({
+        getRepository: () => repo,
+        findOne: () => Promise.resolve({ id: 'c1' }),
+      }),
     ),
   };
   return Object.assign(repo, { manager });
@@ -122,7 +120,9 @@ describe('formatTodosToPrompt', () => {
     expect(prompt).toContain('Step 2: scan (PENDING) <<<< YOU ARE HERE');
     expect(prompt).not.toContain('Step 3: report (PENDING) <<<<');
     expect(prompt).toContain('>>> CURRENT STEP: Step 2');
-    expect(prompt).toContain('call scrap_plan first');
+    expect(prompt).toContain('transition_todo(id, "in_progress")');
+    expect(prompt).toContain('set_todos replaces the whole list');
+    expect(prompt).not.toMatch(/formulate_plan|scrap_plan|transition_step|append_step/);
   });
 
   it('reports a finished plan', () => {
@@ -151,7 +151,7 @@ describe('formatTodosToPrompt', () => {
   });
 });
 
-describe('AgentTool plan tools', () => {
+describe('AgentTool todo tools (no plan approval gate)', () => {
   let repo: ReturnType<typeof createTodoRepo>;
   let conversations: {
     update: jest.Mock;
@@ -160,7 +160,6 @@ describe('AgentTool plan tools', () => {
   /** The conversation's metadata, as written by updateConversationMetadata */
   let metadata: Record<string, unknown> | null;
   let approvals: {
-    requestPlanApproval: jest.Mock;
     resetConversation: jest.Mock;
     authorize: jest.Mock;
   };
@@ -172,12 +171,11 @@ describe('AgentTool plan tools', () => {
     mode,
   });
 
-  const todoTools = (approval?: ApprovalSettings) =>
-    agentTool.getTodoTools(
-      'c1',
-      emitter,
-      approval ? { workspaceId: 'w1', approval } : undefined,
-    ) as unknown as Record<string, ToolLike>;
+  const todoTools = () =>
+    agentTool.getTodoTools('w1', 'c1', emitter) as unknown as Record<
+      string,
+      ToolLike
+    >;
 
   beforeEach(() => {
     repo = createTodoRepo();
@@ -204,7 +202,6 @@ describe('AgentTool plan tools', () => {
       },
     };
     approvals = {
-      requestPlanApproval: jest.fn(),
       resetConversation: jest.fn(() => Promise.resolve()),
       authorize: jest.fn(() => Promise.resolve({ allowed: true })),
     };
@@ -224,320 +221,110 @@ describe('AgentTool plan tools', () => {
     });
   });
 
-  describe('outside Agent mode', () => {
-    it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
-      'refuses to make or extend a plan in %s mode',
-      async (mode) => {
-        const tools = todoTools(settings(mode));
-        const made = await tools.formulate_plan.execute({ steps: ['a'] });
-        const appended = await tools.append_step.execute({ content: 'b' });
-        expect(made).toMatchObject({ success: false });
-        expect(made.message).toContain('planning is off');
-        expect(appended).toMatchObject({ success: false });
-        expect(repo.rows).toHaveLength(0);
-      },
-    );
+  it('offers the three todo tools and none of the old plan tools', () => {
+    expect(Object.keys(todoTools()).sort()).toEqual([
+      'append_todo',
+      'set_todos',
+      'transition_todo',
+    ]);
   });
 
-  describe('agent mode (self-managed todo)', () => {
-    const agentTools = (mode: AgentApprovalMode) =>
-      agentTool.getTodoTools('c1', emitter, {
-        workspaceId: 'w1',
-        approval: settings(mode),
-        selfManaged: true,
-      }) as unknown as Record<string, ToolLike>;
-
-    beforeEach(() => {
-      approvals.requestPlanApproval.mockResolvedValue({
-        allowed: true,
-        mode: AgentApprovalMode.AUTO,
-      });
-    });
-
-    it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
-      'has the user approve the plan, pins its goal and lets it grow in %s mode',
-      async (mode) => {
-        const tools = agentTools(mode);
-        const made = await tools.formulate_plan.execute({
-          goal: '  List open ports of example.com  ',
-          steps: ['scan', 'report'],
-        });
-        expect(made).toMatchObject({
-          success: true,
-          goal: 'List open ports of example.com',
-        });
-        expect(approvals.requestPlanApproval).toHaveBeenCalledTimes(1);
-        expect(metadata).toMatchObject({
-          goal: 'List open ports of example.com',
-        });
-        expect(repo.rows.map((r) => r.content)).toEqual(['scan', 'report']);
-
-        // No second review for a step added while the plan runs
-        expect(
-          (await tools.append_step.execute({ content: 'verify' })).success,
-        ).toBe(true);
-        expect(repo.rows).toHaveLength(3);
-        expect(approvals.requestPlanApproval).toHaveBeenCalledTimes(1);
-      },
-    );
-
-    it('makes work after a finished plan a new plan to review', async () => {
-      const tools = agentTools(AgentApprovalMode.AUTO);
-      await tools.formulate_plan.execute({ steps: ['scan'] });
-      const [scan] = repo.rows;
-      await tools.transition_step.execute({ id: scan.id, status: 'in_progress' });
-      await tools.transition_step.execute({ id: scan.id, status: 'completed' });
-
-      const appended = await tools.append_step.execute({ content: 'more' });
-      expect(appended).toMatchObject({ success: false });
-      expect(appended.message).toContain('formulate_plan');
-      expect(repo.rows.map((r) => r.content)).toEqual(['scan']);
-
-      expect(
-        (await tools.formulate_plan.execute({ steps: ['more'] })).success,
-      ).toBe(true);
-      expect(approvals.requestPlanApproval).toHaveBeenCalledTimes(2);
-      expect(repo.rows.map((r) => r.content)).toEqual(['more']);
-    });
-
-    it('sends the goal to the client only when it changes', async () => {
+  it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
+    'sets a todo list in %s mode without asking anyone and leaves the approval mode alone',
+    async (mode) => {
+      const approval = settings(mode);
+      const modeChanged = jest.fn();
       const emitted = jest.fn();
-      emitter.on('todos-updated', emitted);
-      const tools = agentTools(AgentApprovalMode.AUTO);
-
-      await tools.formulate_plan.execute({ goal: 'g', steps: ['a'] });
-      expect(emitted).toHaveBeenLastCalledWith(expect.any(Array), 'g');
-
-      await tools.transition_step.execute({
-        id: repo.rows[0].id,
-        status: 'in_progress',
-      });
-      expect(emitted).toHaveBeenLastCalledWith(expect.any(Array), undefined);
-
-      await tools.scrap_plan.execute({});
-      expect(emitted).toHaveBeenLastCalledWith([], null);
-    });
-
-    it('unpins the goal when the plan is scrapped', async () => {
-      const tools = agentTools(AgentApprovalMode.AUTO);
-      await tools.formulate_plan.execute({ goal: 'g', steps: ['a'] });
-      await tools.scrap_plan.execute({});
-      expect(repo.rows).toHaveLength(0);
-      expect(metadata).toMatchObject({ goal: null });
-    });
-  });
-
-  describe('plan mechanics', () => {
-    let tools: Record<string, ToolLike>;
-    beforeEach(() => {
-      tools = todoTools();
-    });
-
-    const formulate = (steps: unknown) =>
-      tools.formulate_plan.execute({ steps });
-    const transition = (id: string, status: TodoStatus) =>
-      tools.transition_step.execute({ id, status });
-
-    it('creates the steps in order and shows them without asking', async () => {
-      const emitted = jest.fn();
+      emitter.on('approval-mode-changed', modeChanged);
+      emitter.on('approval-required', modeChanged);
       emitter.on('todos-updated', emitted);
 
-      const result = await formulate(['Enumerate subdomains', 'Scan ports']);
-
-      expect(result.success).toBe(true);
-      expect(repo.rows.map((r) => [r.content, r.status])).toEqual([
-        ['Enumerate subdomains', 'pending'],
-        ['Scan ports', 'pending'],
-      ]);
-      expect(repo.manager.transaction).toHaveBeenCalled();
-      expect(approvals.requestPlanApproval).not.toHaveBeenCalled();
-      // No goal passed: the UI is told the plan changed but the goal did not
-      expect(emitted).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({ content: 'Scan ports' }),
-        ]),
-        undefined,
-      );
-    });
-
-    it('unpacks steps the model sent as one JSON string', async () => {
-      await formulate(['["a", "b", "c"]']);
-      expect(repo.rows.map((r) => r.content)).toEqual(['a', 'b', 'c']);
-    });
-
-    it('rejects a new plan while steps are still pending', async () => {
-      await formulate(['a', 'b']);
-      const result = await formulate(['x']);
-      expect(result.success).toBe(false);
-      expect(result.message).toContain('REJECTED');
-      expect(repo.rows.map((r) => r.content)).toEqual(['a', 'b']);
-    });
-
-    it('rejects plans that are too long', async () => {
-      const result = await formulate(
-        Array.from({ length: 21 }, (_, i) => `step ${i}`),
-      );
-      expect(result.success).toBe(false);
-      expect(repo.rows).toHaveLength(0);
-    });
-
-    it('enforces strict step order', async () => {
-      await formulate(['a', 'b']);
-      const [a, b] = repo.rows;
-
-      expect((await transition(b.id, 'in_progress')).success).toBe(false);
-      expect((await transition(a.id, 'completed')).success).toBe(false);
-
-      expect((await transition(a.id, 'in_progress')).success).toBe(true);
-      expect((await transition(a.id, 'completed')).success).toBe(true);
-      expect((await transition(b.id, 'in_progress')).success).toBe(true);
-    });
-
-    it('allows a new plan once every step is finished', async () => {
-      await formulate(['a']);
-      const [a] = repo.rows;
-      await transition(a.id, 'in_progress');
-      await transition(a.id, 'failed');
-
-      expect((await formulate(['b'])).success).toBe(true);
-      expect(repo.rows.map((r) => r.content)).toEqual(['b']);
-    });
-
-    it('appends a step after the last one', async () => {
-      await formulate(['a']);
-      await tools.append_step.execute({ content: 'b' });
-      expect(repo.rows.map((r) => [r.content, r.sortOrder])).toEqual([
-        ['a', 0],
-        ['b', 1],
-      ]);
-    });
-
-    it('scrapping the plan clears it', async () => {
-      await formulate(['a']);
-      expect((await tools.scrap_plan.execute({})).success).toBe(true);
-      expect(repo.rows).toHaveLength(0);
-    });
-  });
-
-  describe('plan approval in Agent mode', () => {
-    const agentTodoTools = (approval: ApprovalSettings) =>
-      agentTool.getTodoTools('c1', emitter, {
-        workspaceId: 'w1',
-        approval,
-        selfManaged: true,
-      }) as unknown as Record<string, ToolLike>;
-    const formulate = (approval: ApprovalSettings, steps: string[]) =>
-      agentTodoTools(approval).formulate_plan.execute(
-        { steps },
-        { toolCallId: 'tc1' },
-      );
-
-    it('shows the plan before asking, then asks with its steps', async () => {
-      const shown = jest.fn();
-      emitter.on('todos-updated', shown);
-      approvals.requestPlanApproval.mockImplementation(() => {
-        // the plan is already on screen while the user decides
-        expect(shown).toHaveBeenCalled();
-        return Promise.resolve({ allowed: true, mode: AgentApprovalMode.AUTO });
+      const made = await todoTools().set_todos.execute({
+        goal: '  List open ports of example.com  ',
+        todos: ['scan', 'report'],
       });
 
-      await formulate(settings(AgentApprovalMode.MANUAL), ['a', 'b']);
-
-      expect(approvals.requestPlanApproval).toHaveBeenCalledWith(
-        ['a', 'b'],
-        'tc1',
-        {
-          userId: 'u1',
-          mode: AgentApprovalMode.MANUAL,
-          workspaceId: 'w1',
-          conversationId: 'c1',
-        },
-        emitter,
-        undefined,
-      );
-    });
-
-    it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
-      'switches the run, the conversation and the client to %s',
-      async (mode) => {
-        const approval = settings(
-          mode === AgentApprovalMode.AUTO
-            ? AgentApprovalMode.MANUAL
-            : AgentApprovalMode.AUTO,
-        );
-        const changed = jest.fn();
-        emitter.on('approval-mode-changed', changed);
-        approvals.requestPlanApproval.mockResolvedValue({
-          allowed: true,
-          mode,
-        });
-
-        const result = await formulate(approval, ['a', 'b']);
-
-        expect(result.success).toBe(true);
-        expect(result.message).toContain('transition_step');
-        expect(result.message).toContain('step 1');
-        expect(approval.mode).toBe(mode);
-        expect(conversations.update).toHaveBeenCalledWith('c1', {
-          approvalMode: mode,
-        });
-        expect(approvals.resetConversation).toHaveBeenCalledWith('c1');
-        expect(changed).toHaveBeenCalledWith({ mode });
-        expect(repo.rows).toHaveLength(2);
-      },
-    );
-
-    it('discards a rejected plan and tells the agent why', async () => {
-      const approval = settings(AgentApprovalMode.MANUAL);
-      const emitted = jest.fn();
-      emitter.on('todos-updated', emitted);
-      approvals.requestPlanApproval.mockResolvedValue({
-        allowed: false,
-        feedback: 'skip the port scan',
+      expect(made).toMatchObject({
+        success: true,
+        goal: 'List open ports of example.com',
       });
-
-      const result = await formulate(approval, ['a', 'b']);
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('was not approved by the user');
-      expect(result.error).toContain('skip the port scan');
-      expect(repo.rows).toHaveLength(0);
-      expect(emitted).toHaveBeenLastCalledWith([], null);
-      expect(approval.mode).toBe(AgentApprovalMode.MANUAL);
+      expect(repo.rows.map((r) => r.content)).toEqual(['scan', 'report']);
+      expect(metadata).toMatchObject({ goal: 'List open ports of example.com' });
+      expect(emitted).toHaveBeenLastCalledWith(
+        expect.any(Array),
+        'List open ports of example.com',
+      );
+      // No prompt, no mode switch: the list is context, not a permission
+      expect(modeChanged).not.toHaveBeenCalled();
       expect(conversations.update).not.toHaveBeenCalled();
+      expect(approvals.resetConversation).not.toHaveBeenCalled();
+      expect(approvals.authorize).not.toHaveBeenCalled();
+      expect(approval.mode).toBe(mode);
+    },
+  );
+
+  it('replaces an unfinished list at once: there is no plan to reject a new one', async () => {
+    const tools = todoTools();
+    await tools.set_todos.execute({ todos: ['a', 'b'] });
+    const replaced = await tools.set_todos.execute({ todos: ['x'] });
+    expect(replaced.success).toBe(true);
+    expect(repo.rows.map((r) => r.content)).toEqual(['x']);
+  });
+
+  it('unpacks todos the model sent as one JSON string', async () => {
+    await todoTools().set_todos.execute({ todos: ['["a", "b", "c"]'] });
+    expect(repo.rows.map((r) => r.content)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('sends the goal to the client only when it changes', async () => {
+    const emitted = jest.fn();
+    emitter.on('todos-updated', emitted);
+    const tools = todoTools();
+
+    await tools.set_todos.execute({ goal: 'g', todos: ['a'] });
+    expect(emitted).toHaveBeenLastCalledWith(expect.any(Array), 'g');
+
+    await tools.transition_todo.execute({
+      id: repo.rows[0].id,
+      status: 'in_progress',
     });
+    expect(emitted).toHaveBeenLastCalledWith(expect.any(Array), undefined);
+  });
 
-    it('tells the agent to plan first when a tool runs before the plan', async () => {
-      approvals.authorize.mockResolvedValue({
-        allowed: false,
-        todoRequired: true,
-      });
-      const tools = agentTool.getTools(
-        'w1',
-        'u1',
-        AgentMode.AGENT,
-        emitter,
-        'c1',
-        settings(AgentApprovalMode.AUTO),
-      ) as unknown as Record<string, { execute: ToolLike['execute'] }>;
+  it('enforces strict todo order', async () => {
+    const tools = todoTools();
+    await tools.set_todos.execute({ todos: ['a', 'b'] });
+    const [a, b] = repo.rows;
+    const transition = (id: string, status: TodoStatus) =>
+      tools.transition_todo.execute({ id, status });
 
-      const result = (await tools.review_jobs.execute(
-        {},
-        { toolCallId: 'tc1' },
-      )) as unknown as { error: string };
+    expect((await transition(b.id, 'in_progress')).success).toBe(false);
+    expect((await transition(a.id, 'completed')).success).toBe(false);
 
-      expect(result.error).toContain('needs an approved plan first');
-      expect(result.error).toContain('formulate_plan');
-      expect(result.error).not.toContain('was not approved by the user');
-    });
+    expect((await transition(a.id, 'in_progress')).success).toBe(true);
+    expect((await transition(a.id, 'completed')).success).toBe(true);
+    expect((await transition(b.id, 'in_progress')).success).toBe(true);
+  });
 
-    it('lets later tool calls use the mode picked for the plan', async () => {
-      const approval = settings(AgentApprovalMode.MANUAL);
-      approvals.requestPlanApproval.mockResolvedValue({
-        allowed: true,
-        mode: AgentApprovalMode.AUTO,
-      });
-      const tools = agentTool.getTools(
+  it('appends a todo after the last one, also to a finished list', async () => {
+    const tools = todoTools();
+    await tools.set_todos.execute({ todos: ['a'] });
+    const [a] = repo.rows;
+    await tools.transition_todo.execute({ id: a.id, status: 'in_progress' });
+    await tools.transition_todo.execute({ id: a.id, status: 'completed' });
+
+    expect((await tools.append_todo.execute({ content: 'b' })).success).toBe(
+      true,
+    );
+    expect(repo.rows.map((r) => [r.content, r.sortOrder])).toEqual([
+      ['a', 0],
+      ['b', 1],
+    ]);
+  });
+
+  describe('a work tool in Agent mode', () => {
+    const workTools = (approval: ApprovalSettings) =>
+      agentTool.getTools(
         'w1',
         'u1',
         AgentMode.AGENT,
@@ -545,51 +332,39 @@ describe('AgentTool plan tools', () => {
         'c1',
         approval,
       ) as unknown as Record<string, ToolLike>;
-      await formulate(approval, ['a']);
 
-      // the gated call is rejected so the underlying service is never hit
+    it('does not wait for a todo in progress: the approval check carries no todo gate', async () => {
+      approvals.authorize.mockResolvedValue({ allowed: false });
+      const tools = workTools(settings(AgentApprovalMode.AUTO));
+
+      const result = (await tools.review_jobs.execute(
+        {},
+        { toolCallId: 'tc1' },
+      )) as unknown as { error: string };
+
+      expect(approvals.authorize).toHaveBeenCalledTimes(1);
+      expect(approvals.authorize.mock.calls[0][2]).not.toHaveProperty('needsTodo');
+      // A plain refusal, never "plan first": there is no plan to wait for
+      expect(result.error).toContain('was not approved by the user');
+      expect(result.error).not.toContain('plan');
+    });
+
+    it('uses the approval mode of the run, which nothing in the todo flow switches', async () => {
+      const approval = settings(AgentApprovalMode.MANUAL);
+      const tools = workTools(approval);
+      await todoTools().set_todos.execute({ todos: ['a'] });
+
       approvals.authorize.mockResolvedValue({ allowed: false });
       await tools.review_jobs.execute({}, { toolCallId: 'tc2' });
 
       expect(approvals.authorize).toHaveBeenCalledWith(
         expect.any(String),
         'tc2',
-        expect.objectContaining({ mode: AgentApprovalMode.AUTO }),
+        expect.objectContaining({ mode: AgentApprovalMode.MANUAL }),
         emitter,
         expect.anything(),
         undefined,
       );
-    });
-
-    it('asks again for the next plan once the approved one is done', async () => {
-      const approval = settings(AgentApprovalMode.MANUAL);
-      approvals.requestPlanApproval.mockResolvedValue({
-        allowed: true,
-        mode: AgentApprovalMode.AUTO,
-      });
-      const tools = agentTodoTools(approval);
-      await tools.formulate_plan.execute(
-        { steps: ['a'] },
-        { toolCallId: 'tc1' },
-      );
-      const [a] = repo.rows;
-      await tools.transition_step.execute({ id: a.id, status: 'in_progress' });
-      await tools.transition_step.execute({ id: a.id, status: 'completed' });
-
-      const again = await tools.formulate_plan.execute(
-        { steps: ['b'] },
-        { toolCallId: 'tc2' },
-      );
-      expect(again).toMatchObject({ success: true });
-      expect(approvals.requestPlanApproval).toHaveBeenCalledTimes(2);
-      expect(approvals.requestPlanApproval).toHaveBeenLastCalledWith(
-        ['b'],
-        'tc2',
-        expect.objectContaining({ mode: AgentApprovalMode.AUTO }),
-        emitter,
-        undefined,
-      );
-      expect(repo.rows.map((r) => r.content)).toEqual(['b']);
     });
   });
 });
@@ -634,7 +409,6 @@ describe('AgentsCompletionsService plan execution', () => {
     service.saveAssistantMessage = jest.fn(() =>
       Promise.resolve({ id: 'm2', metadata: {} }),
     );
-    service.exploration = { isEngineEnabled: jest.fn(() => Promise.resolve(false)) };
     service.buildSystemContext = jest.fn(() => Promise.resolve(['ctx']));
     service.persistTurnMetadata = jest.fn(() => Promise.resolve(null));
     service.subagents = {
@@ -667,7 +441,6 @@ describe('AgentsCompletionsService plan execution', () => {
   const run = async (
     agentMode = AgentMode.AGENT,
     approvalMode = AgentApprovalMode.MANUAL,
-    planning?: PlanningState,
   ) => {
     const stream: ReadableStream = service.createContinuationStream({
       llmConfig: {},
@@ -681,7 +454,6 @@ describe('AgentsCompletionsService plan execution', () => {
       todosEmitter: new EventEmitter(),
       agentMode,
       approvalMode,
-      planning,
       workspaceId: 'w1',
       userId: 'u1',
     });
@@ -704,23 +476,16 @@ describe('AgentsCompletionsService plan execution', () => {
     expect(repo.rows.every((r) => r.status === 'completed')).toBe(true);
   });
 
-  it('keeps running a plan left from Agent mode in Ask mode', async () => {
+  it('answers once in Ask mode, also when Agent mode left an unfinished todo list', async () => {
     repo.rows = [row('a', 'pending', 0), row('b', 'pending', 1)];
     const order = ['a', 'b'];
     iteration.mockImplementation(() => setStatus(order.shift()!, 'completed'));
 
-    await run(AgentMode.ASK, AgentApprovalMode.MANUAL, 'finish');
-
-    expect(service.executeStreamText).toHaveBeenCalledTimes(2);
-    expect(repo.rows.every((r) => r.status === 'completed')).toBe(true);
-  });
-
-  it('answers once in Ask mode without a plan to finish', async () => {
-    repo.rows = [row('a', 'pending', 0)];
-
     await run(AgentMode.ASK, AgentApprovalMode.MANUAL);
 
+    // Only Agent mode works through the list: no pushing on with a plan
     expect(service.executeStreamText).toHaveBeenCalledTimes(1);
+    expect(repo.rows.map((r) => r.status)).toEqual(['completed', 'pending']);
   });
 
   it('stops re-prompting once the plan stops moving', async () => {
@@ -823,12 +588,12 @@ describe('AgentsCompletionsService plan execution', () => {
     expect(repo.rows.map((r) => r.status)).toEqual(['completed', 'completed']);
   });
 
-  it('closes out a forgotten last step of a plan finished in Ask mode', async () => {
+  it('leaves the todo list alone in Ask mode, which keeps no list', async () => {
     repo.rows = [row('a', 'in_progress', 0)];
 
-    await run(AgentMode.ASK, AgentApprovalMode.MANUAL, 'finish');
+    await run(AgentMode.ASK, AgentApprovalMode.MANUAL);
 
-    expect(repo.rows[0].status).toBe('completed');
+    expect(repo.rows[0].status).toBe('in_progress');
   });
 
   describe('background subagents', () => {
@@ -1189,10 +954,8 @@ describe('AgentsCompletionsService plan mode prompt', () => {
     agentConfig: unknown = null,
     goal?: string,
     ltm = '',
-    engineOn = false,
   ) => {
     const service: any = Object.create(AgentsCompletionsService.prototype);
-    service.exploration = { isEngineEnabled: jest.fn(() => Promise.resolve(engineOn)) };
     service.getPrompt = jest.fn((name: string) => `prompt:${name}`);
     service.agentsMemories = {
       stmFormatForPrompt: jest.fn(() => Promise.resolve('')),
@@ -1241,27 +1004,19 @@ describe('AgentsCompletionsService plan mode prompt', () => {
   });
 
   it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
-    'asks for an approved plan first in Agent mode (%s)',
+    'asks for no approved plan in Agent mode (%s): no plan prompt, no gate text',
     async (mode) => {
-      const parts = await build(AgentMode.AGENT, mode);
-      // The last instruction; only the clock follows it
-      const last = parts[parts.length - 2];
-      expect(last).toContain('APPROVED PLAN FIRST');
-      expect(last).toContain('The user reviews every new plan');
-      expect(last).toContain('formulate_plan');
+      const text = (await build(AgentMode.AGENT, mode)).join('\n');
+      expect(text).not.toContain('APPROVED PLAN FIRST');
+      expect(text).not.toContain('prompt:PLAN.md');
+      expect(text).not.toMatch(/formulate_plan|scrap_plan|The user reviews every new plan/);
     },
   );
 
-  it('leaves the plan prompt out in Agent mode while the exploration engine drives the work', async () => {
-    const parts = await build(AgentMode.AGENT, AgentApprovalMode.AUTO, [], null, undefined, '', true);
-    const text = parts.join('\n');
+  it('keeps an unfinished list in the Agent mode prompt without any plan gate text', async () => {
+    const text = (await build(AgentMode.AGENT, AgentApprovalMode.AUTO, ['pending'])).join('\n');
+    expect(text).toContain('step 0');
     expect(text).not.toContain('APPROVED PLAN FIRST');
-    expect(text).not.toContain('prompt:PLAN.md');
-  });
-
-  it('still asks for an approved plan when an older plan is unfinished, engine or not', async () => {
-    const parts = await build(AgentMode.AGENT, AgentApprovalMode.AUTO, ['pending'], null, undefined, '', true);
-    expect(parts.join('\n')).toContain('APPROVED PLAN FIRST');
   });
 
   it('ends with the time so the rest of the prompt can be cached', async () => {
@@ -1270,21 +1025,22 @@ describe('AgentsCompletionsService plan mode prompt', () => {
   });
 
   it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
-    'says nothing about plans in %s mode outside Agent mode, not even a finished one',
+    'says nothing about todos in %s mode outside Agent mode, not even an unfinished list',
     async (mode) => {
-      const parts = await build(AgentMode.ASK, mode, ['completed']);
+      const parts = await build(AgentMode.ASK, mode, ['completed', 'pending']);
       const text = parts.join('\n');
       expect(text).not.toContain('APPROVED PLAN FIRST');
-      expect(text).not.toContain('prompt:PLAN.md');
+      expect(text).not.toContain('AN APPROVED PLAN IS UNFINISHED');
       expect(text).not.toContain('step 0');
+      expect(text).not.toContain('step 1');
     },
   );
 
   it.each([AgentApprovalMode.AUTO, AgentApprovalMode.MANUAL])(
-    'loads the plan prompt in Agent mode (%s) and pins the goal',
+    'pins the goal above the todo list in Agent mode (%s)',
     async (mode) => {
       const empty = (await build(AgentMode.AGENT, mode)).join('\n');
-      expect(empty).toContain('prompt:PLAN.md');
+      expect(empty).toContain('No specific plan has been set up yet.');
 
       const running = (
         await build(
@@ -1299,17 +1055,6 @@ describe('AgentsCompletionsService plan mode prompt', () => {
       expect(running).toContain('Find open ports');
     },
   );
-
-  it('only lets a plan left from Agent mode finish in Ask mode', async () => {
-    const parts = await build(AgentMode.ASK, AgentApprovalMode.MANUAL, [
-      'completed',
-      'pending',
-    ]);
-    const text = parts.join('\n');
-    expect(text).toContain('AN APPROVED PLAN IS UNFINISHED');
-    expect(text).not.toContain('APPROVED PLAN FIRST');
-    expect(text).toContain('step 1');
-  });
 });
 
 describe('subagents by agent mode', () => {
@@ -1405,49 +1150,13 @@ describe('withStepResults', () => {
   });
 });
 
-describe('planning state', () => {
-  const todo = (status: TodoStatus) => ({ status });
-
-  it('plans in Agent mode only', () => {
-    expect(planningState([], AgentMode.AGENT)).toBe('track');
-    expect(planningState([todo('pending')], AgentMode.AGENT)).toBe('track');
-    // The exploration engine drives the work: no plan to track, nothing to gate on
-    expect(planningState([], AgentMode.AGENT, true)).toBe('off');
-    expect(planningState([todo('completed')], AgentMode.AGENT, true)).toBe('off');
-    // ...unless an older plan is still running
-    expect(planningState([todo('pending')], AgentMode.AGENT, true)).toBe('track');
-    expect(planningState([], AgentMode.ASK)).toBe('off');
-    expect(planningState([todo('completed')], AgentMode.ASK)).toBe('off');
-  });
-
-  it('finishes a plan approved earlier', () => {
-    expect(
-      planningState([todo('completed'), todo('pending')], AgentMode.ASK),
-    ).toBe('finish');
-  });
-
-  it('gives no plan tools when off, and only finishing ones after approval', () => {
-    const service: any = Object.create(AgentsCompletionsService.prototype);
-    service.agentTool = {
-      getTodoTools: jest.fn(() => ({
-        formulate_plan: {},
-        transition_step: {},
-        append_step: {},
-        scrap_plan: {},
-      })),
-    };
-    const tools = (planning: string) =>
-      Object.keys(
-        service.getPlanTools(planning, 'c1', new EventEmitter(), {}) as object,
-      );
-    expect(tools('off')).toEqual([]);
-    expect(tools('finish')).toEqual(['transition_step', 'scrap_plan']);
-    expect(tools('track')).toHaveLength(4);
-    expect(service.agentTool.getTodoTools).toHaveBeenLastCalledWith(
-      'c1',
-      expect.any(EventEmitter),
-      { selfManaged: true },
-    );
+describe('the todo tools of a turn', () => {
+  it('does not export the retired planning state: the list gates nothing', async () => {
+    const completions = await import('./agents.completions');
+    for (const gone of ['planningState', 'PlanningState', 'FINISH_PLAN_TOOLS']) {
+      expect(completions).not.toHaveProperty(gone);
+    }
+    expect(AgentsCompletionsService.prototype).not.toHaveProperty('getPlanTools');
   });
 });
 

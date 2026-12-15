@@ -12,12 +12,13 @@ export interface ResolvedParents {
   lineageFallback: boolean;
 }
 
-const PARENT_KINDS: ReadonlySet<NodeKind> = new Set(['fact', 'finding']);
+/** Operator hints are not lineage: nothing is derived from them */
+const PARENT_KINDS: ReadonlySet<NodeKind> = new Set(['goal', 'fact', 'candidate', 'finding']);
 
 /**
- * Parents of a new intent must be existing facts or findings of the same
- * task. Anything else is dropped; with none left the goal is the parent, so
- * every intent traces back to the task root.
+ * Parents of a new node must be existing nodes of the same task (not hints).
+ * Anything else is dropped; with none left the goal is the parent, so every
+ * node traces back to the task root.
  */
 export function resolveParents(
   taskId: string,

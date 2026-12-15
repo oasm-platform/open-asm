@@ -7,6 +7,16 @@ import { TypeOrmExplorationRepository } from './typeorm-exploration.repository';
 const start = () =>
   ExplorationTask.start({ id: 't1', conversationId: 'c1', workspaceId: 'w1', createdBy: 'u1', goal: 'g' });
 
+const links = { parentNodeIds: [], upstreamSubagentIds: [] };
+const result = (extra: { candidates?: Array<{ title: string }> } = {}) => ({
+  outcome: 'done' as const,
+  summary: 'ran',
+  facts: [],
+  candidates: [],
+  openQuestions: [],
+  ...extra,
+});
+
 /** What the database would hold for a task, as the repositories return it */
 function stored(task: ExplorationTask, version = 3) {
   const now = new Date();
@@ -47,12 +57,12 @@ describe('TypeOrmExplorationRepository', () => {
 
     it('rebuilds the aggregate with its graph', async () => {
       const t = start();
-      t.addIntent('planner', { title: 'scan', parentIds: [] });
+      t.recordRunResult('s1', result({ candidates: [{ title: 'XSS' }] }), links);
       const { repo } = setup(stored(t, 5));
       const loaded = await repo.load('t1');
       expect(loaded?.version).toBe(5);
-      expect(loaded?.nodes.map((n) => n.kind)).toEqual(['goal', 'intent']);
-      expect(loaded?.edges).toHaveLength(1);
+      expect(loaded?.nodes.map((n) => n.kind)).toEqual(['goal', 'fact', 'candidate']);
+      expect(loaded?.edges).toHaveLength(2);
     });
   });
 
@@ -64,6 +74,20 @@ describe('TypeOrmExplorationRepository', () => {
       expect(kinds(manager.insert.mock.calls)).toEqual(['AgentExplorationTask', 'AgentExplorationNode']);
       expect(manager.insert.mock.calls[0][1]).toMatchObject({ id: 't1', version: 1 });
       expect(t.version).toBe(1);
+    });
+
+    it('writes none of the columns of the retired planner engine', async () => {
+      const t = start();
+      const { repo, manager } = setup();
+      await repo.save(t);
+      const row = manager.insert.mock.calls[0][1] as Record<string, unknown>;
+      for (const gone of ['budget', 'usage', 'maxWorkers', 'lastPlannedVersion', 'plannerTodos']) {
+        expect(row).not.toHaveProperty(gone);
+      }
+      const node = manager.insert.mock.calls[1][1][0] as Record<string, unknown>;
+      for (const gone of ['claimedBy', 'claimedAt', 'attempts', 'version']) {
+        expect(node).not.toHaveProperty(gone);
+      }
     });
 
     it('turns a second running exploration in a conversation into a ConflictError', async () => {
@@ -81,7 +105,6 @@ describe('TypeOrmExplorationRepository', () => {
       const { repo, manager } = setup(stored(start()));
       const task = (await repo.load('t1'))!;
       task.addHint({ title: 'h' });
-      task.addIntent('planner', { title: 'x', parentIds: [] });
       manager.update.mockRejectedValueOnce(deadlock);
       await expect(repo.save(task)).rejects.toThrow(ConflictError);
     });
@@ -96,14 +119,14 @@ describe('TypeOrmExplorationRepository', () => {
       const t = start();
       const { repo, manager } = setup(stored(t, 3));
       const loaded = (await repo.load('t1')) as ExplorationTask;
-      const intent = loaded.addIntent('planner', { title: 'scan', parentIds: [] });
+      loaded.recordRunResult('s1', result(), links);
       await repo.save(loaded);
 
       expect(manager.update.mock.calls[0][0].name).toBe('AgentExplorationTask');
       expect(manager.update.mock.calls[0][1]).toEqual({ id: 't1', version: 3 });
       expect(manager.update.mock.calls[0][2]).toMatchObject({ graphVersion: 1, status: 'running' });
       expect(kinds(manager.insert.mock.calls)).toEqual(['AgentExplorationNode', 'AgentExplorationEdge']);
-      expect(manager.insert.mock.calls[0][1]).toEqual([expect.objectContaining({ id: intent.id })]);
+      expect(manager.insert.mock.calls[0][1]).toEqual([expect.objectContaining({ kind: 'fact', subagentId: 's1' })]);
       expect(loaded.version).toBe(4);
 
       // A second save of the same aggregate must not insert the node again
@@ -122,115 +145,98 @@ describe('TypeOrmExplorationRepository', () => {
       expect(loaded.version).toBe(3);
     });
 
-    it('guards a changed intent with its own version', async () => {
+    it('writes the status of a candidate that was judged, under the task version alone', async () => {
       const t = start();
-      const intent = t.addIntent('planner', { title: 'scan', parentIds: [] });
+      t.recordRunResult('raiser', result({ candidates: [{ title: 'XSS' }] }), links);
+      t.recordRunResult('verifier', result(), links);
+      const candidate = t.nodes.find((n) => n.kind === 'candidate')!;
       const { repo, manager } = setup(stored(t, 2));
       const loaded = (await repo.load('t1')) as ExplorationTask;
-      loaded.claimIntent(intent.id, 'instance-1');
+      loaded.applyVerdict(candidate.id, { status: 'confirmed', evidence: 'yes' }, 'verifier');
       await repo.save(loaded);
 
       const nodeUpdate = manager.update.mock.calls.find(([entity]) => entity.name === 'AgentExplorationNode');
-      expect(nodeUpdate?.[1]).toEqual({ id: intent.id, version: 1 });
-      expect(nodeUpdate?.[2]).toMatchObject({ status: 'claimed', claimedBy: 'instance-1', attempts: 1 });
-      expect(loaded.nodes.find((n) => n.id === intent.id)?.version).toBe(2);
+      expect(nodeUpdate?.[1]).toEqual({ id: candidate.id });
+      expect(nodeUpdate?.[2]).toEqual({ status: 'confirmed' });
+      expect(manager.update.mock.calls.filter(([entity]) => entity.name === 'AgentExplorationNode')).toHaveLength(1);
+      expect(kinds(manager.insert.mock.calls)).toEqual(['AgentExplorationEdge']);
     });
 
-    it('throws ConflictError when a changed intent moved on', async () => {
+    it('does not rewrite a candidate whose status did not change', async () => {
       const t = start();
-      const intent = t.addIntent('planner', { title: 'scan', parentIds: [] });
+      t.recordRunResult('raiser', result({ candidates: [{ title: 'XSS' }] }), links);
       const { repo, manager } = setup(stored(t, 2));
       const loaded = (await repo.load('t1')) as ExplorationTask;
-      loaded.claimIntent(intent.id);
-      manager.update.mockResolvedValueOnce({ affected: 1 }).mockResolvedValueOnce({ affected: 0 });
-      await expect(repo.save(loaded)).rejects.toThrow(ConflictError);
+      loaded.addHint({ title: 'h' });
+      await repo.save(loaded);
+      expect(manager.update.mock.calls.filter(([entity]) => entity.name === 'AgentExplorationNode')).toHaveLength(0);
     });
 
     it('writes anchors in the same transaction, ignoring repeats', async () => {
       const t = start();
       const { repo, manager, dataSource } = setup(stored(t, 1));
       const loaded = (await repo.load('t1')) as ExplorationTask;
-      const intent = loaded.addIntent('planner', { title: 'scan', parentIds: [] });
+      const fact = loaded.addHint({ title: 'x' });
       await repo.save(loaded, {
         anchors: [
-          { nodeId: intent.id, assetId: 'a1' },
-          { nodeId: intent.id, assetId: 'a2' },
+          { nodeId: fact.id, assetId: 'a1' },
+          { nodeId: fact.id, assetId: 'a2' },
         ],
       });
       const [sql, params] = manager.query.mock.calls[0];
       expect(sql).toContain('INSERT INTO agent_exploration_anchors');
       expect(sql).toContain('ON CONFLICT DO NOTHING');
-      expect(params).toEqual([[intent.id, intent.id], ['a1', 'a2'], ['t1', 't1']]);
+      expect(params).toEqual([[fact.id, fact.id], ['a1', 'a2'], ['t1', 't1']]);
       expect(dataSource.transaction).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('claimIntent', () => {
-    const input = { workspaceId: 'w1', taskId: 't1', intentId: 'i1', expectedVersion: 1, claimedBy: 'inst' };
-
-    it('returns null when the compare-and-set matched nothing', async () => {
-      const { repo, dataSource } = setup();
-      dataSource.query.mockResolvedValue([]);
-      expect(await repo.claimIntent(input)).toBeNull();
-    });
-
-    it('reads a deadlock as a lost claim, since another writer holds the intent', async () => {
-      const { repo, dataSource } = setup();
-      dataSource.query.mockRejectedValue(new QueryFailedError('update', [], { code: '40P01' } as never));
-      expect(await repo.claimIntent(input)).toBeNull();
-    });
-
-    it('claims with one statement that checks status and version', async () => {
-      const { repo, dataSource } = setup();
-      const claimedAt = new Date();
-      dataSource.query.mockResolvedValue([
-        { id: 'i1', taskId: 't1', title: 'scan', claimedBy: 'inst', claimedAt, attempts: 1, version: 2, graphVersion: '9' },
-      ]);
-      const claimed = await repo.claimIntent(input);
-      expect(claimed).toEqual({ id: 'i1', taskId: 't1', title: 'scan', claimedBy: 'inst', claimedAt, attempts: 1, version: 2, graphVersion: 9 });
-      const [sql, params] = dataSource.query.mock.calls[0];
-      expect(sql).toMatch(/n\.status = 'open'/);
-      expect(sql).toMatch(/n\.version = \$5/);
-      expect(sql).toMatch(/t\.status = 'running'/);
-      expect(params).toEqual(['t1', 'i1', 'w1', 'inst', 1]);
-    });
+  it('has no claim, frontier or requeue statements any more', () => {
+    const { repo } = setup();
+    const bag = repo as unknown as Record<string, unknown>;
+    for (const gone of ['claimIntent', 'listOpenIntents', 'requeueStaleIntents', 'listClaimedIntents', 'taskStatus']) {
+      expect(bag[gone]).toBeUndefined();
+    }
   });
 
-  it('lists the frontier oldest first', async () => {
-    const { repo, repos } = setup();
-    repos.AgentExplorationNode.find?.mockResolvedValue([{ id: 'i1', title: 'x', version: 1 }]);
-    expect(await repo.listOpenIntents('t1', 5)).toEqual([{ id: 'i1', title: 'x', version: 1 }]);
-    expect(repos.AgentExplorationNode.find).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { taskId: 't1', kind: 'intent', status: 'open' },
-        order: { createdAt: 'ASC', id: 'ASC' },
-        take: 5,
-      }),
-    );
-  });
-
-  it('skips a requeue sweep that hit a deadlock; the next sweep does it', async () => {
-    const { repo, dataSource } = setup();
-    dataSource.query.mockRejectedValue(new QueryFailedError('update', [], { code: '40001' } as never));
-    expect(await repo.requeueStaleIntents({ claimedBefore: new Date(), maxAttempts: 3 })).toEqual([]);
-  });
-
-  it('requeues stale claims and reports each affected task', async () => {
-    const { repo, dataSource } = setup();
-    dataSource.query.mockResolvedValue([
-      { taskId: 't1', workspaceId: 'w1', graphVersion: '4', requeued: '2', failed: '1' },
-    ]);
-    const before = new Date();
-    expect(await repo.requeueStaleIntents({ claimedBefore: before, maxAttempts: 3 })).toEqual([
-      { taskId: 't1', workspaceId: 'w1', graphVersion: 4, requeued: 2, failed: 1 },
-    ]);
-    expect(dataSource.query.mock.calls[0][1]).toEqual([before, 3]);
-  });
-
-  it('counts the assets anchored to intents', async () => {
+  it('counts the assets anchored to facts, candidates and findings', async () => {
     const { repo, dataSource } = setup();
     dataSource.query.mockResolvedValue([{ anchored: '7' }]);
     expect(await repo.coverage('t1')).toEqual({ anchoredAssets: 7 });
+    const [sql] = dataSource.query.mock.calls[0];
+    expect(sql).toContain("n.kind IN ('fact', 'candidate', 'finding')");
+  });
+
+  describe('anchorCells', () => {
+    it('counts anchors per asset, run and kind for the whole task', async () => {
+      const { repo, dataSource } = setup();
+      dataSource.query.mockResolvedValue([
+        { assetId: 'a1', subagentId: 's1', kind: 'fact', nodes: '2' },
+        { assetId: 'a1', subagentId: null, kind: 'candidate', nodes: '1' },
+      ]);
+      expect(await repo.anchorCells('t1')).toEqual([
+        { assetId: 'a1', subagentId: 's1', kind: 'fact', nodes: 2 },
+        { assetId: 'a1', subagentId: null, kind: 'candidate', nodes: 1 },
+      ]);
+      const [sql, params] = dataSource.query.mock.calls[0];
+      expect(sql).toContain('GROUP BY');
+      expect(params).toEqual(['t1', null]);
+    });
+
+    it('narrows to the requested assets', async () => {
+      const { repo, dataSource } = setup();
+      await repo.anchorCells('t1', ['a1', 'a2']);
+      expect(dataSource.query.mock.calls[0][1]).toEqual(['t1', ['a1', 'a2']]);
+    });
+  });
+
+  it('lists the running tasks with their conversation, so a sweep reads only that conversation\'s runs', async () => {
+    const { repo, repos } = setup();
+    repos.AgentExplorationTask.find = jest.fn().mockResolvedValue([{ id: 't1', workspaceId: 'w1', conversationId: 'c1' }]);
+    await expect(repo.listRunningTasks()).resolves.toEqual([{ taskId: 't1', workspaceId: 'w1', conversationId: 'c1' }]);
+    expect(repos.AgentExplorationTask.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: 'running' }, select: { id: true, workspaceId: true, conversationId: true } }),
+    );
   });
 
   it('checks the conversation against its workspace', async () => {

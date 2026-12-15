@@ -34,10 +34,10 @@ Two jobs use it:
 
 ### 0. Goal and Todo (Agent mode)
 
-Before the first fetch, call `formulate_plan(steps)`, then start step 1 with `transition_step(id, "in_progress")`; tool calls are refused until a step is in progress.
+Before the first fetch, call `set_todos(todos)`, then start todo 1 with `transition_todo(id, "in_progress")`. A subagent keeps its steps in its head and its notebook instead.
 
-- **Goal**: generated from the request and pinned above the plan, e.g. "Is there a public exploit for CVE-2024-1234 and a fixed version of the affected package?" Pass a `goal` to `formulate_plan` only to correct it.
-- **Steps**: identify sources, fetch and analyze, correlate with the workspace, save what matters.
+- **Goal**: generated from the request and pinned above the list, e.g. "Is there a public exploit for CVE-2024-1234 and a fixed version of the affected package?" Pass a `goal` to `set_todos` only to correct it.
+- **Todos**: identify sources, fetch and analyze, correlate with the workspace, save what matters.
 
 Stop fetching once the pinned goal is answered; links that lead elsewhere go under next steps.
 

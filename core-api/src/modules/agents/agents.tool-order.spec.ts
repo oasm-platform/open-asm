@@ -82,23 +82,30 @@ const LEGACY_MCP_TOOLS = [
   'describe_attack_surface',
   'query_attack_surface',
 ];
-// The exploration engine's tools: each is offered only to the run that plays its role
-const EXPLORATION_PLANNER_TOOLS = [
+// The exploration tools: each is offered only to the run that plays its role.
+// The orchestrator (the chat in Agent mode) drives; a subagent run of an
+// exploration may only ask the person something.
+const EXPLORATION_CHAT_TOOLS = [
+  'start_exploration',
   'get_exploration_overview',
-  'list_intents',
-  'dispatch_intent',
-  'update_planner_todos',
-  'cancel_intent',
   'prove_goal',
+  'end_exploration',
 ];
-const EXPLORATION_WORKER_TOOLS = ['get_intent_assets', 'record_fact', 'ask_operator'];
-const EXPLORATION_CHAT_TOOLS = ['start_exploration', 'wait_for_exploration', 'steer_exploration'];
+const EXPLORATION_WORKER_TOOLS = ['ask_operator'];
+// The planner loop and its worker tools are gone for good
+const REMOVED_EXPLORATION_TOOLS = [
+  'dispatch_intent',
+  'list_intents',
+  'cancel_intent',
+  'update_planner_todos',
+  'wait_for_exploration',
+  'steer_exploration',
+  'get_intent_assets',
+  'record_fact',
+];
 const LEGACY_READ_ONLY_TOOLS = [
   ...LEGACY_MCP_TOOLS,
   'get_exploration_overview',
-  'list_intents',
-  'get_intent_assets',
-  'wait_for_exploration',
   'display_available_tools',
   'list_tool_config_profiles',
   'inspect_pipeline_tool',
@@ -147,19 +154,12 @@ const LEGACY_TOOL_PERMISSIONS: Record<string, string[]> = {
   // Same key as GET agents/http-requests[/:id]
   list_http_requests: ['agent.read'],
   get_http_request: ['agent.read'],
-  // The engine's own writes use the key of the route that starts or steers it
+  // The engine's own writes use the key of the route that starts or stops it
   start_exploration: ['agent.write'],
-  wait_for_exploration: ['agent.read'],
-  steer_exploration: ['agent.write'],
   get_exploration_overview: ['agent.read'],
-  list_intents: ['agent.read'],
-  dispatch_intent: ['agent.write'],
-  update_planner_todos: ['agent.write'],
-  ask_operator: ['agent.read'],
-  cancel_intent: ['agent.write'],
   prove_goal: ['agent.write'],
-  get_intent_assets: ['asset.read'],
-  record_fact: ['agent.write'],
+  end_exploration: ['agent.write'],
+  ask_operator: ['agent.read'],
 };
 
 const sorted = (names: Iterable<string>) => [...names].sort();
@@ -288,33 +288,36 @@ describe('built-in tools declared with @AgentFunction', () => {
 });
 
 describe('exploration engine tools', () => {
-  const ENGINE_TOOLS = [...EXPLORATION_PLANNER_TOOLS, ...EXPLORATION_WORKER_TOOLS, ...EXPLORATION_CHAT_TOOLS];
-  const session = { taskId: 't1', workspaceId: 'w1', wrapUp: false, ownBumps: 0, dispatched: 0, proven: false };
-  const run = (exploration?: AgentFunctionBuildContext['exploration']) =>
+  const ENGINE_TOOLS = [...EXPLORATION_CHAT_TOOLS, ...EXPLORATION_WORKER_TOOLS];
+  const run = (exploration?: AgentFunctionBuildContext['exploration'], mode = AgentMode.AGENT) =>
     Object.keys(
-      agentTool.getTools('w1', 'u1', AgentMode.AGENT, undefined, 'c1', undefined, null, undefined, undefined, exploration),
+      agentTool.getTools('w1', 'u1', mode, undefined, 'c1', undefined, null, undefined, undefined, exploration),
     ).filter((name) => ENGINE_TOOLS.includes(name));
 
   it('are hidden from a run outside the engine, in every mode', () => {
     expect(run(undefined)).toEqual([]);
-    expect(run({ role: 'chat', enabled: false })).toEqual([]);
-    expect(Object.keys(agentTool.getTools('w1', 'u1', AgentMode.ASK, undefined, 'c1')).filter((n) => ENGINE_TOOLS.includes(n))).toEqual([]);
+    expect(run({ role: 'chat' }, AgentMode.ASK)).toEqual([]);
   });
 
-  it('give each role its own tools and nobody else', () => {
-    expect(run({ role: 'chat', enabled: true })).toEqual(EXPLORATION_CHAT_TOOLS);
-    expect(run({ role: 'worker', taskId: 't1', intentId: 'i1' })).toEqual(EXPLORATION_WORKER_TOOLS);
-    expect(run({ role: 'planner', taskId: 't1', session })).toEqual([...EXPLORATION_PLANNER_TOOLS, 'ask_operator']);
+  it('give the Agent mode chat the orchestrator tools, and a subagent run of an exploration only ask_operator', () => {
+    expect(run({ role: 'chat' })).toEqual(EXPLORATION_CHAT_TOOLS);
+    expect(run({ role: 'worker', taskId: 't1', subagentId: 's1' })).toEqual(EXPLORATION_WORKER_TOOLS);
   });
 
-  it('keep the planner to its own tools and the attack surface reads', () => {
-    const planner = Object.keys(
-      agentTool.getPlannerTools(
-        { workspaceId: 'w1', userId: 'u1', conversationId: 'c1' },
-        { role: 'planner', taskId: 't1', session },
-      ),
-    );
-    expect(sorted(planner)).toEqual(sorted([...EXPLORATION_PLANNER_TOOLS, 'ask_operator', 'describe_attack_surface', 'query_attack_surface']));
+  it('no longer have the planner loop, its worker tools or a way to wait on the engine', () => {
+    const everything = BUILTIN_TOOL_CLASSES.flatMap(agentFunctionsOf).map(({ options }) => options.name);
+    for (const name of REMOVED_EXPLORATION_TOOLS) expect(everything).not.toContain(name);
+    expect(agentTool).not.toHaveProperty('getPlannerTools');
+  });
+
+  it('leave the Agent mode chat todo tools (set_todos, append_todo, transition_todo) next to them', () => {
+    const todos = Object.keys(agentTool.getTodoTools('w1', 'c1'));
+    expect(todos.sort()).toEqual(['append_todo', 'set_todos', 'transition_todo']);
+  });
+
+  it('keep the todo tools out of the built-in set a subagent run is built from', () => {
+    const builtin = BUILTIN_TOOL_CLASSES.flatMap(agentFunctionsOf).map(({ options }) => options.name);
+    for (const name of ['set_todos', 'append_todo', 'transition_todo']) expect(builtin).not.toContain(name);
   });
 });
 

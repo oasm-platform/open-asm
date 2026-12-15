@@ -18,7 +18,7 @@ import {
 import { AgentLLMConfig } from './entities/agent-llm-config.entity';
 import { LLMProvider, SearchProvider } from './enums/agent.enums';
 import { getLLMProviderConfig } from './llm-provider-supported';
-import { currentToolName } from './tools/helpers';
+import { currentDisabledTools } from './tools/helpers';
 import { InvalidInputError } from '@/common/errors/domain.errors';
 
 export function maskApiKey(apiKey: string): string {
@@ -54,7 +54,7 @@ export function withoutDisabledTools<T extends Record<string, unknown>>(
   tools: T,
   config: AgentConfig | null,
 ): T {
-  const disabled = new Set((config?.disabledTools ?? []).map(currentToolName));
+  const disabled = new Set(currentDisabledTools(config?.disabledTools ?? []));
   const memoryOff = !config?.memoryEnabled;
   if (disabled.size === 0 && !memoryOff) return tools;
   return Object.fromEntries(
@@ -260,9 +260,7 @@ export class AgentsConfigService {
       config.defaultReasoningEffort = dto.defaultReasoningEffort;
     }
     if (dto.disabledTools !== undefined) {
-      config.disabledTools = [
-        ...new Set(dto.disabledTools.map(currentToolName)),
-      ];
+      config.disabledTools = currentDisabledTools(dto.disabledTools);
     }
     if (dto.responseLanguage !== undefined) {
       config.responseLanguage = dto.responseLanguage || null;
@@ -424,7 +422,7 @@ export class AgentsConfigService {
       defaultAgentMode: config?.defaultAgentMode ?? null,
       defaultApprovalMode: config?.defaultApprovalMode ?? null,
       defaultReasoningEffort: config?.defaultReasoningEffort ?? null,
-      disabledTools: (config?.disabledTools ?? []).map(currentToolName),
+      disabledTools: currentDisabledTools(config?.disabledTools ?? []),
       responseLanguage: config?.responseLanguage ?? null,
       memoryEnabled: config?.memoryEnabled ?? false,
     };

@@ -138,7 +138,7 @@ export class ConversationTitleService {
    * streams it to the client right away (like the title), so the pinned goal
    * appears before the agent has built its plan. Writes it to the
    * conversation metadata, where the pinned-goal prompt and later turns read
-   * it; the agent's `formulate_plan` can still refine it. Fire-and-forget:
+   * it; the agent's `set_todos` can still refine it. Fire-and-forget:
    * never blocks the run, and only one generation per conversation at a time.
    */
   async generateGoal(
