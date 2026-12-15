@@ -88,5 +88,16 @@
   "graph.skipped": "Bỏ qua: {reason}",
   "graph.trigger.schedule": "Lịch",
   "graph.trigger.assetsAdded": "Đã thêm tài sản",
-  "graph.trigger.title": "Kích hoạt"
+  "graph.trigger.title": "Kích hoạt",
+  "run.filter.placeholder": "Lọc job: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "Trạng thái",
+  "run.filter.tool": "Công cụ",
+  "run.filter.host": "Host",
+  "run.filter.service": "Dịch vụ",
+  "run.filter.category": "Loại",
+  "run.filter.error": "Có lỗi",
+  "run.filter.updated": "Cập nhật",
+  "run.loadMore": "Tải thêm",
+  "run.shown.one": "Đang hiển thị {count} job",
+  "run.shown.other": "Đang hiển thị {count} job"
 }

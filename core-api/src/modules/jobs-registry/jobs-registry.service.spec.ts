@@ -981,6 +981,79 @@ describe('JobsRegistryService', () => {
 
   // ── SCREENSHOT live asset-service filter ─────────────────────────────
 
+  describe('getRunJob', () => {
+    const workspaceId = 'workspace-uuid';
+    const runId = 'run-uuid';
+    const jobId = 'job-uuid';
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockJobRepository.getOne = jest.fn().mockResolvedValue(null);
+    });
+
+    it('scopes the lookup to the job, its run and the workspace with bound params', async () => {
+      mockJobRepository.getOne.mockResolvedValue({ id: jobId, config: null });
+
+      await service.getRunJob(workspaceId, runId, jobId);
+
+      const wheres = [
+        ...mockJobRepository.where.mock.calls,
+        ...mockJobRepository.andWhere.mock.calls,
+      ];
+      expect(wheres).toContainEqual(['job.id = :jobId', { jobId }]);
+      expect(wheres).toContainEqual([
+        'job.jobHistoryId = :jobHistoryId',
+        { jobHistoryId: runId },
+      ]);
+      expect(wheres).toContainEqual([
+        'target.workspaceId = :workspaceId',
+        { workspaceId },
+      ]);
+    });
+
+    it('hydrates the same relations as the list, error logs included', async () => {
+      mockJobRepository.getOne.mockResolvedValue({ id: jobId, config: null });
+
+      await service.getRunJob(workspaceId, runId, jobId);
+
+      expect(mockJobRepository.leftJoinAndSelect).toHaveBeenCalledWith(
+        'job.errorLogs',
+        'errorLogs',
+      );
+      expect(mockJobRepository.leftJoinAndSelect).toHaveBeenCalledWith(
+        'job.assetService',
+        'assetService',
+      );
+    });
+
+    it('masks secrets in the config, like the list does', async () => {
+      mockJobRepository.getOne.mockResolvedValue({
+        id: jobId,
+        tool: { name: 'acunetix' },
+        config: { url: 'https://acunetix.local', apiKey: 'super-secret-key' },
+      });
+      mockConnectorRegistryService.getConnector.mockReturnValue({
+        configSchema: {
+          properties: { apiKey: { type: 'string', 'ui:widget': 'password' } },
+        },
+      });
+
+      const job = await service.getRunJob(workspaceId, runId, jobId);
+
+      expect(job.config).toEqual({
+        url: 'https://acunetix.local',
+        apiKey: '****-key',
+      });
+      expect(JSON.stringify(job)).not.toContain('super-secret-key');
+    });
+
+    it('is NotFound for an unknown job or one of another run or workspace', async () => {
+      await expect(
+        service.getRunJob(workspaceId, runId, jobId),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
   describe('failUndispatchableJob', () => {
     it('fails the job for good only while it is still in progress and logs why', async () => {
       await service.failUndispatchableJob('job-1', 'Not dispatched: reason');

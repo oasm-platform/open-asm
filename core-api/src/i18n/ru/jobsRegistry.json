@@ -106,5 +106,18 @@
   "graph.skipped": "Пропущено: {reason}",
   "graph.trigger.schedule": "Расписание",
   "graph.trigger.assetsAdded": "Добавлены активы",
-  "graph.trigger.title": "Триггер"
+  "graph.trigger.title": "Триггер",
+  "run.filter.placeholder": "Фильтр заданий: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "Статус",
+  "run.filter.tool": "Инструмент",
+  "run.filter.host": "Хост",
+  "run.filter.service": "Служба",
+  "run.filter.category": "Категория",
+  "run.filter.error": "Есть ошибки",
+  "run.filter.updated": "Обновлено",
+  "run.loadMore": "Загрузить ещё",
+  "run.shown.one": "Показано {count} задание",
+  "run.shown.few": "Показано {count} задания",
+  "run.shown.many": "Показано {count} заданий",
+  "run.shown.other": "Показано {count} задания"
 }
