@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -857,5 +858,26 @@ func TestHandleConnectorResultDataCategoryPartialDrain(t *testing.T) {
 	want := `[{"value":"a.example.com"},{"value":"b.example.com"}]`
 	if len(results) != 1 || results[0].isError || results[0].raw != want {
 		t.Fatalf("want one non-error submission of %s, got %+v", want, results)
+	}
+}
+
+// The per-execution token is the proxy password in the container's env; a tool
+// that echoes it must not carry it back to core.
+func TestJobMaskerHidesExecutionToken(t *testing.T) {
+	mgr := execution.NewManager(runtime.NewFakeRuntime(), 0)
+	spec := execution.JobSpec{Tool: "httpx", Image: "img:x"}
+	execID, err := mgr.Submit(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("mgr.Submit: %v", err)
+	}
+	token, ok := mgr.ExecToken(execID)
+	if !ok || token == "" {
+		t.Fatal("no execution token")
+	}
+	basic := base64.StdEncoding.EncodeToString([]byte("oasm:" + token))
+
+	got := jobMasker(mgr, execID, spec, nil).Mask("dial socks5://oasm:" + token + "@w:26277 auth " + basic)
+	if strings.Contains(got, token) || strings.Contains(got, basic) {
+		t.Fatalf("token leaked: %q", got)
 	}
 }

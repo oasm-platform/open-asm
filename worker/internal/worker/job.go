@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -880,7 +881,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			category: category,
 			release:  releaseSem,
 			image:    spec.Image,
-			mask:     security.NewSecretMasker(spec.Config, spec.Inputs, proxySecrets...),
+			mask:     jobMasker(mgr, execID, spec, proxySecrets),
 		}
 		bridgeMu.Unlock()
 
@@ -947,6 +948,17 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	go handleConnectorResult(ctx, execID, grpcClient, events, proxy, resultCh, startTime, execution.ConnectorConnectTimeout, mgr, tail)
 
 	return true, true // hadJob, usedAsync — completion handler releases semaphore
+}
+
+// jobMasker hides the job's secrets in text sent back to core. The execution
+// token is one of them: it is the password of the proxy URLs in the container's
+// environment, so a tool echoing its proxy setting would otherwise carry it
+// into a stderr tail.
+func jobMasker(mgr *execution.Manager, execID string, spec execution.JobSpec, extra []string) *security.SecretMasker {
+	if token, ok := mgr.ExecToken(execID); ok {
+		extra = append(slices.Clone(extra), token, base64.StdEncoding.EncodeToString([]byte("oasm:"+token)))
+	}
+	return security.NewSecretMasker(spec.Config, spec.Inputs, extra...)
 }
 
 // handleConnectorResult drains results from the connector proxy channel,
