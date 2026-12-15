@@ -167,10 +167,10 @@ describe('Job registry at scale (e2e)', () => {
       return target;
     }
 
-    function commandTool(): Promise<Tool> {
-      return dataSource
-        .getRepository(Tool)
-        .findOneByOrFail({ name: 'screenshot' });
+    // naabu is a preinstalled connector with host input and no required config,
+    // so a step over hosts creates one job per host.
+    function hostTool(): Promise<Tool> {
+      return dataSource.getRepository(Tool).findOneByOrFail({ name: 'naabu' });
     }
 
     it(`creates one job per host for a step over ${HOSTS} hosts`, async () => {
@@ -180,7 +180,7 @@ describe('Job registry at scale (e2e)', () => {
       // When
       const started = Date.now();
       const jobs = await app.app.get(JobsRegistryService).createNewJob({
-        tool: await commandTool(),
+        tool: await hostTool(),
         targetIds: [target.id],
         workspaceId,
         jobName: 'e2e-big-step',
@@ -200,7 +200,7 @@ describe('Job registry at scale (e2e)', () => {
     it('writes the same job row the previous save() did', async () => {
       // Given
       const target = await createTargetWithHosts(1);
-      const tool = await commandTool();
+      const tool = await hostTool();
 
       // When
       const [job] = await app.app.get(JobsRegistryService).createNewJob({
@@ -220,7 +220,7 @@ describe('Job registry at scale (e2e)', () => {
       });
       expect(row).toMatchObject({
         status: JobStatus.PENDING,
-        category: 'screenshot',
+        category: 'ports_scanner',
         // A varchar column: it always reads back as a string.
         priority: '2',
         isSaveRawResult: false,
@@ -229,11 +229,12 @@ describe('Job registry at scale (e2e)', () => {
         retryCount: 0,
         workerId: null,
         pickJobAt: null,
-        inputs: null,
+        // A connector job carries its host as an input, not as a command line.
+        inputs: { target: `h0.${target.value}` },
         config: null,
         configProfileId: null,
       });
-      expect(row.command).toContain(`h0.${target.value}`);
+      expect(row.command).toBeNull();
       expect(row.asset.targetId).toBe(target.id);
       expect(row.tool.id).toBe(tool.id);
       expect(row.jobHistory.id).toBeTruthy();
@@ -242,7 +243,7 @@ describe('Job registry at scale (e2e)', () => {
     it("leaves no job behind when the caller's transaction rolls back", async () => {
       // Given: a step created on a transaction that is then rolled back
       const target = await createTargetWithHosts(3);
-      const tool = await commandTool();
+      const tool = await hostTool();
       const history = await dataSource
         .getRepository(JobHistory)
         .save({ jobHistoryName: 'e2e-rollback' });
