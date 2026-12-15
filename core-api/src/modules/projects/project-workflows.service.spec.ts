@@ -167,6 +167,10 @@ describe('ProjectWorkflowsService', () => {
       const ctx = setup({
         getConnector: jest.fn(),
         getConnectorSchema: jest.fn().mockReturnValue(schema),
+        // The rule itself is tested in connector-registry.service.spec.ts.
+        requiresConfig: jest.fn().mockReturnValue(
+          Array.isArray(schema?.required) && schema.required.length > 0,
+        ),
       });
       ctx.manager.find.mockResolvedValue([httpx]);
       return ctx.service.buildToolJobs(WORKSPACE_ID, [{ toolId: 't-1' }]);

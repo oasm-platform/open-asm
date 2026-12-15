@@ -104,6 +104,7 @@ describe('JobsRegistryService', () => {
 
   const mockConnectorRegistryService = {
     getConnector: jest.fn(),
+    requiresConfig: jest.fn().mockReturnValue(false),
     getAllConnectors: jest.fn().mockReturnValue([]),
   };
 
@@ -1061,6 +1062,7 @@ describe('JobsRegistryService', () => {
           ...partial,
         })),
       insert: jest.fn().mockResolvedValue({ identifiers: [] }),
+      save: jest.fn().mockImplementation((job: unknown) => Promise.resolve(job)),
     };
 
     const apex = { id: 'a-apex', value: 'example.com', isPrimary: true, target: { type: TargetType.DOMAIN } };
@@ -1202,6 +1204,42 @@ describe('JobsRegistryService', () => {
         { apiKey: 'v2:dek:sealed', level: 1 },
         { apiKey: 'v2:dek:sealed', level: 1 },
       ]);
+    });
+
+    describe('connector without a resolved config', () => {
+      const naabu = tool('naabu', [{ name: ToolCategory.PORTS_SCANNER, targetTypes: HOST }]);
+      const optionalOnly = {
+        image: 'ghcr.io/naabu',
+        configSchema: { type: 'object', properties: { topPorts: { type: 'string' } } },
+      };
+
+      beforeEach(() => {
+        mockToolConfigProfilesService.resolveConfigForJob.mockResolvedValue(undefined);
+      });
+
+      it('creates the jobs when the schema has only optional fields and no profile exists', async () => {
+        mockConnectorRegistryService.getConnector.mockReturnValue(optionalOnly);
+        mockConnectorRegistryService.requiresConfig.mockReturnValue(false);
+
+        const jobs = await run({ tool: naabu });
+
+        expect(mockConnectorRegistryService.requiresConfig).toHaveBeenCalledWith('naabu');
+        expect(jobs.length).toBeGreaterThan(0);
+        expect(mockJobRepo.insert).toHaveBeenCalled();
+      });
+
+      it('fails fast when the schema has required fields and no profile exists', async () => {
+        mockConnectorRegistryService.getConnector.mockReturnValue({
+          ...optionalOnly,
+          configSchema: { type: 'object', required: ['apiKey'] },
+        });
+        mockConnectorRegistryService.requiresConfig.mockReturnValue(true);
+
+        await expect(run({ tool: naabu })).rejects.toThrow(
+          'missing/default profile for connector "naabu"',
+        );
+        expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      });
     });
 
     it('binds a built-in command to the service, with no stored inputs', async () => {

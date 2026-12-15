@@ -440,7 +440,7 @@ export class ProjectWorkflowsService {
 
     const steps: PipelineStep[] = inputs.map((input) => {
       const tool = toolById.get(input.toolId)!;
-      if (tool.type === WorkerType.CONNECTOR && this.requiresConfig(tool.name)) {
+      if (tool.type === WorkerType.CONNECTOR && this.connectorRegistry.requiresConfig(tool.name)) {
         const hasInlineConfig =
           !!input.config && Object.keys(input.config).length > 0;
         if (
@@ -493,16 +493,6 @@ export class ProjectWorkflowsService {
     });
 
     return buildPipelineJobs(steps);
-  }
-
-  /**
-   * A connector needs a profile or inline config only when its configSchema
-   * has required fields; one without (or with only optional ones) runs as is.
-   */
-  private requiresConfig(toolName: string): boolean {
-    const required =
-      this.connectorRegistry.getConnectorSchema(toolName)?.required;
-    return Array.isArray(required) && required.length > 0;
   }
 
   /** Validates the graph (400 with every error) and returns it canonical. */

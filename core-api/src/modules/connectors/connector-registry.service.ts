@@ -184,6 +184,16 @@ export class ConnectorRegistryService implements OnModuleInit {
   }
 
   /**
+   * Whether a connector cannot run without a profile or inline config: only
+   * when its configSchema lists required fields. No schema, or one whose
+   * fields are all optional, runs on the connector's own defaults.
+   */
+  requiresConfig(slug: string): boolean {
+    const required = this.getConnectorSchema(slug)?.required;
+    return Array.isArray(required) && required.length > 0;
+  }
+
+  /**
    * Returns the effective schema plus its source for the given connector.
    * source is 'configSchema' | null.
    */

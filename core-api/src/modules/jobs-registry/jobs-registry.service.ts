@@ -252,15 +252,16 @@ export class JobsRegistryService {
           { config, configProfileId },
         );
 
-        // If no config resolved but tool requires config (has schema), fail fast.
-        if (!mergedConfig && (!config || Object.keys(config).length === 0)) {
-          const entry = this.connectorRegistry.getConnector(tool.name);
-          const schema = entry?.configSchema;
-          if (schema) {
-            throw new InvalidInputError(
-              `missing/default profile for connector "${tool.name}": tool requires configuration but no profile was provided or found`,
-            );
-          }
+        // Nothing resolved: only a connector with required config fields fails.
+        // The others run on their own defaults with no config.
+        if (
+          !mergedConfig &&
+          (!config || Object.keys(config).length === 0) &&
+          this.connectorRegistry.requiresConfig(tool.name)
+        ) {
+          throw new InvalidInputError(
+            `missing/default profile for connector "${tool.name}": tool requires configuration but no profile was provided or found`,
+          );
         }
       } catch (error) {
         const message =
