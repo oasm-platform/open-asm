@@ -112,7 +112,7 @@ export default function AgentsChatPage() {
   // for a look, so it is not kept like the split one
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const [panelTab, setPanelTab] = useState<SidePanelTab>('plan');
+  const [panelTab, setPanelTab] = useState<SidePanelTab>('exploration');
 
   // Split view: the divider shares the row between chat and panel
   const rowRef = useRef<HTMLDivElement>(null);
@@ -136,12 +136,14 @@ export default function AgentsChatPage() {
   const network = useConversationHttpRequests(conversationId, {
     running: isStreaming,
   });
-  // The graph loads only while its tab is on screen; the snapshot always does,
-  // so a question an agent is waiting on shows up whatever tab is open
+  // The graph and the coverage matrix load only while their tab is on screen;
+  // the snapshot always does, so a question an agent is waiting on shows up
+  // whatever tab is open
+  const explorationVisible =
+    panelTab === 'exploration' && (isLargeScreen ? panelOpen : sheetOpen);
   const exploration = useConversationExploration(conversationId, {
-    graphEnabled:
-      panelTab === 'exploration' &&
-      (isLargeScreen ? panelOpen : sheetOpen),
+    graphEnabled: explorationVisible,
+    coverageEnabled: explorationVisible,
   });
   // Kept with its conversation, so another chat opens unfiltered
   const [networkFilter, setNetworkFilter] = useState<{
@@ -263,9 +265,10 @@ export default function AgentsChatPage() {
               project={project}
               todos={todos}
               goal={goal}
-              // Large screens and mobile keep the plan in the side panel
-              // only; in between it also sits above the input
-              showTodoAboveInput={!isMobile && !isLargeScreen}
+              // The todos live in the side panel's Exploration tab; in
+              // between (no room to split) they sit above the input until
+              // the full-screen panel covers the chat, so they show once
+              showTodoAboveInput={!isMobile && !isLargeScreen && !sheetOpen}
               selectedToolCallId={selectedToolCallId}
               remoteExecuteEvents={remoteExecuteEvents}
               approvalPrompt={
@@ -293,8 +296,8 @@ export default function AgentsChatPage() {
 
         {/* Side panel — large screens only: splits the view with the chat
             (2/5 until xl, then half, until the divider is dragged) and shows
-            the plan, subagents, browser, tool calls, HTTP requests or turn stats one tab at
-            a time */}
+            the exploration, browser, tool calls, HTTP requests or turn stats one
+            tab at a time */}
         {panelOpen && (
           <>
             <SidePanelResizer

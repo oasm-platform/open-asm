@@ -1,7 +1,8 @@
 import type {
+  ExplorationCoverageCellDto,
+  ExplorationCoverageMatrixDto,
   ExplorationGraphEdgeDto,
   ExplorationGraphNodeDto,
-  ExplorationIntentDto,
   ExplorationTaskDto,
 } from '@/services/apis/gen/queries';
 
@@ -12,93 +13,45 @@ const GAP_X = 20;
 const GAP_Y = 44;
 
 /** Statuses after which an exploration no longer runs */
-const ENDED_STATUSES = new Set<string>([
-  'proven',
-  'exhausted',
-  'budget_exhausted',
-  'stopped',
-  'failed',
-]);
+const ENDED_STATUSES = new Set<string>(['proven', 'exhausted', 'stopped', 'failed']);
 
 export const isExplorationRunning = (
   task: Pick<ExplorationTaskDto, 'status'> | null | undefined,
 ): boolean => !!task && !ENDED_STATUSES.has(task.status);
 
-export type FrontierGroup = 'open' | 'claimed' | 'done';
-
-/** Failed and cancelled intents sit with the done ones: nothing left to do */
-export function frontierGroupOf(status: string): FrontierGroup {
-  if (status === 'open') return 'open';
-  if (status === 'claimed') return 'claimed';
-  return 'done';
-}
-
-export function groupIntents(
-  intents: readonly ExplorationIntentDto[],
-): Record<FrontierGroup, ExplorationIntentDto[]> {
-  const groups: Record<FrontierGroup, ExplorationIntentDto[]> = {
-    open: [],
-    claimed: [],
-    done: [],
-  };
-  for (const intent of intents) groups[frontierGroupOf(intent.status)].push(intent);
-  return groups;
-}
-
-export interface PlannerTodo {
-  title: string;
-  status: 'pending' | 'in_progress' | 'done' | 'dropped';
-}
-
-const TODO_STATUSES = new Set(['pending', 'in_progress', 'done', 'dropped']);
-
-/** The planner's checklist is free-form JSON: keep what has a title */
-export function parsePlannerTodos(
-  raw: ReadonlyArray<Record<string, unknown>> | undefined,
-): PlannerTodo[] {
-  const todos: PlannerTodo[] = [];
-  for (const item of raw ?? []) {
-    const title = typeof item.title === 'string' ? item.title.trim() : '';
-    if (!title) continue;
-    const status =
-      typeof item.status === 'string' && TODO_STATUSES.has(item.status)
-        ? (item.status as PlannerTodo['status'])
-        : 'pending';
-    todos.push({ title, status });
+/**
+ * Hint nodes by who wrote them: what the operator told the run, and the open
+ * questions a subagent left for the next one (a worker or the system wrote it).
+ */
+export function splitHints(nodes: readonly ExplorationGraphNodeDto[]): {
+  operator: ExplorationGraphNodeDto[];
+  subagent: ExplorationGraphNodeDto[];
+} {
+  const operator: ExplorationGraphNodeDto[] = [];
+  const subagent: ExplorationGraphNodeDto[] = [];
+  for (const node of nodes) {
+    if (node.kind !== 'hint') continue;
+    (node.actor === 'operator' ? operator : subagent).push(node);
   }
-  return todos;
+  return { operator, subagent };
 }
 
-export interface BudgetMeter {
-  used: number;
-  limit: number;
-  /** 0 to 100, for the bar */
-  percent: number;
-}
+/** The order the matrix legend and its counts list the cell statuses in */
+export const COVERAGE_STATUSES: ReadonlyArray<ExplorationCoverageCellDto['status']> = [
+  'running',
+  'done',
+  'partial',
+  'blocked',
+  'not_run',
+];
 
-const meter = (used: number | undefined, limit: number): BudgetMeter => {
-  const spent = Math.max(0, used ?? 0);
-  return {
-    used: spent,
-    limit,
-    percent: limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 0,
-  };
-};
-
-/** What the run spent against its budget; the planner rounds are the third bar */
-export function budgetMeters(task: ExplorationTaskDto) {
-  return {
-    tokens: meter(task.usage.tokens, task.budget.taskTokens),
-    turns: meter(task.usage.turns, task.budget.taskTurns),
-    rounds: meter(task.usage.plannerRounds, task.budget.maxPlannerRounds),
-  };
-}
-
-/** 12 400 -> 12.4k, so a token count fits a narrow card */
-export function compactNumber(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
-  return String(value);
+/** How many cells of the matrix are in each status, over the rows loaded */
+export function coverageCellCounts(
+  rows: ExplorationCoverageMatrixDto['rows'],
+): Record<ExplorationCoverageCellDto['status'], number> {
+  const counts = { not_run: 0, running: 0, done: 0, partial: 0, blocked: 0 };
+  for (const row of rows) for (const cell of row.cells) counts[cell.status] += 1;
+  return counts;
 }
 
 /** The nodes the picked one comes from, itself included, and the edges between them */

@@ -47,7 +47,7 @@ export function AgentNetworkSettings() {
       { data: { httpLogTlsIntercept } },
       {
         onSuccess: () => {
-          // Keep the other settings of the same payload (explorationEngine)
+          // Keep the other settings of the same payload
           queryClient.setQueryData<WorkspaceAgentSettingsDto | undefined>(
             queryKey,
             (previous) =>

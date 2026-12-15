@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event';
 import {
   useAgentsControllerGetConversationSubagent,
   type SubagentResponseDto,
+  type WorkflowResponseDto,
 } from '@/services/apis/gen/queries';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUBAGENT_TRANSCRIPT_POLL_MS } from './subagent-transcript';
-import { SubagentsPanel } from './subagents-panel';
+import { stepTitleBySubagent, SubagentsPanel } from './subagents-panel';
 
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -105,6 +106,21 @@ describe('SubagentsPanel', () => {
     expect(useDetail).not.toHaveBeenCalled();
   });
 
+  it('shows the todo a run serves under its specialist', () => {
+    render(
+      <SubagentsPanel
+        subagents={[row({}), row({ id: 's2', name: 'asset-analyst' })]}
+        stepTitles={new Map([['s1', 'Map the surface']])}
+        collapsible={false}
+      />,
+    );
+
+    expect(screen.getByText('Todo: Map the surface')).toBeInTheDocument();
+    // A run with no todo shows only its specialist and task
+    expect(screen.getAllByText(/^Todo:/)).toHaveLength(1);
+    expect(screen.getByText('@asset-analyst')).toBeInTheDocument();
+  });
+
   it('opens a subagent in place as a conversation', async () => {
     const user = userEvent.setup();
     render(<SubagentsPanel subagents={[row({})]} conversationId="c1" />);
@@ -182,5 +198,34 @@ describe('SubagentsPanel', () => {
     expect(
       screen.getByText('Cancelled when the conversation was stopped.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('stepTitleBySubagent', () => {
+  const workflow = {
+    steps: [
+      { id: 't1', content: 'Map the surface', status: 'in_progress', sortOrder: 0 },
+      { id: 't2', content: 'Scan ports', status: 'pending', sortOrder: 1 },
+    ],
+    nodes: [
+      { id: 's1', stepId: 't1' },
+      { id: 's2', stepId: 't2' },
+      { id: 's3', stepId: null },
+      { id: 's4', stepId: 'gone' },
+    ],
+  } as unknown as WorkflowResponseDto;
+
+  it('maps each run to the text of the todo it serves', () => {
+    const titles = stepTitleBySubagent(workflow);
+    expect(Object.fromEntries(titles)).toEqual({
+      s1: 'Map the surface',
+      s2: 'Scan ports',
+    });
+  });
+
+  it('leaves out runs with no todo, and is empty before the workflow loads', () => {
+    expect(stepTitleBySubagent(workflow).has('s3')).toBe(false);
+    expect(stepTitleBySubagent(workflow).has('s4')).toBe(false);
+    expect(stepTitleBySubagent(undefined).size).toBe(0);
   });
 });

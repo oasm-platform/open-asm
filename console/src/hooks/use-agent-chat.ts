@@ -132,14 +132,9 @@ export interface ApprovalDecisionOptions {
   allowConversation?: boolean;
   /** Approve every later call of this tool in this conversation, any input */
   allowTool?: boolean;
-  /** Plan approvals: run the plan without asking (auto) or per command (manual) */
-  mode?: PlanRunMode;
   /** What the agent should do instead (rejections) */
   feedback?: string;
 }
-
-/** How an approved plan runs */
-export type PlanRunMode = 'auto' | 'manual';
 
 export interface ApprovalToolMetadata {
   source?: string;
@@ -158,16 +153,12 @@ export interface ApprovalToolMetadata {
 export interface PendingApproval {
   approvalId: string;
   toolCallId: string;
-  /** `plan`: approve a whole plan and pick how it runs */
-  kind?: 'plan';
   command: string;
   mode: string;
   tool?: string;
   description?: string;
   toolMetadata?: ApprovalToolMetadata;
   input?: unknown;
-  /** The steps of the plan under review (`kind: 'plan'` only) */
-  plan?: string[];
 }
 
 interface SelectedModel {
@@ -196,7 +187,7 @@ interface UseAgentChatReturn {
   title: string | null;
   createdAt: string | null;
   todos: AgentTodoItem[];
-  /** Goal of the current plan, pinned above its todo list */
+  /** Goal of the conversation, pinned above its todo list */
   goal: string | null;
   /** Model, context usage and token/cost stats of the conversation */
   conversationMeta: ConversationMetadataDto | null;
@@ -760,7 +751,7 @@ export function useAgentChat({
       if (data.type === 'data-todos-updated') {
         const payload = data.data as
           { todos: AgentTodoItem[]; goal?: string | null } | undefined;
-        // Only sent when the plan tools changed it (null: unpinned)
+        // Only sent when the todo tools changed it (null: unpinned)
         if (payload && payload.goal !== undefined) setGoal(payload.goal);
         if (payload?.todos) {
           // Use functional update to avoid stale closure issues
@@ -786,11 +777,6 @@ export function useAgentChat({
         const { approvalId } = data.data as { approvalId: string };
         setApprovalQueue((q) => q.filter((a) => a.approvalId !== approvalId));
       }
-      if (data.type === 'data-approval-mode-changed') {
-        // The user approved a plan and picked how it runs
-        const mode = (data.data as { mode?: unknown } | undefined)?.mode;
-        if (isApprovalMode(mode)) syncApprovalMode(mode);
-      }
       if (data.type === 'data-conversation-stats') {
         // Sent once a turn ends: model, context usage and turn stats
         const payload = data.data as
@@ -807,6 +793,8 @@ export function useAgentChat({
         const payload = data.data as
           { subagents?: SubagentResponseDto[] } | undefined;
         if (payload?.subagents) setSubagents(payload.subagents);
+        // A run starting or ending changes its cell of the coverage matrix
+        invalidateExploration(queryClient, selectedWorkspaceId, conversationId);
       }
       if (data.type === 'data-remote-execute-output') {
         const event =
@@ -965,32 +953,16 @@ export function useAgentChat({
       if (!pendingApproval) return;
       setIsDecidingApproval(true);
       try {
-        if (pendingApproval.kind === 'plan') {
-          await orvalClient({
-            url: `/api/agents/plan-approvals/${pendingApproval.approvalId}`,
-            method: 'PATCH',
-            data: {
-              status: decision,
-              mode: options?.mode,
-              feedback: options?.feedback,
-            },
-          });
-          // Reflect the chosen mode right away; the stream confirms it too
-          if (decision === 'approved' && options?.mode) {
-            syncApprovalMode(options.mode);
-          }
-        } else {
-          await orvalClient({
-            url: `/api/agents/command-approvals/${pendingApproval.approvalId}`,
-            method: 'PATCH',
-            data: {
-              status: decision,
-              allowConversation: options?.allowConversation,
-              allowTool: options?.allowTool,
-              feedback: options?.feedback,
-            },
-          });
-        }
+        await orvalClient({
+          url: `/api/agents/command-approvals/${pendingApproval.approvalId}`,
+          method: 'PATCH',
+          data: {
+            status: decision,
+            allowConversation: options?.allowConversation,
+            allowTool: options?.allowTool,
+            feedback: options?.feedback,
+          },
+        });
         setStreamError(null);
         setApprovalQueue((q) =>
           q.filter((a) => a.approvalId !== pendingApproval.approvalId),

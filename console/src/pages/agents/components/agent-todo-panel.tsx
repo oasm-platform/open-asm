@@ -35,6 +35,12 @@ interface AgentTodoPanelProps {
    * it, a Goal and a Steps section with every step, uncapped. Default true
    */
   collapsible?: boolean;
+  /**
+   * Only with `collapsible={false}`: the panel sits in a card that already
+   * titles it and counts the steps, so the Goal and Steps headings are left
+   * out. Default false
+   */
+  embedded?: boolean;
   className?: string;
 }
 
@@ -139,6 +145,7 @@ export function AgentTodoPanel({
   goal,
   defaultOpen = true,
   collapsible = true,
+  embedded = false,
   className,
 }: AgentTodoPanelProps) {
   const t = useT();
@@ -150,7 +157,11 @@ export function AgentTodoPanel({
     // on its own until the first step exists.
     if (!goal) return null;
     if (!collapsible) {
-      return (
+      return embedded ? (
+        <div className={className}>
+          <PinnedGoal goal={goal} finished={false} expanded embedded />
+        </div>
+      ) : (
         <SidePanelSection title={t('agents.todo.goal')} className={className}>
           <PinnedGoal goal={goal} finished={false} expanded embedded />
         </SidePanelSection>
@@ -228,6 +239,18 @@ export function AgentTodoPanel({
       ))}
     </ul>
   );
+
+  if (!collapsible && embedded) {
+    return (
+      <div className={cn('space-y-2', className)}>
+        {goal && <PinnedGoal goal={goal} finished={finished} expanded embedded />}
+        <div>
+          {progressBar}
+          {list}
+        </div>
+      </div>
+    );
+  }
 
   if (!collapsible) {
     return (

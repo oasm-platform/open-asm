@@ -68,8 +68,7 @@ function ParamValue({ value }: { value: unknown }) {
 /**
  * Permission prompt that takes the place of the chat input while the agent
  * waits for the user: pick with the mouse, the arrow keys or a number, or type what
- * the agent should do instead. Esc rejects. For a plan (`kind: 'plan'`),
- * approving also picks how it runs: automatically or asking per command.
+ * the agent should do instead. Esc rejects.
  */
 export function CommandApprovalPrompt({
   approval,
@@ -78,9 +77,7 @@ export function CommandApprovalPrompt({
   onDecide,
 }: CommandApprovalPromptProps) {
   const t = useT();
-  const isPlan = approval.kind === 'plan';
-  const isCommand =
-    !isPlan && (!approval.tool || approval.tool === COMMAND_TOOL);
+  const isCommand = !approval.tool || approval.tool === COMMAND_TOOL;
   const toolTitle =
     approval.toolMetadata?.title ?? humanize(approval.tool ?? '');
   const annotations = approval.toolMetadata?.annotations;
@@ -94,10 +91,9 @@ export function CommandApprovalPrompt({
     approval.input && typeof approval.input === 'object'
       ? (approval.input as Record<string, unknown>)
       : null;
-  const params =
-    input && !isPlan
-      ? Object.entries(input).filter(([k]) => !(isCommand && k === 'command'))
-      : [];
+  const params = input
+    ? Object.entries(input).filter(([k]) => !(isCommand && k === 'command'))
+    : [];
 
   const [selected, setSelected] = useState(-1);
   const [feedback, setFeedback] = useState('');
@@ -132,39 +128,24 @@ export function CommandApprovalPrompt({
     if (armedRef.current && !isSubmitting) onDecide(status, opts);
   };
 
-  const options: Array<{ label: string; hint?: string; run: () => void }> =
-    isPlan
-      ? [
-          {
-            label: t('agents.approval.runAuto'),
-            hint: t('agents.approval.runAutoHint'),
-            run: () => decide('approved', { mode: 'auto' }),
-          },
-          {
-            label: t('agents.approval.runManual'),
-            hint: t('agents.approval.runManualHint'),
-            run: () => decide('approved', { mode: 'manual' }),
-          },
-          { label: t('agents.approval.no'), run: () => decide('rejected') },
-        ]
+  const options: Array<{ label: string; hint?: string; run: () => void }> = [
+    { label: t('agents.approval.yes'), run: () => decide('approved') },
+    // Not for shell commands: "any input" would be any command
+    ...(isCommand
+      ? []
       : [
-          { label: t('agents.approval.yes'), run: () => decide('approved') },
-          // Not for shell commands: "any input" would be any command
-          ...(isCommand
-            ? []
-            : [
-                {
-                  label: t('agents.approval.allowTool', { tool: toolTitle }),
-                  hint: t('agents.approval.allowToolHint'),
-                  run: () => decide('approved', { allowTool: true }),
-                },
-              ]),
           {
-            label: t('agents.approval.allowAll'),
-            run: () => decide('approved', { allowConversation: true }),
+            label: t('agents.approval.allowTool', { tool: toolTitle }),
+            hint: t('agents.approval.allowToolHint'),
+            run: () => decide('approved', { allowTool: true }),
           },
-          { label: t('agents.approval.no'), run: () => decide('rejected') },
-        ];
+        ]),
+    {
+      label: t('agents.approval.allowAll'),
+      run: () => decide('approved', { allowConversation: true }),
+    },
+    { label: t('agents.approval.no'), run: () => decide('rejected') },
+  ];
   // The feedback input comes right after the options
   const feedbackIndex = options.length;
 
@@ -234,11 +215,7 @@ export function CommandApprovalPrompt({
         ref={promptRef}
         role="alertdialog"
         aria-modal="true"
-        aria-label={
-          isPlan
-            ? t('agents.approval.planLabel')
-            : t('agents.approval.permissionLabel')
-        }
+        aria-label={t('agents.approval.permissionLabel')}
         aria-labelledby={undefined}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
@@ -256,11 +233,9 @@ export function CommandApprovalPrompt({
       <div className="flex items-baseline gap-2">
         <DialogPrimitive.Title asChild>
           <h3 className="text-base font-semibold">
-            {isPlan
-              ? t('agents.approval.runPlan')
-              : isCommand
-                ? t('agents.approval.runCommand')
-                : t('agents.approval.allowToolTitle', { tool: toolTitle })}
+            {isCommand
+              ? t('agents.approval.runCommand')
+              : t('agents.approval.allowToolTitle', { tool: toolTitle })}
           </h3>
         </DialogPrimitive.Title>
         {queueSize > 1 && (
@@ -276,7 +251,7 @@ export function CommandApprovalPrompt({
         </p>
       )}
 
-      {!isPlan && approval.toolMetadata?.source === 'mcp' && (
+      {approval.toolMetadata?.source === 'mcp' && (
         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {approval.toolMetadata.server && (
             <span>
@@ -291,13 +266,7 @@ export function CommandApprovalPrompt({
         </div>
       )}
 
-      {isPlan ? (
-        <ol className="mt-3 max-h-56 list-decimal space-y-1 overflow-auto rounded-md bg-muted p-2.5 pl-7 text-sm">
-          {(approval.plan ?? []).map((step, index) => (
-            <li key={index}>{step}</li>
-          ))}
-        </ol>
-      ) : isCommand ? (
+      {isCommand ? (
         <pre className="mt-3 max-h-40 overflow-auto rounded-md bg-muted p-2.5 font-mono text-xs whitespace-pre-wrap break-all">
           {approval.command}
         </pre>
@@ -359,11 +328,7 @@ export function CommandApprovalPrompt({
           disabled={isSubmitting}
           onChange={(e) => setFeedback(e.target.value)}
           onFocus={() => setSelected(feedbackIndex)}
-          placeholder={
-            isPlan
-              ? t('agents.approval.planFeedback')
-              : t('agents.approval.feedback')
-          }
+          placeholder={t('agents.approval.feedback')}
           className={cn(
             'rounded-lg border bg-transparent px-3 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground',
             selected === feedbackIndex && 'border-primary/60 ring-2 ring-primary/15',

@@ -20,8 +20,10 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
+  CircleCheck,
+  CircleHelp,
+  CircleSlash,
   Flag,
-  GitBranch,
   Loader2,
   Lightbulb,
   MessageSquareText,
@@ -57,12 +59,6 @@ export const NODE_KIND: Record<string, KindStyle> = {
     color: '#8b5cf6',
     labelKey: 'agents.exploration.graph.kind.goal',
   },
-  intent: {
-    icon: GitBranch,
-    className: 'border-sky-500/60 bg-sky-500/10 text-sky-600 dark:text-sky-300',
-    color: '#0ea5e9',
-    labelKey: 'agents.exploration.graph.kind.intent',
-  },
   fact: {
     icon: Lightbulb,
     className: 'border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
@@ -83,6 +79,53 @@ export const NODE_KIND: Record<string, KindStyle> = {
   },
 };
 
+/**
+ * A candidate looks different by where it stands: waiting for a verdict,
+ * confirmed by a verifier, or ruled out.
+ */
+export const CANDIDATE_STATUS: Record<string, KindStyle> = {
+  open: {
+    icon: CircleHelp,
+    className: 'border-sky-500/60 bg-sky-500/10 text-sky-600 dark:text-sky-300',
+    color: '#0ea5e9',
+    labelKey: 'agents.exploration.graph.candidate.open',
+  },
+  confirmed: {
+    icon: CircleCheck,
+    className: 'border-orange-500/60 bg-orange-500/10 text-orange-600 dark:text-orange-300',
+    color: '#f97316',
+    labelKey: 'agents.exploration.graph.candidate.confirmed',
+  },
+  ruled_out: {
+    icon: CircleSlash,
+    className: 'border-slate-400/60 bg-slate-400/10 text-slate-500 dark:text-slate-400',
+    color: '#94a3b8',
+    labelKey: 'agents.exploration.graph.candidate.ruledOut',
+  },
+};
+
+/** The look of a node: its kind's, or for a candidate its status' */
+export function nodeStyleOf(node: Pick<ExplorationGraphNodeDto, 'kind' | 'status'>): KindStyle {
+  if (node.kind === 'candidate') {
+    return CANDIDATE_STATUS[node.status ?? 'open'] ?? CANDIDATE_STATUS.open;
+  }
+  return NODE_KIND[node.kind] ?? FALLBACK_KIND;
+}
+
+/** The legend lists every look a node can have, once */
+const LEGEND: KindStyle[] = [
+  NODE_KIND.goal,
+  NODE_KIND.fact,
+  CANDIDATE_STATUS.open,
+  CANDIDATE_STATUS.confirmed,
+  CANDIDATE_STATUS.ruled_out,
+  NODE_KIND.finding,
+  NODE_KIND.hint,
+];
+
+/** What the verifier's edge looks like: dashed, so it reads apart from the lineage */
+const VERIFIES_DASH = '5 4';
+
 const FALLBACK_KIND = NODE_KIND.fact;
 const NEUTRAL_EDGE = '#94a3b8';
 const handleClass = '!size-1.5 !min-h-0 !min-w-0 !border-0 !bg-muted-foreground/40';
@@ -94,8 +137,9 @@ interface ExplorationNodeData extends Record<string, unknown> {
 }
 
 const ExplorationNode = memo(function ExplorationNode({ data, selected }: NodeProps) {
+  const t = useT();
   const { node, dimmed } = data as ExplorationNodeData;
-  const view = NODE_KIND[node.kind] ?? FALLBACK_KIND;
+  const view = nodeStyleOf(node);
   const Icon = view.icon;
   return (
     <div
@@ -111,12 +155,17 @@ const ExplorationNode = memo(function ExplorationNode({ data, selected }: NodePr
       <Handle type="target" position={Position.Top} className={handleClass} />
       <div className="flex items-center gap-1.5">
         <Icon className="size-3.5 shrink-0" aria-hidden />
-        <span className="line-clamp-2 break-words font-medium text-foreground">
+        <span
+          className={cn(
+            'line-clamp-2 break-words font-medium text-foreground',
+            node.status === 'ruled_out' && 'text-muted-foreground line-through',
+          )}
+        >
           {node.title}
         </span>
       </div>
-      {node.status && (
-        <span className="pl-5 text-[11px] text-muted-foreground">{node.status}</span>
+      {node.kind === 'candidate' && (
+        <span className="pl-5 text-[11px] text-muted-foreground">{t(view.labelKey)}</span>
       )}
       <Handle type="source" position={Position.Bottom} className={handleClass} />
     </div>
@@ -129,14 +178,17 @@ const nodeTypes: NodeTypes = { exploration: ExplorationNode };
 function NodeDetails({
   node,
   lineageSize,
+  subagentName,
   onClear,
 }: {
   node: ExplorationGraphNodeDto;
   lineageSize: number;
+  /** The specialist that ran it, when the run is known */
+  subagentName?: string;
   onClear: () => void;
 }) {
   const t = useT();
-  const view = NODE_KIND[node.kind] ?? FALLBACK_KIND;
+  const view = nodeStyleOf(node);
   return (
     <div
       data-testid="exploration-node-details"
@@ -161,7 +213,14 @@ function NodeDetails({
             actor: t(`agents.exploration.graph.actor.${node.actor}`),
           })}
         </span>
-        {node.status && <span>{node.status}</span>}
+        {node.kind === 'candidate' && <span>{t(view.labelKey)}</span>}
+        {node.subagentId && (
+          <span>
+            {t('agents.exploration.graph.run', {
+              agent: subagentName ? `@${subagentName}` : node.subagentId.slice(0, 8),
+            })}
+          </span>
+        )}
         <span>{t('agents.exploration.graph.lineage', { count: Math.max(0, lineageSize - 1) })}</span>
       </p>
     </div>
@@ -172,28 +231,46 @@ function Legend() {
   const t = useT();
   return (
     <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1" aria-hidden>
-      {Object.entries(NODE_KIND).map(([kind, view]) => (
-        <li key={kind} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      {LEGEND.map((view) => (
+        <li key={view.labelKey} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <span className="size-2 rounded-full" style={{ backgroundColor: view.color }} />
           {t(view.labelKey)}
         </li>
       ))}
+      <li className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <svg width="14" height="6">
+          <line
+            x1="0"
+            y1="3"
+            x2="14"
+            y2="3"
+            stroke={NEUTRAL_EDGE}
+            strokeWidth="2"
+            strokeDasharray="4 3"
+          />
+        </svg>
+        {t('agents.exploration.graph.edge.verifies')}
+      </li>
     </ul>
   );
 }
 
 /**
  * The graph of the run drawn top to bottom with React Flow, coloured by node
- * kind. Picking a node lights the path from the goal to it and dims the rest.
+ * kind (a candidate by its status). Picking a node lights the path from the
+ * goal to it and dims the rest.
  */
 export function ExplorationGraphCard({
   task,
   exploration,
   loading,
+  subagentNames,
 }: {
   task: ExplorationTaskDto | null;
   exploration: ConversationExploration;
   loading: boolean;
+  /** Names of the conversation's subagent runs, by id */
+  subagentNames?: ReadonlyMap<string, string>;
 }) {
   const t = useT();
   const { resolvedTheme } = useTheme();
@@ -223,9 +300,8 @@ export function ExplorationGraphCard({
       graph.edges.map((edge) => {
         const lit = lineage.edgeKeys.has(edgeKey(edge));
         const dim = !!selected && !lit;
-        const color = lit
-          ? (NODE_KIND[graph.nodes.find((n) => n.id === edge.toId)?.kind ?? '']?.color ?? NEUTRAL_EDGE)
-          : NEUTRAL_EDGE;
+        const target = graph.nodes.find((n) => n.id === edge.toId);
+        const color = lit && target ? nodeStyleOf(target).color : NEUTRAL_EDGE;
         return {
           id: edgeKey(edge),
           source: edge.fromId,
@@ -234,6 +310,7 @@ export function ExplorationGraphCard({
           style: {
             stroke: color,
             strokeWidth: lit ? 2.5 : 1.25,
+            strokeDasharray: edge.kind === 'verifies' ? VERIFIES_DASH : undefined,
             opacity: dim ? 0.15 : 1,
           },
           markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
@@ -303,6 +380,7 @@ export function ExplorationGraphCard({
         <NodeDetails
           node={selected}
           lineageSize={lineage.nodeIds.size}
+          subagentName={selected.subagentId ? subagentNames?.get(selected.subagentId) : undefined}
           onClear={() => setSelectedId(null)}
         />
       ) : (

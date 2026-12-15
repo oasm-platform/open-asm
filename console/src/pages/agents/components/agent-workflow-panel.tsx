@@ -467,13 +467,13 @@ interface AgentWorkflowPanelProps {
   conversationId: string;
   /** Live list from the chat stream: a change refreshes the snapshot */
   subagents: SubagentResponseDto[];
-  /** Plan state from the stream, same purpose */
+  /** Todo state from the stream (ids and statuses), same purpose */
   planVersion: string;
 }
 
 /**
  * The conversation as a workflow, read top to bottom: the goal, then each
- * plan step with the subagents dispatched for it, its last results feeding
+ * todo with the subagents dispatched for it, its last results feeding
  * the next step, and the links between agents (waited for, derived from,
  * followed up), then the notebook they shared.
  * Pick an agent to see its result and transcript.
@@ -486,7 +486,7 @@ export function AgentWorkflowPanel({
   const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const { data, isLoading, refetch } = useAgentsControllerGetConversationWorkflow(
+  const { data, isLoading, isError, refetch } = useAgentsControllerGetConversationWorkflow(
     conversationId,
     { query: { refetchOnWindowFocus: false } },
   );
@@ -517,6 +517,13 @@ export function AgentWorkflowPanel({
     return Math.min(Math.max((bottom ?? 0) * 0.45 + 48, 200), 560);
   }, [layout]);
 
+  if (isError && !data) {
+    return (
+      <p role="alert" className="px-2 text-sm text-muted-foreground">
+        {t('agents.workflow.loadFailed')}
+      </p>
+    );
+  }
   if (isLoading || !data || !layout) {
     return <Skeleton className="h-64 w-full" />;
   }
