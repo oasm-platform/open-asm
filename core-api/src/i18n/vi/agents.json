@@ -730,7 +730,6 @@
   "exploration.card.subagents": "Subagent",
   "exploration.card.coverage": "Độ phủ",
   "exploration.card.graph": "Đồ thị",
-
   "exploration.card.timeline": "Dòng thời gian",
   "exploration.card.hint": "Định hướng các agent",
   "exploration.endReason": "Kết thúc vì: {reason}",

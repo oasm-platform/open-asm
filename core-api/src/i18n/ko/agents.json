@@ -730,7 +730,6 @@
   "exploration.card.subagents": "서브에이전트",
   "exploration.card.coverage": "커버리지",
   "exploration.card.graph": "그래프",
-
   "exploration.card.timeline": "타임라인",
   "exploration.card.hint": "에이전트 안내",
   "exploration.endReason": "종료 사유: {reason}",
