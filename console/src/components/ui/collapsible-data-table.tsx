@@ -68,6 +68,8 @@ interface DataTableProps<TData, TValue> {
   isShowHeader?: boolean;
   isShowBorder?: boolean;
   collapsibleElement: (row: TData) => React.JSX.Element;
+  /** Stable id of a row. Without it a row is its index: a list that refreshes keeps the open row at its position, not on its item. */
+  getRowId?: (row: TData) => string;
 }
 
 export function CollapsibleDataTable<TData, TValue>({
@@ -94,6 +96,7 @@ export function CollapsibleDataTable<TData, TValue>({
   isShowHeader = true,
   isShowBorder = true,
   collapsibleElement,
+  getRowId,
 }: DataTableProps<TData, TValue>) {
   const t = useT();
   const [columnVisibility, setColumnVisibility] =
@@ -118,6 +121,7 @@ export function CollapsibleDataTable<TData, TValue>({
     manualPagination: true,
     manualFiltering: true,
     manualSorting: true,
+    getRowId,
     onColumnVisibilityChange: setColumnVisibility,
     getCoreRowModel: getCoreRowModel(),
   });

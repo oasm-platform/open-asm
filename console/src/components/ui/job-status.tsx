@@ -74,6 +74,10 @@ const JobStatusBadge = ({
   const t = useT();
   const config = statusConfigs[status] || defaultConfig;
   const label = t(config.labelKey);
+  // An icon alone needs a role for its label to be announced; a clickable one is a button.
+  let role: 'button' | 'img' | undefined;
+  if (onClick) role = 'button';
+  else if (onlyIcon) role = 'img';
   return (
     <Badge
       tone={config.tone}
@@ -81,6 +85,7 @@ const JobStatusBadge = ({
       // Icon only: a solid disc with a bold glyph, the way CI runs mark a step.
       // A soft tint is too faint to read as a state at this size.
       appearance={onlyIcon ? 'solid' : undefined}
+      role={role}
       aria-label={onlyIcon ? label : undefined}
       title={onlyIcon ? label : undefined}
       className={cn(
@@ -90,7 +95,6 @@ const JobStatusBadge = ({
         className,
       )}
       onClick={onClick}
-      role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
       onKeyDown={
         onClick

@@ -348,7 +348,12 @@ export default function Runs() {
     textConditions: 1,
   });
   // Each step of the graph is a toggle for the `tool` filter of the list below.
-  const selectedTools = state.valuesOf('tool');
+  // A string key keeps the array stable between renders, so a poll tick does not redraw the graph canvas.
+  const selectedToolsKey = state.valuesOf('tool').join('\u0000');
+  const selectedTools = useMemo(
+    () => (selectedToolsKey ? selectedToolsKey.split('\u0000') : []),
+    [selectedToolsKey],
+  );
   // `toggleValue` changes with the query it edits; the graph only needs the latest one.
   const { toggleValue } = state;
   const toggleTool = useCallback((tool: string) => toggleValue('tool', tool), [toggleValue]);
@@ -430,6 +435,7 @@ export default function Runs() {
     error: jobsError,
     hasNextPage,
     isFetchingNextPage,
+    isPlaceholderData,
     fetchNextPage,
   } = jobsQuery;
   const rows = useMemo(
@@ -452,6 +458,14 @@ export default function Runs() {
         query.queryKey[0].startsWith(jobsPath),
     });
   }, [jobHistoryId, queryClient]);
+
+  // The list and the summary poll on their own clocks: when the summary sees the last job finish, the list's
+  // latest read may predate it and polling stops. Read it once more at that moment.
+  const wasActiveRef = useRef(false);
+  useEffect(() => {
+    if (wasActiveRef.current && !hasActiveJobs) refresh();
+    wasActiveRef.current = hasActiveJobs;
+  }, [hasActiveJobs, refresh]);
 
   const activeJobsCount = jobHistoryDetail?.activeJobsCount ?? 0;
   // Stable identity: a fresh `[]` on every render would re-render the graph and
@@ -766,6 +780,7 @@ export default function Runs() {
               ? t('jobsRegistry.run.loadJobsFailed')
               : t('jobsRegistry.list.empty')
           }
+          getRowId={(job) => job.id}
           collapsibleElement={(job) => (
             <JobDetailPanel row={job} jobHistoryId={jobHistoryId || ''} />
           )}
@@ -777,7 +792,8 @@ export default function Runs() {
           <span className="text-xs text-muted-foreground">
             {t('jobsRegistry.run.shown', { count: rows.length })}
           </span>
-          {hasNextPage && (
+          {/* While a new filter loads, the rows and `hasNextPage` still belong to the old one. */}
+          {hasNextPage && !isPlaceholderData && (
             <Button
               variant="outline"
               disabled={isFetchingNextPage}
