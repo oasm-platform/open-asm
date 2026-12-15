@@ -86,11 +86,10 @@ describe('Agent tools in the running app', () => {
     expect(Object.keys(agentTool.getMcpTools(workspaceId)).sort()).toEqual(
       [...MCP_TOOLS].sort(),
     );
-    expect(Object.keys(agentTool.getTodoTools('c1'))).toEqual([
-      'formulate_plan',
-      'transition_step',
-      'append_step',
-      'scrap_plan',
+    expect(Object.keys(agentTool.getTodoTools(workspaceId, 'c1'))).toEqual([
+      'set_todos',
+      'append_todo',
+      'transition_todo',
     ]);
     expect(Object.keys(agentTool.getMemoryTools(workspaceId, userId, 'c1'))).toEqual([
       'stm_write',

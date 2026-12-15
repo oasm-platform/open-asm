@@ -22,8 +22,7 @@ const settle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
  *  1. A session created through instance A authenticates on instance B.
  *  2. A run registered on A is visible to B, and `POST .../stop` sent to B
  *     aborts it on A.
- *  3. A command approval answered over HTTP on B unblocks the run waiting on A.
- *  4. A plan approval answered over HTTP on B unblocks the run waiting on A,
+ *  3. A command approval answered over HTTP on B unblocks the run waiting on A,
  *     and the user who does not own the prompt gets a 404.
  */
 describe('Agent run control across two API instances', () => {
@@ -83,6 +82,8 @@ describe('Agent run control across two API instances', () => {
   });
 
   it('authenticates on instance B with a session created on instance A', async () => {
+    // headersA is the same identity as headersB; only the instance differs
+    expect(headersA['Cookie']).toBe(headersB['Cookie']);
     await request(appB.server)
       .get('/api/agents/modes')
       .set(headersB)
@@ -190,43 +191,5 @@ describe('Agent run control across two API instances', () => {
 
     expect(run.signal.aborted).toBe(false);
     await appA.app.get(RunControl).clear(conversationId, run);
-  });
-
-  it('unblocks a plan waiting on A when the plan is answered on B', async () => {
-    const emitter = new EventEmitter();
-    const prompt = new Promise<{ approvalId: string }>((resolve) =>
-      emitter.once('approval-required', resolve),
-    );
-    const decision = approvalsA().requestPlanApproval(
-      ['scan', 'report'],
-      'tool-call-2',
-      {
-        userId,
-        workspaceId,
-        conversationId,
-        mode: AgentApprovalMode.MANUAL,
-      },
-      emitter,
-    );
-    const { approvalId } = await prompt;
-
-    await request(appB.server)
-      .patch(`/api/agents/plan-approvals/${approvalId}`)
-      .set(otherUserHeaders)
-      .send({ status: 'approved' })
-      .expect(404);
-
-    await request(appB.server)
-      .patch(`/api/agents/plan-approvals/${approvalId}`)
-      .set(headersB)
-      .send({ status: 'approved', mode: 'auto' })
-      .expect(200);
-
-    await expect(decision).resolves.toEqual({
-      allowed: true,
-      mode: AgentApprovalMode.AUTO,
-    });
-    // headersA is the same identity as headersB; only the instance differs
-    expect(headersA['Cookie']).toBe(headersB['Cookie']);
   });
 });
