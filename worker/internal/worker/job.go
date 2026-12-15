@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +17,6 @@ import (
 	"github.com/go-rod/rod"
 
 	"oasm-worker/internal/connector"
-	"oasm-worker/internal/dnsresolver"
 	"oasm-worker/internal/execution"
 	"oasm-worker/internal/grpcclient"
 	"oasm-worker/internal/security"
@@ -202,13 +199,13 @@ func splitLogChunk(chunk []byte) []string {
 // The caller owns the claim: the poll loop claims a batch up front so it can
 // fill every free concurrency slot with a single round-trip, and passing the
 // job in keeps this function free of any transport concern.
-func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, getBrowser func() (*rod.Browser, error), toolPath string, events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
+func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, getBrowser func() (*rod.Browser, error), events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
 	if job == nil || job.GetId() == "" {
 		return false, false
 	}
 
 	startTime := time.Now()
-	cmdStr := dnsresolver.ApplyToCommand(job.GetCommand(), builtinResolvers)
+	cmdStr := job.GetCommand()
 
 	Emit(events, TuiEvent{
 		Type:       EventJobStarted,
@@ -241,10 +238,10 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// Built-in tools and screenshots run on the worker host, outside the
+	// Screenshots run on the worker host, outside the
 	// egress proxy, so they can never be routed upstream. The flag alone
 	// decides here: core sets upstream_required exactly when it delivers
-	// proxies, and built-in jobs never carry sealed secrets.
+	// proxies, and screenshot jobs never carry sealed secrets.
 	if job.GetUpstreamRequired() {
 		msg := upstreamRefusal(job)
 		Emit(events, TuiEvent{
@@ -258,7 +255,7 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// Legacy path: command-based execution (screenshot or shell).
+	// Legacy path: command-based execution (screenshot only).
 	activeJobsMu.Lock()
 	activeJobs[job.Id] = struct{}{}
 	activeJobsMu.Unlock()
@@ -408,57 +405,20 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 			return true, false
 		}
 		return true, false
-	} else {
-		var cmd *exec.Cmd
-		if runtime.GOOS == "windows" {
-			cmd = exec.CommandContext(ctx, "cmd", "/C", cmdStr)
-		} else {
-			cmd = exec.CommandContext(ctx, "sh", "-c", cmdStr)
-		}
-		cmd.SysProcAttr = newSysProcAttr()
-		cmd.Env = setupCmdEnv(toolPath, false)
-
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: err.Error(),
-				Duration: time.Since(startTime),
-			})
-		}
-
-		outStr := string(output)
-		isError := err != nil
-
-		if outStr != "" {
-			for _, line := range strings.Split(outStr, "\n") {
-				if line != "" {
-					Emit(events, TuiEvent{
-						Type:         EventJobOutput,
-						JobID:        job.Id,
-						OutputLine:   line,
-						OutputStream: "output",
-					})
-				}
-			}
-		}
-
-		if submitErr := submitCategoryResult(ctx, grpcClient, job.Id, category, isError, outStr); submitErr != nil {
-			completed = true
-			NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit result", job.Id), submitErr)
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: submitErr.Error(),
-				Duration: time.Since(startTime),
-			})
-			return true, false
-		}
 	}
+
+	// subfinder, httpx and naabu run as connectors (job.Image); screenshot is
+	// the only built-in left, so any other command is a core/worker mismatch.
+	completed = true
+	msg := fmt.Sprintf("unsupported built-in tool: %q", firstWord(cmdStr))
+	Emit(events, TuiEvent{
+		Type:     EventJobCompleted,
+		JobID:    job.Id,
+		Success:  false,
+		ErrorMsg: msg,
+		Duration: time.Since(startTime),
+	})
+	submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
 	return true, false
 }
 
@@ -1406,4 +1366,12 @@ drain:
 			imageBackoff.RecordSuccess(entry.image)
 		}
 	}
+}
+
+// firstWord is the command name of a shell command line, for error messages.
+func firstWord(cmd string) string {
+	if f := strings.Fields(cmd); len(f) > 0 {
+		return f[0]
+	}
+	return ""
 }

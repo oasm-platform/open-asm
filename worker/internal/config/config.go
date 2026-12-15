@@ -51,9 +51,10 @@ type Config struct {
 	// IPs/CIDRs a workspace upstream proxy may resolve to; empty = public only.
 	UpstreamProxyAllow string `mapstructure:"upstream_proxy_allow"`
 
-	// DNSResolvers (WORKER_DNS_RESOLVERS) pins the resolvers built-in naabu uses:
-	// comma-separated IP[:port]. Empty (default) = the nameservers in
-	// /etc/resolv.conf; "off" = keep naabu's hard-coded public resolvers.
+	// DNSResolvers (WORKER_DNS_RESOLVERS) sets the resolvers connector
+	// containers' DNS forwarder uses (OASM_DNS_RESOLVERS): comma-separated
+	// host:port or bare IP (port 53), reached through the egress proxy.
+	// Empty (default) or "off" = the connector default (1.1.1.1, 8.8.8.8).
 	DNSResolvers string `mapstructure:"dns_resolvers"`
 
 	// Warm-pool container reuse (Phase 2).

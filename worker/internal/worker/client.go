@@ -149,17 +149,18 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		log.ErrorE("Failed to resolve tool path", err)
 		return
 	}
-
-	// Set before any job goroutine starts; read-only afterwards.
-	builtinResolvers, err = dnsresolver.Load(cfg.DNSResolvers)
-	if err != nil {
-		log.ErrorE("Invalid WORKER_DNS_RESOLVERS", err)
+	// Nothing is downloaded into it any more, but agent host commands put it on
+	// PATH and the agent sandbox bind-mounts it, so it must exist.
+	if err := os.MkdirAll(toolPath, 0o755); err != nil {
+		log.ErrorE("Failed to create tool path", err)
 		return
 	}
-	if len(builtinResolvers) > 0 {
-		log.Info("Built-in naabu DNS resolvers: %s", strings.Join(builtinResolvers, ", "))
-	} else {
-		log.Warning("Built-in naabu DNS resolvers: tool defaults (public resolvers); scans fail where outbound DNS to them is blocked")
+
+	if dns := strings.TrimSpace(cfg.DNSResolvers); dns != "" && !strings.EqualFold(dns, dnsresolver.Off) {
+		if _, err := dnsresolver.ParseOverride(dns); err != nil {
+			log.ErrorE("Invalid WORKER_DNS_RESOLVERS", err)
+			return
+		}
 	}
 
 	ready := make(chan bool, 1)
@@ -276,7 +277,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						grpcClient.ReleaseJob(j.GetId())
 						<-semaphore
 					}
-					hadJob, usedAsync := processJob(sc, j, grpcClient, getBrowser, toolPath, events, mgr, proxy, releaseSem)
+					hadJob, usedAsync := processJob(sc, j, grpcClient, getBrowser, events, mgr, proxy, releaseSem)
 					if !usedAsync {
 						releaseSem() // Legacy: release at return
 					}
@@ -362,12 +363,6 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					return nil, nil
 				}
 				log.Success("Connected to internal network: %s", cfg.Network)
-			}
-
-			if err := grpcClient.DownloadTools(sessionCtx); err != nil {
-				log.ErrorE("Download tools failed", err)
-				sessionCancel()
-				return nil, nil
 			}
 
 			runTool := func(sessionID string, run *workers.ToolRun, send toolResultSender) {

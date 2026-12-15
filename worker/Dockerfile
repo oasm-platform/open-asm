@@ -35,12 +35,11 @@ ENV APP_VERSION=$APP_VERSION
 
 WORKDIR /app
 
-# Install ca-certificates for TLS, bash, chromium for browser tasks, and libpcap for naabu
+# Install ca-certificates for TLS, bash, chromium for browser tasks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     bash \
     chromium \
-    libpcap0.8 \
     curl \
     iputils-ping \
     dnsutils \
