@@ -730,6 +730,7 @@
   "exploration.card.subagents": "子代理",
   "exploration.card.coverage": "覆盖率",
   "exploration.card.graph": "图谱",
+  "exploration.card.timeline": "时间线",
   "exploration.card.hint": "引导代理",
   "exploration.endReason": "结束原因:{reason}",
   "exploration.scope.workspace": "范围:整个工作区",

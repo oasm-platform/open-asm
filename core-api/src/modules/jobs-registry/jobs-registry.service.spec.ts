@@ -982,6 +982,90 @@ describe('JobsRegistryService', () => {
 
   // ── SCREENSHOT live asset-service filter ─────────────────────────────
 
+  describe('getRunJob', () => {
+    const workspaceId = 'workspace-uuid';
+    const runId = 'run-uuid';
+    const jobId = 'job-uuid';
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockJobRepository.getOne = jest.fn().mockResolvedValue(null);
+    });
+
+    it('scopes the lookup to the job, its run and the workspace with bound params', async () => {
+      mockJobRepository.getOne.mockResolvedValue({ id: jobId, config: null });
+
+      await service.getRunJob(workspaceId, runId, jobId);
+
+      const wheres = [
+        ...mockJobRepository.where.mock.calls,
+        ...mockJobRepository.andWhere.mock.calls,
+      ];
+      expect(wheres).toContainEqual(['job.id = :jobId', { jobId }]);
+      expect(wheres).toContainEqual([
+        'job.jobHistoryId = :jobHistoryId',
+        { jobHistoryId: runId },
+      ]);
+      expect(wheres).toContainEqual([
+        'target.workspaceId = :workspaceId',
+        { workspaceId },
+      ]);
+    });
+
+    it('selects the columns of the detail view, error logs included, and no result or input payload', async () => {
+      mockJobRepository.getOne.mockResolvedValue({ id: jobId, config: null });
+
+      await service.getRunJob(workspaceId, runId, jobId);
+
+      const selected = [
+        ...mockJobRepository.select.mock.calls,
+        ...mockJobRepository.addSelect.mock.calls,
+      ].flatMap(([columns]) => columns as string[]);
+      expect(selected).toEqual(
+        expect.arrayContaining([
+          'job.id',
+          'job.command',
+          'job.config',
+          'errorLogs.logMessage',
+          'errorLogs.payload',
+          'assetService.value',
+        ]),
+      );
+      // Selecting the entity whole would also ship the tool's raw output.
+      for (const column of ['job.rawResult', 'job.pathResult', 'job.inputs']) {
+        expect(selected).not.toContain(column);
+      }
+      expect(mockJobRepository.leftJoinAndSelect).not.toHaveBeenCalled();
+    });
+
+    it('masks secrets in the config, like the list does', async () => {
+      mockJobRepository.getOne.mockResolvedValue({
+        id: jobId,
+        tool: { name: 'acunetix' },
+        config: { url: 'https://acunetix.local', apiKey: 'super-secret-key' },
+      });
+      mockConnectorRegistryService.getConnector.mockReturnValue({
+        configSchema: {
+          properties: { apiKey: { type: 'string', 'ui:widget': 'password' } },
+        },
+      });
+
+      const job = await service.getRunJob(workspaceId, runId, jobId);
+
+      expect(job.config).toEqual({
+        url: 'https://acunetix.local',
+        apiKey: '****-key',
+      });
+      expect(JSON.stringify(job)).not.toContain('super-secret-key');
+    });
+
+    it('is NotFound for an unknown job or one of another run or workspace', async () => {
+      await expect(
+        service.getRunJob(workspaceId, runId, jobId),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
   describe('failUndispatchableJob', () => {
     it('fails the job for good only while it is still in progress and logs why', async () => {
       await service.failUndispatchableJob('job-1', 'Not dispatched: reason');

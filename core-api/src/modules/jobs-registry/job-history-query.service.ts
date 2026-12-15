@@ -1,7 +1,7 @@
 import { TIMELINE_LOOKBACK_DAYS } from '@/common/constants/app.constants';
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
 import { JobRunType, JobStatus, ToolCategory } from '@/common/enums/enum';
-import { NotFoundError } from '@/common/errors/domain.errors';
+import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -20,6 +20,12 @@ import {
 } from '../workflows/workflow-graph';
 import { GetManyJobHistoriesRequestDto } from './dto/get-many-job-histories.dto';
 import {
+  GetRunJobsQueryDto,
+  RUN_JOBS_DEFAULT_LIMIT,
+  RUN_JOBS_MAX_LIMIT,
+} from './dto/get-run-jobs.dto';
+import { RunJobPageDto, RunJobRowDto } from './dto/run-job-page.dto';
+import {
   JobHistoryDetailResponseDto,
   ToolWithStatusDto,
   WorkflowStepStatusDto,
@@ -34,6 +40,12 @@ import {
 import { JobErrorLog } from './entities/job-error-log.entity';
 import { JobHistory } from './entities/job-history.entity';
 import { Job } from './entities/job.entity';
+import { compileJobFilter, validateJobFilter } from './job-filter';
+import {
+  decodeRunJobsCursor,
+  encodeRunJobsCursor,
+  RUN_JOBS_CURSOR_KEY_SQL,
+} from './run-jobs-cursor';
 
 /**
  * Key order of one job, matching the workflow templates. See
@@ -79,6 +91,54 @@ const JOB_HISTORY_STATUS_SQL = `CASE
           WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.SKIPPED}') = COUNT(*) AND COUNT(*) > 0 THEN '${JobStatus.SKIPPED}'
           ELSE '${JobStatus.PENDING}'
         END`;
+
+/** One row of the run-jobs query, as the driver returns it. */
+interface RawRunJobRow {
+  id: string;
+  status: JobStatus;
+  category: ToolCategory;
+  createdAt: Date;
+  updatedAt: Date;
+  pickJobAt: Date | null;
+  completedAt: Date | null;
+  assetServiceId: string | null;
+  toolId: string | null;
+  toolName: string | null;
+  toolLogoUrl: string | null;
+  assetValue: string | null;
+  serviceValue: string | null;
+  /** COUNT cast to int; a driver may still hand it back as a string. */
+  errorCount: number | string;
+  /** `createdAt` as microsecond text, the cursor's sort key. */
+  cursorKey: string;
+}
+
+/** Correlated count, so the page's LIMIT applies to jobs, not to joined log rows. */
+const RUN_JOB_ERROR_COUNT_SQL =
+  '(SELECT COUNT(*) FROM "job_error_log" "jel" WHERE "jel"."jobId" = "job"."id")::int';
+
+const toRunJobRow = (raw: RawRunJobRow): RunJobRowDto => ({
+  id: raw.id,
+  status: raw.status,
+  category: raw.category,
+  createdAt: raw.createdAt,
+  updatedAt: raw.updatedAt,
+  ...(raw.pickJobAt ? { pickJobAt: raw.pickJobAt } : {}),
+  ...(raw.completedAt ? { completedAt: raw.completedAt } : {}),
+  ...(raw.assetServiceId ? { assetServiceId: raw.assetServiceId } : {}),
+  ...(raw.toolId
+    ? {
+        tool: {
+          id: raw.toolId,
+          name: raw.toolName ?? '',
+          ...(raw.toolLogoUrl ? { logoUrl: raw.toolLogoUrl } : {}),
+        },
+      }
+    : {}),
+  ...(raw.assetValue ? { assetValue: raw.assetValue } : {}),
+  ...(raw.serviceValue ? { serviceValue: raw.serviceValue } : {}),
+  errorCount: Number(raw.errorCount) || 0,
+});
 
 /**
  * Read side of jobs and runs: the jobs timeline, the run list with its
@@ -196,6 +256,89 @@ export class JobHistoryQueryService {
     );
 
     return { data: timelineItems };
+  }
+
+  /**
+   * One keyset page of a run's jobs, newest first (`createdAt DESC, id DESC`).
+   * No total: there is no COUNT per request. Rows are slim (see RunJobRowDto);
+   * the full job, with its masked config, is `JobsRegistryService.getRunJob`.
+   *
+   * Tenant scope: the run must belong to the workspace
+   * (`loadJobHistoryInWorkspace`, else the same NotFound as the sibling
+   * routes), and jobs are matched through `asset → target.workspaceId` as in
+   * `getManyJobs`, so an asset-less FAILED job is not listed.
+   */
+  public async getRunJobs(
+    workspaceId: string,
+    runId: string,
+    query: GetRunJobsQueryDto,
+  ): Promise<RunJobPageDto> {
+    const limit = Math.min(
+      Math.max(Math.trunc(query.limit ?? RUN_JOBS_DEFAULT_LIMIT), 1),
+      RUN_JOBS_MAX_LIMIT,
+    );
+    const cursor = query.cursor ? decodeRunJobsCursor(query.cursor) : null;
+    // The DTO validates the tree; a caller that skips it must not reach the SQL.
+    if (query.filter) {
+      const problem = validateJobFilter(query.filter);
+      if (problem) throw new InvalidInputError(`filter: ${problem}`);
+    }
+
+    await this.loadJobHistoryInWorkspace(workspaceId, runId);
+
+    const qb = this.repo
+      .createQueryBuilder('job')
+      .select('job.id', 'id')
+      .addSelect('job.status', 'status')
+      .addSelect('job.category', 'category')
+      .addSelect('job.createdAt', 'createdAt')
+      .addSelect('job.updatedAt', 'updatedAt')
+      .addSelect('job.pickJobAt', 'pickJobAt')
+      .addSelect('job.completedAt', 'completedAt')
+      .addSelect('job.assetServiceId', 'assetServiceId')
+      .addSelect('tools.id', 'toolId')
+      .addSelect('tools.name', 'toolName')
+      .addSelect('tools.logoUrl', 'toolLogoUrl')
+      .addSelect('assets.value', 'assetValue')
+      .addSelect('assetServices.value', 'serviceValue')
+      .addSelect(RUN_JOB_ERROR_COUNT_SQL, 'errorCount')
+      .addSelect(RUN_JOBS_CURSOR_KEY_SQL, 'cursorKey')
+      .leftJoin('job.tool', 'tools')
+      .leftJoin('job.asset', 'assets')
+      .leftJoin('assets.target', 'targets')
+      .leftJoin('job.assetService', 'assetServices')
+      .where('job.jobHistoryId = :runId', { runId })
+      // Tenant scope comes from the authenticated request, never from a client value.
+      .andWhere('targets.workspaceId = :workspaceId', { workspaceId });
+
+    if (query.filter) {
+      const compiled = compileJobFilter(query.filter, 'jf');
+      if (compiled) qb.andWhere(compiled.sql, compiled.params);
+    }
+    if (cursor) {
+      // The key is compared at the column's own precision (microseconds): a
+      // millisecond Date here would skip or repeat rows inside one millisecond.
+      qb.andWhere(
+        '("job"."createdAt", "job"."id") < (CAST(:cursorCreatedAt AS timestamp), CAST(:cursorId AS uuid))',
+        { cursorCreatedAt: cursor.createdAt, cursorId: cursor.id },
+      );
+    }
+
+    const rows = await qb
+      .orderBy('job.createdAt', 'DESC')
+      .addOrderBy('job.id', 'DESC')
+      .limit(limit + 1)
+      .getRawMany<RawRunJobRow>();
+
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      data: page.map(toRunJobRow),
+      nextCursor:
+        rows.length > limit && last
+          ? encodeRunJobsCursor({ createdAt: last.cursorKey, id: last.id })
+          : null,
+    };
   }
 
   public async getManyJobHistories(

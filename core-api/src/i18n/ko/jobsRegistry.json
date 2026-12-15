@@ -88,5 +88,15 @@
   "graph.skipped": "건너뜀: {reason}",
   "graph.trigger.schedule": "일정",
   "graph.trigger.assetsAdded": "자산 추가됨",
-  "graph.trigger.title": "트리거"
+  "graph.trigger.title": "트리거",
+  "run.filter.placeholder": "작업 필터: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "상태",
+  "run.filter.tool": "도구",
+  "run.filter.host": "호스트",
+  "run.filter.service": "서비스",
+  "run.filter.category": "카테고리",
+  "run.filter.error": "오류 있음",
+  "run.filter.updated": "업데이트",
+  "run.loadMore": "더 보기",
+  "run.shown.other": "작업 {count}개 표시 중"
 }

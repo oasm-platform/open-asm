@@ -2384,6 +2384,39 @@ export type JobHistoryWorkflowResponseDto = {
   steps: WorkflowStepStatusDto[];
 };
 
+export type RunJobToolDto = {
+  id: string;
+  name: string;
+  logoUrl?: string;
+};
+
+export type RunJobRowDto = {
+  id: string;
+  status: JobStatus;
+  category: ToolCategory;
+  createdAt: string;
+  updatedAt: string;
+  pickJobAt?: string;
+  completedAt?: string;
+  assetServiceId?: string;
+  tool?: RunJobToolDto;
+  /** Value of the job asset */
+  assetValue?: string;
+  /** Value of the job asset service */
+  serviceValue?: string;
+  /** How many error logs the job has */
+  errorCount: number;
+};
+
+export type RunJobPageDto = {
+  data: RunJobRowDto[];
+  /**
+   * Cursor of the next page, null on the last page
+   * @nullable
+   */
+  nextCursor: string | null;
+};
+
 export type RetryRunResponseDto = {
   jobHistoryId: string;
   message: string;
@@ -9093,6 +9126,23 @@ export const JobsRegistryControllerGetManyJobHistoriesJobRunType = {
   event: 'event',
   all: 'all',
 } as const;
+
+export type JobsRegistryControllerGetRunJobsParams = {
+  /**
+   * Opaque keyset cursor; page forward with the nextCursor of the previous response
+   */
+  cursor?: string;
+  /**
+   * Page size
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+  /**
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"status","op":"in","value":["failed","cancelled"]},{"field":"host","op":"contains","value":"example"}]}. Fields: status (pending|in_progress|completed|failed|cancelled|skipped), tool (tool slug), host (asset value), service (service value), category (subdomains|http_probe|ports_scanner|vulnerabilities|screenshot|url_discovery), error (eq true|false: the job has at least one error log), updated (last update). Ops: eq, neq, in, notIn (status, tool, host, service, category), contains, notContains (host, service), exists, missing (tool), eq (error), gt, gte, lt, lte (updated, ISO-8601 date or datetime).
+   */
+  filter?: string;
+};
 
 export type ToolsControllerGetManyToolsParams = {
   search?: string;
@@ -28958,6 +29008,383 @@ export function useJobsRegistryControllerGetJobHistoryWorkflow<
 } {
   const queryOptions =
     getJobsRegistryControllerGetJobHistoryWorkflowQueryOptions(id, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Retrieves one keyset page of the jobs of a run, newest first, as slim rows (no command, config or error-log bodies). Page forward with nextCursor; there is no total. The filter is a JSON tree over status, tool, host, service, category, error and updated.
+ * @summary Get Run Jobs
+ */
+export const jobsRegistryControllerGetRunJobs = (
+  id: string,
+  params?: JobsRegistryControllerGetRunJobsParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<RunJobPageDto>(
+    {
+      url: `/api/jobs-registry/histories/${id}/jobs`,
+      method: 'GET',
+      params,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getJobsRegistryControllerGetRunJobsQueryKey = (
+  id: string,
+  params?: JobsRegistryControllerGetRunJobsParams,
+) => {
+  return [
+    `/api/jobs-registry/histories/${id}/jobs`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getJobsRegistryControllerGetRunJobsQueryOptions = <
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: JobsRegistryControllerGetRunJobsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getJobsRegistryControllerGetRunJobsQueryKey(id, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>
+  > = ({ signal }) =>
+    jobsRegistryControllerGetRunJobs(id, params, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type JobsRegistryControllerGetRunJobsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>
+>;
+export type JobsRegistryControllerGetRunJobsQueryError = unknown;
+
+export function useJobsRegistryControllerGetRunJobs<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+  TError = unknown,
+>(
+  id: string,
+  params: undefined | JobsRegistryControllerGetRunJobsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+          TError,
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useJobsRegistryControllerGetRunJobs<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: JobsRegistryControllerGetRunJobsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+          TError,
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useJobsRegistryControllerGetRunJobs<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: JobsRegistryControllerGetRunJobsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Run Jobs
+ */
+
+export function useJobsRegistryControllerGetRunJobs<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: JobsRegistryControllerGetRunJobsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJobs>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getJobsRegistryControllerGetRunJobsQueryOptions(
+    id,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Retrieves one job of a run with its error logs, asset service and the masked config.
+ * @summary Get Run Job
+ */
+export const jobsRegistryControllerGetRunJob = (
+  id: string,
+  jobId: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<JobListItemDto>(
+    {
+      url: `/api/jobs-registry/histories/${id}/jobs/${jobId}`,
+      method: 'GET',
+      signal,
+    },
+    options,
+  );
+};
+
+export const getJobsRegistryControllerGetRunJobQueryKey = (
+  id: string,
+  jobId: string,
+) => {
+  return [`/api/jobs-registry/histories/${id}/jobs/${jobId}`] as const;
+};
+
+export const getJobsRegistryControllerGetRunJobQueryOptions = <
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+  TError = unknown,
+>(
+  id: string,
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getJobsRegistryControllerGetRunJobQueryKey(id, jobId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>
+  > = ({ signal }) =>
+    jobsRegistryControllerGetRunJob(id, jobId, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      id !== null && id !== undefined && jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type JobsRegistryControllerGetRunJobQueryResult = NonNullable<
+  Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>
+>;
+export type JobsRegistryControllerGetRunJobQueryError = unknown;
+
+export function useJobsRegistryControllerGetRunJob<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+  TError = unknown,
+>(
+  id: string,
+  jobId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+          TError,
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useJobsRegistryControllerGetRunJob<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+  TError = unknown,
+>(
+  id: string,
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+          TError,
+          Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useJobsRegistryControllerGetRunJob<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+  TError = unknown,
+>(
+  id: string,
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Run Job
+ */
+
+export function useJobsRegistryControllerGetRunJob<
+  TData = Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+  TError = unknown,
+>(
+  id: string,
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof jobsRegistryControllerGetRunJob>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getJobsRegistryControllerGetRunJobQueryOptions(
+    id,
+    jobId,
+    options,
+  );
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,

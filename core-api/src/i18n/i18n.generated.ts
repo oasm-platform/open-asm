@@ -1085,6 +1085,7 @@ export type I18nTranslations = {
         "exploration.card.subagents": string;
         "exploration.card.coverage": string;
         "exploration.card.graph": string;
+        "exploration.card.timeline": string;
         "exploration.card.hint": string;
         "exploration.endReason": string;
         "exploration.scope.workspace": string;
@@ -2106,6 +2107,7 @@ export type I18nTranslations = {
         "invalidCidrPrivateReservedIpRange": string;
         "invalidConfigTool": string;
         "invalidCursor": string;
+        "invalidFilter": string;
         "invalidDomainIpAddressUseType": string;
         "invalidDomainNotValidRootDomain": string;
         "invalidExpiredConnectToken": string;
@@ -2133,6 +2135,7 @@ export type I18nTranslations = {
         "issueRuleIdNotFound": string;
         "jobHistoryNotFound": string;
         "jobHistoryNotFoundWorkspace": string;
+        "jobNotFoundInRun": string;
         "jobNotFoundWorkspace": string;
         "leastOnePermissionGroupRequired": string;
         "linkIdNotFound": string;
@@ -2952,6 +2955,17 @@ export type I18nTranslations = {
         "graph.trigger.schedule": string;
         "graph.trigger.assetsAdded": string;
         "graph.trigger.title": string;
+        "run.filter.placeholder": string;
+        "run.filter.status": string;
+        "run.filter.tool": string;
+        "run.filter.host": string;
+        "run.filter.service": string;
+        "run.filter.category": string;
+        "run.filter.error": string;
+        "run.filter.updated": string;
+        "run.loadMore": string;
+        "run.shown.one": string;
+        "run.shown.other": string;
         "run.cancelRunDescription.few": string;
         "run.cancelRunDescription.many": string;
         "run.activeJobs.few": string;
@@ -2964,6 +2978,8 @@ export type I18nTranslations = {
         "graph.runningOf.many": string;
         "graph.jobsFailed.few": string;
         "graph.jobsFailed.many": string;
+        "run.shown.few": string;
+        "run.shown.many": string;
     };
     "notification": {
         "WORKSPACE_CREATED": string;

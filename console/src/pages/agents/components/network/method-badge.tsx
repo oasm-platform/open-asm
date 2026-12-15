@@ -1,17 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { displayMethod } from './format';
-import { CHIP, TONES, type Tone } from './tones';
-
-const METHOD_TONES: Record<string, Tone> = {
-  GET: 'green',
-  HEAD: 'green',
-  POST: 'amber',
-  PUT: 'blue',
-  PATCH: 'violet',
-  DELETE: 'red',
-  OPTIONS: 'pink',
-};
+import { CHIP, METHOD_TONES } from './tones';
 
 /** An HTTP method as a coloured chip, Postman style; CONNECT and the rest muted */
 export function MethodBadge({
@@ -23,10 +13,7 @@ export function MethodBadge({
 }) {
   const label = displayMethod(method);
   return (
-    <Badge
-      variant="outline"
-      className={cn(CHIP, TONES[METHOD_TONES[label] ?? 'muted'], className)}
-    >
+    <Badge tone={METHOD_TONES[label] ?? 'neutral'} className={cn(CHIP, className)}>
       {label}
     </Badge>
   );

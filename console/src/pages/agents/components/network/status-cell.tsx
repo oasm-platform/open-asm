@@ -3,14 +3,14 @@ import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import type { AgentHttpRequestListItemDto } from '@/services/apis/gen/queries';
 import { statusText } from './format';
-import { CHIP, TONES, type Tone } from './tones';
+import { CHIP, type Tone } from './tones';
 
 function codeTone(code: number): Tone {
-  if (code >= 500) return 'red';
+  if (code >= 500) return 'danger';
   if (code >= 400) return 'orange';
-  if (code >= 300) return 'blue';
-  if (code >= 200) return 'green';
-  return 'muted';
+  if (code >= 300) return 'info';
+  if (code >= 200) return 'success';
+  return 'neutral';
 }
 
 /** DevTools' Status column as a coloured chip: the code, or why there is none */
@@ -37,12 +37,12 @@ export function StatusCell({
   const tone: Tone = code
     ? codeTone(status.code)
     : status.kind === 'cancelled'
-      ? 'muted'
-      : 'red';
+      ? 'neutral'
+      : 'danger';
   return (
     <Badge
-      variant="outline"
-      className={cn(CHIP, 'max-w-full tabular-nums', TONES[tone], className)}
+      tone={tone}
+      className={cn(CHIP, 'max-w-full tabular-nums', className)}
       title={code ? undefined : (request.error ?? undefined)}
     >
       <span className="truncate">

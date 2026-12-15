@@ -17,37 +17,38 @@ import {
 import { toast } from 'sonner';
 import { ExplorationCard } from './exploration-card';
 import { isExplorationRunning } from './exploration-model';
+import type { BadgeTone } from '@/components/ui/badge-tones';
 import type { ConversationExploration } from './use-conversation-exploration';
 
 const STATUS: Record<
   ExplorationTaskDto['status'],
-  { labelKey: string; icon: LucideIcon; className: string; spin?: boolean }
+  { labelKey: string; icon: LucideIcon; tone: BadgeTone; spin?: boolean }
 > = {
   running: {
     labelKey: 'agents.exploration.status.running',
     icon: Loader2,
-    className: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+    tone: 'info',
     spin: true,
   },
   proven: {
     labelKey: 'agents.exploration.status.proven',
     icon: CheckCircle2,
-    className: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    tone: 'success',
   },
   exhausted: {
     labelKey: 'agents.exploration.status.exhausted',
     icon: Hourglass,
-    className: 'bg-muted text-muted-foreground',
+    tone: 'neutral',
   },
   stopped: {
     labelKey: 'agents.exploration.status.stopped',
     icon: CircleSlash,
-    className: 'bg-muted text-muted-foreground',
+    tone: 'neutral',
   },
   failed: {
     labelKey: 'agents.exploration.status.failed',
     icon: AlertTriangle,
-    className: 'bg-destructive/10 text-destructive',
+    tone: 'danger',
   },
 };
 
@@ -57,7 +58,7 @@ export function ExplorationStatusBadge({ status }: { status: ExplorationTaskDto[
   const view = STATUS[status] ?? STATUS.running;
   const Icon = view.icon;
   return (
-    <Badge variant="soft" className={cn('gap-1.5 border-transparent', view.className)}>
+    <Badge tone={view.tone} shape="pill">
       <Icon className={cn(view.spin && 'animate-spin')} aria-hidden />
       {t(view.labelKey)}
     </Badge>

@@ -40,6 +40,8 @@ describe('JobsRegistryController audit wiring (M4.4 decorator events)', () => {
       'getJobsTimeline',
       'getManyJobHistories',
       'getJobHistoryDetail',
+      'getRunJobs',
+      'getRunJob',
       'reRunJob',
       'deleteJob',
     ]) {

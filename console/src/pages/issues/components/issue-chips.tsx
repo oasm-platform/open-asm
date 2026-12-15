@@ -1,5 +1,6 @@
 import { UserAvatar } from '@/components/comments/comment-thread';
 import { Badge } from '@/components/ui/badge';
+import type { BadgeAppearance, BadgeTone } from '@/components/ui/badge-tones';
 import { Progress } from '@/components/ui/progress';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
@@ -17,58 +18,57 @@ import {
   type IssueType,
 } from '../issue-utils';
 
-const TYPE_CLASSES: Record<IssueType, string> = {
-  vulnerability_remediation:
-    'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400',
-  task: 'border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-300',
-  asset_review:
-    'border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400',
-  scan_failure:
-    'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+const TYPE_TONES: Record<IssueType, BadgeTone> = {
+  vulnerability_remediation: 'danger',
+  task: 'neutral',
+  asset_review: 'violet',
+  scan_failure: 'warning',
 };
 
 export function IssueTypeChip({ type }: { type: IssueType }) {
   useT(); // re-render on language change
   return (
-    <Badge variant="outline" className={cn('font-medium', TYPE_CLASSES[type])}>
+    <Badge tone={TYPE_TONES[type] ?? 'neutral'}>
       {ISSUE_TYPE_LABELS[type] ?? type}
     </Badge>
   );
 }
 
-const STATUS_CLASSES: Record<IssueStatus, string> = {
-  open: 'border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400',
-  in_progress:
-    'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  resolved:
-    'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400',
-  closed: 'border-border bg-muted text-muted-foreground',
+const STATUS_TONES: Record<IssueStatus, BadgeTone> = {
+  open: 'info',
+  in_progress: 'warning',
+  resolved: 'success',
+  closed: 'neutral',
 };
 
 export function IssueStatusBadge({ status }: { status: IssueStatus }) {
   useT(); // re-render on language change
   return (
-    <Badge variant="outline" className={STATUS_CLASSES[status]}>
+    <Badge tone={STATUS_TONES[status] ?? 'neutral'} shape="pill" dot>
       {ISSUE_STATUS_LABELS[status] ?? status}
     </Badge>
   );
 }
 
-const PRIORITY_CLASSES: Record<IssuePriority, string> = {
-  p1: 'bg-red-600 text-white border-transparent',
-  p2: 'bg-orange-500 text-white border-transparent',
-  p3: 'bg-yellow-500/20 text-yellow-800 dark:text-yellow-300 border-yellow-500/40',
-  p4: 'bg-muted text-muted-foreground border-border',
+const PRIORITY_BADGES: Record<
+  IssuePriority,
+  { tone: BadgeTone; appearance: BadgeAppearance }
+> = {
+  p1: { tone: 'danger', appearance: 'solid' },
+  p2: { tone: 'orange', appearance: 'solid' },
+  p3: { tone: 'warning', appearance: 'soft' },
+  p4: { tone: 'neutral', appearance: 'outline' },
 };
 
 export function PriorityBadge({ priority }: { priority: IssuePriority }) {
   useT(); // re-render on language change
   return (
     <Badge
-      variant="outline"
+      tone={PRIORITY_BADGES[priority]?.tone}
+      appearance={PRIORITY_BADGES[priority]?.appearance}
       title={ISSUE_PRIORITY_HINT[priority]}
       data-priority={priority}
-      className={cn('font-semibold tabular-nums', PRIORITY_CLASSES[priority])}
+      className="font-semibold tabular-nums"
     >
       {ISSUE_PRIORITY_LABELS[priority] ?? priority}
     </Badge>

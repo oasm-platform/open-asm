@@ -51,7 +51,7 @@ export function buildReportColumns(
       cell: ({ row }) => {
         const meta = TEMPLATE_META[templateOf(row.original.type)];
         return (
-          <Badge variant="soft" className={cn('rounded-full', meta.tone)}>
+          <Badge tone={meta.tone} shape="pill">
             {t(meta.labelKey)}
           </Badge>
         );

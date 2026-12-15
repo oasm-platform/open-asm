@@ -88,5 +88,15 @@
   "graph.skipped": "已跳过:{reason}",
   "graph.trigger.schedule": "计划",
   "graph.trigger.assetsAdded": "资产已添加",
-  "graph.trigger.title": "触发"
+  "graph.trigger.title": "触发",
+  "run.filter.placeholder": "筛选任务: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "状态",
+  "run.filter.tool": "工具",
+  "run.filter.host": "主机",
+  "run.filter.service": "服务",
+  "run.filter.category": "类别",
+  "run.filter.error": "有错误",
+  "run.filter.updated": "更新时间",
+  "run.loadMore": "加载更多",
+  "run.shown.other": "已显示 {count} 个任务"
 }

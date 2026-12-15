@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/sheet';
 import { formatDate, fromNow } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
-import { cn } from '@/lib/utils';
 import {
   useReportsControllerGetDownloadUrl,
   type ReportResponseDto,
@@ -57,7 +56,7 @@ export function ReportPreviewSheet({
           <>
             <SheetHeader className="gap-2 border-b pr-12">
               <div className="flex items-center gap-2">
-                <Badge variant="soft" className={cn('rounded-full', meta.tone)}>
+                <Badge tone={meta.tone} shape="pill">
                   {t(meta.labelKey)}
                 </Badge>
                 <span className="text-xs text-muted-foreground">

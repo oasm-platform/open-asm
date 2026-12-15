@@ -94,5 +94,16 @@
   "graph.skipped": "Saltato: {reason}",
   "graph.trigger.schedule": "Pianificazione",
   "graph.trigger.assetsAdded": "Asset aggiunti",
-  "graph.trigger.title": "Trigger"
+  "graph.trigger.title": "Trigger",
+  "run.filter.placeholder": "Filtra job: tool:nuclei status:failed host:example.com",
+  "run.filter.status": "Stato",
+  "run.filter.tool": "Strumento",
+  "run.filter.host": "Host",
+  "run.filter.service": "Servizio",
+  "run.filter.category": "Categoria",
+  "run.filter.error": "Con errori",
+  "run.filter.updated": "Aggiornato",
+  "run.loadMore": "Carica altro",
+  "run.shown.one": "{count} job mostrato",
+  "run.shown.other": "{count} job mostrati"
 }

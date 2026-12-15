@@ -730,6 +730,7 @@
   "exploration.card.subagents": "サブエージェント",
   "exploration.card.coverage": "カバレッジ",
   "exploration.card.graph": "グラフ",
+  "exploration.card.timeline": "タイムライン",
   "exploration.card.hint": "エージェントに指示",
   "exploration.endReason": "終了理由: {reason}",
   "exploration.scope.workspace": "対象範囲: ワークスペース全体",
