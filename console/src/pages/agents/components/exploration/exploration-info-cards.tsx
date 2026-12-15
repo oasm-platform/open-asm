@@ -101,8 +101,18 @@ function CoverageMatrix({ exploration }: { exploration: ConversationExploration 
         {COVERAGE_STATUSES.map((status) => {
           const view = CELL_STATUS[status];
           return (
-            <li key={status} className="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <view.icon className={cn('size-3', view.className)} aria-hidden />
+            <li
+              key={status}
+              className={cn(
+                'flex items-center gap-1 text-[11px] text-muted-foreground',
+                counts[status] === 0 && 'opacity-50',
+              )}
+            >
+              {/* Only work that is going on spins: with none, a spinner reads as a stuck run */}
+              <view.icon
+                className={cn('size-3', view.className, counts[status] === 0 && 'animate-none')}
+                aria-hidden
+              />
               {t(view.labelKey)}
               <span className="tabular-nums">{counts[status]}</span>
             </li>

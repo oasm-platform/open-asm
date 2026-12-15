@@ -736,6 +736,7 @@
   "exploration.card.subagents": "Subagent",
   "exploration.card.coverage": "Copertura",
   "exploration.card.graph": "Grafo",
+  "exploration.card.timeline": "Cronologia",
   "exploration.card.hint": "Guida gli agenti",
   "exploration.endReason": "Terminata perché: {reason}",
   "exploration.scope.workspace": "Ambito: l’intero workspace",

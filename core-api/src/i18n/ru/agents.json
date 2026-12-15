@@ -748,6 +748,7 @@
   "exploration.card.subagents": "Субагенты",
   "exploration.card.coverage": "Покрытие",
   "exploration.card.graph": "Граф",
+  "exploration.card.timeline": "Хронология",
   "exploration.card.hint": "Направить агентов",
   "exploration.endReason": "Причина завершения: {reason}",
   "exploration.scope.workspace": "Область: всё рабочее пространство",

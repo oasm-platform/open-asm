@@ -325,9 +325,9 @@ describe('ChatSidePanel', () => {
   it('shows the sections whole, with no header folding them', () => {
     render(<Harness subagents={[subagent]} />);
 
-    // The goal and the todos, without the todo list's own "Todo" toggle
+    // The goal and the todos, with only the card's own fold: not the todo list's "Todo" toggle too
     expect(screen.getByText('Assess example.com')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Todo/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Todo/ })).toHaveLength(1);
     expect(screen.queryByText('1 running')).not.toBeNull();
   });
 
@@ -343,7 +343,7 @@ describe('ChatSidePanel', () => {
     expect(screen.getAllByText('Scan ports')).toHaveLength(1);
   });
 
-  it('orders the question, status and goal, todos, subagents, graph, hints and coverage', () => {
+  it('orders the question, status and goal, graph, subagents, todos, hints and coverage', () => {
     render(
       <Harness
         subagents={[subagent]}
@@ -358,9 +358,9 @@ describe('ChatSidePanel', () => {
     const ids = [
       screen.getByRole('status'),
       screen.getByTestId('exploration-status-card'),
-      screen.getByTestId('exploration-todos-card'),
-      screen.getByTestId('exploration-subagents-card'),
       screen.getByTestId('exploration-graph-card'),
+      screen.getByTestId('exploration-subagents-card'),
+      screen.getByTestId('exploration-todos-card'),
       screen.getByTestId('exploration-hint-card'),
       screen.getByTestId('exploration-coverage-card'),
     ];

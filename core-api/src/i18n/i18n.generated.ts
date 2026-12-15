@@ -1085,6 +1085,7 @@ export type I18nTranslations = {
         "exploration.card.subagents": string;
         "exploration.card.coverage": string;
         "exploration.card.graph": string;
+        "exploration.card.timeline": string;
         "exploration.card.hint": string;
         "exploration.endReason": string;
         "exploration.scope.workspace": string;

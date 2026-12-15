@@ -1,4 +1,11 @@
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useTheme } from '@/components/ui/theme-provider';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
@@ -8,9 +15,11 @@ import type {
 } from '@/services/apis/gen/queries';
 import {
   Background,
+  BackgroundVariant,
   Controls,
   Handle,
   MarkerType,
+  MiniMap,
   Position,
   ReactFlow,
   type Edge,
@@ -20,19 +29,22 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
+  ChartScatter,
   CircleCheck,
   CircleHelp,
   CircleSlash,
   Flag,
   Loader2,
   Lightbulb,
+  Maximize2,
   MessageSquareText,
   ShieldAlert,
   Waypoints,
   type LucideIcon,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { ExplorationCard } from './exploration-card';
+import { ExplorationTimeline } from './exploration-timeline';
 import {
   edgeKey,
   GRAPH_NODE_HEIGHT,
@@ -55,25 +67,29 @@ interface KindStyle {
 export const NODE_KIND: Record<string, KindStyle> = {
   goal: {
     icon: Flag,
-    className: 'border-violet-500/60 bg-violet-500/10 text-violet-600 dark:text-violet-300',
+    className:
+      'border-violet-500/60 bg-violet-500/10 text-violet-600 dark:text-violet-300',
     color: '#8b5cf6',
     labelKey: 'agents.exploration.graph.kind.goal',
   },
   fact: {
     icon: Lightbulb,
-    className: 'border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
+    className:
+      'border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
     color: '#10b981',
     labelKey: 'agents.exploration.graph.kind.fact',
   },
   finding: {
     icon: ShieldAlert,
-    className: 'border-rose-500/60 bg-rose-500/10 text-rose-600 dark:text-rose-300',
+    className:
+      'border-rose-500/60 bg-rose-500/10 text-rose-600 dark:text-rose-300',
     color: '#f43f5e',
     labelKey: 'agents.exploration.graph.kind.finding',
   },
   hint: {
     icon: MessageSquareText,
-    className: 'border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-300',
+    className:
+      'border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-300',
     color: '#f59e0b',
     labelKey: 'agents.exploration.graph.kind.hint',
   },
@@ -92,20 +108,24 @@ export const CANDIDATE_STATUS: Record<string, KindStyle> = {
   },
   confirmed: {
     icon: CircleCheck,
-    className: 'border-orange-500/60 bg-orange-500/10 text-orange-600 dark:text-orange-300',
+    className:
+      'border-orange-500/60 bg-orange-500/10 text-orange-600 dark:text-orange-300',
     color: '#f97316',
     labelKey: 'agents.exploration.graph.candidate.confirmed',
   },
   ruled_out: {
     icon: CircleSlash,
-    className: 'border-slate-400/60 bg-slate-400/10 text-slate-500 dark:text-slate-400',
+    className:
+      'border-slate-400/60 bg-slate-400/10 text-slate-500 dark:text-slate-400',
     color: '#94a3b8',
     labelKey: 'agents.exploration.graph.candidate.ruledOut',
   },
 };
 
 /** The look of a node: its kind's, or for a candidate its status' */
-export function nodeStyleOf(node: Pick<ExplorationGraphNodeDto, 'kind' | 'status'>): KindStyle {
+export function nodeStyleOf(
+  node: Pick<ExplorationGraphNodeDto, 'kind' | 'status'>,
+): KindStyle {
   if (node.kind === 'candidate') {
     return CANDIDATE_STATUS[node.status ?? 'open'] ?? CANDIDATE_STATUS.open;
   }
@@ -128,7 +148,9 @@ const VERIFIES_DASH = '5 4';
 
 const FALLBACK_KIND = NODE_KIND.fact;
 const NEUTRAL_EDGE = '#94a3b8';
-const handleClass = '!size-1.5 !min-h-0 !min-w-0 !border-0 !bg-muted-foreground/40';
+/** A port: a dot on the card's edge, in the node's colour, ringed so it reads on any background */
+const portClass =
+  '!size-3 !min-h-0 !min-w-0 !rounded-full !border-2 !border-background';
 
 interface ExplorationNodeData extends Record<string, unknown> {
   node: ExplorationGraphNodeDto;
@@ -136,38 +158,61 @@ interface ExplorationNodeData extends Record<string, unknown> {
   dimmed: boolean;
 }
 
-const ExplorationNode = memo(function ExplorationNode({ data, selected }: NodeProps) {
+/**
+ * A node as a card, like a node editor's: a header strip in the node's colour
+ * (icon and what it is), the title below, and a port on each side where the
+ * edges plug in.
+ */
+const ExplorationNode = memo(function ExplorationNode({
+  data,
+  selected,
+}: NodeProps) {
   const t = useT();
   const { node, dimmed } = data as ExplorationNodeData;
   const view = nodeStyleOf(node);
   const Icon = view.icon;
+  const port = { backgroundColor: view.color };
   return (
     <div
       title={node.title}
       className={cn(
-        'flex flex-col justify-center gap-0.5 rounded-lg border px-2.5 text-xs shadow-xs transition-opacity',
-        view.className,
-        selected && 'ring-2 ring-primary',
-        dimmed && 'opacity-30',
+        'flex flex-col overflow-hidden rounded-lg border bg-card text-xs shadow-sm transition-[opacity,box-shadow]',
+        selected && 'ring-2 ring-primary shadow-md',
+        dimmed && 'opacity-25',
       )}
-      style={{ width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT }}
+      style={{
+        width: GRAPH_NODE_WIDTH,
+        height: GRAPH_NODE_HEIGHT,
+        borderColor: `${view.color}66`,
+      }}
     >
-      <Handle type="target" position={Position.Top} className={handleClass} />
-      <div className="flex items-center gap-1.5">
-        <Icon className="size-3.5 shrink-0" aria-hidden />
-        <span
-          className={cn(
-            'line-clamp-2 break-words font-medium text-foreground',
-            node.status === 'ruled_out' && 'text-muted-foreground line-through',
-          )}
-        >
-          {node.title}
-        </span>
+      <Handle
+        type="target"
+        position={Position.Left}
+        className={portClass}
+        style={port}
+      />
+      <div
+        className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide"
+        style={{ backgroundColor: `${view.color}24`, color: view.color }}
+      >
+        <Icon className="size-3 shrink-0" aria-hidden />
+        {t(view.labelKey)}
       </div>
-      {node.kind === 'candidate' && (
-        <span className="pl-5 text-[11px] text-muted-foreground">{t(view.labelKey)}</span>
-      )}
-      <Handle type="source" position={Position.Bottom} className={handleClass} />
+      <p
+        className={cn(
+          'line-clamp-2 flex-1 break-words px-2.5 py-1.5 font-medium leading-snug text-foreground',
+          node.status === 'ruled_out' && 'text-muted-foreground line-through',
+        )}
+      >
+        {node.title}
+      </p>
+      <Handle
+        type="source"
+        position={Position.Right}
+        className={portClass}
+        style={port}
+      />
     </div>
   );
 });
@@ -195,17 +240,27 @@ function NodeDetails({
       className="mt-2 space-y-1 rounded-lg border bg-muted/30 p-2.5 text-sm"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-xs font-medium" style={{ color: view.color }}>
+        <span
+          className="flex items-center gap-1.5 text-xs font-medium"
+          style={{ color: view.color }}
+        >
           <view.icon className="size-3.5" aria-hidden />
           {t(view.labelKey)}
         </span>
-        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={onClear}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-xs"
+          onClick={onClear}
+        >
           {t('agents.exploration.graph.clear')}
         </Button>
       </div>
       <p className="break-words font-medium">{node.title}</p>
       {node.summary && (
-        <p className="line-clamp-6 break-words text-xs text-muted-foreground">{node.summary}</p>
+        <p className="line-clamp-6 break-words text-xs text-muted-foreground">
+          {node.summary}
+        </p>
       )}
       <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
         <span>
@@ -217,27 +272,111 @@ function NodeDetails({
         {node.subagentId && (
           <span>
             {t('agents.exploration.graph.run', {
-              agent: subagentName ? `@${subagentName}` : node.subagentId.slice(0, 8),
+              agent: subagentName
+                ? `@${subagentName}`
+                : node.subagentId.slice(0, 8),
             })}
           </span>
         )}
-        <span>{t('agents.exploration.graph.lineage', { count: Math.max(0, lineageSize - 1) })}</span>
+        <span>
+          {t('agents.exploration.graph.lineage', {
+            count: Math.max(0, lineageSize - 1),
+          })}
+        </span>
       </p>
     </div>
   );
 }
 
-function Legend() {
+/** Graph or timeline: two views of the same nodes, one filter */
+function ViewSwitch({
+  view,
+  onChange,
+}: {
+  view: 'graph' | 'timeline';
+  onChange: (view: 'graph' | 'timeline') => void;
+}) {
+  const t = useT();
+  const options = [
+    { id: 'graph', icon: Waypoints, label: t('agents.exploration.card.graph') },
+    {
+      id: 'timeline',
+      icon: ChartScatter,
+      label: t('agents.exploration.card.timeline'),
+    },
+  ] as const;
+  return (
+    <div
+      role="group"
+      className="inline-flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5"
+    >
+      {options.map(({ id, icon: Icon, label }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={view === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            'flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors',
+            view === id
+              ? 'bg-background font-medium shadow-xs'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <Icon className="size-3" aria-hidden />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The legend doubles as the filter: pick a look to hide its nodes (ruled-out
+ * candidates and plain facts are most of a long run), pick it again to show
+ * them. The graph is laid out again without them.
+ */
+function Legend({
+  hidden,
+  onToggle,
+}: {
+  hidden: ReadonlySet<string>;
+  onToggle: (labelKey: string) => void;
+}) {
   const t = useT();
   return (
-    <ul className="mb-2 flex flex-wrap gap-x-3 gap-y-1" aria-hidden>
-      {LEGEND.map((view) => (
-        <li key={view.labelKey} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="size-2 rounded-full" style={{ backgroundColor: view.color }} />
-          {t(view.labelKey)}
-        </li>
-      ))}
-      <li className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+    <ul className="flex min-w-0 flex-wrap gap-1">
+      {LEGEND.map((view) => {
+        const off = hidden.has(view.labelKey);
+        return (
+          <li key={view.labelKey}>
+            <button
+              type="button"
+              aria-pressed={!off}
+              onClick={() => onToggle(view.labelKey)}
+              className={cn(
+                'flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition-colors hover:bg-muted',
+                off
+                  ? 'text-muted-foreground/60 line-through'
+                  : 'text-foreground',
+              )}
+            >
+              <span
+                className="size-2 rounded-full"
+                style={{
+                  backgroundColor: off ? 'transparent' : view.color,
+                  boxShadow: `inset 0 0 0 1px ${view.color}`,
+                }}
+              />
+              {t(view.labelKey)}
+            </button>
+          </li>
+        );
+      })}
+      <li
+        className="flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground"
+        aria-hidden
+      >
         <svg width="14" height="6">
           <line
             x1="0"
@@ -255,10 +394,109 @@ function Legend() {
   );
 }
 
+/** Above this many nodes the graph opens zoomed in, not fitted whole */
+const BIG_GRAPH = 24;
+/** How far right and how far up and down (px of layout) the opening view of a big graph reaches */
+const OPENING_WIDTH = 1100;
+const OPENING_HALF_HEIGHT = 420;
+
+/** The nodes a big graph opens on: the first columns, around where the goal sits */
+function opening(
+  nodes: Array<Node<ExplorationNodeData>>,
+): Array<Node<ExplorationNodeData>> {
+  // Around the goal; with none, the left-most node
+  const first =
+    nodes.find((n) => n.data.node.kind === 'goal') ??
+    nodes.reduce((a, b) => (b.position.x < a.position.x ? b : a), nodes[0]);
+  return nodes.filter(
+    (n) =>
+      n.position.x < OPENING_WIDTH &&
+      Math.abs(n.position.y - first.position.y) < OPENING_HALF_HEIGHT,
+  );
+}
+
+/** The colour a node shows on the minimap, same as its chrome */
+const minimapColor = (node: Node): string =>
+  nodeStyleOf((node.data as ExplorationNodeData).node).color;
+
 /**
- * The graph of the run drawn top to bottom with React Flow, coloured by node
+ * One React Flow view of the graph, left to right. The inline copy leaves the
+ * wheel to the page; the expanded copy owns it (zoom) and adds a minimap, so
+ * a wide graph can be crossed without dragging.
+ */
+function GraphCanvas({
+  nodes,
+  edges,
+  taskId,
+  fitKey,
+  expanded,
+  onSelect,
+}: {
+  nodes: Array<Node<ExplorationNodeData>>;
+  edges: Edge[];
+  taskId: string | undefined;
+  /** What the layout was filtered by: a new value refits the view */
+  fitKey: string;
+  expanded?: boolean;
+  onSelect: (id: string | null) => void;
+}) {
+  const { resolvedTheme } = useTheme();
+  return (
+    <ReactFlow
+      // A new task, or a changed filter (the layout moved), starts on a fresh view
+      key={`${taskId}:${fitKey}`}
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      colorMode={resolvedTheme}
+      fitView
+      // A big graph does not shrink to fit: it opens on the first columns at
+      // a size that reads, and the minimap and dragging go from there
+      fitViewOptions={
+        nodes.length > BIG_GRAPH
+          ? {
+              padding: 0.1,
+              minZoom: expanded ? 0.6 : 0.45,
+              maxZoom: 1,
+              nodes: opening(nodes),
+            }
+          : { padding: 0.12, maxZoom: expanded ? 1.1 : 1 }
+      }
+      minZoom={0.1}
+      maxZoom={1.5}
+      nodesDraggable={false}
+      nodesConnectable={false}
+      zoomOnScroll={!!expanded}
+      preventScrolling={!!expanded}
+      proOptions={{ hideAttribution: true }}
+      onNodeClick={(_, node) => onSelect(node.id)}
+      onPaneClick={() => onSelect(null)}
+    >
+      <Background
+        variant={BackgroundVariant.Lines}
+        gap={48}
+        size={1}
+        className="opacity-40"
+      />
+      <Controls showInteractive={false} position="bottom-left" />
+      {expanded && (
+        <MiniMap
+          pannable
+          zoomable
+          nodeColor={minimapColor}
+          nodeStrokeWidth={0}
+          className="!bg-card"
+        />
+      )}
+    </ReactFlow>
+  );
+}
+
+/**
+ * The graph of the run drawn left to right with React Flow, coloured by node
  * kind (a candidate by its status). Picking a node lights the path from the
- * goal to it and dims the rest.
+ * goal to it and dims the rest. It opens full size in a dialog, like the
+ * workflow does.
  */
 export function ExplorationGraphCard({
   task,
@@ -273,14 +511,44 @@ export function ExplorationGraphCard({
   subagentNames?: ReadonlyMap<string, string>;
 }) {
   const t = useT();
-  const { resolvedTheme } = useTheme();
   const { graph, graphQuery } = exploration;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [view, setView] = useState<'graph' | 'timeline'>('graph');
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const toggleKind = (labelKey: string) => {
+    // A picked node may be the one that goes: start over rather than show it
+    setSelectedId(null);
+    setHidden((current) => {
+      const next = new Set(current);
+      if (!next.delete(labelKey)) next.add(labelKey);
+      return next;
+    });
+  };
+  const toggle = (id: string | null) =>
+    setSelectedId((current) => (id === null || current === id ? null : id));
 
-  const layout = useMemo(() => layoutGraph(graph.nodes, graph.edges), [graph.nodes, graph.edges]);
-  const lineage = useMemo(() => lineageOf(selectedId, graph.edges), [selectedId, graph.edges]);
+  // What the filters leave: nodes, and the edges between them
+  const shown = useMemo(() => {
+    const keep = graph.nodes.filter(
+      (n) => !hidden.has(nodeStyleOf(n).labelKey),
+    );
+    const ids = new Set(keep.map((n) => n.id));
+    return {
+      nodes: keep,
+      edges: graph.edges.filter((e) => ids.has(e.fromId) && ids.has(e.toId)),
+    };
+  }, [graph.nodes, graph.edges, hidden]);
+  const layout = useMemo(() => layoutGraph(shown.nodes, shown.edges), [shown]);
+  const lineage = useMemo(
+    () => lineageOf(selectedId, shown.edges),
+    [selectedId, shown.edges],
+  );
   // One lookup for the picked node and for every edge's target
-  const nodesById = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
+  const nodesById = useMemo(
+    () => new Map(graph.nodes.map((n) => [n.id, n])),
+    [graph.nodes],
+  );
   const selected = selectedId ? nodesById.get(selectedId) : undefined;
 
   const nodes = useMemo<Array<Node<ExplorationNodeData>>>(
@@ -299,11 +567,12 @@ export function ExplorationGraphCard({
   );
   const edges = useMemo<Edge[]>(
     () =>
-      graph.edges.map((edge) => {
+      shown.edges.map((edge) => {
         const lit = lineage.edgeKeys.has(edgeKey(edge));
         const dim = !!selected && !lit;
         const target = nodesById.get(edge.toId);
-        const color = lit && target ? nodeStyleOf(target).color : NEUTRAL_EDGE;
+        // An edge wears the colour of what it leads to
+        const color = target ? nodeStyleOf(target).color : NEUTRAL_EDGE;
         return {
           id: edgeKey(edge),
           source: edge.fromId,
@@ -311,15 +580,54 @@ export function ExplorationGraphCard({
           animated: lit,
           style: {
             stroke: color,
-            strokeWidth: lit ? 2.5 : 1.25,
-            strokeDasharray: edge.kind === 'verifies' ? VERIFIES_DASH : undefined,
-            opacity: dim ? 0.15 : 1,
+            strokeWidth: lit ? 2.75 : 1.75,
+            strokeDasharray:
+              edge.kind === 'verifies' ? VERIFIES_DASH : undefined,
+            // Hundreds of edges read as a wall: soft until one is picked
+            opacity: dim ? 0.08 : selected ? 1 : 0.5,
           },
-          markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color,
+            width: 16,
+            height: 16,
+          },
         };
       }),
-    [graph.edges, nodesById, lineage, selected],
+    [shown.edges, nodesById, lineage, selected],
   );
+
+  const laneLabel = useCallback(
+    (n: ExplorationGraphNodeDto): string => {
+      if (!n.subagentId) return t(`agents.exploration.graph.actor.${n.actor}`);
+      const name = subagentNames?.get(n.subagentId);
+      return name ? `@${name}` : n.subagentId.slice(0, 8);
+    },
+    [t, subagentNames],
+  );
+  /** The same nodes in the view that is picked, at the size asked for */
+  const body = (large: boolean) =>
+    view === 'graph' ? (
+      <GraphCanvas
+        nodes={nodes}
+        edges={edges}
+        taskId={task?.id}
+        fitKey={[...hidden].sort().join(',')}
+        expanded={large}
+        onSelect={toggle}
+      />
+    ) : (
+      <ExplorationTimeline
+        nodes={shown.nodes}
+        edges={shown.edges}
+        selectedId={selected?.id ?? null}
+        lineage={lineage}
+        colorOf={(n) => nodeStyleOf(n).color}
+        laneLabel={laneLabel}
+        expanded={large}
+        onSelect={toggle}
+      />
+    );
 
   const loadingFirst = loading || (!!task && graphQuery.isPending);
   // A failed background reload keeps the graph that is already on screen
@@ -333,7 +641,10 @@ export function ExplorationGraphCard({
       testId="exploration-graph-card"
       meta={
         graph.total > 0
-          ? t('agents.exploration.graph.shown', { shown: graph.nodes.length, total: graph.total })
+          ? t('agents.exploration.graph.shown', {
+              shown: graph.nodes.length,
+              total: graph.total,
+            })
           : undefined
       }
       empty={
@@ -348,46 +659,43 @@ export function ExplorationGraphCard({
           : null
       }
     >
-      <Legend />
+      <div className="mb-2 flex items-center gap-2">
+        <ViewSwitch view={view} onChange={setView} />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-6 shrink-0 gap-1 text-muted-foreground hover:cursor-pointer"
+          onClick={() => setExpanded(true)}
+        >
+          <Maximize2 className="size-3" />
+          {t('agents.workflow.expand')}
+        </Button>
+      </div>
+      <div className="mb-2">
+        <Legend hidden={hidden} onToggle={toggleKind} />
+      </div>
       <div
-        role="img"
+        role="group"
         aria-label={t('agents.exploration.graph.label')}
         className="h-80 overflow-hidden rounded-lg border bg-background"
       >
-        <ReactFlow
-          // A new task starts on a fresh view
-          key={task?.id}
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          colorMode={resolvedTheme}
-          fitView
-          fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
-          minZoom={0.2}
-          maxZoom={1.5}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          zoomOnScroll={false}
-          preventScrolling={false}
-          proOptions={{ hideAttribution: true }}
-          onNodeClick={(_, node) =>
-            setSelectedId((current) => (current === node.id ? null : node.id))
-          }
-          onPaneClick={() => setSelectedId(null)}
-        >
-          <Background gap={16} size={1} />
-          <Controls showInteractive={false} position="bottom-left" />
-        </ReactFlow>
+        {body(false)}
       </div>
       {selected ? (
         <NodeDetails
           node={selected}
           lineageSize={lineage.nodeIds.size}
-          subagentName={selected.subagentId ? subagentNames?.get(selected.subagentId) : undefined}
+          subagentName={
+            selected.subagentId
+              ? subagentNames?.get(selected.subagentId)
+              : undefined
+          }
           onClear={() => setSelectedId(null)}
         />
       ) : (
-        <p className="mt-2 text-xs text-muted-foreground">{t('agents.exploration.graph.pick')}</p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t('agents.exploration.graph.pick')}
+        </p>
       )}
       {graphQuery.hasNextPage && (
         <Button
@@ -397,10 +705,59 @@ export function ExplorationGraphCard({
           disabled={graphQuery.isFetchingNextPage}
           onClick={() => void graphQuery.fetchNextPage()}
         >
-          {graphQuery.isFetchingNextPage && <Loader2 className="animate-spin" />}
+          {graphQuery.isFetchingNextPage && (
+            <Loader2 className="animate-spin" />
+          )}
           {t('agents.exploration.graph.loadMore')}
         </Button>
       )}
+      <Dialog open={expanded} onOpenChange={setExpanded}>
+        <DialogContent className="flex h-[85vh] max-w-[95vw] flex-col gap-3 sm:max-w-[95vw]">
+          <DialogHeader>
+            <DialogTitle>
+              {t(
+                view === 'graph'
+                  ? 'agents.exploration.card.graph'
+                  : 'agents.exploration.card.timeline',
+              )}
+            </DialogTitle>
+            <DialogDescription className="line-clamp-1">
+              {task?.goal ?? t('agents.exploration.graph.label')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap items-center gap-3">
+            <ViewSwitch view={view} onChange={setView} />
+            <Legend hidden={hidden} onToggle={toggleKind} />
+          </div>
+          <div className="flex min-h-0 flex-1 gap-4">
+            <div
+              role="group"
+              aria-label={t('agents.exploration.graph.label')}
+              className="min-w-0 flex-1 overflow-hidden rounded-lg border bg-background"
+            >
+              {body(true)}
+            </div>
+            <div className="w-80 shrink-0 overflow-y-auto">
+              {selected ? (
+                <NodeDetails
+                  node={selected}
+                  lineageSize={lineage.nodeIds.size}
+                  subagentName={
+                    selected.subagentId
+                      ? subagentNames?.get(selected.subagentId)
+                      : undefined
+                  }
+                  onClear={() => setSelectedId(null)}
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t('agents.exploration.graph.pick')}
+                </p>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </ExplorationCard>
   );
 }
