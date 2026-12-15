@@ -333,6 +333,7 @@ export class JobsRegistryController {
   ): Promise<JobListItemDto> {
     return this.jobsRegistryService.getRunJob(workspaceId, params.id, params.jobId);
   }
+
   @WorkspaceAccess('job.write')
   @Doc({
     summary: 'Re-run a job',

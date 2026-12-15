@@ -259,10 +259,9 @@ export class JobHistoryQueryService {
   }
 
   /**
-   * One keyset page of a run's jobs, newest first (`createdAt DESC, id DESC`,
-   * the keyset). No total: there is no
-   * COUNT per request. Rows are slim (see RunJobRowDto); the full job, with
-   * its masked config, is `JobsRegistryService.getRunJob`.
+   * One keyset page of a run's jobs, newest first (`createdAt DESC, id DESC`).
+   * No total: there is no COUNT per request. Rows are slim (see RunJobRowDto);
+   * the full job, with its masked config, is `JobsRegistryService.getRunJob`.
    *
    * Tenant scope: the run must belong to the workspace
    * (`loadJobHistoryInWorkspace`, else the same NotFound as the sibling

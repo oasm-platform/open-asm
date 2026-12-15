@@ -181,6 +181,7 @@ export class JobsRegistryService {
       .leftJoinAndSelect('job.errorLogs', 'errorLogs')
       .where('1=1');
   }
+
   /** Returns the job config with every secret replaced by a `****…` mask. */
   private maskJobConfig(job: Job): Record<string, unknown> | null {
     const config = job.config;
