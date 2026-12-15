@@ -61,7 +61,11 @@ const ToolInstallButton = ({
   const installToolMutation = useToolsControllerInstallTool();
   const uninstallToolMutation = useToolsControllerUninstallTool();
 
-  const isBuiltIn = tool.type === ToolsControllerGetManyToolsType.built_in;
+  // A preinstalled connector is shown and locked like a built-in: it runs in
+  // every workspace and the API refuses to uninstall it.
+  const isBuiltIn =
+    tool.type === ToolsControllerGetManyToolsType.built_in ||
+    tool.preinstalled === true;
 
   const handleInstall = () => {
     if (!workspaceId) {

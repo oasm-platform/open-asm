@@ -255,7 +255,7 @@ export default function ToolDetail() {
                     {tool.type && (
                       <Badge variant="secondary" className="gap-1">
                         <Box />
-                        {formatType(tool.type)}
+                        {tool.preinstalled ? formatType(ToolsControllerGetManyToolsType.built_in) : formatType(tool.type)}
                       </Badge>
                     )}
                   </div>

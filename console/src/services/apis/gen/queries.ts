@@ -1960,6 +1960,7 @@ export type Tool = {
   hasConfigProfile?: ToolHasConfigProfile;
   isReady?: boolean;
   agentTool?: boolean;
+  preinstalled?: boolean;
 };
 
 export type User = {
