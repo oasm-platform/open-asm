@@ -1,4 +1,4 @@
-import type { ActorKind, IntentStatus, NodeKind } from '../domain/node-kind';
+import type { ActorKind, CandidateStatus, NodeKind } from '../domain/node-kind';
 import {
   Column,
   Entity,
@@ -11,18 +11,17 @@ import {
 import { AgentExplorationTask } from './exploration-task.entity';
 
 /**
- * A node of the exploration graph. The intent-only columns (`status`,
- * `claimedBy`, `claimedAt`, `attempts`, `version`) drive the frontier:
- * an intent is claimed with a compare-and-set on `version`.
+ * A node of the exploration graph: the goal, or what runs and the operator put
+ * in it. `status` is only set on candidates; its changes are written under the
+ * task's optimistic version, so a node has no version of its own.
  */
 @Entity('agent_exploration_nodes')
 @Index('IDX_agent_exploration_nodes_task_kind_created', ['taskId', 'kind', 'createdAt'])
-// The frontier: open intents of a task, oldest first
-@Index('IDX_agent_exploration_nodes_frontier', ['taskId', 'createdAt'], {
-  where: `"kind" = 'intent' AND "status" = 'open'`,
-})
 @Index('IDX_agent_exploration_nodes_subagent', ['subagentId'], {
   where: '"subagentId" IS NOT NULL',
+})
+@Index('IDX_agent_exploration_nodes_vulnerability', ['vulnerabilityId'], {
+  where: '"vulnerabilityId" IS NOT NULL',
 })
 export class AgentExplorationNode {
   @PrimaryColumn({ type: 'uuid' })
@@ -50,7 +49,7 @@ export class AgentExplorationNode {
   @Column({ type: 'varchar', length: 12 })
   actor: ActorKind;
 
-  /** The subagent run that works the intent; no FK, like the notebook */
+  /** The subagent run that wrote the node; no FK, like the notebook */
   @Column({ type: 'uuid', nullable: true })
   subagentId: string | null;
 
@@ -63,19 +62,7 @@ export class AgentExplorationNode {
   vulnerability: Relation<object> | null;
 
   @Column({ type: 'varchar', length: 12, nullable: true })
-  status: IntentStatus | null;
-
-  @Column({ type: 'varchar', nullable: true })
-  claimedBy: string | null;
-
-  @Column({ type: 'timestamptz', nullable: true })
-  claimedAt: Date | null;
-
-  @Column({ type: 'smallint', default: 0 })
-  attempts: number;
-
-  @Column({ type: 'int', default: 1 })
-  version: number;
+  status: CandidateStatus | null;
 
   @Column({ type: 'timestamptz', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;

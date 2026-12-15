@@ -672,15 +672,11 @@ export type UpdateWorkspaceConfigsDto = {
 export type WorkspaceAgentSettingsDto = {
   /** Decrypt HTTPS made by agent shell commands in the worker egress proxy so the HTTP request log shows requests and responses instead of CONNECT rows */
   httpLogTlsIntercept: boolean;
-  /** Let agents run the exploration engine: a planner that dispatches intents to background workers, started from an Agent-mode conversation */
-  explorationEngine: boolean;
 };
 
 export type UpdateWorkspaceAgentSettingsDto = {
   /** Decrypt HTTPS made by agent shell commands in the worker egress proxy so the HTTP request log shows requests and responses instead of CONNECT rows */
   httpLogTlsIntercept?: boolean;
-  /** Let agents run the exploration engine: a planner that dispatches intents to background workers, started from an Agent-mode conversation */
-  explorationEngine?: boolean;
 };
 
 /**
@@ -6450,40 +6446,6 @@ export type DecideCommandApprovalDto = {
   feedback?: string;
 };
 
-/**
- * Decision for the proposed agent plan
- */
-export type DecidePlanApprovalDtoStatus =
-  (typeof DecidePlanApprovalDtoStatus)[keyof typeof DecidePlanApprovalDtoStatus];
-
-export const DecidePlanApprovalDtoStatus = {
-  approved: 'approved',
-  rejected: 'rejected',
-} as const;
-
-/**
- * How an approved plan runs: automatically or with approval for each tool request
- */
-export type DecidePlanApprovalDtoMode =
-  (typeof DecidePlanApprovalDtoMode)[keyof typeof DecidePlanApprovalDtoMode];
-
-export const DecidePlanApprovalDtoMode = {
-  auto: 'auto',
-  manual: 'manual',
-} as const;
-
-export type DecidePlanApprovalDto = {
-  /** Decision for the proposed agent plan */
-  status: DecidePlanApprovalDtoStatus;
-  /** How an approved plan runs: automatically or with approval for each tool request */
-  mode?: DecidePlanApprovalDtoMode;
-  /**
-   * Feedback describing how the agent should revise a rejected plan
-   * @maxLength 1000
-   */
-  feedback?: string;
-};
-
 export type AgentModeDto = {
   /** Stable identifier used to select the agent mode */
   id: string;
@@ -7789,34 +7751,17 @@ export type AgentHttpRequestDetailDto = {
   messageId: string | null;
 };
 
-export type ExplorationBudgetDto = {
-  taskTokens: number;
-  taskTurns: number;
-  intentTokens: number;
-  intentTurns: number;
-  summaryReserveTokens: number;
-  summaryReserveTurns: number;
-  maxPlannerRounds: number;
-};
-
-export type ExplorationUsageDto = {
-  tokens?: number;
-  turns?: number;
-  plannerRounds?: number;
-  plannerFailures?: number;
-};
-
-export type IntentCountsDto = {
+export type ExplorationCandidateCountsDto = {
+  /** Waiting for a verdict */
   open: number;
-  claimed: number;
-  done: number;
-  failed: number;
-  cancelled: number;
+  confirmed: number;
+  ruledOut: number;
 };
 
 export type ExplorationCountsDto = {
-  intents: IntentCountsDto;
+  /** Facts the runs reported, without the per-run results */
   facts: number;
+  candidates: ExplorationCandidateCountsDto;
   findings: number;
   hints: number;
 };
@@ -7828,30 +7773,6 @@ export type ExplorationCoverageDto = {
   ratio: number;
 };
 
-export type ExplorationIntentDtoStatus =
-  (typeof ExplorationIntentDtoStatus)[keyof typeof ExplorationIntentDtoStatus];
-
-export const ExplorationIntentDtoStatus = {
-  open: 'open',
-  claimed: 'claimed',
-  done: 'done',
-  failed: 'failed',
-  cancelled: 'cancelled',
-} as const;
-
-export type ExplorationIntentDto = {
-  id: string;
-  title: string;
-  summary: string;
-  status: ExplorationIntentDtoStatus;
-  /** @nullable */
-  claimedBy: string | null;
-  /** @nullable */
-  subagentId: string | null;
-  attempts: number;
-  createdAt?: string;
-};
-
 export type ExplorationTaskDtoStatus =
   (typeof ExplorationTaskDtoStatus)[keyof typeof ExplorationTaskDtoStatus];
 
@@ -7859,12 +7780,9 @@ export const ExplorationTaskDtoStatus = {
   running: 'running',
   proven: 'proven',
   exhausted: 'exhausted',
-  budget_exhausted: 'budget_exhausted',
   stopped: 'stopped',
   failed: 'failed',
 } as const;
-
-export type ExplorationTaskDtoPlannerTodosItem = { [key: string]: unknown };
 
 export type ExplorationTaskDto = {
   id: string;
@@ -7872,17 +7790,14 @@ export type ExplorationTaskDto = {
   /** @nullable */
   endReason: string | null;
   goal: string;
+  /**
+   * Assets frozen into the scope, null for the whole workspace
+   * @nullable
+   */
+  scopeSize: number | null;
   graphVersion: number;
-  lastPlannedVersion: number;
-  maxWorkers: number;
-  budget: ExplorationBudgetDto;
-  usage: ExplorationUsageDto;
-  plannerTodos: ExplorationTaskDtoPlannerTodosItem[];
   counts: ExplorationCountsDto;
   coverage: ExplorationCoverageDto;
-  /** Directions asked three times without a finding since */
-  stagnation: string[];
-  intents: ExplorationIntentDto[];
 };
 
 export type OperatorQuestionDtoKind =
@@ -7910,8 +7825,6 @@ export type OperatorQuestionDto = {
 };
 
 export type ExplorationSnapshotDto = {
-  /** Whether the workspace switched the exploration engine on */
-  enabled: boolean;
   /**
    * The latest exploration of the conversation, if any
    * @nullable
@@ -7926,17 +7839,30 @@ export type ExplorationGraphNodeDtoKind =
 
 export const ExplorationGraphNodeDtoKind = {
   goal: 'goal',
-  intent: 'intent',
   fact: 'fact',
+  candidate: 'candidate',
   finding: 'finding',
   hint: 'hint',
+} as const;
+
+/**
+ * Only a candidate has a status
+ * @nullable
+ */
+export type ExplorationGraphNodeDtoStatus =
+  | (typeof ExplorationGraphNodeDtoStatus)[keyof typeof ExplorationGraphNodeDtoStatus]
+  | null;
+
+export const ExplorationGraphNodeDtoStatus = {
+  open: 'open',
+  confirmed: 'confirmed',
+  ruled_out: 'ruled_out',
 } as const;
 
 export type ExplorationGraphNodeDtoActor =
   (typeof ExplorationGraphNodeDtoActor)[keyof typeof ExplorationGraphNodeDtoActor];
 
 export const ExplorationGraphNodeDtoActor = {
-  planner: 'planner',
   worker: 'worker',
   operator: 'operator',
   system: 'system',
@@ -7947,9 +7873,17 @@ export type ExplorationGraphNodeDto = {
   kind: ExplorationGraphNodeDtoKind;
   title: string;
   summary: string;
-  /** @nullable */
-  status: string | null;
+  /**
+   * Only a candidate has a status
+   * @nullable
+   */
+  status: ExplorationGraphNodeDtoStatus;
   actor: ExplorationGraphNodeDtoActor;
+  /**
+   * The subagent run that wrote the node, none for the goal and operator hints
+   * @nullable
+   */
+  subagentId: string | null;
   /** @nullable */
   vulnerabilityId: string | null;
   createdAt?: string;
@@ -7959,10 +7893,10 @@ export type ExplorationGraphEdgeDtoKind =
   (typeof ExplorationGraphEdgeDtoKind)[keyof typeof ExplorationGraphEdgeDtoKind];
 
 export const ExplorationGraphEdgeDtoKind = {
-  spawns: 'spawns',
   yields: 'yields',
   derived_from: 'derived_from',
   proves: 'proves',
+  verifies: 'verifies',
 } as const;
 
 export type ExplorationGraphEdgeDto = {
@@ -7979,6 +7913,43 @@ export type ExplorationGraphPageDto = {
   page: number;
   limit: number;
   hasNextPage: boolean;
+};
+
+export type ExplorationCoverageCellDtoStatus =
+  (typeof ExplorationCoverageCellDtoStatus)[keyof typeof ExplorationCoverageCellDtoStatus];
+
+export const ExplorationCoverageCellDtoStatus = {
+  not_run: 'not_run',
+  running: 'running',
+  done: 'done',
+  partial: 'partial',
+  blocked: 'blocked',
+} as const;
+
+export type ExplorationCoverageCellDto = {
+  /** Specialist (subagent) name */
+  specialist: string;
+  status: ExplorationCoverageCellDtoStatus;
+  facts: number;
+  candidates: number;
+  findings: number;
+};
+
+export type ExplorationCoverageRowDto = {
+  assetId: string;
+  assetName: string;
+  /** One cell per specialist, in the order of `specialists` */
+  cells: ExplorationCoverageCellDto[];
+};
+
+export type ExplorationCoverageMatrixDto = {
+  /** The specialists that ran in this exploration: the columns */
+  specialists: string[];
+  /** One row per asset of this page */
+  rows: ExplorationCoverageRowDto[];
+  page: number;
+  /** Assets in the matrix over all pages */
+  total: number;
 };
 
 export type StartedExplorationDto = {
@@ -8759,15 +8730,15 @@ export type AssetsControllerGetAssetsInWorkspaceParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8792,15 +8763,15 @@ export type AssetsControllerGetIpAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8825,15 +8796,15 @@ export type AssetsControllerGetHostAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8858,15 +8829,15 @@ export type AssetsControllerGetPortAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8891,15 +8862,15 @@ export type AssetsControllerGetUrlAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8924,15 +8895,15 @@ export type AssetsControllerGetTechnologyAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8957,15 +8928,15 @@ export type AssetsControllerGetStatusCodeAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -8987,11 +8958,11 @@ export type AssetsControllerGetTlsAssetsParams = {
    */
   filter?: string;
   /**
-   * Filter TLS certs with not_after on or after this date (YYYY-MM-DD)
+   * Filter TLS certs with not_after on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter TLS certs with not_after on or before this date (YYYY-MM-DD)
+   * Filter TLS certs with not_after on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
 };
@@ -9012,15 +8983,15 @@ export type AssetsControllerGetTagAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service). Ops: eq, neq, contains, notContains, in, notIn, inSubnet.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
-   * Filter assets created on or after this date (YYYY-MM-DD)
+   * Filter assets created on or after this date (YYYY-MM-DD; a date-time is accepted too)
    */
   startDate?: string;
   /**
-   * Filter assets created on or before this date (YYYY-MM-DD)
+   * Filter assets created on or before this date, the whole day included (YYYY-MM-DD; a date-time is the instant it names)
    */
   endDate?: string;
   /**
@@ -9252,39 +9223,39 @@ export type VulnerabilitiesControllerGetVulnerabilitiesParams = {
   targetIds?: string[];
   q?: string;
   /**
-   * open (default): approved, detected (new/active/resurfaced) and not dismissed. new/active/resurfaced: open findings in that state. fixed: closed by a covering scan. dismissed: an unexpired dismissal. pending_review/rejected: AI proposals. all: every approved finding.
+   * @deprecated Use the filter field "status". open (default): approved, detected (new/active/resurfaced) and not dismissed. new/active/resurfaced: open findings in that state. fixed: closed by a covering scan. dismissed: an unexpired dismissal. pending_review/rejected: AI proposals. all: every approved finding. Ignored (as if "all") when the filter has a "status" condition.
    */
   status?: VulnerabilityStatus;
   /**
-   * Filter by severity levels: info, low, medium, high, critical
+   * @deprecated Use the filter field "severity". Filter by severity levels: info, low, medium, high, critical
    */
   severity?: VulnerabilitiesControllerGetVulnerabilitiesSeverityItem[];
   /**
-   * Filter by first detection date from (ISO 8601 format, e.g., 2026-01-01)
+   * @deprecated Use the filter field "created" with op gte. Filter by first detection date from (ISO 8601 format, e.g., 2026-01-01)
    */
   createdFrom?: string;
   /**
-   * Filter by first detection date to (ISO 8601 format, e.g., 2026-01-31)
+   * @deprecated Use the filter field "created" with op lte. Filter by first detection date to, end of that day included (ISO 8601 format, e.g., 2026-01-31)
    */
   createdTo?: string;
   /**
-   * Filter by vulnerability tags
+   * @deprecated Use the filter field "tag". Filter by vulnerability tags
    */
   tags?: string[];
   /**
-   * Filter vulnerabilities by target ID
+   * @deprecated Use the filter field "target". Filter vulnerabilities by target ID
    */
   targetId?: string;
   /**
-   * Only open findings whose SLA deadline (dueAt) has passed
+   * @deprecated Use the filter field "overdue". Only open findings whose SLA deadline (dueAt) has passed
    */
   overdue?: boolean;
   /**
-   * Filter by how the finding was discovered
+   * @deprecated Use the filter field "discoveredBy". Filter by how the finding was discovered
    */
   discoveredBy?: VulnerabilityDiscoveredBy[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"severity","op":"in","value":["high","critical"]},{"logic":"or","conditions":[{"field":"cve","op":"contains","value":"2024"},{"field":"cvssScore","op":"gte","value":"7"}]}]}. Fields: name, severity, tag, host, ip, port, cve, cwe, target, tool, affectedUrl, cvssScore, epssScore. Ops: eq, neq, contains, notContains, in, notIn, gt, gte, lt, lte.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"severity","op":"in","value":["high","critical"]},{"logic":"or","conditions":[{"field":"cve","op":"contains","value":"2024"},{"field":"cvssScore","op":"gte","value":"7"}]}]}. Fields: name, severity, tag, host, ip, port, cve, cwe, target, tool, affectedUrl, cvssScore, epssScore, status (open|new|active|resurfaced|fixed|dismissed|pending_review|rejected), discoveredBy (tool|ai|ai_tool|manual), overdue (true|false), created (first detection date). Ops: eq, neq, contains, notContains, in, notIn, gt, gte, lt, lte (created takes ISO-8601 dates or datetimes), exists, missing (no value; tag, cve, cwe, port, ip, affectedUrl, tool). A "status" condition replaces the legacy status param.
    */
   filter?: string;
   /**
@@ -9749,6 +9720,19 @@ export type AgentExplorationControllerGetExplorationGraphParams = {
   /**
    * @minimum 1
    * @maximum 200
+   */
+  limit?: number;
+};
+
+export type AgentExplorationControllerGetExplorationCoverageParams = {
+  /**
+   * @minimum 1
+   */
+  page?: number;
+  /**
+   * Assets (rows) per page
+   * @minimum 1
+   * @maximum 100
    */
   limit?: number;
 };
@@ -57348,102 +57332,6 @@ export const useAgentsControllerRevokeCommandApproval = <
 };
 
 /**
- * Decide a plan the agent is waiting on (PLAN approval mode); approving picks whether it runs in auto or manual mode
- * @summary Approve or reject a plan
- */
-export const agentsControllerDecidePlanApproval = (
-  id: string,
-  decidePlanApprovalDto: DecidePlanApprovalDto,
-  options?: SecondParameter<typeof orvalClient>,
-  signal?: AbortSignal,
-) => {
-  return orvalClient<DefaultMessageResponseDto>(
-    {
-      url: `/api/agents/plan-approvals/${id}`,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      data: decidePlanApprovalDto,
-      signal,
-    },
-    options,
-  );
-};
-
-export const getAgentsControllerDecidePlanApprovalMutationOptions = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof agentsControllerDecidePlanApproval>>,
-    TError,
-    { id: string; data: DecidePlanApprovalDto },
-    TContext
-  >;
-  request?: SecondParameter<typeof orvalClient>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof agentsControllerDecidePlanApproval>>,
-  TError,
-  { id: string; data: DecidePlanApprovalDto },
-  TContext
-> => {
-  const mutationKey = ['agentsControllerDecidePlanApproval'];
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      'mutationKey' in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof agentsControllerDecidePlanApproval>>,
-    { id: string; data: DecidePlanApprovalDto }
-  > = (props) => {
-    const { id, data } = props ?? {};
-
-    return agentsControllerDecidePlanApproval(id, data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type AgentsControllerDecidePlanApprovalMutationResult = NonNullable<
-  Awaited<ReturnType<typeof agentsControllerDecidePlanApproval>>
->;
-export type AgentsControllerDecidePlanApprovalMutationBody =
-  DecidePlanApprovalDto;
-export type AgentsControllerDecidePlanApprovalMutationError = unknown;
-
-/**
- * @summary Approve or reject a plan
- */
-export const useAgentsControllerDecidePlanApproval = <
-  TError = unknown,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof agentsControllerDecidePlanApproval>>,
-      TError,
-      { id: string; data: DecidePlanApprovalDto },
-      TContext
-    >;
-    request?: SecondParameter<typeof orvalClient>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof agentsControllerDecidePlanApproval>>,
-  TError,
-  { id: string; data: DecidePlanApprovalDto },
-  TContext
-> => {
-  return useMutation(
-    getAgentsControllerDecidePlanApprovalMutationOptions(options),
-    queryClient,
-  );
-};
-
-/**
  * Get all available modes for AI chat box and enabled workers
  * @summary Get agent modes
  */
@@ -61662,7 +61550,7 @@ export function useAgentHttpRequestsControllerGetHttpRequest<
 }
 
 /**
- * The latest exploration of the conversation: status, budget, coverage, frontier, planner todos, and the questions waiting for an answer from you. `task` is null when none ran.
+ * The latest exploration of the conversation: status, goal, counts of facts, candidates (open, confirmed, ruled out), findings and hints, coverage, and the questions waiting for an answer from you. `task` is null when none ran.
  * @summary Get the exploration of a conversation
  */
 export const agentExplorationControllerGetExploration = (
@@ -61840,7 +61728,7 @@ export function useAgentExplorationControllerGetExploration<
 }
 
 /**
- * Starts a planner and background workers toward a goal in this conversation. Refused unless the workspace switched the exploration engine on, and while another exploration of the conversation runs.
+ * Starts an exploration toward a goal in this conversation: the orchestrator dispatches specialist subagents and the graph records what they find. Empties the todo list of the conversation. Refused while another exploration of the conversation runs.
  * @summary Start an exploration
  */
 export const agentExplorationControllerStartExploration = (
@@ -62396,7 +62284,483 @@ export function useAgentExplorationControllerGetExplorationGraph<
 }
 
 /**
- * Ends the running exploration as stopped, calls off its open intents and stops its workers.
+ * Which specialist ran on which asset of the latest exploration, with its outcome and how many facts, candidates and findings it made. One page of assets (rows), at most 100 a page; the specialists are the columns.
+ * @summary Get the exploration coverage matrix
+ */
+export const agentExplorationControllerGetExplorationCoverage = (
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<ExplorationCoverageMatrixDto>(
+    {
+      url: `/api/agents/conversations/${id}/exploration/coverage`,
+      method: 'GET',
+      params,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAgentExplorationControllerGetExplorationCoverageInfiniteQueryKey =
+  (
+    id: string,
+    params?: AgentExplorationControllerGetExplorationCoverageParams,
+  ) => {
+    return [
+      'infinite',
+      `/api/agents/conversations/${id}/exploration/coverage`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getAgentExplorationControllerGetExplorationCoverageQueryKey = (
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+) => {
+  return [
+    `/api/agents/conversations/${id}/exploration/coverage`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAgentExplorationControllerGetExplorationCoverageInfiniteQueryOptions =
+  <
+    TData = InfiniteData<
+      Awaited<
+        ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+      >,
+      AgentExplorationControllerGetExplorationCoverageParams['page']
+    >,
+    TError = unknown,
+  >(
+    id: string,
+    params?: AgentExplorationControllerGetExplorationCoverageParams,
+    options?: {
+      query?: Partial<
+        UseInfiniteQueryOptions<
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          TError,
+          TData,
+          QueryKey,
+          AgentExplorationControllerGetExplorationCoverageParams['page']
+        >
+      >;
+      request?: SecondParameter<typeof orvalClient>;
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getAgentExplorationControllerGetExplorationCoverageInfiniteQueryKey(
+        id,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+      >,
+      QueryKey,
+      AgentExplorationControllerGetExplorationCoverageParams['page']
+    > = ({ signal, pageParam }) =>
+      agentExplorationControllerGetExplorationCoverage(
+        id,
+        { ...params, page: pageParam ?? params?.['page'] },
+        requestOptions,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: id !== null && id !== undefined,
+      ...queryOptions,
+    } as UseInfiniteQueryOptions<
+      Awaited<
+        ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+      >,
+      TError,
+      TData,
+      QueryKey,
+      AgentExplorationControllerGetExplorationCoverageParams['page']
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type AgentExplorationControllerGetExplorationCoverageInfiniteQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof agentExplorationControllerGetExplorationCoverage>>
+  >;
+export type AgentExplorationControllerGetExplorationCoverageInfiniteQueryError =
+  unknown;
+
+export function useAgentExplorationControllerGetExplorationCoverageInfinite<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+    >,
+    AgentExplorationControllerGetExplorationCoverageParams['page']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params: undefined | AgentExplorationControllerGetExplorationCoverageParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AgentExplorationControllerGetExplorationCoverageParams['page']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAgentExplorationControllerGetExplorationCoverageInfinite<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+    >,
+    AgentExplorationControllerGetExplorationCoverageParams['page']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AgentExplorationControllerGetExplorationCoverageParams['page']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAgentExplorationControllerGetExplorationCoverageInfinite<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+    >,
+    AgentExplorationControllerGetExplorationCoverageParams['page']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AgentExplorationControllerGetExplorationCoverageParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get the exploration coverage matrix
+ */
+
+export function useAgentExplorationControllerGetExplorationCoverageInfinite<
+  TData = InfiniteData<
+    Awaited<
+      ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+    >,
+    AgentExplorationControllerGetExplorationCoverageParams['page']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AgentExplorationControllerGetExplorationCoverageParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAgentExplorationControllerGetExplorationCoverageInfiniteQueryOptions(
+      id,
+      params,
+      options,
+    );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAgentExplorationControllerGetExplorationCoverageQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAgentExplorationControllerGetExplorationCoverageQueryKey(id, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof agentExplorationControllerGetExplorationCoverage>>
+  > = ({ signal }) =>
+    agentExplorationControllerGetExplorationCoverage(
+      id,
+      params,
+      requestOptions,
+      signal,
+    );
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<
+      ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+    >,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AgentExplorationControllerGetExplorationCoverageQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof agentExplorationControllerGetExplorationCoverage>>
+  >;
+export type AgentExplorationControllerGetExplorationCoverageQueryError =
+  unknown;
+
+export function useAgentExplorationControllerGetExplorationCoverage<
+  TData = Awaited<
+    ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params: undefined | AgentExplorationControllerGetExplorationCoverageParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAgentExplorationControllerGetExplorationCoverage<
+  TData = Awaited<
+    ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAgentExplorationControllerGetExplorationCoverage<
+  TData = Awaited<
+    ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get the exploration coverage matrix
+ */
+
+export function useAgentExplorationControllerGetExplorationCoverage<
+  TData = Awaited<
+    ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AgentExplorationControllerGetExplorationCoverageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof agentExplorationControllerGetExplorationCoverage>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAgentExplorationControllerGetExplorationCoverageQueryOptions(
+      id,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Ends the running exploration as stopped and stops its subagents.
  * @summary Stop the exploration
  */
 export const agentExplorationControllerStopExploration = (
@@ -62489,8 +62853,8 @@ export const useAgentExplorationControllerStopExploration = <
 };
 
 /**
- * Adds operator steering to the exploration graph. A running planner reads it at its next round.
- * @summary Give the planner a hint
+ * Adds operator steering to the exploration graph. The orchestrator reads it in the next overview.
+ * @summary Give the exploration a hint
  */
 export const agentExplorationControllerAddExplorationHint = (
   id: string,
@@ -62561,7 +62925,7 @@ export type AgentExplorationControllerAddExplorationHintMutationBody =
 export type AgentExplorationControllerAddExplorationHintMutationError = unknown;
 
 /**
- * @summary Give the planner a hint
+ * @summary Give the exploration a hint
  */
 export const useAgentExplorationControllerAddExplorationHint = <
   TError = unknown,

@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { ExplorationUpdateNotifier, UPDATE_THROTTLE_MS } from './exploration-update.notifier';
 
+const EVENT_LISTENER_METADATA = 'EVENT_LISTENER_METADATA';
+
 const event = (type: string) => ({ type, taskId: 't1', workspaceId: 'w1' }) as never;
 
 function setup() {
@@ -30,6 +32,17 @@ describe('ExplorationUpdateNotifier', () => {
     jest.restoreAllMocks();
   });
 
+  it('listens to the start, the graph changes and the end of a task, nothing else', () => {
+    const listeners = Reflect.getMetadata(EVENT_LISTENER_METADATA, ExplorationUpdateNotifier.prototype.onChange) as Array<{
+      event: string;
+    }>;
+    expect(listeners.map((l) => l.event).sort()).toEqual([
+      'agent-exploration.ended',
+      'agent-exploration.graph-changed',
+      'agent-exploration.started',
+    ]);
+  });
+
   it('tells the open chat stream and the owner, with ids and status only', async () => {
     const { notifier, redis, eventBridge } = setup();
     notifier.onChange(event('ExplorationGraphChanged'));
@@ -42,7 +55,7 @@ describe('ExplorationUpdateNotifier', () => {
       expect.objectContaining({ name: 'agent.exploration.updated' }),
       expect.objectContaining({
         workspaceId: 'w1',
-        actor: expect.objectContaining({ id: 'u1' }),
+        actor: { type: 'user', id: 'u1' },
         resourceType: 'conversation',
         resourceId: 'c1',
       }),

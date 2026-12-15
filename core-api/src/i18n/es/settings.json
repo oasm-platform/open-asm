@@ -355,9 +355,5 @@
   "proxies.form.headerValueInvalid": "Los valores no pueden contener saltos de línea ni caracteres de control",
   "proxies.form.headersLimit": "Hasta {max} cabeceras",
   "proxies.form.headersSocks5": "Los proxies SOCKS5 no pueden enviar cabeceras.",
-  "proxies.form.headersSocks5Removed": "Al guardar se eliminan las cabeceras actuales.",
-  "agentExploration.title": "Motor de exploración",
-  "agentExploration.label": "Permitir que los agentes exploren hacia un objetivo",
-  "agentExploration.description": "Un planificador envía intenciones a trabajadores en segundo plano y construye un grafo de lo que encuentran. Se inicia desde una conversación en modo Agente. Al desactivarlo se oculta la herramienta, se rechazan nuevas exploraciones y se detienen las que están en curso.",
-  "agentExploration.loadFailed": "No se pudo cargar el ajuste del motor de exploración."
+  "proxies.form.headersSocks5Removed": "Al guardar se eliminan las cabeceras actuales."
 }

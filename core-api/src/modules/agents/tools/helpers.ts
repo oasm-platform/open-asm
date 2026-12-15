@@ -64,18 +64,6 @@ export function rejectionMessage(what: string, feedback?: string): string {
   return feedback ? `${base} The user says: ${feedback}` : base;
 }
 
-/**
- * Agent mode works from a plan the user approved: no tool runs before one of
- * its steps is in progress. Matched by the console (chat-helpers.tsx) to show
- * the call as "Needs plan".
- */
-export const TODO_REQUIRED_MESSAGE =
-  'Not executed: Agent mode needs an approved plan first. Call formulate_plan with the steps (put this work in them) and wait for the user to approve it, then transition_step the first step to in_progress before calling other tools. If the plan is finished, start a new one with formulate_plan.';
-
-/** Only Agent mode makes plans; Ask mode just answers. */
-export const PLANNING_OFF_MESSAGE =
-  'Not executed: planning is off in this conversation (only Agent mode makes plans). Do the work directly with the other tools, without a plan.';
-
 /** A subagent hit a call that needs the user's approval. */
 export const UNATTENDED_MESSAGE =
   "Not executed: this call needs the user's approval (a workspace rule or the scope check asks for it), and a background run cannot ask. Leave it out and report it in your result so the main agent can ask the user.";
@@ -84,7 +72,6 @@ export function deniedMessage(
   what: string,
   decision: ApprovalDecision,
 ): string {
-  if (decision.todoRequired) return TODO_REQUIRED_MESSAGE;
   if (decision.unattended) return UNATTENDED_MESSAGE;
   return rejectionMessage(what, decision.feedback);
 }
@@ -119,11 +106,32 @@ const RENAMED_TOOLS: Readonly<Record<string, string>> = {
   verify_tls_settings: 'query_attack_surface',
   discover_vulnerabilities: 'query_attack_surface',
   retrieve_targets: 'query_attack_surface',
+  // The plan tools became the todo tools; the planner loop's checklist is the todo list now.
+  transition_step: 'transition_todo',
+  append_step: 'append_todo',
+  update_planner_todos: 'set_todos',
 };
+
+/**
+ * Tools that were removed, not renamed: the user no longer approves a plan,
+ * so nothing replaces them (`set_todos` is not the same tool). A saved
+ * disabled list that names one drops it instead of turning off a live tool.
+ */
+const RETIRED_TOOLS: ReadonlySet<string> = new Set([
+  'formulate_plan',
+  'scrap_plan',
+]);
 
 export const currentToolName = (name: string): string =>
   RENAMED_TOOLS[name] ?? name;
 
 /** An old name a live tool must not take back. */
 export const isRenamedToolName = (name: string): boolean =>
-  Object.hasOwn(RENAMED_TOOLS, name);
+  Object.hasOwn(RENAMED_TOOLS, name) || RETIRED_TOOLS.has(name);
+
+/** A saved disabled-tools list at the names that run: renamed followed, retired dropped, no duplicates. */
+export const currentDisabledTools = (names: readonly string[]): string[] => [
+  ...new Set(
+    names.filter((name) => !RETIRED_TOOLS.has(name)).map(currentToolName),
+  ),
+];

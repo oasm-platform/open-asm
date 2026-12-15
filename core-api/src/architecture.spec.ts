@@ -226,7 +226,6 @@ const CROSS_MODULE_IMPORTS = [
   'modules/admin -> modules/workers',
   'modules/admin -> modules/workspaces',
   'modules/agent-exploration -> modules/assets',
-  'modules/agent-exploration -> modules/workspaces',
   'modules/agents -> modules/agent-exploration',
   'modules/agents -> modules/artifacts',
   'modules/agents -> modules/attack-surface-query',

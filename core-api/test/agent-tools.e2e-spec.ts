@@ -8,11 +8,7 @@ import {
   TOOL_PERMISSIONS,
 } from '@/modules/agents/agents.tools';
 import type { DataSource } from 'typeorm';
-import {
-  cleanupE2eData,
-  createUser,
-  createUserWithWorkspace,
-} from './helpers/workspace';
+import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 
 type Runnable = {
   execute: (
@@ -44,6 +40,10 @@ describe('Agent tools in the running app', () => {
   let workspaceId: string;
   let userId: string;
   let outsiderId: string;
+  let outsiderWorkspaceId: string;
+  let projectId: string;
+  const targetValue = `e2e-agent-tools-${Date.now()}.example.com`;
+  const outsiderTargetValue = `e2e-agent-tools-outsider-${Date.now()}.example.com`;
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -53,13 +53,33 @@ describe('Agent tools in the running app', () => {
     const ctx = await createUserWithWorkspace(app.server, 'agent-tools');
     workspaceId = ctx.workspace.id;
     userId = ctx.user.userId;
-    outsiderId = (await createUser(app.server)).userId;
+    // The outsider owns another workspace, with a target of its own
+    const outsider = await createUserWithWorkspace(
+      app.server,
+      'agent-tools-outsider',
+    );
+    outsiderId = outsider.user.userId;
+    outsiderWorkspaceId = outsider.workspace.id;
+
+    const insertTarget = (value: string, workspace: string) =>
+      dataSource.query(
+        `INSERT INTO targets (value, "workspaceId", type) VALUES ($1, $2, 'DOMAIN')`,
+        [value, workspace],
+      );
+    await insertTarget(targetValue, workspaceId);
+    await insertTarget(outsiderTargetValue, outsiderWorkspaceId);
+    const [project] = await dataSource.query<Array<{ id: string }>>(
+      `INSERT INTO projects (name, "workspaceId") VALUES ('e2e-agent-tools', $1) RETURNING id`,
+      [workspaceId],
+    );
+    projectId = project.id;
   });
 
   afterAll(async () => {
+    if (!app) return;
     await cleanupE2eData(dataSource, {
-      workspaceIds: [workspaceId],
-      userIds: [userId, outsiderId],
+      workspaceIds: [workspaceId, outsiderWorkspaceId].filter(Boolean),
+      userIds: [userId, outsiderId].filter(Boolean),
     });
     await closeTestApp(app.app);
   });
@@ -71,8 +91,28 @@ describe('Agent tools in the running app', () => {
     );
 
     // The attack surface lookups are one tool now (query_attack_surface).
-    expect(ask).toHaveLength(19);
-    expect(ask).toEqual(expect.arrayContaining(['query_attack_surface', 'describe_attack_surface']));
+    // Adding or removing a read-only tool means updating this list
+    expect([...ask].sort()).toEqual([
+      'describe_attack_surface',
+      'display_available_tools',
+      'enumerate_open_issues',
+      'gather_statistics',
+      'inspect_issue',
+      'inspect_pipeline_tool',
+      'inspect_project',
+      'investigate_vulnerability',
+      'list_active_workers',
+      'list_pipeline_tools',
+      'list_project_assets',
+      'list_project_runs',
+      'list_projects',
+      'list_tool_config_profiles',
+      'list_workflow_templates',
+      'query_attack_surface',
+      'read_project_file',
+      'retrieve_web_page',
+      'review_jobs',
+    ]);
     expect(agent).toEqual(
       expect.arrayContaining([
         ...ask,
@@ -86,11 +126,10 @@ describe('Agent tools in the running app', () => {
     expect(Object.keys(agentTool.getMcpTools(workspaceId)).sort()).toEqual(
       [...MCP_TOOLS].sort(),
     );
-    expect(Object.keys(agentTool.getTodoTools('c1'))).toEqual([
-      'formulate_plan',
-      'transition_step',
-      'append_step',
-      'scrap_plan',
+    expect(Object.keys(agentTool.getTodoTools(workspaceId, 'c1'))).toEqual([
+      'set_todos',
+      'append_todo',
+      'transition_todo',
     ]);
     expect(Object.keys(agentTool.getMemoryTools(workspaceId, userId, 'c1'))).toEqual([
       'stm_write',
@@ -115,6 +154,12 @@ describe('Agent tools in the running app', () => {
 
     expect(result).not.toHaveProperty('error');
     expect(result).toMatchObject({ data: { targets: { rows: expect.any(Array) } } });
+    const { rows } = (result as { data: { targets: { rows: Array<{ value: string }> } } })
+      .data.targets;
+    const values = rows.map((row) => row.value);
+    expect(values).toContain(targetValue);
+    // Another workspace's target never shows up
+    expect(values).not.toContain(outsiderTargetValue);
   });
 
   it('refuses the same lookup to a user who is not a member', async () => {
@@ -134,5 +179,8 @@ describe('Agent tools in the running app', () => {
 
     expect(result).not.toHaveProperty('error');
     expect(result).toMatchObject({ data: expect.any(Array) });
+    expect((result as { data: Array<{ id: string }> }).data.map((p) => p.id)).toContain(
+      projectId,
+    );
   });
 });

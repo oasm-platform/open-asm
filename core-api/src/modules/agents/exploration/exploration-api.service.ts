@@ -5,18 +5,21 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type {
   AddExplorationHintDto,
+  ExplorationCoverageMatrixDto,
   ExplorationGraphPageDto,
   ExplorationSnapshotDto,
+  GetExplorationCoverageQueryDto,
   GetExplorationGraphQueryDto,
   StartedExplorationDto,
   StartExplorationDto,
 } from '../dto/exploration.dto';
+import { ConversationTodosService } from '../conversation-todos.service';
 import { AgentConversation } from '../entities/agent-conversation.entity';
 import { OperatorQuestionsService } from '../run-control/operator-questions';
+import { ExplorationCoverageService } from './exploration-coverage.service';
 import { ExplorationTaskFinisher } from './task-finisher';
 
 const HINT_TITLE_CHARS = 200;
-const FRONTIER_LIMIT = 100;
 
 /**
  * What the exploration routes do. Every operation first proves the caller owns
@@ -31,39 +34,37 @@ export class ExplorationApiService {
     private readonly exploration: ExplorationService,
     private readonly finisher: ExplorationTaskFinisher,
     private readonly operatorQuestions: OperatorQuestionsService,
+    private readonly coverageService: ExplorationCoverageService,
+    private readonly todos: ConversationTodosService,
   ) {}
 
   async snapshot(workspaceId: string, userId: string, conversationId: string): Promise<ExplorationSnapshotDto> {
     await this.owned(workspaceId, userId, conversationId);
-    const [enabled, latest, pendingQuestions] = await Promise.all([
-      this.exploration.isEngineEnabled(workspaceId),
+    const [latest, pendingQuestions] = await Promise.all([
       this.exploration.taskOfConversation(workspaceId, conversationId),
       this.operatorQuestions.listPending(workspaceId, userId, conversationId),
     ]);
-    if (!latest) return { enabled, task: null, pendingQuestions };
-    const [task, overview, intents] = await Promise.all([
+    if (!latest) return { task: null, pendingQuestions };
+    const [task, overview] = await Promise.all([
       this.exploration.getTask(workspaceId, latest.taskId),
       this.exploration.overview(workspaceId, latest.taskId),
-      this.exploration.listIntents(workspaceId, latest.taskId, { limit: FRONTIER_LIMIT }),
     ]);
     return {
-      enabled,
       pendingQuestions,
       task: {
         id: task.id,
         status: task.status,
         endReason: task.endReason,
         goal: task.goal,
+        scopeSize: task.scopeAssetIds?.length ?? null,
         graphVersion: task.graphVersion,
-        lastPlannedVersion: task.lastPlannedVersion,
-        maxWorkers: task.maxWorkers,
-        budget: task.budget,
-        usage: task.usage,
-        plannerTodos: task.plannerTodos,
-        counts: overview.counts,
+        counts: {
+          facts: overview.counts.facts,
+          candidates: overview.counts.candidates,
+          findings: overview.counts.findings,
+          hints: overview.counts.hints,
+        },
         coverage: overview.coverage,
-        stagnation: overview.stagnation,
-        intents,
       },
     };
   }
@@ -76,6 +77,16 @@ export class ExplorationApiService {
   ): Promise<ExplorationGraphPageDto> {
     const { taskId } = await this.latestTask(workspaceId, userId, conversationId);
     return this.exploration.listGraph(workspaceId, taskId, { page: query.page, limit: query.limit });
+  }
+
+  async coverage(
+    workspaceId: string,
+    userId: string,
+    conversationId: string,
+    query: GetExplorationCoverageQueryDto,
+  ): Promise<ExplorationCoverageMatrixDto> {
+    const { taskId } = await this.latestTask(workspaceId, userId, conversationId);
+    return this.coverageService.matrix(workspaceId, taskId, { page: query.page, limit: query.limit });
   }
 
   async start(
@@ -94,6 +105,8 @@ export class ExplorationApiService {
       goal,
       scopeAssetIds: dto.assetIds,
     });
+    // Only after the start went through: a refused start keeps the list the running one uses
+    await this.todos.resetForNewExploration(conversationId);
     return { taskId: started.taskId, scopeSize: started.scopeSize };
   }
 

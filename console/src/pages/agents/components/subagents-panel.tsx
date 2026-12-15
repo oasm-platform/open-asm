@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import {
   SubagentResponseDtoStatus,
   type SubagentResponseDto,
+  type WorkflowResponseDto,
 } from '@/services/apis/gen/queries';
 import {
   CheckCircle2,
@@ -28,6 +29,24 @@ export const SUBAGENTS_TICK_MS = 1_000;
 export const isSubagentActive = (s: SubagentResponseDto) =>
   s.status === SubagentResponseDtoStatus.pending ||
   s.status === SubagentResponseDtoStatus.in_progress;
+
+/**
+ * The todo each run serves, by run id: a workflow node names its todo with
+ * `stepId`, and the todo's own text is what the row shows. A run with no todo
+ * (or one that is gone) is left out.
+ */
+export function stepTitleBySubagent(
+  workflow: Pick<WorkflowResponseDto, 'steps' | 'nodes'> | undefined,
+): Map<string, string> {
+  const titles = new Map<string, string>();
+  if (!workflow) return titles;
+  const steps = new Map(workflow.steps.map((step) => [step.id, step.content]));
+  for (const node of workflow.nodes) {
+    const title = node.stepId ? steps.get(node.stepId) : undefined;
+    if (title) titles.set(node.id, title);
+  }
+  return titles;
+}
 
 export interface SubagentStatusView {
   /** Dictionary key of the status name */
@@ -77,10 +96,13 @@ function SubagentRow({
   now,
   conversationId,
   embedded,
+  stepTitle,
 }: {
   subagent: SubagentResponseDto;
   now: number;
   conversationId?: string;
+  /** The todo this run serves */
+  stepTitle?: string;
   /** Side panel row: text-sm name and a size-4 icon, like the other tabs */
   embedded: boolean;
 }) {
@@ -126,6 +148,11 @@ function SubagentRow({
               />
             )}
           </div>
+          {stepTitle && (
+            <p className="line-clamp-1 text-xs font-medium text-sky-600 dark:text-sky-400">
+              {t('agents.subagents.serves', { todo: stepTitle })}
+            </p>
+          )}
           <p className="line-clamp-2 text-xs text-muted-foreground">
             {subagent.task}
           </p>
@@ -156,6 +183,8 @@ interface SubagentsPanelProps {
   subagents: SubagentResponseDto[];
   /** Lets a picked subagent load its transcript */
   conversationId?: string;
+  /** The todo each run serves, by run id (see `stepTitleBySubagent`) */
+  stepTitles?: ReadonlyMap<string, string>;
   /**
    * False lays it out for a side panel tab, which already names it: no card
    * and no header to fold it, just the rows, uncapped. Default true
@@ -168,6 +197,7 @@ interface SubagentsPanelProps {
 export const SubagentsPanel = memo(function SubagentsPanel({
   subagents,
   conversationId,
+  stepTitles,
   collapsible = true,
   className,
 }: SubagentsPanelProps) {
@@ -199,6 +229,7 @@ export const SubagentsPanel = memo(function SubagentsPanel({
           now={now}
           conversationId={conversationId}
           embedded={!collapsible}
+          stepTitle={stepTitles?.get(s.id)}
         />
       ))}
     </div>

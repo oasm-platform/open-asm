@@ -1,5 +1,4 @@
-import { ConflictError, ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
-import { DEFAULT_BUDGET, DEFAULT_MAX_WORKERS } from './budget';
+import { ConflictError } from '@/common/errors/domain.errors';
 import { ExplorationTask } from './exploration-task.aggregate';
 
 const start = (extra: { scopeAssetIds?: string[] } = {}) =>
@@ -13,16 +12,15 @@ const start = (extra: { scopeAssetIds?: string[] } = {}) =>
   });
 
 describe('ExplorationTask persistence state', () => {
-  it('starts unsaved with the default budget and worker limit', () => {
+  it('starts unsaved, running and without the fields of the retired planner engine', () => {
     const t = start();
     expect(t.version).toBe(0);
-    expect(t.lastPlannedVersion).toBe(0);
-    expect(t.maxWorkers).toBe(DEFAULT_MAX_WORKERS);
-    expect(t.budget).toEqual(DEFAULT_BUDGET);
-    expect(t.plannerTodos).toEqual([]);
-    expect(t.usage).toEqual({});
     expect(t.endedAt).toBeNull();
     expect(t.goal.createdAt).toBeInstanceOf(Date);
+    const bag = t as unknown as Record<string, unknown>;
+    for (const gone of ['budget', 'usage', 'maxWorkers', 'lastPlannedVersion', 'plannerTodos']) {
+      expect(bag[gone]).toBeUndefined();
+    }
   });
 
   it('keeps the scope snapshot on the goal node', () => {
@@ -32,20 +30,23 @@ describe('ExplorationTask persistence state', () => {
 
   it('stores summary and data on nodes written by workers and operators', () => {
     const t = start();
-    const intent = t.addIntent('planner', { title: 'scan', parentIds: [], summary: 'why' });
-    expect(intent.summary).toBe('why');
-    t.claimIntent(intent.id, 'instance-1');
-    const fact = t.addFact(intent.id, { title: 'port 80', summary: 'open', data: { port: 80 } });
-    expect(fact).toMatchObject({ summary: 'open', data: { port: 80 } });
-    expect(t.addHint({ title: 'try admin', summary: 'from operator' }).summary).toBe('from operator');
-  });
-
-  it('records who claimed an intent and how many times', () => {
-    const t = start();
-    const intent = t.addIntent('planner', { title: 'scan', parentIds: [] });
-    const claimed = t.claimIntent(intent.id, 'instance-1');
-    expect(claimed).toMatchObject({ status: 'claimed', claimedBy: 'instance-1', attempts: 1 });
-    expect(claimed.claimedAt).toBeInstanceOf(Date);
+    t.recordRunResult(
+      's1',
+      {
+        outcome: 'done',
+        summary: 'why',
+        facts: [{ value: 'port 80', assetIds: [] }],
+        candidates: [],
+        openQuestions: [],
+      },
+      { parentNodeIds: [], upstreamSubagentIds: [] },
+    );
+    const result = t.nodes.find((n) => n.data?.result === true);
+    expect(result?.summary).toBe('why');
+    expect(t.addHint({ title: 'try admin', summary: 'from operator', data: { k: 1 } })).toMatchObject({
+      summary: 'from operator',
+      data: { k: 1 },
+    });
   });
 
   it('stamps the end time', () => {
@@ -56,7 +57,11 @@ describe('ExplorationTask persistence state', () => {
 
   it('rebuilds from a persisted snapshot without recording events', () => {
     const t = start();
-    const intent = t.addIntent('planner', { title: 'scan', parentIds: [] });
+    t.recordRunResult(
+      's1',
+      { outcome: 'done', summary: 'x', facts: [], candidates: [{ title: 'XSS', assetIds: [] }], openQuestions: [] },
+      { parentNodeIds: [], upstreamSubagentIds: [] },
+    );
     const restored = ExplorationTask.restore({
       id: t.id,
       conversationId: t.conversationId,
@@ -65,11 +70,6 @@ describe('ExplorationTask persistence state', () => {
       status: 'running',
       endReason: null,
       graphVersion: t.graphVersion,
-      lastPlannedVersion: 1,
-      plannerTodos: [{ content: 'x' }],
-      budget: DEFAULT_BUDGET,
-      usage: { tokens: 5 },
-      maxWorkers: 2,
       version: 7,
       startedAt: new Date(0),
       endedAt: null,
@@ -77,17 +77,21 @@ describe('ExplorationTask persistence state', () => {
       edges: t.edges,
     });
     expect(restored.version).toBe(7);
-    expect(restored.maxWorkers).toBe(2);
-    expect(restored.nodes).toHaveLength(2);
+    expect(restored.nodes).toHaveLength(t.nodes.length);
     expect(restored.pullEvents()).toEqual([]);
-    expect(restored.claimIntent(intent.id).status).toBe('claimed');
+    expect(Object.keys(restored).sort()).not.toEqual(expect.arrayContaining(['budget', 'usage']));
+    // A restored task still dedupes by the signatures it was saved with
+    const out = restored.recordRunResult(
+      's2',
+      { outcome: 'done', summary: 'y', facts: [], candidates: [{ title: 'XSS', assetIds: [] }], openQuestions: [] },
+      { parentNodeIds: [], upstreamSubagentIds: [] },
+    );
+    expect(out.candidates[0].duplicate).toBe(true);
   });
 
-  it('refuses writes with domain errors that carry their kind', () => {
+  it('refuses a write after the end with a domain error that carries its kind', () => {
     const t = start();
-    expect(() => t.addIntent('worker', { title: 'x', parentIds: [] })).toThrow(ForbiddenError);
-    expect(() => t.claimIntent('missing')).toThrow(NotFoundError);
     t.end('stopped', 'user');
-    expect(() => t.addIntent('planner', { title: 'x', parentIds: [] })).toThrow(ConflictError);
+    expect(() => t.end('failed', 'again')).toThrow(ConflictError);
   });
 });

@@ -9,14 +9,6 @@ export class WorkspaceAgentSettingsDto {
   })
   @IsBoolean()
   httpLogTlsIntercept: boolean;
-
-  @ApiProperty({
-    default: false,
-    description:
-      'Let agents run the exploration engine: a planner that dispatches intents to background workers, started from an Agent-mode conversation',
-  })
-  @IsBoolean()
-  explorationEngine: boolean;
 }
 
 export class UpdateWorkspaceAgentSettingsDto extends PartialType(
@@ -26,8 +18,4 @@ export class UpdateWorkspaceAgentSettingsDto extends PartialType(
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   declare httpLogTlsIntercept?: boolean;
-
-  @ValidateIf((_, value) => value !== undefined)
-  @IsBoolean()
-  declare explorationEngine?: boolean;
 }

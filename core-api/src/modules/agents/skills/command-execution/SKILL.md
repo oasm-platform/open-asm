@@ -9,13 +9,13 @@ The worker runs tools through two separate calls. Which one to use depends on th
 
 ## 0. Goal and todo first
 
-In Agent mode no tool or command runs until you have a goal and a todo list:
+In Agent mode the main agent keeps a goal and a todo list (a subagent keeps its steps in its head and its notebook):
 
-1. `formulate_plan(steps)` — the goal is generated from the request and pinned above the plan already (e.g. "Find which web ports of api.example.com are open and what serves them"); the steps name the tool each one uses. The first step of a security test is "List the available tools".
-2. `transition_step(id, "in_progress")` on the step a command belongs to, before running it. A call made while no step is in progress is refused.
-3. `transition_step(id, "completed")` once that step's output is in hand, then the next step.
+1. `set_todos(todos)` — the goal is generated from the request and pinned above the list already (e.g. "Find which web ports of api.example.com are open and what serves them"); the todos name the outcome each one produces. The first todo of a security test is "List the available tools".
+2. `transition_todo(id, "in_progress")` on the todo a command belongs to, before running it.
+3. `transition_todo(id, "completed")` once that todo's output is in hand, then the next one. `append_todo(content)` adds work you discover on the way.
 
-Run only the commands the current step needs, and check their output against the pinned goal: a command that does not move toward it does not belong in this plan.
+Run only the commands the current todo needs, and check their output against the pinned goal: a command that does not move toward it does not belong in this list.
 
 | Need | Use |
 |---|---|

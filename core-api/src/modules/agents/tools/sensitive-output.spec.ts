@@ -12,7 +12,7 @@ describe('redactSensitiveOutput', () => {
     const plain = { answered: true, answer: 'staging', sensitive: false };
     expect(redactSensitiveOutput('ask_operator', plain)).toBe(plain);
     const other = { answer: 'x', sensitive: true };
-    expect(redactSensitiveOutput('record_fact', other)).toBe(other);
+    expect(redactSensitiveOutput('query_attack_surface', other)).toBe(other);
     expect(redactSensitiveOutput('ask_operator', 'text')).toBe('text');
   });
 

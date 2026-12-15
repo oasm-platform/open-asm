@@ -13,16 +13,6 @@ const approval = (overrides: Partial<PendingApproval> = {}): PendingApproval => 
   ...overrides,
 });
 
-const planApproval = (): PendingApproval =>
-  approval({
-    kind: 'plan',
-    command: '',
-    mode: 'manual',
-    tool: 'formulate_plan',
-    description: 'Review the plan before the agent starts running it',
-    plan: ['Enumerate subdomains', 'Scan ports'],
-  });
-
 const renderPrompt = (pending: PendingApproval) => {
   const onDecide = vi.fn();
   render(
@@ -205,53 +195,6 @@ describe('CommandApprovalPrompt', () => {
       expect(screen.queryByText(long, { exact: false })).toBeNull();
       fireEvent.click(screen.getByText('Show all (5,000 characters)'));
       expect(screen.getByText(long, { exact: false })).toBeInTheDocument();
-    });
-  });
-
-  describe('plan', () => {
-    it('shows every step of the plan', () => {
-      renderPrompt(planApproval());
-
-      expect(screen.getByRole('alertdialog', { name: 'Plan approval' })).toBeInTheDocument();
-      expect(screen.getByText('Run this plan?')).toBeInTheDocument();
-      const steps = screen.getAllByRole('listitem').map((li) => li.textContent);
-      expect(steps).toEqual(['Enumerate subdomains', 'Scan ports']);
-      // no command box or "allow all" for a plan
-      expect(screen.queryByText('Yes, allow all requests in this conversation')).not.toBeInTheDocument();
-    });
-
-    it('approves it in auto mode', () => {
-      const onDecide = renderPrompt(planApproval());
-      fireEvent.click(screen.getByText('Yes, run it automatically'));
-      expect(onDecide).toHaveBeenCalledWith('approved', { mode: 'auto' });
-    });
-
-    it('approves it in manual mode from the keyboard', () => {
-      const onDecide = renderPrompt(planApproval());
-      fireEvent.keyDown(
-        screen.getByRole('alertdialog', { name: 'Plan approval' }),
-        { key: '2' },
-      );
-      expect(onDecide).toHaveBeenCalledWith('approved', { mode: 'manual' });
-    });
-
-    it('rejects it with what to change', () => {
-      const onDecide = renderPrompt(planApproval());
-      const input = screen.getByPlaceholderText('Tell the agent how to change the plan');
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: 'skip the port scan' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(onDecide).toHaveBeenCalledWith('rejected', { feedback: 'skip the port scan' });
-    });
-
-    it('rejects it on Escape', () => {
-      const onDecide = renderPrompt(planApproval());
-      fireEvent.keyDown(
-        screen.getByRole('alertdialog', { name: 'Plan approval' }),
-        { key: 'Escape' },
-      );
-      expect(onDecide).toHaveBeenCalledWith('rejected', undefined);
-      expect(onDecide).toHaveBeenCalledTimes(1);
     });
   });
 });

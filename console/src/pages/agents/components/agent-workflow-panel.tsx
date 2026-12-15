@@ -44,6 +44,7 @@ import {
   Square,
 } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import {
   buildWorkflowLayout,
   WORKFLOW_EDGE_KINDS,
@@ -176,9 +177,11 @@ const AgentNode = memo(function AgentNode({ data }: NodeProps) {
         )}
       </div>
       <p className="line-clamp-2 text-muted-foreground">
-        {waiting
-          ? t('agents.workflow.waitingFor', { n: node.waitingOn.length })
-          : ''}
+        {waiting && (
+          <span className="mr-1">
+            {t('agents.workflow.waitingFor', { n: node.waitingOn.length })}
+          </span>
+        )}
         {node.objective}
       </p>
       {node.findings.length > 0 && (
@@ -334,7 +337,10 @@ function NodeDetail({
             className="h-6 gap-1 text-muted-foreground hover:cursor-pointer"
             disabled={cancel.isPending}
             onClick={() =>
-              cancel.mutate({ id: conversationId, subagentId: node.id })
+              cancel.mutate(
+                { id: conversationId, subagentId: node.id },
+                { onError: () => toast.error(t('agents.workflow.stopFailed')) },
+              )
             }
           >
             <Square className="size-3" />
@@ -356,7 +362,7 @@ function NodeDetail({
         {node.findings.length > 0 && (
           <ul className="list-disc space-y-0.5 pl-4 text-xs">
             {node.findings.map((f, i) => (
-              <li key={i}>
+              <li key={`${f.severity ?? ''}:${f.title}:${i}`}>
                 {f.severity && <span className="font-medium">[{f.severity}] </span>}
                 {f.title}
               </li>
@@ -467,13 +473,13 @@ interface AgentWorkflowPanelProps {
   conversationId: string;
   /** Live list from the chat stream: a change refreshes the snapshot */
   subagents: SubagentResponseDto[];
-  /** Plan state from the stream, same purpose */
+  /** Todo state from the stream (ids and statuses), same purpose */
   planVersion: string;
 }
 
 /**
  * The conversation as a workflow, read top to bottom: the goal, then each
- * plan step with the subagents dispatched for it, its last results feeding
+ * todo with the subagents dispatched for it, its last results feeding
  * the next step, and the links between agents (waited for, derived from,
  * followed up), then the notebook they shared.
  * Pick an agent to see its result and transcript.
@@ -486,7 +492,7 @@ export function AgentWorkflowPanel({
   const t = useT();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const { data, isLoading, refetch } = useAgentsControllerGetConversationWorkflow(
+  const { data, isLoading, isError, refetch } = useAgentsControllerGetConversationWorkflow(
     conversationId,
     { query: { refetchOnWindowFocus: false } },
   );
@@ -497,7 +503,11 @@ export function AgentWorkflowPanel({
       `${planVersion}|${subagents.map((s) => `${s.id}:${s.status}`).join(',')}`,
     [planVersion, subagents],
   );
+  // The query already fetched on mount, so only a later change refetches
+  const lastStreamVersion = useRef(streamVersion);
   useEffect(() => {
+    if (lastStreamVersion.current === streamVersion) return;
+    lastStreamVersion.current = streamVersion;
     void refetch();
   }, [streamVersion, refetch]);
 
@@ -517,6 +527,13 @@ export function AgentWorkflowPanel({
     return Math.min(Math.max((bottom ?? 0) * 0.45 + 48, 200), 560);
   }, [layout]);
 
+  if (isError && !data) {
+    return (
+      <p role="alert" className="px-2 text-sm text-muted-foreground">
+        {t('agents.workflow.loadFailed')}
+      </p>
+    );
+  }
   if (isLoading || !data || !layout) {
     return <Skeleton className="h-64 w-full" />;
   }

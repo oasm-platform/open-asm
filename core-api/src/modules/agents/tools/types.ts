@@ -37,7 +37,8 @@ import type { AgentConversation } from '../entities/agent-conversation.entity';
 import type { ExplorationService } from '@/modules/agent-exploration/application/exploration.service';
 import type { OperatorQuestionsService } from '../run-control/operator-questions';
 import type { ExplorationTaskFinisher } from '../exploration/task-finisher';
-import type { PlannerSession } from '../exploration/planner-session';
+import type { ExplorationCoverageService } from '../exploration/exploration-coverage.service';
+import type { ConversationTodosService } from '../conversation-todos.service';
 import type { AgentHttpRequestsService } from '../http-requests/agent-http-requests.service';
 
 export interface ToolCallOptions {
@@ -45,24 +46,24 @@ export interface ToolCallOptions {
   abortSignal?: AbortSignal;
 }
 
-/** Plan tool settings of a run, see PlanTools. */
-export interface PlanSettings {
-  workspaceId: string;
-  approval: ApprovalSettings;
-  selfManaged?: boolean;
-}
-
 /**
- * Where a run stands in the exploration engine; the exploration tools offer
- * themselves from it (`available`), so a run outside the engine never sees them.
+ * Where a run stands in an exploration; the exploration tools offer
+ * themselves from it (`available`), so a run outside it never sees them.
  */
 export type ExplorationRunContext =
-  /** A chat turn: `start_exploration` is offered when the workspace switched the engine on */
-  | { role: 'chat'; enabled: boolean }
-  /** One planner round of a task */
-  | { role: 'planner'; taskId: string; session: PlannerSession }
-  /** A worker serving one claimed intent */
-  | { role: 'worker'; taskId: string; intentId: string };
+  /** A chat turn in Agent mode: the orchestrator's tools are offered */
+  | { role: 'chat' }
+  /**
+   * Any subagent run dispatched while an exploration ran (`metadata.taskId`):
+   * what it proposes lands in that task's graph. `parentNodeIds` are the
+   * graph nodes it was dispatched on, e.g. the candidate a verifier checks.
+   */
+  | {
+      role: 'worker';
+      taskId: string;
+      subagentId: string;
+      parentNodeIds?: string[];
+    };
 
 /** What a run knows when it builds its tool set. */
 export interface AgentFunctionBuildContext {
@@ -82,8 +83,6 @@ export interface AgentFunctionBuildContext {
   /** Present => every gated tool goes through the guard and the approval flow. */
   approval?: ApprovalSettings;
   emitter?: EventEmitter;
-  /** Plan tools: the run's settings; unset = plans are set without review. */
-  plan?: PlanSettings;
   /** Subagent tools: lets the running iteration release a result it read. */
   onResultRead?: (id: string) => void;
   /** load_skill: the skills a subagent may load; unset = every enabled one. */
@@ -149,6 +148,8 @@ export interface ToolServices {
   agentHttpRequestsService: AgentHttpRequestsService;
   exploration: ExplorationService;
   explorationFinisher: ExplorationTaskFinisher;
+  explorationCoverage: ExplorationCoverageService;
+  conversationTodos: ConversationTodosService;
   operatorQuestions: OperatorQuestionsService;
 }
 

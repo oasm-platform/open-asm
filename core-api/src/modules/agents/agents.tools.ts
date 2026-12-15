@@ -24,8 +24,6 @@ import { ArtifactTools } from './tools/artifact.tools';
 import { AttackSurfaceQueryTools } from './tools/attack-surface-query.tools';
 import { ConnectorTools } from './tools/connector.tools';
 import { ExplorationControlTools } from './tools/exploration-control.tools';
-import { ExplorationPlannerTools } from './tools/exploration-planner.tools';
-import { ExplorationWorkerTools } from './tools/exploration-worker.tools';
 import {
   deniedMessage,
   stableStringify,
@@ -34,14 +32,13 @@ import {
 import { HttpRequestLogTools } from './tools/http-request-log.tools';
 import { MemoryTools } from './tools/memory.tools';
 import { OperatorTools } from './tools/operator.tools';
-import { PlanTools } from './tools/plan.tools';
 import { ProjectBuildTools } from './tools/project-build.tools';
 import { ProjectTools } from './tools/project.tools';
 import { RemoteExecuteTools } from './tools/remote-execute.tool';
+import { TodoTools } from './tools/todo.tools';
 import type {
   AgentFunctionBuildContext,
   ExplorationRunContext,
-  PlanSettings,
   ToolCallOptions,
 } from './tools/types';
 import { VulnerabilityProposalTools } from './tools/vulnerability-proposal.tool';
@@ -64,22 +61,13 @@ export const BUILTIN_TOOL_CLASSES: readonly Type[] = [
   RemoteExecuteTools,
   HttpRequestLogTools,
   ExplorationControlTools,
-  ExplorationPlannerTools,
-  ExplorationWorkerTools,
   OperatorTools,
-];
-
-/** What a planner round may call besides its own tools: reads only */
-export const PLANNER_TOOL_CLASSES: readonly Type[] = [
-  ExplorationPlannerTools,
-  OperatorTools,
-  AttackSurfaceQueryTools,
 ];
 
 /** The tool classes of AgentTool: the built-ins and the per-run families. */
 export const AGENT_TOOL_CLASSES: readonly Type[] = [
   ...BUILTIN_TOOL_CLASSES,
-  PlanTools,
+  TodoTools,
   MemoryTools,
   ArtifactTools,
 ];
@@ -99,8 +87,10 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(
 
 /**
  * The only tools on the OASM MCP server (`mcp: true`): workspace data
- * lookups. MCP calls skip the approval flow, so the boot check refuses any
- * that is not read-only.
+ * lookups. MCP calls skip the approval flow, so the read-only filter here and
+ * in `getMcpTools` keeps any other tool off the server. The boot check in
+ * `agent-function.ts` already refuses `mcp: true` without `readOnly: true`;
+ * the filter is the second line of defence.
  */
 export const MCP_TOOLS: ReadonlySet<string> = new Set(
   BUILTIN_FUNCTIONS.filter((o) => o.mcp && o.readOnly).map((o) => o.name),
@@ -158,18 +148,13 @@ export class AgentTool {
     private readonly proxyGate: WorkspaceProxyGate,
   ) {}
 
-  /** Plan tools (formulate_plan, transition_step, append_step, scrap_plan). */
+  /** Todo tools (set_todos, append_todo, transition_todo), for the main agent only. */
   getTodoTools(
+    workspaceId: string,
     conversationId: string,
     emitter?: EventEmitter,
-    plan?: PlanSettings,
   ): Record<string, Tool> {
-    return this.build([PlanTools], {
-      workspaceId: plan?.workspaceId ?? '',
-      conversationId,
-      emitter,
-      plan,
-    });
+    return this.build([TodoTools], { workspaceId, conversationId, emitter });
   }
 
   getMemoryTools(
@@ -245,29 +230,6 @@ export class AgentTool {
     });
   }
 
-  /**
-   * The tools of one planner round: its own exploration tools and the
-   * read-only attack surface lookups (to find asset ids), nothing that sends
-   * traffic. Runs without approval, like `vulAnalyze`; each call still needs
-   * the member's workspace permission.
-   */
-  getPlannerTools(
-    ctx: {
-      workspaceId: string;
-      userId: string;
-      conversationId: string;
-      projectId?: string | null;
-    },
-    exploration: Extract<ExplorationRunContext, { role: 'planner' }>,
-  ): Record<string, Tool> {
-    return this.build(PLANNER_TOOL_CLASSES, {
-      ...ctx,
-      mode: AgentMode.AGENT,
-      agentName: 'exploration-planner',
-      exploration,
-    });
-  }
-
   /** The functions of `classes` the run offers, each behind its gates. */
   private build(
     classes: readonly Type[],
@@ -307,7 +269,7 @@ export class AgentTool {
       gated = this.withApproval(
         options.name,
         gated,
-        // Read at call time: approving a plan switches the mode mid-run
+        // Read at call time: the run's approval settings may change mid-run
         () => ({
           ...approval,
           workspaceId: ctx.workspaceId,
@@ -356,7 +318,7 @@ export class AgentTool {
 
   /**
    * Applies the approval gate to tools built outside this class (e.g. the
-   * subagent tools), so Agent mode still blocks them until a plan is approved.
+   * subagent tools), so the approval mode and the guard still apply to them.
    */
   gateTools(
     tools: Record<string, Tool>,

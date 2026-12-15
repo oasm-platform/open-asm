@@ -7,7 +7,7 @@ Findings on assets: list/detail/statistics, the lifecycle (new → active → fi
 - `vulnerabilities.controller.ts`: HTTP routes on `vulnerabilities`.
 - `vulnerabilities.service.ts`: `VulnerabilitiesService`: `scan`, list/detail/timeline/statistics, bulk dismiss/reopen, `claimFix`, AI analysis enqueue and process.
 - `vulnerability-lifecycle.service.ts`: `VulnerabilityLifecycleService`: auto-close on covering scans (`onScanJobCompleted`), `expireRiskAcceptances`, settings and `recomputeDueAt`.
-- `vulnerability-review.service.ts`: `VulnerabilityReviewService`: `propose` (agents), `checkEvidence`, `approve`, `reject`, `bulkApprove`, `bulkReject`, `merge`, `duplicates`.
+- `vulnerability-review.service.ts`: `VulnerabilityReviewService`: `propose` (agents; its result carries the severity the finding has stored, which the exploration graph reads instead of the caller's claim), `checkEvidence`, `approve`, `reject`, `bulkApprove`, `bulkReject`, `merge`, `duplicates`.
 - `evidence-check.ts`: pure matcher for agent evidence (`checkCitations`, `findQuote`, `normalizeWhitespace`, `MIN_QUOTE_CHARS` = 8).
 - `vulnerability-lifecycle.ts` (`scanScopeKey`, `stableJson`, `loadVulnerabilitySettings`, `insertInChunks`, `returnedRows`), `vulnerability-settings.ts` (`DEFAULT_VULNERABILITY_SETTINGS`, `computeDueAt`).
 - `open-vulnerability.ts` (`openVulnerabilityCondition`, `approvedVulnerabilityCondition`, `fixedVulnerabilityCondition`), `vulnerability-status.ts` (`VulnerabilityStatus` list filter), `vulnerability-filter.ts` (filter tree: `VULNERABILITY_FILTER_SCHEMA`, `collectStatusConditions`, `filterSelectsReviewStatus`), `detected-vulnerability.ts` (`toDetectedVulnerability`).

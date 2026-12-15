@@ -19,7 +19,7 @@ export function AgentNetworkSettings() {
   } = useWorkspaceState();
   // The endpoint reads the workspace from a header, so the key must carry it or a switch shows the previous workspace's value.
   const queryKey = ['/api/workspaces/settings/agents', selectedWorkspaceId];
-  const { data, isLoading, isError, refetch } =
+  const { data, isLoading, isError } =
     useWorkspacesControllerGetAgentSettings({
       query: { enabled: !!selectedWorkspaceId, queryKey },
     });
@@ -47,13 +47,12 @@ export function AgentNetworkSettings() {
       { data: { httpLogTlsIntercept } },
       {
         onSuccess: () => {
-          // Keep the other settings of the same payload (explorationEngine)
+          // Keep the other settings of the same payload
           queryClient.setQueryData<WorkspaceAgentSettingsDto | undefined>(
             queryKey,
             (previous) =>
               previous && { ...previous, httpLogTlsIntercept },
           );
-          return refetch();
         },
         onError: () => toast.error(t('settings.workspace.updateFailed')),
       },

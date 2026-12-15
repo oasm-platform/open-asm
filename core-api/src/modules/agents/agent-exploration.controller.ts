@@ -9,8 +9,10 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   AddExplorationHintDto,
   AnswerOperatorQuestionDto,
+  ExplorationCoverageMatrixDto,
   ExplorationGraphPageDto,
   ExplorationSnapshotDto,
+  GetExplorationCoverageQueryDto,
   GetExplorationGraphQueryDto,
   StartedExplorationDto,
   StartExplorationDto,
@@ -33,7 +35,7 @@ export class AgentExplorationController {
   @Doc({
     summary: 'Get the exploration of a conversation',
     description:
-      'The latest exploration of the conversation: status, budget, coverage, frontier, planner todos, and the questions waiting for an answer from you. `task` is null when none ran.',
+      'The latest exploration of the conversation: status, goal, counts of facts, candidates (open, confirmed, ruled out), findings and hints, coverage, and the questions waiting for an answer from you. `task` is null when none ran.',
     request: { getWorkspaceId: true, params: [{ name: 'id', description: 'Conversation ID' }] },
     response: { serialization: ExplorationSnapshotDto },
   })
@@ -63,13 +65,31 @@ export class AgentExplorationController {
     return this.api.graph(workspaceId, userId, id, query);
   }
 
+  @WorkspaceAccess('agent.read')
+  @Get('conversations/:id/exploration/coverage')
+  @Doc({
+    summary: 'Get the exploration coverage matrix',
+    description:
+      'Which specialist ran on which asset of the latest exploration, with its outcome and how many facts, candidates and findings it made. One page of assets (rows), at most 100 a page; the specialists are the columns.',
+    request: { getWorkspaceId: true, params: [{ name: 'id', description: 'Conversation ID' }] },
+    response: { serialization: ExplorationCoverageMatrixDto },
+  })
+  getExplorationCoverage(
+    @Param() { id }: IdQueryParamDto,
+    @Query() query: GetExplorationCoverageQueryDto,
+    @WorkspaceId() workspaceId: string,
+    @UserId() userId: string,
+  ): Promise<ExplorationCoverageMatrixDto> {
+    return this.api.coverage(workspaceId, userId, id, query);
+  }
+
   @WorkspaceAccess('agent.write')
   @Post('conversations/:id/exploration')
   @HttpCode(HttpStatus.CREATED)
   @Doc({
     summary: 'Start an exploration',
     description:
-      'Starts a planner and background workers toward a goal in this conversation. Refused unless the workspace switched the exploration engine on, and while another exploration of the conversation runs.',
+      'Starts an exploration toward a goal in this conversation: the orchestrator dispatches specialist subagents and the graph records what they find. Empties the todo list of the conversation. Refused while another exploration of the conversation runs.',
     request: { getWorkspaceId: true, params: [{ name: 'id', description: 'Conversation ID' }] },
     response: { serialization: StartedExplorationDto },
   })
@@ -87,7 +107,7 @@ export class AgentExplorationController {
   @HttpCode(HttpStatus.OK)
   @Doc({
     summary: 'Stop the exploration',
-    description: 'Ends the running exploration as stopped, calls off its open intents and stops its workers.',
+    description: 'Ends the running exploration as stopped and stops its subagents.',
     request: { getWorkspaceId: true, params: [{ name: 'id', description: 'Conversation ID' }] },
     response: { serialization: DefaultMessageResponseDto },
   })
@@ -103,8 +123,8 @@ export class AgentExplorationController {
   @Post('conversations/:id/exploration/hints')
   @HttpCode(HttpStatus.CREATED)
   @Doc({
-    summary: 'Give the planner a hint',
-    description: 'Adds operator steering to the exploration graph. A running planner reads it at its next round.',
+    summary: 'Give the exploration a hint',
+    description: 'Adds operator steering to the exploration graph. The orchestrator reads it in the next overview.',
     request: { getWorkspaceId: true, params: [{ name: 'id', description: 'Conversation ID' }] },
     response: { serialization: DefaultMessageResponseDto },
   })

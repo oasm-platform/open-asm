@@ -1,29 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import {
-  ConflictError,
-  ForbiddenError,
-  NotFoundError,
-} from '@/common/errors/domain.errors';
-import {
-  DEFAULT_BUDGET,
-  DEFAULT_MAX_WORKERS,
-  type ExplorationBudget,
-  type ExplorationUsage,
-} from './budget';
+import { ConflictError, NotFoundError } from '@/common/errors/domain.errors';
+import { candidateRaisers } from './candidate-raisers';
 import { resolveParents } from './lineage';
-import type { ActorKind, EdgeKind, IntentStatus, NodeKind, TaskStatus } from './node-kind';
+import type { ActorKind, CandidateStatus, EdgeKind, NodeKind, TaskStatus } from './node-kind';
+import { candidateSignature, factSignature } from './signature';
+import type { RunLinks, SubagentResultInput, VerdictContent } from './subagent-result';
 
-export const MAX_NODES = 2_000;
-export const MAX_INTENTS = 300;
+/** Length of a node title (the column) */
+export const NODE_TITLE_MAX = 500;
+const RESULT_TITLE_MAX = 200;
 
 export interface DomainEvent {
-  type:
-    | 'ExplorationStarted'
-    | 'ExplorationGraphChanged'
-    | 'IntentDispatched'
-    | 'IntentClaimed'
-    | 'IntentEnded'
-    | 'ExplorationEnded';
+  type: 'ExplorationStarted' | 'ExplorationGraphChanged' | 'ExplorationEnded';
   taskId: string;
   data?: Record<string, unknown>;
 }
@@ -34,16 +22,13 @@ export interface GraphNode {
   kind: NodeKind;
   title: string;
   actor: ActorKind;
-  status: IntentStatus | null;
+  /** Candidates only */
+  status: CandidateStatus | null;
   vulnerabilityId?: string;
   summary?: string;
   data?: Record<string, unknown>;
+  /** The subagent run that wrote the node; absent for the goal and operator hints */
   subagentId?: string | null;
-  claimedBy?: string | null;
-  claimedAt?: Date | null;
-  attempts?: number;
-  /** Optimistic version of the persisted row (intents only change after creation) */
-  version?: number;
   createdAt?: Date;
 }
 
@@ -60,9 +45,45 @@ export interface GraphEdge {
   kind: EdgeKind;
 }
 
-export type AddedIntent = GraphNode & { lineageFallback: boolean };
+export type EvidenceVerdict = 'evidence_checked' | 'unverified' | 'output_expired';
 
-export type PlannerTodo = Record<string, unknown>;
+/** A node a write added, with the assets it should be anchored to */
+export interface CreatedNode {
+  id: string;
+  kind: NodeKind;
+  title: string;
+  assetIds: string[];
+}
+
+export interface RecordedRun {
+  /** False when the task ended or the run already has its Result: nothing was written */
+  changed: boolean;
+  resultNodeId: string | null;
+  /** A requested parent was missing or invalid, so the goal stands in */
+  lineageFallback: boolean;
+  created: CreatedNode[];
+  /** Facts and candidates that matched a node already in the graph */
+  duplicates: Array<{ kind: 'fact' | 'candidate'; existingId: string }>;
+  /** Every candidate of the run, new or matched */
+  candidates: Array<{ id: string; title: string; duplicate: boolean }>;
+}
+
+export interface AppliedVerdict {
+  changed: boolean;
+  candidate: GraphNode;
+  /** The fact that carries the verdict, when one was written */
+  verdictNode: GraphNode | null;
+}
+
+export interface AddedFinding {
+  changed: boolean;
+  node: GraphNode | null;
+  lineageFallback: boolean;
+  /** Candidates this finding confirmed because a different run proved them */
+  confirmedCandidateIds: string[];
+  /** Parent candidates that were already ruled out: the finding is linked to them but they stay closed */
+  ruledOutCandidateIds: string[];
+}
 
 /** Everything persisted about a task; the shape `restore` rebuilds it from */
 export interface ExplorationTaskSnapshot {
@@ -73,11 +94,6 @@ export interface ExplorationTaskSnapshot {
   status: TaskStatus;
   endReason: string | null;
   graphVersion: number;
-  lastPlannedVersion: number;
-  plannerTodos: PlannerTodo[];
-  budget: ExplorationBudget;
-  usage: ExplorationUsage;
-  maxWorkers: number;
   version: number;
   startedAt: Date;
   endedAt: Date | null;
@@ -85,17 +101,20 @@ export interface ExplorationTaskSnapshot {
   edges: readonly GraphEdge[];
 }
 
+const unchangedRun = (): RecordedRun => ({
+  changed: false,
+  resultNodeId: null,
+  lineageFallback: false,
+  created: [],
+  duplicates: [],
+  candidates: [],
+});
+
 /** One autonomous run toward a goal; owns its nodes and edges. */
 export class ExplorationTask {
   status: TaskStatus = 'running';
   endReason: string | null = null;
   graphVersion = 0;
-  /** The graphVersion the planner last looked at; equal means nothing new to plan */
-  lastPlannedVersion = 0;
-  plannerTodos: PlannerTodo[] = [];
-  budget: ExplorationBudget = { ...DEFAULT_BUDGET };
-  usage: ExplorationUsage = {};
-  maxWorkers = DEFAULT_MAX_WORKERS;
   /** Optimistic version of the persisted row; 0 until the first save */
   version = 0;
   startedAt = new Date();
@@ -151,11 +170,6 @@ export class ExplorationTask {
     task.status = snapshot.status;
     task.endReason = snapshot.endReason;
     task.graphVersion = snapshot.graphVersion;
-    task.lastPlannedVersion = snapshot.lastPlannedVersion;
-    task.plannerTodos = snapshot.plannerTodos;
-    task.budget = snapshot.budget;
-    task.usage = snapshot.usage;
-    task.maxWorkers = snapshot.maxWorkers;
     task.version = snapshot.version;
     task.startedAt = snapshot.startedAt;
     task.endedAt = snapshot.endedAt;
@@ -180,157 +194,277 @@ export class ExplorationTask {
     return out;
   }
 
-  addIntent(
-    actor: ActorKind,
-    input: NodeContent & { parentIds: string[] },
-  ): AddedIntent {
-    this.assertRunning();
-    if (actor !== 'planner') throw new ForbiddenError('Only the planner can create intents');
-    if (this.nodes.filter((n) => n.kind === 'intent').length >= MAX_INTENTS) {
-      throw new ConflictError('Intent limit reached');
-    }
-    const { parents, lineageFallback } = resolveParents(this.id, input.parentIds, this.nodes, this.goal.id);
-    const node = this.push({
-      kind: 'intent',
-      title: input.title,
-      summary: input.summary,
-      data: input.data,
-      actor,
-      status: 'open',
-      attempts: 0,
-      version: 1,
+  /**
+   * Writes what a finished subagent run handed back: one Result fact for the
+   * run, its facts and candidates (a signature already in the graph is not
+   * written twice) and its open questions as worker hints. A run has one
+   * Result, so a repeat is a no-op, and so is a task that has ended.
+   */
+  recordRunResult(subagentId: string, result: SubagentResultInput, links: RunLinks): RecordedRun {
+    if (this.status !== 'running' || this.resultNodeOf(subagentId)) return unchangedRun();
+
+    const { parents, lineageFallback } = resolveParents(
+      this.id,
+      links.parentNodeIds,
+      this.nodes,
+      this.goal.id,
+    );
+    const created: CreatedNode[] = [];
+    const duplicates: RecordedRun['duplicates'] = [];
+    const candidates: RecordedRun['candidates'] = [];
+
+    const firstLine = result.summary.split('\n').find((line) => line.trim())?.trim();
+    const run = this.push({
+      kind: 'fact',
+      title: firstLine ? firstLine.slice(0, RESULT_TITLE_MAX) : `Run ${result.outcome}`,
+      summary: result.summary,
+      data: {
+        result: true,
+        outcome: result.outcome,
+        ...(result.specialist ? { specialist: result.specialist } : {}),
+        ...(result.objective ? { objective: result.objective } : {}),
+      },
+      actor: 'worker',
+      status: null,
+      subagentId,
     });
-    for (const parent of parents) this.edges.push({ fromId: parent, toId: node.id, kind: 'spawns' });
-    this.record('IntentDispatched', { intentId: node.id });
-    return { ...node, lineageFallback };
-  }
-
-  claimIntent(intentId: string, claimedBy?: string): GraphNode {
-    this.assertRunning();
-    const intent = this.intent(intentId);
-    if (intent.status !== 'open') throw new ConflictError('Intent is not open');
-    intent.status = 'claimed';
-    intent.claimedBy = claimedBy ?? null;
-    intent.claimedAt = new Date();
-    intent.attempts = (intent.attempts ?? 0) + 1;
-    this.bump();
-    this.record('IntentClaimed', { intentId });
-    return intent;
-  }
-
-  /**
-   * A claimed intent whose worker is gone before it started returns to the
-   * frontier, or fails once it ran out of attempts. Only a failure is news
-   * to the planner.
-   */
-  releaseClaim(intentId: string, outcome: 'open' | 'failed'): GraphNode {
-    this.assertRunning();
-    const intent = this.intent(intentId);
-    if (intent.status !== 'claimed') throw new ConflictError('Intent must be claimed');
-    intent.status = outcome;
-    intent.subagentId = null;
-    if (outcome === 'open') {
-      intent.claimedBy = null;
-      intent.claimedAt = null;
-    } else {
-      this.bump();
-      this.record('IntentEnded', { intentId, status: outcome });
+    created.push({ id: run.id, kind: 'fact', title: run.title, assetIds: [] });
+    for (const parent of parents) this.link(parent, run.id, 'derived_from');
+    for (const upstreamId of new Set(links.upstreamSubagentIds)) {
+      const upstream = upstreamId === subagentId ? undefined : this.resultNodeOf(upstreamId);
+      if (upstream) this.link(upstream.id, run.id, 'derived_from');
     }
-    return intent;
-  }
 
-  /** Remembers which subagent run serves a claimed intent; not news to the planner */
-  attachSubagent(intentId: string, subagentId: string): GraphNode {
-    this.assertRunning();
-    const intent = this.intent(intentId);
-    if (intent.status !== 'claimed') throw new ConflictError('Intent must be claimed');
-    intent.subagentId = subagentId;
-    return intent;
-  }
-
-  /**
-   * The end of an intent: its worker finished (`done`), failed, or the planner
-   * or the operator called it off (`cancelled`, also from `open`). Ending one
-   * that already ended is a no-op, so a late or repeated report changes nothing.
-   */
-  endIntent(
-    intentId: string,
-    status: 'done' | 'failed' | 'cancelled',
-  ): { node: GraphNode; changed: boolean } {
-    this.assertRunning();
-    const intent = this.intent(intentId);
-    if (intent.status === 'done' || intent.status === 'failed' || intent.status === 'cancelled') {
-      return { node: intent, changed: false };
-    }
-    if (status !== 'cancelled' && intent.status !== 'claimed') {
-      throw new ConflictError('Intent must be claimed');
-    }
-    intent.status = status;
-    this.bump();
-    this.record('IntentEnded', { intentId, status });
-    return { node: intent, changed: true };
-  }
-
-  /**
-   * Calls off every open or claimed intent (the task is ending). Returns the
-   * subagent runs that served the claimed ones, for the caller to cancel.
-   */
-  cancelActiveIntents(): string[] {
-    const subagentIds: string[] = [];
-    let changed = false;
+    const bySignature = new Map<string, GraphNode>();
     for (const node of this.nodes) {
-      if (node.kind !== 'intent' || (node.status !== 'open' && node.status !== 'claimed')) continue;
-      if (node.subagentId) subagentIds.push(node.subagentId);
-      node.status = 'cancelled';
-      changed = true;
-      this.record('IntentEnded', { intentId: node.id, status: 'cancelled' });
+      const signature = node.data?.signature;
+      if ((node.kind === 'fact' || node.kind === 'candidate') && typeof signature === 'string') {
+        bySignature.set(signature, node);
+      }
     }
-    if (changed) this.bump();
-    return subagentIds;
-  }
 
-  /** The planner has looked at this graph version; nothing new means nothing to plan */
-  markPlanned(version: number): void {
-    if (this.status !== 'running') return;
-    this.lastPlannedVersion = Math.max(this.lastPlannedVersion, Math.min(version, this.graphVersion));
+    for (const fact of result.facts) {
+      const signature = factSignature(fact);
+      const existing = bySignature.get(signature);
+      if (existing) {
+        duplicates.push({ kind: 'fact', existingId: existing.id });
+        continue;
+      }
+      const key = fact.key?.trim();
+      const node = this.push({
+        kind: 'fact',
+        title: fact.value.slice(0, NODE_TITLE_MAX),
+        summary: fact.value.length > NODE_TITLE_MAX ? fact.value : undefined,
+        data: { signature, ...(key ? { key } : {}), source: 'submit_result' },
+        actor: 'worker',
+        status: null,
+        subagentId,
+      });
+      bySignature.set(signature, node);
+      this.link(run.id, node.id, 'yields');
+      created.push({ id: node.id, kind: 'fact', title: node.title, assetIds: fact.assetIds ?? [] });
+    }
+
+    for (const candidate of result.candidates) {
+      const signature = candidateSignature({
+        assetIds: candidate.assetIds ?? [],
+        class: candidate.class,
+        title: candidate.title,
+        location: candidate.location,
+      });
+      const existing = bySignature.get(signature);
+      if (existing) {
+        duplicates.push({ kind: 'candidate', existingId: existing.id });
+        candidates.push({ id: existing.id, title: existing.title, duplicate: true });
+        // The only trace of the repeat, and what makes this run a raiser (see `candidateRaisers`)
+        this.link(run.id, existing.id, 'derived_from');
+        continue;
+      }
+      const node = this.push({
+        kind: 'candidate',
+        title: candidate.title,
+        summary: candidate.evidence,
+        data: {
+          signature,
+          ...(candidate.severity ? { severity: candidate.severity } : {}),
+          ...(candidate.class ? { class: candidate.class } : {}),
+          ...(candidate.location ? { location: candidate.location } : {}),
+          ...(candidate.replay ? { replay: candidate.replay } : {}),
+          ...(candidate.toolCallIds?.length ? { toolCallIds: candidate.toolCallIds } : {}),
+        },
+        actor: 'worker',
+        status: 'open',
+        subagentId,
+      });
+      bySignature.set(signature, node);
+      this.link(run.id, node.id, 'yields');
+      candidates.push({ id: node.id, title: node.title, duplicate: false });
+      created.push({ id: node.id, kind: 'candidate', title: node.title, assetIds: candidate.assetIds ?? [] });
+    }
+
+    for (const question of result.openQuestions) {
+      const node = this.push({
+        kind: 'hint',
+        title: question.slice(0, NODE_TITLE_MAX),
+        summary: question.length > NODE_TITLE_MAX ? question : undefined,
+        data: { source: 'open_question' },
+        actor: 'worker',
+        status: null,
+        subagentId,
+      });
+      this.link(run.id, node.id, 'yields');
+      created.push({ id: node.id, kind: 'hint', title: node.title, assetIds: [] });
+    }
+
+    this.bump();
+    return {
+      changed: true,
+      resultNodeId: run.id,
+      lineageFallback: links.parentNodeIds.length > 0 && lineageFallback,
+      created,
+      duplicates,
+      candidates,
+    };
   }
 
   /**
-   * Adds to the task's usage. Also after the end: the round that proved the
-   * goal and the workers still settling were paid for all the same.
+   * A verifier's conclusion about a candidate. Only a run that did not raise it
+   * may judge it (the run that wrote it, and every run that reported it again,
+   * are raisers: see `candidateRaisers`); an open or confirmed candidate can be judged
+   * (a retest re-judges a confirmed one), a ruled-out one is closed. The same
+   * run repeating its verdict changes nothing.
    */
-  recordUsage(delta: ExplorationUsage): void {
-    const next: ExplorationUsage = { ...this.usage };
-    for (const key of ['tokens', 'turns', 'plannerRounds', 'plannerFailures'] as const) {
-      const add = delta[key];
-      if (typeof add === 'number' && Number.isFinite(add) && add > 0) next[key] = (next[key] ?? 0) + Math.floor(add);
+  applyVerdict(candidateId: string, verdict: VerdictContent, verifierSubagentId: string): AppliedVerdict {
+    const candidate = this.nodes.find((n) => n.id === candidateId && n.kind === 'candidate');
+    if (this.status !== 'running') {
+      if (!candidate) throw new NotFoundError('Candidate not found');
+      return { changed: false, candidate, verdictNode: null };
     }
-    this.usage = next;
+    if (!candidate) throw new NotFoundError('Candidate not found');
+    if (candidateRaisers(this.nodes, this.edges, candidate.id).has(verifierSubagentId)) {
+      throw new ConflictError('A candidate cannot be judged by the run that raised it');
+    }
+    if (this.verdictAlreadyApplied(candidate, verdict.status, verifierSubagentId)) {
+      return { changed: false, candidate, verdictNode: null };
+    }
+    if (candidate.status === 'ruled_out') throw new ConflictError('The candidate is already ruled out');
+
+    const source = this.resultNodeOf(verifierSubagentId);
+    const evidence = verdict.evidence;
+    const verdictFact = (prefix: string, extra: Record<string, unknown> = {}): GraphNode => {
+      const node = this.push({
+        kind: 'fact',
+        title: `${prefix}: ${candidate.title}`.slice(0, NODE_TITLE_MAX),
+        summary: evidence,
+        data: { verdict: verdict.status, candidateId: candidate.id, ...extra },
+        actor: 'worker',
+        status: null,
+        subagentId: verifierSubagentId,
+      });
+      this.link(candidate.id, node.id, 'derived_from');
+      if (source) this.link(source.id, node.id, 'yields');
+      return node;
+    };
+
+    let verdictNode: GraphNode | null = null;
+    if (verdict.status === 'confirmed') {
+      candidate.status = 'confirmed';
+      // The fact keeps the evidence; the verifier's Result vouches for it, and
+      // without one the fact carries the edge
+      verdictNode = verdictFact('Confirmed');
+      this.link((source ?? verdictNode).id, candidate.id, 'verifies');
+    } else if (verdict.status === 'ruled_out') {
+      candidate.status = 'ruled_out';
+      verdictNode = verdictFact('Ruled out', { ruledOut: true });
+      this.link((source ?? verdictNode).id, candidate.id, 'verifies');
+    } else {
+      verdictNode = verdictFact('Inconclusive');
+    }
+    this.bump();
+    return { changed: true, candidate, verdictNode };
   }
 
-  /** Resets a run of consecutive planner failures */
-  clearPlannerFailures(): void {
-    if (this.status !== 'running' || !this.usage.plannerFailures) return;
-    this.usage = { ...this.usage, plannerFailures: 0 };
-  }
-
-  setPlannerTodos(todos: PlannerTodo[]): void {
-    this.assertRunning();
-    this.plannerTodos = todos;
-  }
-
-  addFact(intentId: string, input: NodeContent): GraphNode {
-    return this.fromClaimed(intentId, 'fact', 'yields', input);
-  }
-
+  /**
+   * A vulnerability a run registered. Written by the proposal hook of any run
+   * of the task, with the evidence verdict the review service produced. A
+   * candidate parent that a different run raised becomes `confirmed` only when
+   * the finding's evidence verdict is `evidence_checked`: proving someone
+   * else's candidate is an independent verification, but a claim whose evidence
+   * the server did not check (`unverified`, `output_expired`, none) is not
+   * proof. The finding is recorded and linked either way. A run that raised
+   * the candidate (or reported it again) never confirms it. A repeat of the
+   * same run for the same vulnerability changes nothing and answers with the
+   * finding already there, unless the repeat is the first whose evidence the
+   * server checked (the model fixed a quote and proposed again).
+   */
   addFinding(
-    intentId: string,
-    input: NodeContent & { vulnerabilityId?: string },
-  ): GraphNode {
-    return this.fromClaimed(intentId, 'finding', 'proves', input, input.vulnerabilityId);
+    subagentId: string,
+    content: NodeContent,
+    parentIds: string[],
+    vulnerabilityId: string | null,
+    evidenceVerdict: EvidenceVerdict | null,
+  ): AddedFinding {
+    if (this.status !== 'running') {
+      return { changed: false, node: null, lineageFallback: false, confirmedCandidateIds: [], ruledOutCandidateIds: [] };
+    }
+    const earlier = vulnerabilityId
+      ? this.nodes.filter(
+          (n) => n.kind === 'finding' && n.subagentId === subagentId && n.vulnerabilityId === vulnerabilityId,
+        )
+      : [];
+    if (
+      earlier.length > 0 &&
+      (evidenceVerdict !== 'evidence_checked' || earlier.some((n) => n.data?.evidenceVerdict === 'evidence_checked'))
+    ) {
+      return {
+        changed: false,
+        node: earlier[earlier.length - 1],
+        lineageFallback: false,
+        confirmedCandidateIds: [],
+        ruledOutCandidateIds: [],
+      };
+    }
+    const { parents, lineageFallback } = resolveParents(this.id, parentIds, this.nodes, this.goal.id);
+    const node = this.push({
+      kind: 'finding',
+      title: content.title,
+      summary: content.summary,
+      data: { ...content.data, ...(evidenceVerdict ? { evidenceVerdict } : {}) },
+      actor: 'worker',
+      status: null,
+      vulnerabilityId: vulnerabilityId ?? undefined,
+      subagentId,
+    });
+    if (!evidenceVerdict && node.data) delete node.data.evidenceVerdict;
+
+    const confirmedCandidateIds: string[] = [];
+    const ruledOutCandidateIds: string[] = [];
+    const evidenceChecked = evidenceVerdict === 'evidence_checked';
+    for (const parentId of parents) {
+      this.link(parentId, node.id, 'proves');
+      const parent = this.nodes.find((n) => n.id === parentId);
+      if (parent?.kind !== 'candidate') continue;
+      if (parent.status === 'ruled_out') ruledOutCandidateIds.push(parent.id);
+      else if (
+        evidenceChecked &&
+        parent.status === 'open' &&
+        !candidateRaisers(this.nodes, this.edges, parent.id).has(subagentId)
+      ) {
+        parent.status = 'confirmed';
+        confirmedCandidateIds.push(parent.id);
+      }
+    }
+    this.bump();
+    return {
+      changed: true,
+      node,
+      lineageFallback: parentIds.length > 0 && lineageFallback,
+      confirmedCandidateIds,
+      ruledOutCandidateIds,
+    };
   }
 
-  /** Hints are context for the planner; they are accepted after the end too. */
+  /** Hints are context for the orchestrator; they are accepted after the end too. */
   addHint(input: NodeContent): GraphNode {
     const node = this.push({
       kind: 'hint',
@@ -352,38 +486,38 @@ export class ExplorationTask {
     this.record('ExplorationEnded', { status, reason });
   }
 
-  private fromClaimed(
-    intentId: string,
-    kind: 'fact' | 'finding',
-    edge: EdgeKind,
-    content: NodeContent,
-    vulnerabilityId?: string,
-  ): GraphNode {
-    this.assertRunning();
-    const intent = this.intent(intentId);
-    if (intent.status !== 'claimed') throw new ConflictError('Intent must be claimed');
-    this.guardSize();
-    const node = this.push({
-      kind,
-      title: content.title,
-      summary: content.summary,
-      data: content.data,
-      actor: 'worker',
-      status: null,
-      vulnerabilityId,
-    });
-    this.edges.push({ fromId: intentId, toId: node.id, kind: edge });
-    return node;
+  /** The Result fact of a run, once it was recorded */
+  private resultNodeOf(subagentId: string): GraphNode | undefined {
+    return this.nodes.find((n) => n.kind === 'fact' && n.data?.result === true && n.subagentId === subagentId);
   }
 
-  private intent(id: string): GraphNode {
-    const node = this.nodes.find((n) => n.id === id && n.kind === 'intent');
-    if (!node) throw new NotFoundError('Intent not found');
-    return node;
+  private verdictAlreadyApplied(
+    candidate: GraphNode,
+    status: VerdictContent['status'],
+    verifierSubagentId: string,
+  ): boolean {
+    const byVerifier = (node: GraphNode | undefined) => node?.subagentId === verifierSubagentId;
+    if (status === 'confirmed') {
+      return (
+        candidate.status === 'confirmed' &&
+        this.edges.some(
+          (e) =>
+            e.kind === 'verifies' &&
+            e.toId === candidate.id &&
+            byVerifier(this.nodes.find((n) => n.id === e.fromId)),
+        )
+      );
+    }
+    return this.nodes.some(
+      (n) =>
+        n.kind === 'fact' &&
+        n.subagentId === verifierSubagentId &&
+        n.data?.verdict === status &&
+        n.data?.candidateId === candidate.id,
+    );
   }
 
   private push(input: Omit<GraphNode, 'id' | 'taskId'>): GraphNode {
-    this.guardSize();
     const node: GraphNode = {
       id: randomUUID(),
       taskId: this.id,
@@ -391,12 +525,13 @@ export class ExplorationTask {
       ...input,
     };
     this.nodes.push(node);
-    if (input.kind !== 'hint') this.bump();
     return node;
   }
 
-  private guardSize(): void {
-    if (this.nodes.length >= MAX_NODES) throw new ConflictError('Node limit reached');
+  /** Adds an edge once; a repeat of the same edge is skipped */
+  private link(fromId: string, toId: string, kind: EdgeKind): void {
+    if (this.edges.some((e) => e.fromId === fromId && e.toId === toId && e.kind === kind)) return;
+    this.edges.push({ fromId, toId, kind });
   }
 
   private bump(): void {

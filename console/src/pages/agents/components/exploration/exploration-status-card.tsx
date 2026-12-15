@@ -1,7 +1,6 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Progress } from '@/components/ui/progress';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import type { ExplorationTaskDto } from '@/services/apis/gen/queries';
@@ -12,21 +11,16 @@ import {
   Hourglass,
   Loader2,
   Square,
-  Wallet,
+  Target,
   type LucideIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ExplorationCard } from './exploration-card';
-import {
-  budgetMeters,
-  compactNumber,
-  isExplorationRunning,
-  type BudgetMeter,
-} from './exploration-model';
+import { isExplorationRunning } from './exploration-model';
 import type { ConversationExploration } from './use-conversation-exploration';
 
 const STATUS: Record<
-  string,
+  ExplorationTaskDto['status'],
   { labelKey: string; icon: LucideIcon; className: string; spin?: boolean }
 > = {
   running: {
@@ -45,11 +39,6 @@ const STATUS: Record<
     icon: Hourglass,
     className: 'bg-muted text-muted-foreground',
   },
-  budget_exhausted: {
-    labelKey: 'agents.exploration.status.budgetExhausted',
-    icon: Wallet,
-    className: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  },
   stopped: {
     labelKey: 'agents.exploration.status.stopped',
     icon: CircleSlash,
@@ -62,9 +51,10 @@ const STATUS: Record<
   },
 };
 
-export function ExplorationStatusBadge({ status }: { status: string }) {
+export function ExplorationStatusBadge({ status }: { status: ExplorationTaskDto['status'] }) {
   const t = useT();
-  const view = STATUS[status] ?? STATUS.stopped;
+  // A status this build does not know counts as running, like isExplorationRunning does
+  const view = STATUS[status] ?? STATUS.running;
   const Icon = view.icon;
   return (
     <Badge variant="soft" className={cn('gap-1.5 border-transparent', view.className)}>
@@ -74,30 +64,10 @@ export function ExplorationStatusBadge({ status }: { status: string }) {
   );
 }
 
-function BudgetBar({ label, meter }: { label: string; meter: BudgetMeter }) {
-  const t = useT();
-  const hot = meter.percent >= 90;
-  return (
-    <div className="space-y-1">
-      <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="tabular-nums">
-          {t('agents.exploration.budget.of', {
-            used: compactNumber(meter.used),
-            limit: compactNumber(meter.limit),
-          })}
-        </span>
-      </div>
-      <Progress
-        value={meter.percent}
-        aria-label={label}
-        className={cn('h-1.5', hot && 'bg-destructive/20 [&>*]:bg-destructive')}
-      />
-    </div>
-  );
-}
-
-/** Status, budget, and the stop button; a finished run says why it ended */
+/**
+ * Where the run stands: status, the goal and how many assets it covers, what
+ * it has found so far, and the stop button. A finished run says why it ended.
+ */
 export function ExplorationStatusCard({
   task,
   exploration,
@@ -110,7 +80,6 @@ export function ExplorationStatusCard({
   const t = useT();
   const { stop } = exploration;
   const running = isExplorationRunning(task);
-  const meters = task ? budgetMeters(task) : null;
 
   return (
     <ExplorationCard
@@ -120,16 +89,37 @@ export function ExplorationStatusCard({
       testId="exploration-status-card"
       meta={task ? <ExplorationStatusBadge status={task.status} /> : undefined}
     >
-      {task && meters && (
+      {task && (
         <div className="space-y-3">
-          <div className="space-y-2.5">
-            <BudgetBar label={t('agents.exploration.budget.tokens')} meter={meters.tokens} />
-            <BudgetBar label={t('agents.exploration.budget.turns')} meter={meters.turns} />
-            <BudgetBar label={t('agents.exploration.budget.rounds')} meter={meters.rounds} />
+          <div className="flex items-start gap-2.5 text-sm" data-testid="exploration-goal">
+            <Target className="mt-0.5 size-4 shrink-0 text-violet-500" aria-hidden />
+            <p className="min-w-0 break-words">{task.goal}</p>
           </div>
+          <dl className="grid grid-cols-3 gap-2 text-center">
+            {(
+              [
+                ['agents.exploration.counts.facts', task.counts.facts],
+                ['agents.exploration.counts.candidates', task.counts.candidates.open],
+                ['agents.exploration.counts.findings', task.counts.findings],
+              ] as const
+            ).map(([key, value]) => (
+              <div key={key} className="rounded-lg bg-muted/50 px-2 py-1.5">
+                <dd className="text-base font-semibold tabular-nums">{value}</dd>
+                <dt className="text-[11px] text-muted-foreground">{t(key)}</dt>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {t('agents.exploration.counts.candidateDetail', {
+              confirmed: task.counts.candidates.confirmed,
+              ruledOut: task.counts.candidates.ruledOut,
+            })}
+          </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              {t('agents.exploration.workers', { count: task.maxWorkers })}
+              {task.scopeSize === null
+                ? t('agents.exploration.scope.workspace')
+                : t('agents.exploration.scope.assets', { count: task.scopeSize })}
             </span>
             {running && (
               <ConfirmDialog
@@ -153,14 +143,6 @@ export function ExplorationStatusCard({
           {!running && task.endReason && (
             <p className="text-xs text-muted-foreground">
               {t('agents.exploration.endReason', { reason: task.endReason })}
-            </p>
-          )}
-          {task.stagnation.length > 0 && (
-            <p className="flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              {t('agents.exploration.stagnation', {
-                directions: task.stagnation.join(', '),
-              })}
             </p>
           )}
         </div>

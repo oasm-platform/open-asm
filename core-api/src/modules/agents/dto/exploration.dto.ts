@@ -2,11 +2,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -14,6 +16,23 @@ import {
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'string' ? value.trim() : value);
+
+export class GetExplorationCoverageQueryDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 100, description: 'Assets (rows) per page' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
 
 export class StartExplorationDto {
   @ApiPropertyOptional({
@@ -36,6 +55,7 @@ export class StartExplorationDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(500)
+  @ArrayUnique()
   @IsUUID('all', { each: true })
   assetIds?: string[];
 }
@@ -54,6 +74,7 @@ export class AnswerOperatorQuestionDto {
   // Not trimmed here: the service trims it unless it is a secret
   @IsString()
   @MinLength(1)
+  @Matches(/\S/, { message: 'answer must not be blank' })
   @MaxLength(2000)
   answer: string;
 }
@@ -81,66 +102,29 @@ export class ExplorationCoverageDto {
   @ApiProperty({ description: '0 to 1' }) ratio: number;
 }
 
-export class IntentCountsDto {
-  @ApiProperty() open: number;
-  @ApiProperty() claimed: number;
-  @ApiProperty() done: number;
-  @ApiProperty() failed: number;
-  @ApiProperty() cancelled: number;
+export class ExplorationCandidateCountsDto {
+  @ApiProperty({ description: 'Waiting for a verdict' }) open: number;
+  @ApiProperty() confirmed: number;
+  @ApiProperty() ruledOut: number;
 }
 
 export class ExplorationCountsDto {
-  @ApiProperty({ type: IntentCountsDto }) intents: IntentCountsDto;
-  @ApiProperty() facts: number;
+  @ApiProperty({ description: 'Facts the runs reported, without the per-run results' }) facts: number;
+  @ApiProperty({ type: ExplorationCandidateCountsDto }) candidates: ExplorationCandidateCountsDto;
   @ApiProperty() findings: number;
   @ApiProperty() hints: number;
 }
 
-export class ExplorationBudgetDto {
-  @ApiProperty() taskTokens: number;
-  @ApiProperty() taskTurns: number;
-  @ApiProperty() intentTokens: number;
-  @ApiProperty() intentTurns: number;
-  @ApiProperty() summaryReserveTokens: number;
-  @ApiProperty() summaryReserveTurns: number;
-  @ApiProperty() maxPlannerRounds: number;
-}
-
-export class ExplorationUsageDto {
-  @ApiPropertyOptional() tokens?: number;
-  @ApiPropertyOptional() turns?: number;
-  @ApiPropertyOptional() plannerRounds?: number;
-  @ApiPropertyOptional() plannerFailures?: number;
-}
-
-export class ExplorationIntentDto {
-  @ApiProperty() id: string;
-  @ApiProperty() title: string;
-  @ApiProperty() summary: string;
-  @ApiProperty({ enum: ['open', 'claimed', 'done', 'failed', 'cancelled'] }) status: string;
-  @ApiProperty({ type: String, nullable: true }) claimedBy: string | null;
-  @ApiProperty({ type: String, nullable: true }) subagentId: string | null;
-  @ApiProperty() attempts: number;
-  @ApiProperty({ type: String, format: 'date-time', required: false }) createdAt?: Date;
-}
-
 export class ExplorationTaskDto {
   @ApiProperty() id: string;
-  @ApiProperty({ enum: ['running', 'proven', 'exhausted', 'budget_exhausted', 'stopped', 'failed'] }) status: string;
+  @ApiProperty({ enum: ['running', 'proven', 'exhausted', 'stopped', 'failed'] }) status: string;
   @ApiProperty({ type: String, nullable: true }) endReason: string | null;
   @ApiProperty() goal: string;
+  @ApiProperty({ type: Number, nullable: true, description: 'Assets frozen into the scope, null for the whole workspace' })
+  scopeSize: number | null;
   @ApiProperty() graphVersion: number;
-  @ApiProperty() lastPlannedVersion: number;
-  @ApiProperty() maxWorkers: number;
-  @ApiProperty({ type: ExplorationBudgetDto }) budget: ExplorationBudgetDto;
-  @ApiProperty({ type: ExplorationUsageDto }) usage: ExplorationUsageDto;
-  @ApiProperty({ type: 'array', items: { type: 'object', additionalProperties: true } })
-  plannerTodos: Array<Record<string, unknown>>;
   @ApiProperty({ type: ExplorationCountsDto }) counts: ExplorationCountsDto;
   @ApiProperty({ type: ExplorationCoverageDto }) coverage: ExplorationCoverageDto;
-  @ApiProperty({ type: [String], description: 'Directions asked three times without a finding since' })
-  stagnation: string[];
-  @ApiProperty({ type: [ExplorationIntentDto] }) intents: ExplorationIntentDto[];
 }
 
 export class OperatorQuestionDto {
@@ -157,7 +141,6 @@ export class OperatorQuestionDto {
 }
 
 export class ExplorationSnapshotDto {
-  @ApiProperty({ description: 'Whether the workspace switched the exploration engine on' }) enabled: boolean;
   @ApiProperty({ type: ExplorationTaskDto, nullable: true, description: 'The latest exploration of the conversation, if any' })
   task: ExplorationTaskDto | null;
   @ApiProperty({ type: [OperatorQuestionDto], description: 'Questions waiting for an answer from you' })
@@ -166,11 +149,14 @@ export class ExplorationSnapshotDto {
 
 export class ExplorationGraphNodeDto {
   @ApiProperty() id: string;
-  @ApiProperty({ enum: ['goal', 'intent', 'fact', 'finding', 'hint'] }) kind: string;
+  @ApiProperty({ enum: ['goal', 'fact', 'candidate', 'finding', 'hint'] }) kind: string;
   @ApiProperty() title: string;
   @ApiProperty() summary: string;
-  @ApiProperty({ type: String, nullable: true }) status: string | null;
-  @ApiProperty({ enum: ['planner', 'worker', 'operator', 'system'] }) actor: string;
+  @ApiProperty({ enum: ['open', 'confirmed', 'ruled_out'], nullable: true, description: 'Only a candidate has a status' })
+  status: string | null;
+  @ApiProperty({ enum: ['worker', 'operator', 'system'] }) actor: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The subagent run that wrote the node, none for the goal and operator hints' })
+  subagentId: string | null;
   @ApiProperty({ type: String, nullable: true }) vulnerabilityId: string | null;
   @ApiProperty({ type: String, format: 'date-time', required: false }) createdAt?: Date;
 }
@@ -178,7 +164,7 @@ export class ExplorationGraphNodeDto {
 export class ExplorationGraphEdgeDto {
   @ApiProperty() fromId: string;
   @ApiProperty() toId: string;
-  @ApiProperty({ enum: ['spawns', 'yields', 'derived_from', 'proves'] }) kind: string;
+  @ApiProperty({ enum: ['yields', 'derived_from', 'proves', 'verifies'] }) kind: string;
 }
 
 export class ExplorationGraphPageDto {
@@ -189,6 +175,30 @@ export class ExplorationGraphPageDto {
   @ApiProperty() page: number;
   @ApiProperty() limit: number;
   @ApiProperty() hasNextPage: boolean;
+}
+
+export class ExplorationCoverageCellDto {
+  @ApiProperty({ description: 'Specialist (subagent) name' }) specialist: string;
+  @ApiProperty({ enum: ['not_run', 'running', 'done', 'partial', 'blocked'] }) status: string;
+  @ApiProperty() facts: number;
+  @ApiProperty() candidates: number;
+  @ApiProperty() findings: number;
+}
+
+export class ExplorationCoverageRowDto {
+  @ApiProperty() assetId: string;
+  @ApiProperty() assetName: string;
+  @ApiProperty({ type: [ExplorationCoverageCellDto], description: 'One cell per specialist, in the order of `specialists`' })
+  cells: ExplorationCoverageCellDto[];
+}
+
+export class ExplorationCoverageMatrixDto {
+  @ApiProperty({ type: [String], description: 'The specialists that ran in this exploration: the columns' })
+  specialists: string[];
+  @ApiProperty({ type: [ExplorationCoverageRowDto], description: 'One row per asset of this page' })
+  rows: ExplorationCoverageRowDto[];
+  @ApiProperty() page: number;
+  @ApiProperty({ description: 'Assets in the matrix over all pages' }) total: number;
 }
 
 export class StartedExplorationDto {

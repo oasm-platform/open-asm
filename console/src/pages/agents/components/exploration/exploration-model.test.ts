@@ -1,19 +1,17 @@
 import type {
+  ExplorationCoverageCellDto,
+  ExplorationCoverageRowDto,
   ExplorationGraphEdgeDto,
   ExplorationGraphNodeDto,
-  ExplorationIntentDto,
-  ExplorationTaskDto,
 } from '@/services/apis/gen/queries';
 import { describe, expect, it } from 'vitest';
 import {
-  budgetMeters,
-  compactNumber,
+  coverageCellCounts,
   edgeKey,
-  groupIntents,
   isExplorationRunning,
   layoutGraph,
   lineageOf,
-  parsePlannerTodos,
+  splitHints,
 } from './exploration-model';
 
 const node = (id: string, kind: ExplorationGraphNodeDto['kind'] = 'fact'): ExplorationGraphNodeDto => ({
@@ -23,12 +21,13 @@ const node = (id: string, kind: ExplorationGraphNodeDto['kind'] = 'fact'): Explo
   summary: '',
   status: null,
   actor: 'worker',
+  subagentId: null,
   vulnerabilityId: null,
 });
 const edge = (
   fromId: string,
   toId: string,
-  kind: ExplorationGraphEdgeDto['kind'] = 'spawns',
+  kind: ExplorationGraphEdgeDto['kind'] = 'derived_from',
 ): ExplorationGraphEdgeDto => ({ fromId, toId, kind });
 
 describe('lineageOf', () => {
@@ -38,13 +37,16 @@ describe('lineageOf', () => {
     edge('f1', 'i2'),
     edge('i2', 'fd1', 'proves'),
     edge('goal', 'i3'),
+    edge('v1', 'i2', 'verifies'),
   ];
 
   it('walks back to the goal and leaves other branches out', () => {
     const { nodeIds, edgeKeys } = lineageOf('fd1', edges);
-    expect([...nodeIds].sort()).toEqual(['f1', 'fd1', 'goal', 'i1', 'i2']);
+    // The verifier's result that checked i2 is part of how fd1 came to be
+    expect([...nodeIds].sort()).toEqual(['f1', 'fd1', 'goal', 'i1', 'i2', 'v1']);
     expect(edgeKeys.has(edgeKey(edge('goal', 'i3')))).toBe(false);
-    expect(edgeKeys.size).toBe(4);
+    expect(edgeKeys.has(edgeKey(edge('v1', 'i2', 'verifies')))).toBe(true);
+    expect(edgeKeys.size).toBe(5);
   });
 
   it('is empty without a pick', () => {
@@ -81,72 +83,59 @@ describe('layoutGraph', () => {
   });
 });
 
-describe('groupIntents', () => {
-  it('sorts failed and cancelled intents with the done ones', () => {
-    const make = (id: string, status: ExplorationIntentDto['status']): ExplorationIntentDto => ({
-      id,
-      title: id,
-      summary: '',
-      status,
-      claimedBy: null,
-      subagentId: null,
-      attempts: 0,
+describe('splitHints', () => {
+  const hint = (id: string, actor: ExplorationGraphNodeDto['actor']): ExplorationGraphNodeDto => ({
+    ...node(id, 'hint'),
+    actor,
+  });
+
+  it('keeps the operator hints apart from the questions subagents left open', () => {
+    const { operator, subagent } = splitHints([
+      hint('h1', 'operator'),
+      hint('h2', 'worker'),
+      hint('h3', 'system'),
+      node('f1', 'fact'),
+    ]);
+    expect(operator.map((n) => n.id)).toEqual(['h1']);
+    expect(subagent.map((n) => n.id)).toEqual(['h2', 'h3']);
+  });
+});
+
+describe('coverageCellCounts', () => {
+  const cell = (status: ExplorationCoverageCellDto['status']): ExplorationCoverageCellDto => ({
+    specialist: 'recon',
+    status,
+    facts: 0,
+    candidates: 0,
+    findings: 0,
+  });
+  const row = (...statuses: ExplorationCoverageCellDto['status'][]): ExplorationCoverageRowDto => ({
+    assetId: 'a',
+    assetName: 'a.example.com',
+    cells: statuses.map(cell),
+  });
+
+  it('counts the cells of every status over all rows', () => {
+    expect(coverageCellCounts([row('done', 'running'), row('done', 'not_run', 'blocked')])).toEqual({
+      not_run: 1,
+      running: 1,
+      done: 2,
+      partial: 0,
+      blocked: 1,
     });
-    const groups = groupIntents([
-      make('a', 'open'),
-      make('b', 'claimed'),
-      make('c', 'done'),
-      make('d', 'failed'),
-      make('e', 'cancelled'),
-    ]);
-    expect(groups.open.map((i) => i.id)).toEqual(['a']);
-    expect(groups.claimed.map((i) => i.id)).toEqual(['b']);
-    expect(groups.done.map((i) => i.id)).toEqual(['c', 'd', 'e']);
+  });
+
+  it('is all zero without rows', () => {
+    expect(Object.values(coverageCellCounts([])).every((n) => n === 0)).toBe(true);
   });
 });
 
-describe('parsePlannerTodos', () => {
-  it('keeps titled items, defaults an unknown status and drops the rest', () => {
-    expect(
-      parsePlannerTodos([
-        { title: ' Check CORS ', status: 'done' },
-        { title: 'Look at /admin', status: 'weird' },
-        { title: '   ' },
-        { status: 'pending' },
-      ]),
-    ).toEqual([
-      { title: 'Check CORS', status: 'done' },
-      { title: 'Look at /admin', status: 'pending' },
-    ]);
-    expect(parsePlannerTodos(undefined)).toEqual([]);
-  });
-});
-
-describe('budget and status helpers', () => {
-  const task = {
-    status: 'running',
-    usage: { tokens: 200_000, turns: 66, plannerRounds: 5 },
-    budget: { taskTokens: 400_000, taskTurns: 60, maxPlannerRounds: 50 },
-  } as unknown as ExplorationTaskDto;
-
-  it('caps a bar at 100 and survives a missing usage', () => {
-    const meters = budgetMeters(task);
-    expect(meters.tokens.percent).toBe(50);
-    expect(meters.turns.percent).toBe(100);
-    expect(meters.rounds.percent).toBe(10);
-    expect(budgetMeters({ ...task, usage: {} } as ExplorationTaskDto).tokens.percent).toBe(0);
-  });
-
-  it('formats counts compactly', () => {
-    expect(compactNumber(950)).toBe('950');
-    expect(compactNumber(12_400)).toBe('12.4k');
-    expect(compactNumber(400_000)).toBe('400k');
-    expect(compactNumber(2_500_000)).toBe('2.5M');
-  });
-
+describe('isExplorationRunning', () => {
   it('knows which statuses still run', () => {
-    expect(isExplorationRunning(task)).toBe(true);
-    expect(isExplorationRunning({ status: 'proven' })).toBe(false);
+    expect(isExplorationRunning({ status: 'running' })).toBe(true);
+    for (const status of ['proven', 'exhausted', 'stopped', 'failed'] as const) {
+      expect(isExplorationRunning({ status })).toBe(false);
+    }
     expect(isExplorationRunning(null)).toBe(false);
   });
 });

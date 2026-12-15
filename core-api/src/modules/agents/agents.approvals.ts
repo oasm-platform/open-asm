@@ -34,31 +34,20 @@ export interface ApprovalContext {
   workspaceId: string;
   conversationId: string;
   mode: AgentApprovalMode;
-  /**
-   * Agent mode: resolves true while no todo step is in progress, and tool
-   * calls are refused until the agent has had its plan approved and started
-   * a step.
-   */
-  needsTodo?: () => Promise<boolean>;
   /** Nobody watches this run (a subagent): a call that must ask is refused */
   unattended?: boolean;
 }
 
-/**
- * The per-run part of an ApprovalContext. Tools read it at call time, so a
- * mode switch (approving a plan) applies to the rest of the run.
- */
+/** The per-run part of an ApprovalContext. Tools read it at call time. */
 export type ApprovalSettings = Omit<
   ApprovalContext,
   'workspaceId' | 'conversationId'
 >;
 
 export interface ApprovalRequestEvent {
-  /** Identifies this prompt; pass it back to decide() or decidePlan() */
+  /** Identifies this prompt; pass it back to decide() */
   approvalId: string;
   toolCallId: string;
-  /** `plan`: approve a whole plan and pick how it runs (see decidePlan) */
-  kind?: 'plan';
   command: string;
   mode: AgentApprovalMode;
   /** Set when the request is for a non-command tool call */
@@ -69,19 +58,6 @@ export interface ApprovalRequestEvent {
   toolMetadata?: Record<string, unknown>;
   /** Arguments the model passed to the tool */
   input?: unknown;
-  /** The steps of the plan under review (`kind: 'plan'` only) */
-  plan?: string[];
-}
-
-/** How an approved plan runs: without asking, or asking per command. */
-export type PlanRunMode = AgentApprovalMode.AUTO | AgentApprovalMode.MANUAL;
-
-export interface PlanDecision {
-  allowed: boolean;
-  /** Approvals only: the approval mode the rest of the run switches to */
-  mode?: PlanRunMode;
-  /** What the user told the agent to do instead (rejections only) */
-  feedback?: string;
 }
 
 export interface ApprovalToolMeta {
@@ -93,7 +69,7 @@ export interface ApprovalToolMeta {
    * so the emitted `command` is only a short label (see requestDecision).
    */
   input?: unknown;
-  /** Only reads data: runs without asking once a plan step is in progress */
+  /** Only reads data: runs without asking */
   readOnly?: boolean;
   /** A tool rule or the scope gate wants a prompt: asked even in AUTO */
   escalate?: boolean;
@@ -110,8 +86,6 @@ export interface ApprovalDecision {
   allowed: boolean;
   /** What the user told the agent to do instead (rejections only) */
   feedback?: string;
-  /** Refused without asking: the agent must get its plan approved and start it first */
-  todoRequired?: boolean;
   /** Needed a prompt, but the run is unattended */
   unattended?: boolean;
 }
@@ -130,14 +104,6 @@ interface PendingRequest {
   /** The tool that was called, for "allow this tool" */
   tool?: string;
   settle: (decision: UserDecision) => void;
-}
-
-/** A plan blocked on the user (Agent mode). Never stored: plans are one-off. */
-interface PendingPlan {
-  userId: string;
-  workspaceId: string;
-  conversationId: string;
-  settle: (decision: PlanDecision) => void;
 }
 
 export const APPROVAL_TIMEOUT_MS = 5 * 60_000;
@@ -162,7 +128,7 @@ const DECIDED_TTL_MS = PENDING_META_TTL_MS;
  * on, to check who may answer it and where the answer goes.
  */
 interface PendingMeta {
-  kind: 'command' | 'plan';
+  kind: 'command';
   userId: string;
   workspaceId: string;
   conversationId: string;
@@ -173,7 +139,6 @@ interface PendingMeta {
 /** Sent to the other instances when this one decides a prompt they may hold */
 type SyncMessage = { from: string } & (
   | { type: 'settle'; approvalId: string; decision: UserDecision }
-  | { type: 'settle-plan'; approvalId: string; decision: PlanDecision }
   | { type: 'row'; rowId: string; decision: UserDecision }
   | { type: 'queued'; conversationId: string; tool?: string }
   | { type: 'forget'; conversationIds: string[] }
@@ -198,13 +163,6 @@ function isSyncMessage(value: unknown): value is SyncMessage {
         Object.values(AgentCommandApprovalStatus).includes(
           decision.status as AgentCommandApprovalStatus,
         )
-      );
-    case 'settle-plan':
-      return (
-        isString(m.approvalId) &&
-        typeof decision === 'object' &&
-        decision !== null &&
-        typeof decision.allowed === 'boolean'
       );
     case 'queued':
       return (
@@ -238,8 +196,6 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
   private readonly pending = new Map<string, PendingRequest>();
   /** `${conversationId}:${hash}` -> decision currently being awaited */
   private readonly inFlight = new Map<string, Promise<ApprovalDecision>>();
-  /** approvalId -> plan waiting for the user */
-  private readonly pendingPlans = new Map<string, PendingPlan>();
   private readonly logger = new Logger(AgentsApprovalsService.name);
 
   /**
@@ -293,18 +249,15 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
       .catch(() => undefined);
   }
 
-  /** A prompt another instance waits on, if it is one of `kind`. */
-  private async readMeta(
-    approvalId: string,
-    kind: PendingMeta['kind'],
-  ): Promise<PendingMeta | undefined> {
+  /** A command prompt another instance waits on (an older plan record is not one). */
+  private async readMeta(approvalId: string): Promise<PendingMeta | undefined> {
     try {
       const raw = await this.redis.cacheClient.get(
         AgentsApprovalsService.pendingKey(approvalId),
       );
       if (!raw) return undefined;
       const meta = JSON.parse(raw) as PendingMeta;
-      return meta.kind === kind ? meta : undefined;
+      return meta.kind === 'command' ? meta : undefined;
     } catch (error) {
       this.logger.warn(`Could not read the pending approval: ${String(error)}`);
       return undefined;
@@ -387,9 +340,6 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
       case 'settle':
         this.pending.get(message.approvalId)?.settle(message.decision);
         break;
-      case 'settle-plan':
-        this.pendingPlans.get(message.approvalId)?.settle(message.decision);
-        break;
       case 'row':
         this.settleRow(message.rowId, message.decision);
         break;
@@ -446,9 +396,7 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
    * Resolves to `allowed: true` when the command may run. In AUTO mode it
    * always may; otherwise a previously approved identical command passes, and
    * anything else blocks until the user decides (or the request times out).
-   * In Agent mode (`needsTodo`) nothing runs, in any mode, while no step of
-   * an approved plan is in progress (see requestPlanApproval). Read-only
-   * tools and tools the user allowed for the conversation pass without
+   * Read-only tools and tools the user allowed for the conversation pass without
    * asking. When the user rejects with a message, it comes back as
    * `feedback`. `command` may be any size: only its hash is used for matching.
    */
@@ -460,9 +408,6 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
     meta?: ApprovalToolMeta,
     abortSignal?: AbortSignal,
   ): Promise<ApprovalDecision> {
-    if (ctx.needsTodo && (await ctx.needsTodo())) {
-      return { allowed: false, todoRequired: true };
-    }
     if (meta?.escalate) {
       if (ctx.unattended) return { allowed: false, unattended: true };
     } else {
@@ -597,101 +542,6 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
     return { allowed: true };
   }
 
-  /**
-   * Agent mode: show the user a freshly formulated plan and block until they
-   * approve it — choosing whether the run continues in AUTO or MANUAL mode —
-   * or reject it. Leaving (abort) or not answering in time rejects it.
-   */
-  async requestPlanApproval(
-    steps: string[],
-    toolCallId: string,
-    ctx: ApprovalContext,
-    emitter?: EventEmitter,
-    abortSignal?: AbortSignal,
-  ): Promise<PlanDecision> {
-    // Without a stream nobody can see the prompt
-    if (!emitter || abortSignal?.aborted) return { allowed: false };
-
-    const approvalId = randomUUID();
-    const decision = new Promise<PlanDecision>((resolve) => {
-      const settle = (d: PlanDecision) => {
-        if (!this.pendingPlans.delete(approvalId)) return;
-        clearTimeout(timer);
-        abortSignal?.removeEventListener('abort', onAbort);
-        this.dropMeta(approvalId);
-        // Like a command prompt, tell the UI it is done: a client that
-        // reconnected mid-run replays the prompt from the stream buffer and
-        // would otherwise show a dialog that can never be answered
-        emitter?.emit('approval-resolved', {
-          approvalId,
-        } satisfies ApprovalResolvedEvent);
-        resolve(d);
-      };
-      const onAbort = () => settle({ allowed: false });
-      const timer = setTimeout(onAbort, APPROVAL_TIMEOUT_MS);
-      this.pendingPlans.set(approvalId, {
-        userId: ctx.userId,
-        workspaceId: ctx.workspaceId,
-        conversationId: ctx.conversationId,
-        settle,
-      });
-      abortSignal?.addEventListener('abort', onAbort, { once: true });
-    });
-
-    await this.storeMeta(approvalId, {
-      kind: 'plan',
-      userId: ctx.userId,
-      workspaceId: ctx.workspaceId,
-      conversationId: ctx.conversationId,
-    });
-
-    emitter.emit('approval-required', {
-      approvalId,
-      toolCallId,
-      kind: 'plan',
-      command: '',
-      mode: ctx.mode,
-      tool: 'formulate_plan',
-      description: 'Review the plan before the agent starts running it',
-      plan: steps,
-    } satisfies ApprovalRequestEvent);
-
-    return decision;
-  }
-
-  /** Record the user's answer to a plan prompt and unblock the agent. */
-  async decidePlan(
-    id: string,
-    workspaceId: string,
-    userId: string,
-    decision: PlanDecision,
-  ): Promise<void> {
-    // The run may wait on another instance: then only its record is here
-    const local = this.pendingPlans.get(id);
-    const owner = local ?? (await this.readMeta(id, 'plan'));
-    if (owner?.userId !== userId || owner.workspaceId !== workspaceId) {
-      throw new NotFoundError('Plan approval not found');
-    }
-    if (!(await this.claimDecision(id))) return;
-    const resolved: PlanDecision = decision.allowed
-      ? { allowed: true, mode: decision.mode ?? AgentApprovalMode.MANUAL }
-      : { allowed: false, feedback: decision.feedback };
-    if (local) {
-      local.settle(resolved);
-      return;
-    }
-    try {
-      await this.deliverDecision({
-        type: 'settle-plan',
-        approvalId: id,
-        decision: resolved,
-      });
-    } catch (error) {
-      await this.releaseClaim(id);
-      throw error;
-    }
-  }
-
   /** Upsert the (user, hash) row as pending for this request. */
   private async savePending(
     existing: AgentCommandApproval | null,
@@ -758,7 +608,7 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
     // The run may wait on another instance: then only its record is here
     const request = this.pending.get(id);
     const prompt: PendingMeta | PendingRequest | undefined =
-      request ?? (await this.readMeta(id, 'command'));
+      request ?? (await this.readMeta(id));
     const live =
       prompt?.userId === userId && prompt.workspaceId === workspaceId
         ? prompt
@@ -912,8 +762,8 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Rejects the prompts (command and plan) this instance is waiting on for
-   * deleted conversations: nobody can answer them any more, and the run
+   * Rejects the command prompts this instance is waiting on for deleted
+   * conversations: nobody can answer them any more, and the run
    * blocked on one must not hold its tool call until the timeout.
    */
   private settleForgotten(deleted: Set<string>): void {
@@ -921,9 +771,6 @@ export class AgentsApprovalsService implements OnModuleInit, OnModuleDestroy {
       if (deleted.has(request.conversationId)) {
         request.settle({ status: AgentCommandApprovalStatus.REJECTED });
       }
-    }
-    for (const plan of [...this.pendingPlans.values()]) {
-      if (deleted.has(plan.conversationId)) plan.settle({ allowed: false });
     }
   }
 

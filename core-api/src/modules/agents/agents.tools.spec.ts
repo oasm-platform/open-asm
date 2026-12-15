@@ -9,7 +9,7 @@ import { AgentTool, MCP_TOOLS, READ_ONLY_TOOLS } from './agents.tools';
 import { agentFunctionWith, agentToolWith } from './agents.tools.testing';
 import { ConnectorTools, pageToolOutput } from './tools/connector.tools';
 import { _resetValidatorCache } from '@/modules/tools/validators/tool-config-profiles.validator';
-import { stableStringify } from './tools/helpers';
+import { currentToolName, isRenamedToolName, stableStringify } from './tools/helpers';
 import { WorkspaceTools } from './tools/workspace.tools';
 import { FakeRedisServer } from './run-control/fake-redis.testing';
 
@@ -1034,5 +1034,48 @@ describe('renamed tools', () => {
         withoutDisabledTools(tools, { disabledTools: ['run_tool'] } as never),
       ),
     ).toEqual(['enumerate_assets']);
+  });
+
+  it.each([
+    ['transition_step', 'transition_todo'],
+    ['append_step', 'append_todo'],
+    ['update_planner_todos', 'set_todos'],
+  ])('maps the plan tool %s to %s', (old, current) => {
+    expect(currentToolName(old)).toBe(current);
+  });
+
+  it('leaves a current tool name alone', () => {
+    for (const name of ['set_todos', 'transition_todo', 'prove_goal', 'query_attack_surface']) {
+      expect(currentToolName(name)).toBe(name);
+    }
+  });
+
+  it('turns off the new todo tool when the user had turned off its old name', () => {
+    const tools = { set_todos: {}, transition_todo: {}, append_todo: {}, ask_operator: {} };
+    expect(
+      Object.keys(
+        withoutDisabledTools(tools, {
+          disabledTools: ['update_planner_todos', 'transition_step'],
+        } as never),
+      ),
+    ).toEqual(['append_todo', 'ask_operator']);
+  });
+
+  it('keeps set_todos for a user who had turned off formulate_plan or scrap_plan', () => {
+    // The user no longer approves a plan: those tools are retired, not renamed to set_todos
+    const tools = { set_todos: {}, transition_todo: {} };
+    for (const retired of ['formulate_plan', 'scrap_plan']) {
+      expect(currentToolName(retired)).toBe(retired);
+      expect(
+        Object.keys(withoutDisabledTools(tools, { disabledTools: [retired] } as never)),
+      ).toEqual(['set_todos', 'transition_todo']);
+    }
+  });
+
+  it('refuses a live tool that takes an old name back', () => {
+    expect(isRenamedToolName('formulate_plan')).toBe(true);
+    expect(isRenamedToolName('scrap_plan')).toBe(true);
+    expect(isRenamedToolName('transition_step')).toBe(true);
+    expect(isRenamedToolName('transition_todo')).toBe(false);
   });
 });

@@ -16,10 +16,14 @@ describe('UpdateWorkspaceAgentSettingsDto', () => {
     expect(await errorsFor({ httpLogTlsIntercept: null })).not.toHaveLength(0);
   });
 
-  it('accepts the exploration engine switch alone, and rejects anything but a boolean', async () => {
-    expect(await errorsFor({ explorationEngine: true })).toHaveLength(0);
-    expect(await errorsFor({ explorationEngine: false })).toHaveLength(0);
-    expect(await errorsFor({ explorationEngine: null })).not.toHaveLength(0);
-    expect(await errorsFor({ explorationEngine: 'yes' })).not.toHaveLength(0);
+  // The exploration engine is always on in Agent mode: no switch to send
+  it('no longer knows an exploration engine switch', async () => {
+    const strict = (body: object) =>
+      validate(plainToInstance(UpdateWorkspaceAgentSettingsDto, body), {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+    expect(await strict({ explorationEngine: true })).not.toHaveLength(0);
+    expect(await strict({ httpLogTlsIntercept: true })).toHaveLength(0);
   });
 });

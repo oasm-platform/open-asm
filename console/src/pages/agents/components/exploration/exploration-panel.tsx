@@ -1,18 +1,35 @@
 import { Button } from '@/components/ui/button';
 import { useT } from '@/lib/i18n-dictionary';
-import { Compass, MessageCircleQuestion, RefreshCw } from 'lucide-react';
+import {
+  useAgentsControllerGetConversationWorkflow,
+  type SubagentResponseDto,
+} from '@/services/apis/gen/queries';
+import {
+  Compass,
+  ListChecks,
+  MessageCircleQuestion,
+  Network,
+  RefreshCw,
+} from 'lucide-react';
+import { useMemo } from 'react';
+import { AgentTodoPanel, type AgentTodoItem } from '../agent-todo-panel';
+import { AgentWorkflowPanel } from '../agent-workflow-panel';
+import { SidePanelSection } from '../side-panel-layout';
+import {
+  isSubagentActive,
+  stepTitleBySubagent,
+  SubagentsPanel,
+} from '../subagents-panel';
+import { ExplorationCard } from './exploration-card';
 import { ExplorationGraphCard } from './exploration-graph-card';
 import {
   ExplorationCoverageCard,
-  ExplorationFrontierCard,
-  ExplorationGoalCard,
   ExplorationHintCard,
-  ExplorationTodosCard,
 } from './exploration-info-cards';
 import { ExplorationStatusCard } from './exploration-status-card';
 import type { ConversationExploration } from './use-conversation-exploration';
 
-/** The tab before any exploration ran: what it is (the agent starts one by itself) */
+/** The tab before anything ran: what it is (the agent starts one by itself) */
 function EmptyExploration() {
   const t = useT();
   return (
@@ -32,21 +49,144 @@ function EmptyExploration() {
   );
 }
 
+/** The conversation's todos, the one list there is (the agent keeps it with its todo tools) */
+function TodosSection({
+  todos,
+  goal,
+}: {
+  todos: AgentTodoItem[];
+  /** Pinned above the list, when the exploration's own goal is not shown */
+  goal: string | null | undefined;
+}) {
+  const t = useT();
+  const completed = todos.filter((todo) => todo.status === 'completed').length;
+  return (
+    <ExplorationCard
+      title={t('agents.exploration.card.todos')}
+      testId="exploration-todos-card"
+      meta={todos.length > 0 ? `${completed}/${todos.length}` : undefined}
+      empty={
+        todos.length === 0 && !goal
+          ? {
+              icon: ListChecks,
+              title: t('agents.exploration.todos.emptyTitle'),
+              description: t('agents.exploration.todos.emptyDescription'),
+            }
+          : null
+      }
+    >
+      <AgentTodoPanel todos={todos} goal={goal} collapsible={false} embedded />
+    </ExplorationCard>
+  );
+}
+
 /**
- * The Exploration tab of the side panel: where the run stands (status,
- * budget, goal), what is left to do (frontier, planner checklist), how much
- * of the scope it reached, and the graph it built. Everything reloads from
- * the live signals (see `useConversationExploration`), nothing polls.
+ * The subagent runs and how they connect. Each run shows its specialist and
+ * the todo it serves; the workflow below it draws the same runs by todo.
+ */
+function SubagentsSection({
+  subagents,
+  todos,
+  conversationId,
+}: {
+  subagents: SubagentResponseDto[];
+  todos: AgentTodoItem[];
+  conversationId: string | undefined;
+}) {
+  const t = useT();
+  const running = subagents.filter(isSubagentActive).length;
+  // Same query as the workflow below: one request serves both
+  const workflow = useAgentsControllerGetConversationWorkflow(conversationId ?? '', {
+    query: { enabled: !!conversationId, refetchOnWindowFocus: false },
+  });
+  const stepTitles = useMemo(
+    () => stepTitleBySubagent(workflow.data),
+    [workflow.data],
+  );
+  // What tells the workflow to reload: a todo or a run changed
+  const planVersion = useMemo(
+    () => todos.map((todo) => `${todo.id}:${todo.status}`).join(','),
+    [todos],
+  );
+  return (
+    <ExplorationCard
+      title={t('agents.exploration.card.subagents')}
+      testId="exploration-subagents-card"
+      meta={
+        running > 0
+          ? t('agents.subagents.runningCount', { count: running })
+          : t('agents.subagents.doneCount', { count: subagents.length })
+      }
+      empty={
+        subagents.length === 0
+          ? {
+              icon: Network,
+              title: t('agents.exploration.subagents.emptyTitle'),
+              description: t('agents.exploration.subagents.emptyDescription'),
+            }
+          : null
+      }
+    >
+      <div className="space-y-4">
+        <SubagentsPanel
+          subagents={subagents}
+          conversationId={conversationId}
+          stepTitles={stepTitles}
+          collapsible={false}
+        />
+        {conversationId && (
+          <SidePanelSection title={t('agents.sidePanel.tabs.workflow')}>
+            <AgentWorkflowPanel
+              conversationId={conversationId}
+              subagents={subagents}
+              planVersion={planVersion}
+            />
+          </SidePanelSection>
+        )}
+      </div>
+    </ExplorationCard>
+  );
+}
+
+interface ExplorationPanelProps {
+  exploration: ConversationExploration;
+  /** The conversation's todos and goal, from the chat */
+  todos?: AgentTodoItem[];
+  goal?: string | null;
+  /** The conversation's subagent runs, kept current by the chat stream */
+  subagents?: SubagentResponseDto[];
+  conversationId?: string;
+}
+
+const NO_TODOS: AgentTodoItem[] = [];
+const NO_SUBAGENTS: SubagentResponseDto[] = [];
+
+/**
+ * The one tab for a run of the agent, top to bottom: the question waiting for
+ * you, status and goal, the todos, the subagents, the graph the runs built and
+ * your hints, and how much of the scope each specialist covered. Everything
+ * reloads from the live signals (see `useConversationExploration`), nothing
+ * polls.
  */
 export function ExplorationPanel({
   exploration,
-}: {
-  exploration: ConversationExploration;
-}) {
+  todos = NO_TODOS,
+  goal,
+  subagents = NO_SUBAGENTS,
+  conversationId,
+}: ExplorationPanelProps) {
   const t = useT();
   const { snapshot, task, pendingQuestions } = exploration;
+  const subagentNames = useMemo(
+    () => new Map(subagents.map((subagent) => [subagent.id, subagent.name])),
+    [subagents],
+  );
 
-  if (snapshot.isError && !snapshot.data) {
+  // Every exploration card shows its own skeleton until the snapshot arrives
+  const loading = snapshot.isPending;
+  const hasConversationWork = todos.length > 0 || !!goal || subagents.length > 0;
+
+  if (snapshot.isError && !snapshot.data && !hasConversationWork) {
     return (
       <div className="rounded-xl border border-dashed p-6 text-center" role="alert">
         <p className="text-sm text-muted-foreground">
@@ -64,12 +204,16 @@ export function ExplorationPanel({
       </div>
     );
   }
-  // Every card shows its own skeleton until the snapshot arrives
-  const loading = snapshot.isPending;
-  if (!loading && !task) return <EmptyExploration />;
+  if (!loading && !task && !hasConversationWork && pendingQuestions.length === 0) {
+    return <EmptyExploration />;
+  }
 
+  const showExploration = loading || !!task;
   return (
-    <div className="space-y-3" data-testid={loading ? 'exploration-loading' : 'exploration-panel'}>
+    <div
+      className="space-y-3"
+      data-testid={loading ? 'exploration-loading' : 'exploration-panel'}
+    >
       {pendingQuestions.length > 0 && (
         <div
           role="status"
@@ -84,13 +228,30 @@ export function ExplorationPanel({
           </div>
         </div>
       )}
-      <ExplorationStatusCard task={task} exploration={exploration} loading={loading} />
-      <ExplorationGoalCard task={task} loading={loading} />
-      <ExplorationFrontierCard task={task} loading={loading} />
-      <ExplorationTodosCard task={task} loading={loading} />
-      <ExplorationCoverageCard task={task} loading={loading} />
-      <ExplorationGraphCard task={task} exploration={exploration} loading={loading} />
-      <ExplorationHintCard task={task} exploration={exploration} loading={loading} />
+      {showExploration && (
+        <ExplorationStatusCard task={task} exploration={exploration} loading={loading} />
+      )}
+      {/* The exploration's goal is in the status card: pinned once, not twice */}
+      <TodosSection todos={todos} goal={task ? undefined : goal} />
+      {subagents.length > 0 && (
+        <SubagentsSection
+          subagents={subagents}
+          todos={todos}
+          conversationId={conversationId}
+        />
+      )}
+      {showExploration && (
+        <>
+          <ExplorationGraphCard
+            task={task}
+            exploration={exploration}
+            loading={loading}
+            subagentNames={subagentNames}
+          />
+          <ExplorationHintCard task={task} exploration={exploration} loading={loading} />
+          <ExplorationCoverageCard task={task} exploration={exploration} loading={loading} />
+        </>
+      )}
     </div>
   );
 }

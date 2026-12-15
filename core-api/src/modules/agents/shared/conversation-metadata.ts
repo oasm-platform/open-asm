@@ -54,7 +54,7 @@ export interface ConversationMetadata {
   contextUsedTokens?: number;
   lastTurn?: TurnStats;
   totals?: ConversationTotals;
-  /** Goal of the current plan (formulate_plan), pinned in the prompt */
+  /** Goal of the current todo list (set_todos), pinned in the prompt */
   goal?: string | null;
   updatedAt?: string;
 }
@@ -100,9 +100,20 @@ export interface SubagentMetadata {
   maxSteps?: number;
   /** What the subagent handed back with submit_result. */
   output?: SubagentOutput;
-  /** The exploration task and intent a worker serves (engine workers only). */
+  /** The running exploration task the run serves (set at dispatch, never by a model). */
   taskId?: string;
-  intentId?: string;
+  /** What the run was assigned inside that task. */
+  exploration?: SubagentExploration;
+  /** ISO time the result was recorded in the graph; the recorder's sweep skips flagged rows. */
+  recordedAt?: string;
+}
+
+/** The part of a subagent run that belongs to an exploration task. */
+export interface SubagentExploration {
+  /** Assets of the task's scope the run was assigned to. */
+  assetIds: string[];
+  /** Graph nodes the run continues from; the goal stands in when none. */
+  parentNodeIds: string[];
 }
 
 export interface SubagentBrief {
@@ -119,14 +130,32 @@ export interface SubagentFinding {
   title: string;
   severity?: string;
   evidence?: string;
+  assetIds?: string[];
+  /** Vulnerability class (a CWE id or a short name). */
+  class?: string;
+  /** URL or host:port where it shows. */
+  location?: string;
+  /** Steps or requests that reproduce it. */
+  replay?: string;
+  /** Stored tool outputs that back it (tool call ids). */
+  toolCallIds?: string[];
+}
+
+/** What a verification run concluded about one candidate. */
+export interface SubagentVerdict {
+  candidateId: string;
+  status: 'confirmed' | 'ruled_out' | 'inconclusive';
+  evidence: string;
 }
 
 export interface SubagentOutput {
   outcome: SubagentOutcome;
   summary: string;
-  facts: { key?: string; value: string }[];
+  facts: { key?: string; value: string; assetIds?: string[] }[];
   findings: SubagentFinding[];
   openQuestions: string[];
+  /** Set by a run that verifies a candidate (exploit-verifier, retester). */
+  verdict?: SubagentVerdict;
 }
 
 export interface MetadataDelta {

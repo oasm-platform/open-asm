@@ -203,9 +203,6 @@ export class WorkspacesController {
       if (typeof sent?.httpLogTlsIntercept === 'boolean') {
         changes.httpLogTlsIntercept = { after: sent.httpLogTlsIntercept };
       }
-      if (typeof sent?.explorationEngine === 'boolean') {
-        changes.explorationEngine = { after: sent.explorationEngine };
-      }
       return changes;
     },
   })

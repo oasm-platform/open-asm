@@ -3,8 +3,10 @@ import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import {
   agentExplorationControllerAddExplorationHint,
   agentExplorationControllerGetExploration,
+  agentExplorationControllerGetExplorationCoverage,
   agentExplorationControllerGetExplorationGraph,
   agentExplorationControllerStopExploration,
+  type ExplorationCoverageRowDto,
   type ExplorationGraphEdgeDto,
   type ExplorationGraphNodeDto,
   type ExplorationSnapshotDto,
@@ -24,12 +26,14 @@ export const EXPLORATION_UPDATED = 'agent.exploration.updated';
 export const OPERATOR_QUESTION = 'agent.operator.question';
 /** The API's largest graph page */
 export const GRAPH_PAGE_SIZE = 200;
-/** A busy planner changes the graph every few seconds; one reload per window is enough. */
+/** The API's largest coverage page, in assets (rows) */
+export const COVERAGE_PAGE_SIZE = 100;
+/** A busy exploration changes the graph every few seconds; one reload per window is enough. */
 const LIVE_RELOAD_MS = 1_000;
 
 /**
- * Both queries share this prefix, so one invalidation reloads the snapshot and
- * every loaded graph page. The workspace is in the key because the routes read
+ * All queries share this prefix, so one invalidation reloads the snapshot, every
+ * loaded graph page and the coverage matrix. The workspace is in the key because the routes read
  * it from a header: another workspace's data must never show under it.
  */
 const explorationPrefix = (
@@ -59,23 +63,35 @@ export function invalidateExploration(
   });
 }
 
+export const explorationCoverageKey = (
+  workspaceId: string | null | undefined,
+  conversationId: string | undefined,
+) => [...explorationPrefix(workspaceId, conversationId), 'coverage'] as const;
+
 const NO_NODES: ExplorationGraphNodeDto[] = [];
+const NO_ROWS: ExplorationCoverageRowDto[] = [];
+const NO_SPECIALISTS: string[] = [];
 const NO_EDGES: ExplorationGraphEdgeDto[] = [];
 
 /**
- * The exploration of a conversation: its snapshot (status, budget, frontier,
- * the questions waiting for you), the actions on it, and its graph.
+ * The exploration of a conversation: its snapshot (status, goal, counts, the
+ * questions waiting for you), the actions on it, its graph and its coverage
+ * matrix (which specialist ran on which asset).
  *
  * Nothing polls. The snapshot reloads when the chat stream carries a
  * `data-exploration-updated` or `data-operator-question*` part (see
  * `useAgentChat`), and on the owner-only live events when no stream is open
  * (throttled, with a trailing reload so the last change of a burst shows).
  *
- * `graphEnabled` loads the graph only while its card is on screen.
+ * `graphEnabled` and `coverageEnabled` load the graph and the matrix only
+ * while their cards are on screen.
  */
 export function useConversationExploration(
   conversationId: string | undefined,
-  { graphEnabled = false }: { graphEnabled?: boolean } = {},
+  {
+    graphEnabled = false,
+    coverageEnabled = false,
+  }: { graphEnabled?: boolean; coverageEnabled?: boolean } = {},
 ) {
   const {
     state: { selectedWorkspaceId },
@@ -125,6 +141,34 @@ export function useConversationExploration(
     };
   }, [graphQuery.data]);
 
+  const coverageQuery = useInfiniteQuery({
+    queryKey: explorationCoverageKey(selectedWorkspaceId, conversationId),
+    queryFn: ({ pageParam, signal }) =>
+      agentExplorationControllerGetExplorationCoverage(
+        conversationId as string,
+        { page: pageParam, limit: COVERAGE_PAGE_SIZE },
+        undefined,
+        signal,
+      ),
+    initialPageParam: 1,
+    // The matrix has no `hasNextPage`: a full page may be followed by more
+    getNextPageParam: (last) =>
+      last.page * COVERAGE_PAGE_SIZE < last.total ? last.page + 1 : undefined,
+    // Nothing to show before a task exists
+    enabled: enabled && coverageEnabled && !!snapshot.data?.task,
+  });
+
+  const coverage = useMemo(() => {
+    const pages = coverageQuery.data?.pages;
+    if (!pages) return { specialists: NO_SPECIALISTS, rows: NO_ROWS, total: 0 };
+    return {
+      // The columns are the same on every page: the specialists of the task
+      specialists: pages[0].specialists,
+      rows: pages.flatMap((page) => page.rows),
+      total: pages[pages.length - 1]?.total ?? 0,
+    };
+  }, [coverageQuery.data]);
+
   const lastReload = useRef(0);
   const pendingReload = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
@@ -163,6 +207,18 @@ export function useConversationExploration(
     },
     [queryClient, selectedWorkspaceId, conversationId],
   );
+  // Ids the server no longer lists (answered and cleared, or another
+  // conversation's) are dropped, so the set cannot outgrow the open questions
+  useEffect(() => {
+    const open = snapshot.data?.pendingQuestions;
+    if (!open) return;
+    setAnsweredIds((previous) => {
+      if (previous.size === 0) return previous;
+      const stillOpen = new Set(open.map((question) => question.id));
+      const kept = [...previous].filter((id) => stillOpen.has(id));
+      return kept.length === previous.size ? previous : new Set(kept);
+    });
+  }, [snapshot.data]);
   const pendingQuestions = useMemo(
     () =>
       (snapshot.data?.pendingQuestions ?? []).filter(
@@ -186,14 +242,14 @@ export function useConversationExploration(
 
   return {
     snapshot,
-    /** Whether the workspace switched the engine on (false until loaded) */
-    engineEnabled: snapshot.data?.enabled ?? false,
     task: snapshot.data?.task ?? null,
     /** Questions waiting for your answer, without the ones you just answered */
     pendingQuestions,
     markAnswered,
     graph,
     graphQuery,
+    coverage,
+    coverageQuery,
     stop,
     addHint,
     refresh,

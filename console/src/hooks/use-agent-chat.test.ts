@@ -151,7 +151,7 @@ describe('useAgentChat approvals', () => {
   });
 
   it('drops a prompt the server no longer knows about', async () => {
-    // A reload replays the answer stream, so an already answered plan prompt
+    // A reload replays the answer stream, so an already answered prompt
     // can reappear: it can never be decided, and must not block the chat.
     mocks.orvalClient.mockRejectedValueOnce({ response: { status: 404 } });
     const { result } = renderHook(() =>
@@ -164,17 +164,15 @@ describe('useAgentChat approvals', () => {
         data: {
           approvalId: 'stale-1',
           toolCallId: 'tool-1',
-          kind: 'plan',
-          command: '',
+          command: 'nmap example.com',
           mode: 'manual',
-          plan: ['Enumerate subdomains'],
         },
       });
     });
     expect(result.current.pendingApprovalCount).toBe(1);
 
     await act(async () => {
-      result.current.onDecideApproval('approved', { mode: 'auto' });
+      result.current.onDecideApproval('approved');
       await Promise.resolve();
     });
 

@@ -1,4 +1,4 @@
-/** In-process event (EventEmitter2): a subagent run that served an intent has ended */
+/** In-process event (EventEmitter2): a subagent run that served an exploration task has ended */
 export const SUBAGENT_ENDED_EVENT = 'agents.subagent.ended';
 
 /**
@@ -18,5 +18,4 @@ export interface SubagentEndedEvent {
   conversationId: string;
   workspaceId: string;
   taskId: string;
-  intentId: string;
 }

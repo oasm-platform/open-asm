@@ -13,22 +13,20 @@ import {
   BarChart3,
   Compass,
   Globe,
-  ListChecks,
   Loader2,
-  Network,
   PanelRightClose,
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { useMemo } from 'react';
-import { AgentTodoPanel, type AgentTodoItem } from './agent-todo-panel';
+import type { AgentTodoItem } from './agent-todo-panel';
 import { NetworkPanel, type NetworkData } from './network/network-panel';
 import { ExplorationPanel } from './exploration/exploration-panel';
 import { isExplorationRunning } from './exploration/exploration-model';
 import type { ConversationExploration } from './exploration/use-conversation-exploration';
 import { PanelTab, PanelTabStrip } from './panel-tab-strip';
 import { BrowserPanel, type LiveBrowserScreenshot } from './browser-panel';
-import { isSubagentActive, SubagentsPanel } from './subagents-panel';
+import { isSubagentActive } from './subagents-panel';
 import {
   extractToolCalls,
   ToolCallHistoryPanel,
@@ -37,8 +35,6 @@ import { TurnStatsPanel } from './turn-stats-panel';
 import { useT } from '@/lib/i18n-dictionary';
 
 export const SIDE_PANEL_TABS = [
-  'plan',
-  'subagents',
   'exploration',
   'browser',
   'tools',
@@ -77,9 +73,12 @@ export function sidePanelContent({
   hasExploration,
 }: SidePanelData): Record<SidePanelTab, boolean> {
   return {
-    plan: (todos?.length ?? 0) > 0 || !!goal,
-    subagents: subagents.length > 0,
-    exploration: !!hasExploration,
+    // One tab for the run: the exploration, the todos and goal, the subagents
+    exploration:
+      !!hasExploration ||
+      (todos?.length ?? 0) > 0 ||
+      !!goal ||
+      subagents.length > 0,
     browser: (browserScreenshots?.length ?? 0) > 0,
     tools: extractToolCalls(messages).length > 0,
     network: (httpRequestCount ?? 0) > 0,
@@ -165,9 +164,9 @@ interface ChatSidePanelProps extends SidePanelData {
 
 /**
  * The half of a split AI Studio conversation beside the chat (full screen
- * over it below lg): the plan, the workflow of subagents, subagents, the
- * exploration, browser,
- * tool calls, HTTP requests and turn stats, one tab at a time.
+ * over it below lg): the exploration (status, todos, subagents, graph and
+ * coverage), browser, tool calls, HTTP requests and turn stats, one tab at a
+ * time.
  */
 export function ChatSidePanel({
   tab,
@@ -190,6 +189,8 @@ export function ChatSidePanel({
   className,
 }: ChatSidePanelProps) {
   const t = useT();
+  const hasExploration =
+    !!exploration?.task || (exploration?.pendingQuestions.length ?? 0) > 0;
   const has = useMemo(
     () =>
       sidePanelContent({
@@ -199,14 +200,15 @@ export function ChatSidePanel({
         messages,
         metadata,
         browserScreenshots,
+        hasExploration,
       }),
-    [todos, goal, subagents, messages, metadata, browserScreenshots],
+    [todos, goal, subagents, messages, metadata, browserScreenshots, hasExploration],
   );
-  const completed = todos?.filter((t) => t.status === 'completed').length ?? 0;
   const running = subagents.filter(isSubagentActive).length;
   const toolCalls = useMemo(() => extractToolCalls(messages), [messages]);
   const explorationRunning = isExplorationRunning(exploration?.task);
   const questionCount = exploration?.pendingQuestions.length ?? 0;
+  const openCandidates = exploration?.task?.counts.candidates.open ?? 0;
   const toolCallsRunning = toolCalls.filter(
     (t) => t.status === 'executing' || t.status === 'pending',
   ).length;
@@ -242,23 +244,8 @@ export function ChatSidePanel({
           (see PanelTabStrip) */}
       <div className="@container/tabs flex h-14 shrink-0 items-center gap-2 border-b pl-3 pr-3 @md/tabs:pl-5 md:pr-6">
         <PanelTabStrip value={tab} className="gap-2 @md/tabs:gap-3 @xl/tabs:gap-5">
-          <PanelTab
-            value="plan"
-            active={tab === 'plan'}
-            icon={ListChecks}
-            label={t('agents.sidePanel.tabs.plan')}
-            badge={todos?.length ? `${completed}/${todos.length}` : undefined}
-          />
-          <PanelTab
-            value="subagents"
-            active={tab === 'subagents'}
-            icon={Network}
-            label={t('agents.sidePanel.tabs.subagents')}
-            badge={
-              subagents.length > 0 ? (running > 0 ? running : subagents.length) : undefined
-            }
-            badgeClassName={running > 0 ? RUNNING_BADGE : undefined}
-          />
+          {/* The badge says what needs a look first: a question waiting for
+              you, then the runs going, then the candidates still open */}
           <PanelTab
             value="exploration"
             active={tab === 'exploration'}
@@ -267,6 +254,10 @@ export function ChatSidePanel({
             badge={
               questionCount > 0 ? (
                 questionCount
+              ) : running > 0 ? (
+                running
+              ) : openCandidates > 0 ? (
+                openCandidates
               ) : explorationRunning ? (
                 <Loader2 className="size-3 animate-spin" aria-hidden />
               ) : undefined
@@ -274,7 +265,7 @@ export function ChatSidePanel({
             badgeClassName={
               questionCount > 0
                 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                : explorationRunning
+                : running > 0 || explorationRunning
                   ? RUNNING_BADGE
                   : undefined
             }
@@ -330,35 +321,15 @@ export function ChatSidePanel({
 
       {/* The tab is the frame: collapsible={false} lays each section out
           for it (no card, nothing folds, the shared rows), full width */}
-      <TabsContent value="plan" className={contentClassName}>
-        {has.plan ? (
-          <AgentTodoPanel todos={todos} goal={goal} collapsible={false} />
-        ) : (
-          <EmptyTab
-            icon={ListChecks}
-            title={t('agents.sidePanel.empty.planTitle')}
-            description={t('agents.sidePanel.empty.planDescription')}
-          />
-        )}
-      </TabsContent>
-      <TabsContent value="subagents" className={contentClassName}>
-        {has.subagents ? (
-          <SubagentsPanel
-            subagents={subagents}
-            conversationId={conversationId}
-            collapsible={false}
-          />
-        ) : (
-          <EmptyTab
-            icon={Network}
-            title={t('agents.sidePanel.empty.subagentsTitle')}
-            description={t('agents.sidePanel.empty.subagentsDescription')}
-          />
-        )}
-      </TabsContent>
       <TabsContent value="exploration" className={contentClassName}>
         {exploration ? (
-          <ExplorationPanel exploration={exploration} />
+          <ExplorationPanel
+            exploration={exploration}
+            todos={todos}
+            goal={goal}
+            subagents={subagents}
+            conversationId={conversationId}
+          />
         ) : (
           <EmptyTab
             icon={Compass}

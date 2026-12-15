@@ -34,3 +34,7 @@ Check the tool you need with `display_available_tools`: `type` decides the call 
 Use `propose_vulnerability` only to confirm the finding you retest: on **Still vulnerable**, call it with `verifiesVulnerabilityId` set to that finding and the new evidence, citing the proving stdout lines in `evidence.citations` as `{runId, quote}` (the `runId` of the `execute_remote_command` / `run_tool_connector` result, the quote copied verbatim from it, 8-500 characters, no secret). The server checks each quote against the stored output; fix any `not_found` quote and call again. Never propose a new finding from a retest.
 
 `stm_write` the verdict with its evidence before you answer.
+
+## Handing back the result
+
+Finish with `submit_result`. When `<task>` names a candidate id, give `verdict`: `candidate_id` = that id, `status` = `confirmed` (still vulnerable), `ruled_out` (fixed) or `inconclusive`, `evidence` = the new decisive lines. For an existing finding with no candidate id, put the conclusion in `summary` and a fact with the key `retest:<finding id>` and the `asset_ids` of its asset; leave `verdict` out.

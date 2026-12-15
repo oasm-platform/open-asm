@@ -5,7 +5,10 @@ import type {
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { AgentWorkflowPanel } from './agent-workflow-panel';
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 // React Flow measures its nodes; jsdom has neither the observer nor a layout
 class ResizeObserverStub {
@@ -99,6 +102,7 @@ describe('AgentWorkflowPanel', () => {
   beforeEach(() => {
     mutate.mockClear();
     refetch.mockClear();
+    vi.mocked(toast.error).mockClear();
   });
 
   it('shows the goal, the step lanes with their agents and the notebook', () => {
@@ -119,7 +123,29 @@ describe('AgentWorkflowPanel', () => {
     // A plain click: the canvas' d3 drag handler needs a real window on mousedown
     fireEvent.click(screen.getByText('Map api.example.com'));
     await user.click(screen.getByRole('button', { name: /Stop/ }));
-    expect(mutate).toHaveBeenCalledWith({ id: 'c1', subagentId: 's1' });
+    expect(mutate).toHaveBeenCalledWith(
+      { id: 'c1', subagentId: 's1' },
+      { onError: expect.any(Function) },
+    );
+  });
+
+  it('tells the user when stopping an agent fails', async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentWorkflowPanel conversationId="c1" subagents={[subagent]} planVersion="" />,
+    );
+    fireEvent.click(screen.getByText('Map api.example.com'));
+    await user.click(screen.getByRole('button', { name: /Stop/ }));
+    const [, options] = mutate.mock.calls[0] as [unknown, { onError: () => void }];
+    options.onError();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refetch on mount, the query already fetched', () => {
+    render(
+      <AgentWorkflowPanel conversationId="c1" subagents={[subagent]} planVersion="a" />,
+    );
+    expect(refetch).not.toHaveBeenCalled();
   });
 
   it('refetches when the stream reports a change', () => {

@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event';
 import type {
   AgentHttpRequestListItemDto,
   ConversationMetadataDto,
+  ExplorationTaskDto,
+  OperatorQuestionDto,
   SubagentResponseDto,
+  WorkflowResponseDto,
 } from '@/services/apis/gen/queries';
 import type { RemoteExecuteStreamEvent } from '@/hooks/use-remote-execute-stream';
 import type { UIMessage } from 'ai';
@@ -14,17 +17,39 @@ vi.mock('@/hooks/useWorkspaceSelector', () => ({
   useWorkspaceState: () => ({ state: { selectedWorkspaceId: 'ws-1' } }),
 }));
 
-// The Network tab's request details
+// The graph card reads the theme
+vi.mock('@/components/ui/theme-provider', () => ({
+  useTheme: () => ({ resolvedTheme: 'light' }),
+}));
+
+// The workflow of the Subagents section reads the conversation's workflow
+const mocks = vi.hoisted(() => ({
+  workflow: undefined as unknown,
+}));
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/apis/gen/queries')>()),
+  // The Network tab's request details
   useAgentHttpRequestsControllerGetHttpRequest: () => ({
     data: undefined,
     isLoading: true,
     isError: false,
   }),
+  useAgentsControllerGetConversationWorkflow: () => ({
+    data: mocks.workflow,
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}));
+// React Flow needs a browser: the workflow's own tests draw it
+vi.mock('./agent-workflow-panel', () => ({
+  AgentWorkflowPanel: ({ conversationId }: { conversationId: string }) => (
+    <div data-testid="workflow-panel">{conversationId}</div>
+  ),
 }));
 import type { AgentTodoItem } from './agent-todo-panel';
 import type { LiveBrowserScreenshot } from './browser-panel';
+import type { ConversationExploration } from './exploration/use-conversation-exploration';
 import type { NetworkData } from './network/network-panel';
 import {
   ChatSidePanel,
@@ -165,6 +190,67 @@ const liveShot: LiveBrowserScreenshot = {
   browserSessionId: 'b-1',
 };
 
+const task = (overrides: Partial<ExplorationTaskDto> = {}): ExplorationTaskDto => ({
+  id: 'task-1',
+  status: 'running',
+  endReason: null,
+  goal: 'Find an authentication bypass',
+  scopeSize: 12,
+  graphVersion: 3,
+  counts: { facts: 7, candidates: { open: 2, confirmed: 1, ruledOut: 3 }, findings: 1, hints: 0 },
+  coverage: { anchoredAssets: 4, totalAssets: 12, ratio: 1 / 3 },
+  ...overrides,
+});
+
+const question: OperatorQuestionDto = {
+  id: 'q1',
+  conversationId: 'conv-1',
+  kind: 'otp',
+  question: 'What is the one-time code?',
+  sensitive: true,
+  createdAt: '2026-12-14T10:00:00.000Z',
+  expiresAt: '2026-12-14T10:10:00.000Z',
+};
+
+const fakeExploration = ({
+  exploring = null,
+  pendingQuestions = [],
+}: {
+  exploring?: ExplorationTaskDto | null;
+  pendingQuestions?: OperatorQuestionDto[];
+} = {}) =>
+  ({
+    snapshot: {
+      isPending: false,
+      isError: false,
+      data: { task: exploring, pendingQuestions },
+      refetch: vi.fn(),
+    },
+    task: exploring,
+    pendingQuestions,
+    markAnswered: vi.fn(),
+    graph: { nodes: [], edges: [], total: 0 },
+    graphQuery: {
+      isPending: false,
+      isError: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+    },
+    coverage: { specialists: [], rows: [], total: 0 },
+    coverageQuery: {
+      isPending: true,
+      isError: false,
+      fetchStatus: 'idle',
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+    },
+    stop: { mutate: vi.fn(), isPending: false },
+    addHint: { mutate: vi.fn(), isPending: false },
+    refresh: vi.fn(),
+  }) as unknown as ConversationExploration;
+
 function Harness({
   subagents = [],
   messages = [],
@@ -176,8 +262,14 @@ function Harness({
   networkToolCallId,
   networkResetKey,
   conversationId,
-  initialTab = 'plan',
+  initialTab = 'exploration',
+  todoItems = todos,
+  goal = 'Assess example.com',
+  exploration = fakeExploration(),
 }: {
+  todoItems?: AgentTodoItem[];
+  goal?: string | null;
+  exploration?: ConversationExploration;
   network?: NetworkData;
   networkToolCallId?: string;
   networkResetKey?: number;
@@ -196,8 +288,9 @@ function Harness({
       tab={tab}
       onTabChange={setTab}
       onClose={onClose}
-      todos={todos}
-      goal="Assess example.com"
+      todos={todoItems}
+      goal={goal}
+      exploration={exploration}
       subagents={subagents}
       messages={messages}
       metadata={null}
@@ -213,29 +306,116 @@ function Harness({
 }
 
 describe('ChatSidePanel', () => {
-  it('shows one section at a time, picked by its tab', async () => {
-    const user = userEvent.setup();
-    render(<Harness subagents={[subagent]} />);
+  it('has one Exploration tab for the todos and the subagents, and no Plan or Subagents tab', () => {
+    render(<Harness subagents={[subagent]} conversationId="conv-1" />);
 
-    expect(screen.getByRole('tab', { name: /Plan/ })).toHaveTextContent('1/2');
+    expect(screen.queryByRole('tab', { name: /Plan/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Subagents/ })).toBeNull();
+    // Everything of the run is in the one tab: the todos and the runs
+    expect(screen.getByRole('tab', { name: /Exploration/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(screen.getByText('Scan ports')).toBeInTheDocument();
-    expect(screen.queryByText('@researcher')).toBeNull();
-
-    await user.click(screen.getByRole('tab', { name: /Subagents/ }));
     expect(screen.getByText('@researcher')).toBeInTheDocument();
-    expect(screen.queryByText('Scan ports')).toBeNull();
+    // The workflow of the runs is mounted below them
+    expect(screen.getByTestId('workflow-panel')).toHaveTextContent('conv-1');
   });
 
-  it('shows the sections whole, with no header folding them', async () => {
-    const user = userEvent.setup();
+  it('shows the sections whole, with no header folding them', () => {
     render(<Harness subagents={[subagent]} />);
 
-    // The plan's steps and goal, without its "Todo" toggle
+    // The goal and the todos, without the todo list's own "Todo" toggle
     expect(screen.getByText('Assess example.com')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Todo/ })).toBeNull();
+    expect(screen.queryByText('1 running')).not.toBeNull();
+  });
 
-    await user.click(screen.getByRole('tab', { name: /Subagents/ }));
-    expect(screen.queryByText('1 running')).toBeNull();
+  it('pins the goal once: the exploration shows its own, the todo list does not repeat the conversation goal', () => {
+    const { rerender } = render(<Harness exploration={fakeExploration()} />);
+    // No exploration yet: the conversation goal is pinned above the todos
+    expect(screen.getAllByText('Assess example.com')).toHaveLength(1);
+
+    rerender(<Harness exploration={fakeExploration({ exploring: task() })} />);
+    expect(screen.getByText('Find an authentication bypass')).toBeInTheDocument();
+    expect(screen.queryByText('Assess example.com')).toBeNull();
+    // The todos are still listed, once
+    expect(screen.getAllByText('Scan ports')).toHaveLength(1);
+  });
+
+  it('orders the question, status and goal, todos, subagents, graph, hints and coverage', () => {
+    render(
+      <Harness
+        subagents={[subagent]}
+        conversationId="conv-1"
+        exploration={fakeExploration({
+          exploring: task(),
+          pendingQuestions: [question],
+        })}
+      />,
+    );
+
+    const ids = [
+      screen.getByRole('status'),
+      screen.getByTestId('exploration-status-card'),
+      screen.getByTestId('exploration-todos-card'),
+      screen.getByTestId('exploration-subagents-card'),
+      screen.getByTestId('exploration-graph-card'),
+      screen.getByTestId('exploration-hint-card'),
+      screen.getByTestId('exploration-coverage-card'),
+    ];
+    for (let i = 1; i < ids.length; i++) {
+      expect(
+        ids[i - 1].compareDocumentPosition(ids[i]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    expect(screen.getByText('What is the one-time code?')).toBeInTheDocument();
+    // No budget, workers or planner meters
+    expect(screen.queryByText(/Tokens|Workers|Planner/)).toBeNull();
+  });
+
+  it('shows the todo each run serves, from its workflow node', () => {
+    mocks.workflow = {
+      goal: null,
+      steps: [{ id: 't2', content: 'Scan ports', status: 'in_progress', sortOrder: 2 }],
+      nodes: [{ id: 's1', name: 'researcher', status: 'in_progress', stepId: 't2' }],
+      notes: [],
+    } as unknown as WorkflowResponseDto;
+    try {
+      render(<Harness subagents={[subagent]} conversationId="conv-1" />);
+      expect(screen.getByText('Todo: Scan ports')).toBeInTheDocument();
+    } finally {
+      mocks.workflow = undefined;
+    }
+  });
+
+  it('badges the Exploration tab with the question waiting, else the runs going, else the open candidates', () => {
+    const tab = () => screen.getByRole('tab', { name: /Exploration/ });
+    const { rerender } = render(
+      <Harness
+        subagents={[subagent]}
+        exploration={fakeExploration({
+          exploring: task(),
+          pendingQuestions: [question, { ...question, id: 'q2' }],
+        })}
+      />,
+    );
+    expect(tab()).toHaveTextContent('2');
+
+    rerender(
+      <Harness subagents={[subagent]} exploration={fakeExploration({ exploring: task() })} />,
+    );
+    expect(tab()).toHaveTextContent('1');
+    expect(tab().querySelector('.bg-sky-500\\/10')).not.toBeNull();
+
+    rerender(
+      <Harness
+        subagents={[{ ...subagent, status: 'completed' }]}
+        exploration={fakeExploration({ exploring: task() })}
+      />,
+    );
+    expect(tab()).toHaveTextContent('2');
   });
 
   it('lists the tool calls with their details shown', async () => {
@@ -371,13 +551,13 @@ describe('ChatSidePanel', () => {
 
   it('says so when a tab has nothing to show', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    render(<Harness todoItems={[]} goal={null} initialTab="stats" />);
 
     await user.click(screen.getByRole('tab', { name: /Browser/ }));
     expect(screen.getByText('No live view yet')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Subagents/ }));
-    expect(screen.getByText('No subagents')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Exploration/ }));
+    expect(screen.getByText('No exploration yet')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /Tool calls/ }));
     expect(screen.getByText('No tool calls yet')).toBeInTheDocument();
@@ -395,7 +575,7 @@ describe('ChatSidePanel', () => {
         .getByRole('tab', { name })
         .querySelector('[data-slot="tab-label"]')!;
     // Shown once the strip has room; never wrapping, whatever the language
-    expect(label(/Plan/)).toHaveClass('@md/tabs:not-sr-only', 'whitespace-nowrap');
+    expect(label(/Exploration/)).toHaveClass('@md/tabs:not-sr-only', 'whitespace-nowrap');
     // The others keep theirs for screen readers, and show it on a desktop-wide
     // strip; a narrow or mobile one stays icons only
     expect(label(/Stats/)).toHaveClass('sr-only', '@4xl/tabs:not-sr-only', 'whitespace-nowrap');
@@ -403,8 +583,8 @@ describe('ChatSidePanel', () => {
 
     await user.click(screen.getByRole('tab', { name: /Stats/ }));
     expect(label(/Stats/)).toHaveClass('@md/tabs:not-sr-only');
-    expect(label(/Plan/)).not.toHaveClass('@md/tabs:not-sr-only');
-    expect(label(/Plan/)).toHaveClass('@4xl/tabs:not-sr-only');
+    expect(label(/Exploration/)).not.toHaveClass('@md/tabs:not-sr-only');
+    expect(label(/Exploration/)).toHaveClass('@4xl/tabs:not-sr-only');
   });
 
   it('counts the HTTP requests on the Network tab, and flags failures', async () => {
@@ -508,17 +688,33 @@ describe('ChatSidePanel', () => {
 describe('sidePanelContent', () => {
   it('flags the tabs that have something to show', () => {
     const metadata = { model: 'claude-sonnet-4-5' } as ConversationMetadataDto;
+    // A goal alone is enough for the Exploration tab
     expect(
       sidePanelContent({ goal: 'g', subagents: [], messages: [], metadata: null }),
     ).toEqual({
-      plan: true,
-      subagents: false,
-      exploration: false,
+      exploration: true,
       browser: false,
       tools: false,
       network: false,
       stats: false,
     });
+    expect(
+      sidePanelContent({ subagents: [], messages: [], metadata: null }).exploration,
+    ).toBe(false);
+    expect(
+      sidePanelContent({ todos, subagents: [], messages: [], metadata: null }).exploration,
+    ).toBe(true);
+    expect(
+      sidePanelContent({ subagents: [subagent], messages: [], metadata: null }).exploration,
+    ).toBe(true);
+    expect(
+      sidePanelContent({
+        subagents: [],
+        messages: [],
+        metadata: null,
+        hasExploration: true,
+      }).exploration,
+    ).toBe(true);
     expect(
       sidePanelContent({
         todos: [],
@@ -530,8 +726,6 @@ describe('sidePanelContent', () => {
         hasExploration: true,
       }),
     ).toEqual({
-      plan: false,
-      subagents: true,
       exploration: true,
       browser: true,
       tools: true,

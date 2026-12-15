@@ -241,6 +241,27 @@ describe('AgentsConfigService', () => {
     );
   });
 
+  it('drops a retired plan tool from a saved disabled list instead of turning off set_todos', async () => {
+    configRepo.findOne.mockResolvedValue(agentConfig());
+
+    await service.upsert(WS, USER, {
+      disabledTools: ['formulate_plan', 'scrap_plan', 'transition_step', 'execute_remote_command'],
+    });
+
+    expect(configRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ disabledTools: ['transition_todo', 'execute_remote_command'] }),
+    );
+  });
+
+  it('does not report a retired plan tool, or set_todos, as turned off', async () => {
+    configRepo.findOne.mockResolvedValue(
+      agentConfig({ disabledTools: ['formulate_plan', 'scrap_plan', 'append_step'] }),
+    );
+    await expect(service.get(WS, USER)).resolves.toEqual(
+      expect.objectContaining({ disabledTools: ['append_todo'] }),
+    );
+  });
+
   it('keeps the limits when the default connection only changes model', async () => {
     configRepo.findOne.mockResolvedValue(
       agentConfig({
@@ -364,6 +385,49 @@ describe('withoutDisabledTools', () => {
       ),
     ).toEqual({ a: 1, b: 3 });
     expect(withoutDisabledTools(tools, null)).toEqual(tools);
+  });
+
+  it('ignores a disabled tool that no longer exists, and keeps every other tool', () => {
+    // Saved before the planner loop's tools were removed
+    const tools = { dispatch_subagent: 1, ask_operator: 2, execute_remote_command: 3 };
+    expect(
+      withoutDisabledTools(
+        tools,
+        agentConfig({
+          disabledTools: ['get_intent_assets', 'record_fact', 'dispatch_intent', 'wait_for_exploration', 'steer_exploration'],
+        }),
+      ),
+    ).toEqual(tools);
+  });
+
+  it('still drops a live tool listed next to removed ones', () => {
+    const tools = { dispatch_subagent: 1, ask_operator: 2 };
+    expect(
+      withoutDisabledTools(tools, agentConfig({ disabledTools: ['record_fact', 'ask_operator'] })),
+    ).toEqual({ dispatch_subagent: 1 });
+  });
+
+  it('follows a renamed plan tool the user had turned off', () => {
+    const tools = { set_todos: 1, append_todo: 2, transition_todo: 3 };
+    expect(
+      withoutDisabledTools(
+        tools,
+        agentConfig({ disabledTools: ['update_planner_todos', 'append_step', 'transition_step'] }),
+      ),
+    ).toEqual({});
+  });
+
+  it('keeps set_todos when the saved list names the retired plan tools', () => {
+    const tools = { set_todos: 1, transition_todo: 2, ask_operator: 3 };
+    expect(
+      withoutDisabledTools(tools, agentConfig({ disabledTools: ['formulate_plan', 'scrap_plan'] })),
+    ).toEqual(tools);
+    expect(
+      withoutDisabledTools(
+        tools,
+        agentConfig({ disabledTools: ['formulate_plan', 'update_planner_todos'] }),
+      ),
+    ).toEqual({ transition_todo: 2, ask_operator: 3 });
   });
 
   it('drops the long-term memory tools unless memory is turned on', () => {

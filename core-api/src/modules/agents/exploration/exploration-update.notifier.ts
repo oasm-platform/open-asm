@@ -38,7 +38,6 @@ export class ExplorationUpdateNotifier implements OnModuleDestroy {
 
   @OnEvent(EXPLORATION_EVENTS.ExplorationStarted)
   @OnEvent(EXPLORATION_EVENTS.ExplorationGraphChanged)
-  @OnEvent(EXPLORATION_EVENTS.IntentEnded)
   @OnEvent(EXPLORATION_EVENTS.ExplorationEnded)
   onChange(event: ExplorationEventPayload): void {
     const ended = event.type === 'ExplorationEnded';
@@ -66,7 +65,8 @@ export class ExplorationUpdateNotifier implements OnModuleDestroy {
       await this.eventBridge.publishSafely(EVENT_CATALOG.agent.exploration.updated, {
         workspaceId: task.workspaceId,
         outcome: AuditOutcome.Success,
-        actor: { type: AuditActorType.Agent, id: task.createdBy },
+        // createdBy is the member who started the exploration, not an agent
+        actor: { type: AuditActorType.User, id: task.createdBy },
         resourceType: 'conversation',
         resourceId: task.conversationId,
         metadata: { status: task.status },

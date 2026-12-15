@@ -882,47 +882,35 @@ describe('WorkspacesService', () => {
       return q;
     };
 
-    it('getAgentSettings leaves TLS interception off and the exploration engine on when unset', async () => {
+    it('getAgentSettings leaves TLS interception off when unset', async () => {
       (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
         id: testWorkspaceId,
         settings: {},
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: false,
-        explorationEngine: true,
       });
     });
 
-    it('getAgentSettings reports the exploration engine off only when it was turned off', async () => {
+    it('getAgentSettings does not return an exploration engine switch an older version stored', async () => {
       (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
         id: testWorkspaceId,
         settings: { agents: { explorationEngine: false } },
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: false,
-        explorationEngine: false,
       });
     });
 
-    it('getAgentSettings reads the exploration engine switch', async () => {
-      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
-        id: testWorkspaceId,
-        settings: { agents: { explorationEngine: true } },
-      });
-      await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
-        httpLogTlsIntercept: false,
-        explorationEngine: true,
-      });
-    });
-
-    it('updateAgentSettings patches only the exploration engine switch when that is all that is sent', async () => {
+    it('updateAgentSettings ignores a stale exploration engine key and refuses an update with nothing else', async () => {
       const q = qb();
       (mockWorkspaceRepository.createQueryBuilder as jest.Mock) = jest.fn().mockReturnValue(q);
-      await service.updateAgentSettings(testWorkspaceId, { explorationEngine: true });
-      expect(q.setParameters).toHaveBeenCalledWith({
-        patch: JSON.stringify({ explorationEngine: true }),
-        id: testWorkspaceId,
-      });
+      await expect(
+        service.updateAgentSettings(testWorkspaceId, {
+          explorationEngine: true,
+        } as never),
+      ).rejects.toThrow('Nothing to update');
+      expect(q.execute).not.toHaveBeenCalled();
     });
 
     it('getAgentSettings reads the stored flag', async () => {
@@ -932,7 +920,6 @@ describe('WorkspacesService', () => {
       });
       await expect(service.getAgentSettings(testWorkspaceId)).resolves.toEqual({
         httpLogTlsIntercept: true,
-        explorationEngine: true,
       });
     });
 
