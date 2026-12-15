@@ -59,7 +59,7 @@ export class Tool {
   @ApiProperty()
   @IsOptional()
   @IsString()
-  @Column({ nullable: true })
+  @Column({ type: 'varchar', nullable: true })
   command?: string | null;
 
   @OneToMany(() => WorkspaceTool, (workspaceTool) => workspaceTool.tool)
