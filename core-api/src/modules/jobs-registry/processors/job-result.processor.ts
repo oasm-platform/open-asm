@@ -93,7 +93,7 @@ function parseStructuredConnectorRaw(
     throw new Error(`Connector result for job ${jobId} is not a JSON array`);
   }
   const parsed = all.filter(
-    (item): item is Record<string, unknown> =>
+    (item): item is object =>
       typeof item === 'object' && item !== null && !Array.isArray(item),
   );
   if (parsed.length < all.length) {
