@@ -786,6 +786,37 @@ func TestHandleConnectorResultAggregatesHttpProbeData(t *testing.T) {
 	}
 }
 
+func withMaxDataRawBytes(t *testing.T, n int) {
+	t.Helper()
+	prev := maxDataRawBytes
+	maxDataRawBytes = n
+	t.Cleanup(func() { maxDataRawBytes = prev })
+}
+
+// A structured result core would refuse fails the job instead of being held
+// in memory and sent anyway.
+func TestHandleConnectorResultDataOverLimitFailsJob(t *testing.T) {
+	withMaxDataRawBytes(t, 1<<20)
+	item := `{"value":"` + strings.Repeat("a", 400<<10) + `"}`
+	results := runDataCategory(t, "subdomains", [][]string{{item, item}, {item}}, nil)
+	if len(results) != 1 || !results[0].isError {
+		t.Fatalf("want one error submission, got %d results", len(results))
+	}
+	if !strings.Contains(results[0].raw, "structured connector result exceeds 1 MiB") {
+		t.Fatalf("unexpected error raw: %.200s", results[0].raw)
+	}
+}
+
+// An array exactly at the limit still goes through.
+func TestHandleConnectorResultDataAtLimitIsSubmitted(t *testing.T) {
+	want := `[{"value":"a.example.com"},{"value":"b.example.com"}]`
+	withMaxDataRawBytes(t, len(want))
+	results := runDataCategory(t, "subdomains", [][]string{{`{"value":"a.example.com"}`, `{"value":"b.example.com"}`}}, nil)
+	if len(results) != 1 || results[0].isError || results[0].raw != want {
+		t.Fatalf("want one submission of %s, got %+v", want, results)
+	}
+}
+
 // Zero findings on a clean Done: one submission of "[]", not an error.
 func TestHandleConnectorResultEmptyDataCategorySubmitsEmptyArray(t *testing.T) {
 	for _, category := range []string{"subdomains", "http_probe"} {
@@ -879,5 +910,38 @@ func TestJobMaskerHidesExecutionToken(t *testing.T) {
 	got := jobMasker(mgr, execID, spec, nil).Mask("dial socks5://oasm:" + token + "@w:26277 auth " + basic)
 	if strings.Contains(got, token) || strings.Contains(got, basic) {
 		t.Fatalf("token leaked: %q", got)
+	}
+}
+
+// A reused warm container keeps the proxy env of the execution that created
+// it, so its output carries the creator's token, not the adopter's.
+func TestJobMaskerHidesReusedContainerCreatorToken(t *testing.T) {
+	mgr := execution.NewManager(runtime.NewFakeRuntime(), 0)
+	mgr.SetPool(execution.NewPoolManager(time.Minute, 4, 1))
+	ctx := context.Background()
+	spec := execution.JobSpec{Tool: "httpx", Image: "img:x"}
+	creator, err := mgr.Submit(ctx, spec)
+	if err != nil {
+		t.Fatalf("submit creator: %v", err)
+	}
+	creatorToken, ok := mgr.ExecToken(creator)
+	if !ok || creatorToken == "" {
+		t.Fatal("no creator token")
+	}
+	if err := mgr.Release(ctx, creator); err != nil {
+		t.Fatalf("release creator: %v", err)
+	}
+	reuser, err := mgr.Submit(ctx, spec)
+	if err != nil {
+		t.Fatalf("submit reuser: %v", err)
+	}
+	if tok, _ := mgr.ExecToken(reuser); tok == creatorToken {
+		t.Fatal("test needs distinct tokens per execution")
+	}
+	basic := base64.StdEncoding.EncodeToString([]byte("oasm:" + creatorToken))
+
+	got := jobMasker(mgr, reuser, spec, nil).Mask("HTTPS_PROXY=http://oasm:" + creatorToken + "@w:26277 auth " + basic)
+	if strings.Contains(got, creatorToken) || strings.Contains(got, basic) {
+		t.Fatalf("creator token leaked: %q", got)
 	}
 }

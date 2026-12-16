@@ -429,6 +429,12 @@ func isDataCategory(category string) bool {
 	return category == "subdomains" || category == "http_probe"
 }
 
+// maxDataRawBytes caps the JSON array of a data category's items. core-api
+// refuses gRPC messages over 64 MiB (maxReceiveMessageLength, core-api
+// src/main.ts); 1 MiB is left for the rest of the message. A var so tests can
+// shrink it.
+var maxDataRawBytes = 63 << 20
+
 // dataItemsRaw joins the items into one JSON array, masking job secrets like
 // every other raw result. The items are already valid JSON, so they are
 // concatenated, not re-marshalled. Masking works on text, so a secret holding
@@ -953,10 +959,14 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 // jobMasker hides the job's secrets in text sent back to core. The execution
 // token is one of them: it is the password of the proxy URLs in the container's
 // environment, so a tool echoing its proxy setting would otherwise carry it
-// into a stderr tail.
+// into a stderr tail. A reused warm container's env still holds its creator's
+// token, so that one is hidden too.
 func jobMasker(mgr *execution.Manager, execID string, spec execution.JobSpec, extra []string) *security.SecretMasker {
-	if token, ok := mgr.ExecToken(execID); ok {
-		extra = append(slices.Clone(extra), token, base64.StdEncoding.EncodeToString([]byte("oasm:"+token)))
+	extra = slices.Clone(extra)
+	for _, lookup := range []func(string) (string, bool){mgr.ExecToken, mgr.ContainerToken} {
+		if token, ok := lookup(execID); ok {
+			extra = append(extra, token, base64.StdEncoding.EncodeToString([]byte("oasm:"+token)))
+		}
 	}
 	return security.NewSecretMasker(spec.Config, spec.Inputs, extra...)
 }
@@ -1026,6 +1036,12 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	// Structured subdomains / http_probe items (Finding.Data, one JSON object
 	// each), submitted once at drain end as a JSON array in raw.
 	var dataItems []json.RawMessage
+	// dataBytes is the length of dataItems joined as a JSON array ("[" plus
+	// each item and its trailing "," or "]").
+	dataBytes := 1
+	// dataOversized marks a job failed for its result size: the connector
+	// worked, so the image is not backed off.
+	dataOversized := false
 
 	// Drain results from connector until channel closes (Done or disconnect)
 	// or the connector fails to connect within connectTimeout.
@@ -1070,9 +1086,29 @@ drain:
 						empty++
 					case !json.Valid([]byte(d)):
 						invalid++
+					case dataBytes+len(d)+1 > maxDataRawBytes:
+						dataOversized = true
 					default:
 						dataItems = append(dataItems, json.RawMessage(d))
+						dataBytes += len(d) + 1
 					}
+				}
+				if dataOversized {
+					// Core would reject the array, and truncating it would
+					// pass a partial result off as complete: stop the scan.
+					reason := fmt.Sprintf("structured connector result exceeds %d MiB", maxDataRawBytes>>20)
+					dataItems = nil
+					log.Warning("[%s] %s exec=%s", entry.jobID, reason, execID)
+					proxy.SetError(execID, reason)
+					if mgr != nil {
+						cleanupCtx, cancel := newDetachedCleanupContext()
+						if err := mgr.Cancel(cleanupCtx, execID); err != nil {
+							log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
+						}
+						cancel()
+					}
+					proxy.OnConnectorDown(execID)
+					break drain
 				}
 				if empty > 0 {
 					log.Debug("[%s] connector result chunk: dropped %d %s finding(s) with empty data", entry.jobID, empty, entry.category)
@@ -1368,7 +1404,7 @@ drain:
 	// legitimate scan would fail every future job for that image.
 	// Fail-fast jobs never reach this point (no exec).
 	if entry.image != "" {
-		if !hadDone && !partialOK {
+		if !hadDone && !partialOK && !dataOversized {
 			reason := errMsg
 			if reason == "" {
 				reason = "connector disconnected before Done"
