@@ -33,9 +33,10 @@ const MAX_RETRY_AFTER_SECONDS = 60;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
- * The 7 record types the platform stores — same shape as the built-in
- * subfinder parser (tools/tools-provider/built-in-tools.ts). Any other
- * record type returned by Cloudflare is ignored.
+ * The 7 record types the platform stores — same `dnsRecords` shape as the
+ * subfinder connector's subdomains result (`Finding.data` in
+ * worker/internal/proto/connector.proto). Any other record type returned by
+ * Cloudflare is ignored.
  */
 const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'SOA', 'TXT'] as const;
 

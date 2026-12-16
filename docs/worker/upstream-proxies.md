@@ -5,7 +5,7 @@ A workspace can register HTTP, HTTPS or SOCKS5 proxies (`workspace-proxies` modu
 ## Flow
 
 1. **Claim.** core-api reads the workspace's enabled proxies when a job is claimed or dispatched, not when the job is created. A worker only gets the job if it advertised the capability on Join (`JoinRequest.upstream_proxy`), holds an encryption key, and is not a provider worker.
-2. **Dispatch.** The proxies, with their credentials, are sealed to the worker's HPKE key inside `Job.sealed` (`upstream.proxies`). `Job.upstream_required` is sent in clear. A job that cannot be routed is failed with a reason that names the tool: built-in tools and `egress: direct` connectors.
+2. **Dispatch.** The proxies, with their credentials, are sealed to the worker's HPKE key inside `Job.sealed` (`upstream.proxies`). `Job.upstream_required` is sent in clear. A job that cannot be routed is failed with a reason that names the tool: `screenshot` and `egress: direct` connectors.
 3. **Worker job path** (`worker/internal/worker/job.go`). The job is upstream if `upstream_required` is set or the sealed bundle has proxies. It fails before any image pull or container start if the proxies are missing, the job is `egress: direct`, or the worker is not capable. The credentials are masked in logs, results and errors.
 4. **Route.** `execution.Manager` registers the execution's route (proxies + workspace id) before the container exists, and drops it when the execution ends, including before a pooled container goes idle. The container env never carries the proxies. The route is only checked when a tunnel is dialled, so tunnels a connector keeps alive outlive the job that opened them. A warm container is therefore reused only by a job of the same workspace with the identical route: the same proxies (any order), with the same protocol, host, port and credentials, or direct for both. After a proxy is added, removed, edited or disabled, the next job gets a new container.
 5. **Runtime.** `DockerRuntime.Create` refuses a routed container (`ErrUpstreamUnroutable`) unless `CanRouteUpstream()`: the egress proxy is on at a known dial address and the connector network is internal.
@@ -73,13 +73,9 @@ Backup,socks5,socks.example.com,1080,,
 
 ## Upgrading
 
-subfinder, httpx and naabu are preinstalled connectors now (they were built-in CLIs run on the worker host). When you move an existing install:
+General upgrade steps for the move of subfinder, httpx and naabu to connectors are in [Upgrading](../upgrading.md). For proxied workspaces:
 
-- **Upgrade core and workers together.** An older node-mode worker does not send the structured result that `subfinder` and `httpx` jobs need; core fails such a job with "<tool> result arrived without structured data; upgrade the worker" instead of recording an empty scan.
-- **The images must be pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your registry or preload them on every worker.
-- **DNS default changed.** Connector DNS used to come from the host `resolv.conf`. It now goes to 1.1.1.1 and 8.8.8.8 over TCP/53 through the egress proxy. Where public DNS is blocked, or names are split-horizon, set `WORKER_DNS_RESOLVERS`. A private resolver IP must also be in `WORKER_EGRESS_ALLOW`.
-- **Internal targets need `WORKER_EGRESS_ALLOW`.** naabu and httpx obey the egress policy now, so an RFC1918 target that is not allowed shows its ports as closed. Add the ranges you scan.
-- **Cleanup.** The `worker-tools-cache` volume no longer receives tool binaries and can be removed once the stack is down.
+- **DNS goes through the upstream proxy.** Connector DNS used to come from the host `resolv.conf`. It now goes to the `WORKER_DNS_RESOLVERS` addresses (default 1.1.1.1 and 8.8.8.8) over TCP/53, through the egress proxy and, for a routed job, through the workspace's upstream proxy. A proxy that only allows port 443 breaks DNS for these tools (see Known limitations).
 
 ## Configuration
 

@@ -183,9 +183,11 @@ To run workers in app mode (env-driven, the variant used by the Docker image):
 task worker:dev-app
 ```
 
-On first run the worker downloads its scanning tools from core-api into
-`WORKER_TOOL_PATH` (default `oasm-tools`), so core-api and its object storage
-must be reachable.
+The worker downloads no scanning tools. It pulls connector images, including
+the preinstalled `subfinder`, `httpx` and `naabu`, from ghcr
+(`ghcr.io/oasm-platform/connector-*`) on first use, so the Docker daemon must
+reach ghcr or a mirror of it. Upgrading an existing install: see
+[docs/upgrading.md](docs/upgrading.md).
 
 ## Database Setup
 
@@ -403,6 +405,11 @@ This writes `core-api/resources/connectors/manifest.json`, which core-api reads
 to resolve connector images and input schemas. Set
 `MANIFEST_PATH=<path>/manifest.json` to sync from a local `oasm-connectors`
 checkout instead of the `main` branch.
+
+`task check-connector-images` checks that every image in that manifest can be
+pulled anonymously, as workers pull it. CI runs it on pull requests that change
+the manifest and before `build-release` builds images, so publish a connector's
+image in `oasm-connectors` before syncing a manifest that points at it.
 
 ## Presigned Direct Storage Access
 
