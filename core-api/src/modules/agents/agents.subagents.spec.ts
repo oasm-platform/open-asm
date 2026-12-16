@@ -7,6 +7,7 @@ import {
   SUBAGENT_HEARTBEAT_MS,
   SUBAGENT_TRANSCRIPT_FIELD_MAX_CHARS,
   subagentLimits,
+  subagentSegmentLimits,
   subagentToolNames,
   toTranscriptStep,
 } from './agents.subagents';
@@ -1384,6 +1385,233 @@ describe('AgentsSubagentsService', () => {
       expect(text).toContain('outcome="partial"');
       expect(text).toContain('independent validation subagent');
       expect(text).toContain('Not done: webapp-tester (partial)');
+    });
+  });
+
+  describe('segments', () => {
+    const runJob = (metadata?: object) =>
+      (service as unknown as { run: (j: unknown) => Promise<void> }).run({
+        id: 's1',
+        conversationId: 'c1',
+        name: 'researcher',
+        task: 't',
+        metadata: { maxSteps: 3, ...metadata },
+      });
+    /** A run that used up its budget: its last step was forced to write a summary. */
+    const exhausted = (text: string) => (opts: {
+      prepareStep: (a: unknown) => unknown;
+    }) => {
+      opts.prepareStep({ stepNumber: 2, instructions: 'sys' });
+      return streamResult({ text, steps: [] });
+    };
+    const completedWrite = () =>
+      repo.query.mock.calls.find((c) => String(c[0]).includes('result = $3')) as
+        | [string, unknown[]]
+        | undefined;
+
+    afterEach(() => {
+      delete process.env.AGENT_SUBAGENT_MAX_SEGMENTS;
+      delete process.env.AGENT_SUBAGENT_SEGMENT_MS;
+      delete process.env.AGENT_SUBAGENT_SEGMENT_GRACE_MS;
+    });
+
+    it('reads the segment limits from the environment, with defaults', () => {
+      expect(subagentSegmentLimits({})).toEqual({
+        segmentMs: 30 * 60_000,
+        maxSegments: 4,
+        graceMs: 3 * 60_000,
+      });
+      expect(
+        subagentSegmentLimits({
+          AGENT_SUBAGENT_SEGMENT_MS: '60000',
+          AGENT_SUBAGENT_MAX_SEGMENTS: '6',
+          AGENT_SUBAGENT_SEGMENT_GRACE_MS: '5000',
+        }),
+      ).toEqual({ segmentMs: 60_000, maxSegments: 6, graceMs: 5_000 });
+      expect(
+        subagentSegmentLimits({
+          AGENT_SUBAGENT_SEGMENT_MS: 'soon',
+          AGENT_SUBAGENT_MAX_SEGMENTS: '0',
+          AGENT_SUBAGENT_SEGMENT_GRACE_MS: '-1',
+        }),
+      ).toEqual({ segmentMs: 30 * 60_000, maxSegments: 4, graceMs: 3 * 60_000 });
+    });
+
+    it('starts another segment from the handoff summary when one runs out of budget', async () => {
+      (streamText as jest.Mock)
+        .mockImplementationOnce(exhausted('SUMMARY ONE'))
+        .mockReturnValueOnce(streamResult({ text: 'all done', steps: [] }));
+      await runJob();
+
+      expect(streamText).toHaveBeenCalledTimes(2);
+      const second = (streamText as jest.Mock).mock.calls[1][0];
+      expect(second.messages.map((m: { role: string }) => m.role)).toEqual([
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(second.messages[1].content).toBe('SUMMARY ONE');
+      expect(JSON.stringify(second.messages[0])).toContain('<task>');
+      const completed = completedWrite();
+      expect(completed?.[1][2]).toBe('all done');
+      expect(JSON.parse(completed?.[1][3] as string).segments).toBe(2);
+    });
+
+    it('saves each handoff so a restarted run continues from it', async () => {
+      (streamText as jest.Mock)
+        .mockImplementationOnce(exhausted('SUMMARY ONE'))
+        .mockReturnValueOnce(streamResult({ text: 'done', steps: [] }));
+      await runJob();
+      const saved = repo.query.mock.calls.find((c) =>
+        String(c[1]?.[1] ?? '').includes('SUMMARY ONE'),
+      );
+      expect(JSON.parse(saved?.[1][1] as string)).toMatchObject({
+        segmentsDone: 1,
+        segmentSummary: 'SUMMARY ONE',
+      });
+    });
+
+    it('resumes from the saved handoff instead of starting over', async () => {
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await runJob({ segmentsDone: 1, segmentSummary: 'SAVED' });
+      expect(streamText).toHaveBeenCalledTimes(1);
+      const first = (streamText as jest.Mock).mock.calls[0][0];
+      expect(first.messages[1]).toEqual({ role: 'assistant', content: 'SAVED' });
+      const completed = completedWrite();
+      expect(JSON.parse(completed?.[1][3] as string).segments).toBe(2);
+    });
+
+    it('ends as completed, flagged unfinished, once every segment is used', async () => {
+      process.env.AGENT_SUBAGENT_MAX_SEGMENTS = '2';
+      (streamText as jest.Mock)
+        .mockImplementationOnce(exhausted('SUMMARY ONE'))
+        .mockImplementationOnce(exhausted('FINAL REPORT'));
+      await runJob();
+
+      expect(streamText).toHaveBeenCalledTimes(2);
+      const completed = completedWrite();
+      expect(completed?.[1][1]).toBe(SubagentStatus.COMPLETED);
+      expect(completed?.[1][2]).toContain('[Unfinished');
+      expect(completed?.[1][2]).toContain('FINAL REPORT');
+      expect(JSON.parse(completed?.[1][3] as string)).toMatchObject({
+        segments: 2,
+        unfinished: true,
+      });
+    });
+
+    it('asks the last segment for a final report, not another handoff', async () => {
+      process.env.AGENT_SUBAGENT_MAX_SEGMENTS = '2';
+      (streamText as jest.Mock)
+        .mockImplementationOnce(exhausted('SUMMARY ONE'))
+        .mockReturnValueOnce(streamResult({ text: 'done', steps: [] }));
+      await runJob();
+      const last = (streamText as jest.Mock).mock.calls[1][0];
+      const prepared = last.prepareStep({ stepNumber: 2, instructions: 'sys' }) as {
+        instructions: Array<{ content: string }>;
+      };
+      expect(prepared.instructions[1].content).toContain('final');
+    });
+
+    describe('a step still running at the hard deadline', () => {
+      /** Does one step, then hangs (a stuck tool or model call) until the deadline aborts it. */
+      const stuckAfterOneStep = (opts: {
+        abortSignal: AbortSignal;
+        onStepEnd: (s: unknown) => void;
+      }) => {
+        opts.onStepEnd(step());
+        const stuck = new Promise<never>((_, reject) =>
+          opts.abortSignal.addEventListener('abort', () =>
+            reject(opts.abortSignal.reason as Error),
+          ),
+        );
+        stuck.catch(() => undefined);
+        return { text: stuck, steps: stuck };
+      };
+      const shortDeadline = () => {
+        process.env.AGENT_SUBAGENT_SEGMENT_MS = '30';
+        process.env.AGENT_SUBAGENT_SEGMENT_GRACE_MS = '30';
+      };
+
+      it('writes the handoff from the steps it finished and carries on, instead of failing', async () => {
+        shortDeadline();
+        (streamText as jest.Mock)
+          .mockImplementationOnce(stuckAfterOneStep)
+          .mockReturnValueOnce(streamResult({ text: 'SUMMARY FROM LOG', steps: [] }))
+          .mockReturnValueOnce(streamResult({ text: 'all done', steps: [] }));
+        await runJob();
+
+        expect(streamText).toHaveBeenCalledTimes(3);
+        const summary = (streamText as jest.Mock).mock.calls[1][0];
+        expect(summary.tools).toBeUndefined();
+        const asked = JSON.stringify(summary.messages);
+        expect(asked).toContain('Checking the issue');
+        expect(asked).toContain('inspect_issue');
+        const next = (streamText as jest.Mock).mock.calls[2][0];
+        expect(next.messages[1]).toEqual({
+          role: 'assistant',
+          content: 'SUMMARY FROM LOG',
+        });
+        const completed = completedWrite();
+        expect(completed?.[1][1]).toBe(SubagentStatus.COMPLETED);
+        expect(completed?.[1][2]).toBe('all done');
+      });
+
+      it('hands the log itself over when the summary call fails too', async () => {
+        shortDeadline();
+        (streamText as jest.Mock)
+          .mockImplementationOnce(stuckAfterOneStep)
+          .mockImplementationOnce(() => {
+            throw new Error('model down');
+          })
+          .mockReturnValueOnce(streamResult({ text: 'done', steps: [] }));
+        await runJob();
+
+        const next = (streamText as jest.Mock).mock.calls[2][0];
+        expect(next.messages[1].role).toBe('assistant');
+        expect(next.messages[1].content).toContain('inspect_issue');
+        expect(completedWrite()?.[1][1]).toBe(SubagentStatus.COMPLETED);
+      });
+
+      it('ends completed and unfinished when it hits the deadline in the last segment', async () => {
+        shortDeadline();
+        process.env.AGENT_SUBAGENT_MAX_SEGMENTS = '1';
+        (streamText as jest.Mock)
+          .mockImplementationOnce(stuckAfterOneStep)
+          .mockReturnValueOnce(streamResult({ text: 'FINAL REPORT', steps: [] }));
+        await runJob();
+
+        expect(streamText).toHaveBeenCalledTimes(2);
+        const completed = completedWrite();
+        expect(completed?.[1][1]).toBe(SubagentStatus.COMPLETED);
+        expect(completed?.[1][2]).toContain('[Unfinished');
+        expect(completed?.[1][2]).toContain('FINAL REPORT');
+        expect(JSON.parse(completed?.[1][3] as string)).toMatchObject({
+          segments: 1,
+          unfinished: true,
+        });
+      });
+    });
+
+    it('does not continue a run that handed its result back, even at the end of its budget', async () => {
+      (streamText as jest.Mock).mockImplementationOnce(
+        (opts: {
+          prepareStep: (a: unknown) => unknown;
+          tools: Record<string, { execute: (i: unknown) => unknown }>;
+        }) => {
+          void opts.tools.submit_result.execute({
+            outcome: 'complete',
+            summary: 'Done',
+            facts: [],
+            findings: [],
+            open_questions: [],
+          });
+          opts.prepareStep({ stepNumber: 2, instructions: 'sys' });
+          return streamResult({ text: '', steps: [] });
+        },
+      );
+      await runJob();
+      expect(streamText).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(completedWrite()?.[1][3] as string).unfinished).toBeUndefined();
     });
   });
 

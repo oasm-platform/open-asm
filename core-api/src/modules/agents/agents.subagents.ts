@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { StepResult, Tool, ToolSet } from 'ai';
+import type { LanguageModel, StepResult, Tool, ToolSet } from 'ai';
 import { streamText } from 'ai';
 import { EventEmitter } from 'node:events';
 import {
@@ -60,7 +60,12 @@ import {
   type SubagentToolCall,
   updateConversationMetadata,
 } from './shared/conversation-metadata';
-import { DEFAULT_MAX_STEPS, stepLimit } from './shared/step-limit';
+import {
+  DEFAULT_MAX_STEPS,
+  FINAL_REPORT_NOTE,
+  HANDOFF_NOTE,
+  segmentLimit,
+} from './shared/step-limit';
 import { addSteps, emptyStats, finalizeStats } from './shared/turn-stats';
 import {
   ConflictError,
@@ -103,7 +108,36 @@ export const SUBAGENT_BRIEF_MAX_CHARS = 20_000;
 export const SUBAGENT_RESULT_MAX_CHARS = 20_000;
 /** Restarts a stale run survives before it is marked failed. */
 export const SUBAGENT_MAX_ATTEMPTS = 2;
-export const SUBAGENT_JOB_TIMEOUT_MS = 20 * 60_000;
+/**
+ * How long one segment of a run works before it must hand off: past it the
+ * model writes a summary and a fresh segment continues from it. Set with
+ * `AGENT_SUBAGENT_SEGMENT_MS`.
+ */
+export const SUBAGENT_DEFAULT_SEGMENT_MS = 30 * 60_000;
+/**
+ * Segments one run may chain before the last must write its final report.
+ * Set with `AGENT_SUBAGENT_MAX_SEGMENTS`.
+ */
+export const SUBAGENT_DEFAULT_MAX_SEGMENTS = 4;
+/**
+ * After the soft deadline, time left for the model to wrap up by itself. Past
+ * it the step still running is aborted and the summary is written from the
+ * steps that finished. Set with `AGENT_SUBAGENT_SEGMENT_GRACE_MS`.
+ */
+export const SUBAGENT_DEFAULT_SEGMENT_GRACE_MS = 3 * 60_000;
+/** Longest the summary of an aborted segment may take. */
+const SUBAGENT_SUMMARY_TIMEOUT_MS = 2 * 60_000;
+/** Opens the result of a run that used every segment before it finished. */
+export const SUBAGENT_UNFINISHED_PREFIX =
+  '[Unfinished: this run used its whole time budget before it finished. What follows is its report of the work done and of what is left.]\n\n';
+/** Cap of the activity log an aborted segment is summarized from. */
+const SUBAGENT_ACTIVITY_LOG_MAX_CHARS = 24_000;
+const SUBAGENT_ACTIVITY_FIELD_MAX_CHARS = 600;
+const SUBAGENT_SEGMENT_MS_ENV_MAX = 24 * 60 * 60_000;
+const SUBAGENT_MAX_SEGMENTS_ENV_MAX = 20;
+/** Tells a segment that follows a handoff to carry on instead of starting over. */
+const CONTINUE_NOTE =
+  'Your previous segment ran out of time or steps. Continue the task from your handoff summary above. Do not redo finished work.';
 /** A running row with no heartbeat for this long was interrupted. */
 export const SUBAGENT_STALE_MS = 2 * 60_000;
 export const SUBAGENT_HEARTBEAT_MS = 30_000;
@@ -135,6 +169,64 @@ function limitFromEnv(raw: string | undefined, fallback: number): number {
   if (!/^\d+$/.test(text)) return fallback;
   const value = Number(text);
   return value >= 1 && value <= SUBAGENT_LIMIT_ENV_MAX ? value : fallback;
+}
+
+/** The segment limits as the environment sets them; an invalid value keeps the default. */
+export function subagentSegmentLimits(env: NodeJS.ProcessEnv = process.env): {
+  segmentMs: number;
+  maxSegments: number;
+  graceMs: number;
+} {
+  const whole = (raw: string | undefined, max: number, fallback: number) => {
+    const text = raw?.trim() ?? '';
+    if (!/^\d+$/.test(text)) return fallback;
+    const value = Number(text);
+    return value >= 1 && value <= max ? value : fallback;
+  };
+  return {
+    segmentMs: whole(
+      env.AGENT_SUBAGENT_SEGMENT_MS,
+      SUBAGENT_SEGMENT_MS_ENV_MAX,
+      SUBAGENT_DEFAULT_SEGMENT_MS,
+    ),
+    maxSegments: whole(
+      env.AGENT_SUBAGENT_MAX_SEGMENTS,
+      SUBAGENT_MAX_SEGMENTS_ENV_MAX,
+      SUBAGENT_DEFAULT_MAX_SEGMENTS,
+    ),
+    graceMs: whole(
+      env.AGENT_SUBAGENT_SEGMENT_GRACE_MS,
+      SUBAGENT_SEGMENT_MS_ENV_MAX,
+      SUBAGENT_DEFAULT_SEGMENT_GRACE_MS,
+    ),
+  };
+}
+
+/** A message of a subagent run: the brief, a handoff and what follows are all text. */
+type RunMessage = { role: 'user' | 'assistant'; content: string };
+
+/** One line per finished step and tool call, newest last, cut from the front to fit. */
+function renderActivityLog(steps: StepResult<ToolSet>[]): string {
+  const cut = (value: string | null) =>
+    (value ?? '').length > SUBAGENT_ACTIVITY_FIELD_MAX_CHARS
+      ? `${(value ?? '').slice(0, SUBAGENT_ACTIVITY_FIELD_MAX_CHARS)}…`
+      : (value ?? '');
+  const lines = steps.flatMap((finishedStep, index) => {
+    const entry = toTranscriptStep(finishedStep);
+    return [
+      `step ${index + 1}: ${cut(entry.text) || '(tool calls only)'}`,
+      ...entry.toolCalls.map(
+        (call) =>
+          `  - ${call.toolName}(${cut(call.input)}) -> ${
+            call.error ? `error: ${cut(call.error)}` : cut(call.output)
+          }`,
+      ),
+    ];
+  });
+  const log = lines.join('\n');
+  return log.length > SUBAGENT_ACTIVITY_LOG_MAX_CHARS
+    ? `…${log.slice(-SUBAGENT_ACTIVITY_LOG_MAX_CHARS)}`
+    : log || '(no step finished)';
 }
 
 /** The two limits as the environment sets them; an invalid value keeps the default. */
@@ -1003,51 +1095,132 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
         overrides.maxSteps ??
         llmConfig.maxSteps ??
         DEFAULT_MAX_STEPS;
-      const limit = stepLimit(maxSteps);
-      const messages = await this.buildRunMessages(job);
+      const baseMessages = await this.buildRunMessages(job);
+      const { segmentMs, maxSegments, graceMs } = subagentSegmentLimits();
+      const system = [
+        SECURITY_PREAMBLE,
+        def.systemPrompt,
+        HANDOFF_INSTRUCTIONS,
+        this.skills.formatSubagentSkillsPrompt(skills),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
 
       const startedAt = Date.now();
-      // A timeout aborts the run without flipping the shutdown or cancel
-      // flag, so it fails rather than requeues
-      const abortSignal = AbortSignal.any([
-        this.shutdown.signal,
-        cancel.signal,
-        AbortSignal.timeout(SUBAGENT_JOB_TIMEOUT_MS),
-      ]);
-      // Streaming, not generateText: some OpenAI-compatible providers answer a
-      // non-streaming request with an SSE-framed body (a JSON object followed
-      // by `data: [DONE]`) that fails to parse.
-      const result = streamText({
-        model,
-        system: [
-          SECURITY_PREAMBLE,
-          def.systemPrompt,
-          HANDOFF_INSTRUCTIONS,
-          this.skills.formatSubagentSkillsPrompt(skills),
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
-        messages,
-        tools,
-        ...limit,
-        ...(overrides.temperature !== undefined
-          ? { temperature: overrides.temperature }
-          : {}),
-        ...(overrides.topP !== undefined ? { topP: overrides.topP } : {}),
-        ...reasoning,
-        ...(llmConfig.maxOutputTokens
-          ? { maxOutputTokens: llmConfig.maxOutputTokens }
-          : {}),
-        maxRetries: 2,
-        abortSignal,
-        onStepEnd: recordStep,
-      });
+      const steps: StepResult<ToolSet>[] = [];
+      // A run is a chain of segments: one that spends its time or steps
+      // writes a handoff summary and the next starts from it, so a long job
+      // is not cut off and does not carry its whole transcript along. An
+      // earlier attempt of this row may have done some already.
+      let segmentsDone = job.metadata?.segmentsDone ?? 0;
+      let handoff = job.metadata?.segmentSummary;
+      let rawText = '';
+      let unfinished = false;
+      for (;;) {
+        const final = segmentsDone + 1 >= maxSegments;
+        const segment = segmentLimit(maxSteps, {
+          deadlineAt: Date.now() + segmentMs,
+          final,
+        });
+        // The hard deadline. It flips neither the shutdown nor the cancel
+        // flag: it only fires when the model ignored the soft deadline, in
+        // practice because a step (a tool, a model call) is stuck.
+        const deadline = AbortSignal.timeout(segmentMs + graceMs);
+        const abortSignal = AbortSignal.any([
+          this.shutdown.signal,
+          cancel.signal,
+          deadline,
+        ]);
+        const finished: StepResult<ToolSet>[] = [];
+        const messages: RunMessage[] = handoff
+          ? [
+              ...baseMessages,
+              { role: 'assistant', content: handoff },
+              { role: 'user', content: CONTINUE_NOTE },
+            ]
+          : baseMessages;
+        // Streaming, not generateText: some OpenAI-compatible providers answer a
+        // non-streaming request with an SSE-framed body (a JSON object followed
+        // by `data: [DONE]`) that fails to parse.
+        const result = streamText({
+          model,
+          system,
+          messages,
+          tools,
+          stopWhen: segment.stopWhen,
+          prepareStep: segment.prepareStep,
+          ...(overrides.temperature !== undefined
+            ? { temperature: overrides.temperature }
+            : {}),
+          ...(overrides.topP !== undefined ? { topP: overrides.topP } : {}),
+          ...reasoning,
+          ...(llmConfig.maxOutputTokens
+            ? { maxOutputTokens: llmConfig.maxOutputTokens }
+            : {}),
+          maxRetries: 2,
+          abortSignal,
+          onStepEnd: (finishedStep) => {
+            finished.push(finishedStep);
+            recordStep(finishedStep);
+          },
+        });
 
-      const steps = await result.steps;
-      // An abort after the first step resolves with the partial run instead
-      // of rejecting: it must not be stored as a completed result
-      abortSignal.throwIfAborted();
-      const rawText = await result.text;
+        let timedOut = false;
+        try {
+          const done = await result.steps;
+          // An abort after the first step resolves with the partial run
+          // instead of rejecting: it must not be stored as a completed result
+          abortSignal.throwIfAborted();
+          steps.push(...done);
+          rawText = await result.text;
+        } catch (error) {
+          // A user's cancel or a shutdown is not a deadline: those fail or
+          // requeue the row as before
+          if (
+            !deadline.aborted ||
+            cancel.signal.aborted ||
+            this.shutdown.signal.aborted
+          ) {
+            throw error;
+          }
+          timedOut = true;
+          steps.push(...finished);
+          this.logger.warn(
+            `Subagent ${job.id} (${job.name}) hit its segment deadline after ${finished.length} steps; summarizing what it did`,
+          );
+          rawText = await this.summarizeAbandoned({
+            model,
+            system,
+            messages,
+            steps: finished,
+            final,
+            signals: [this.shutdown.signal, cancel.signal],
+          });
+        }
+        segmentsDone += 1;
+        // Done by itself, or handed its result back: nothing left to continue
+        if (output || (!timedOut && !segment.wrappedUp())) break;
+        if (final) {
+          unfinished = true;
+          break;
+        }
+        handoff = rawText.trim() || '(The previous segment wrote no summary.)';
+        // Kept on the row: an attempt restarted after a crash resumes here
+        await this.subagentRepository
+          .query(
+            `UPDATE agent_subagents
+               SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb, "updatedAt" = now()
+             WHERE id = $1 AND status = $3`,
+            [
+              job.id,
+              JSON.stringify({ segmentsDone, segmentSummary: handoff }),
+              SubagentStatus.IN_PROGRESS,
+            ],
+          )
+          .catch((error) =>
+            this.logger.error('Failed to save subagent handoff', error),
+          );
+      }
       await transcriptWrites;
 
       const stats = finalizeStats(addSteps(emptyStats(startedAt), steps), {
@@ -1078,12 +1251,15 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
             ),
           ),
         ],
+        segments: segmentsDone,
+        ...(unfinished ? { unfinished: true } : {}),
         ...(grounded ? { output: grounded } : {}),
       };
       const text =
-        rawText.trim() ||
-        (grounded ? renderOutput(grounded) : '') ||
-        '(The subagent returned no summary.)';
+        (unfinished ? SUBAGENT_UNFINISHED_PREFIX : '') +
+        (rawText.trim() ||
+          (grounded ? renderOutput(grounded) : '') ||
+          '(The subagent returned no summary.)');
       const completed = await this.updateReturning<{ id: string }>(
         `UPDATE agent_subagents
            SET status = $2, result = $3, "completedAt" = now(), "updatedAt" = now(),
@@ -1713,6 +1889,47 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
    * notebook), then its task. A follow-up first replays the task and answer
    * of the run it continues, so the subagent picks up where it stopped.
    */
+  /**
+   * Summary of a segment that was aborted at its hard deadline: the model sees
+   * the steps that finished (the one that hung is not among them) and writes
+   * the handoff, or the final report in the last segment. When that call fails
+   * too, the log itself is the handoff, so the work done is never lost.
+   */
+  private async summarizeAbandoned(params: {
+    model: LanguageModel;
+    system: string;
+    messages: RunMessage[];
+    steps: StepResult<ToolSet>[];
+    final: boolean;
+    signals: AbortSignal[];
+  }): Promise<string> {
+    const log = renderActivityLog(params.steps);
+    const note = params.final ? FINAL_REPORT_NOTE : HANDOFF_NOTE;
+    const ask = `Time ran out while a step was still running, so it is not in the log below.\n${note}\n\n<activity_log>\n${log}\n</activity_log>`;
+    const last = params.messages[params.messages.length - 1];
+    try {
+      const result = streamText({
+        model: params.model,
+        system: params.system,
+        messages: [
+          ...params.messages.slice(0, -1),
+          { role: 'user', content: `${last.content}\n\n${ask}` },
+        ],
+        maxRetries: 1,
+        abortSignal: AbortSignal.any([
+          ...params.signals,
+          AbortSignal.timeout(SUBAGENT_SUMMARY_TIMEOUT_MS),
+        ]),
+      });
+      const text = (await result.text).trim();
+      if (text) return text;
+    } catch (error) {
+      if (params.signals.some((signal) => signal.aborted)) throw error;
+      this.logger.warn(`Could not summarize an aborted segment: ${String(error)}`);
+    }
+    return `(The segment hit its time limit and could not be summarized. Its recorded activity:)\n${log}`;
+  }
+
   private async buildRunMessages(
     job: AgentSubagent,
   ): Promise<

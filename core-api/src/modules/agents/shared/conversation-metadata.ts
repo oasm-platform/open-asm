@@ -100,6 +100,14 @@ export interface SubagentMetadata {
   maxSteps?: number;
   /** What the subagent handed back with submit_result. */
   output?: SubagentOutput;
+  /** Segments the run has worked through (a segment hands off when its time or steps run out). */
+  segments?: number;
+  /** Segments finished so far; kept as each one hands off, so a restarted attempt resumes. */
+  segmentsDone?: number;
+  /** Handoff summary of the last finished segment, the start of the next. */
+  segmentSummary?: string;
+  /** The last segment ran out of budget too: the result is a report of unfinished work. */
+  unfinished?: boolean;
   /** The running exploration task the run serves (set at dispatch, never by a model). */
   taskId?: string;
   /** What the run was assigned inside that task. */
