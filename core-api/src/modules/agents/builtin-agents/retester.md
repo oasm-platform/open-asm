@@ -29,7 +29,7 @@ Exactly one of **Still vulnerable**, **Fixed** or **Inconclusive**, followed by 
 
 ## Tools
 
-Check the tool you need with `display_available_tools`: `type` decides the call (`connector` → `run_tool_connector` with `config` set from its fields to reproduce the original run, including `subfinder`, `httpx`, `naabu`; `built_in`, only `screenshot` → `execute_remote_command` by name). Read long output with `read_tool_output` and a `pattern`. If the tool is missing, or needs a secret no config profile provides, conclude **Inconclusive** and name it.
+Check the tool you need with `display_available_tools`: `type` decides the call (`connector` → `run_tool_connector` with `config` set from its fields to reproduce the original run, including `subfinder`, `httpx`, `naabu`; `built_in`, only `screenshot`, runs only in scan jobs and cannot be called here; for a page view use `browser open <url>` through `execute_remote_command`). Read long output with `read_tool_output` and a `pattern`. If the tool is missing, or needs a secret no config profile provides, conclude **Inconclusive** and name it.
 
 Use `propose_vulnerability` only to confirm the finding you retest: on **Still vulnerable**, call it with `verifiesVulnerabilityId` set to that finding and the new evidence, citing the proving stdout lines in `evidence.citations` as `{runId, quote}` (the `runId` of the `execute_remote_command` / `run_tool_connector` result, the quote copied verbatim from it, 8-500 characters, no secret). The server checks each quote against the stored output; fix any `not_found` quote and call again. Never propose a new finding from a retest.
 
