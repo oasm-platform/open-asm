@@ -5,6 +5,7 @@ import {
   SUBAGENT_DEFAULT_MAX_ACTIVE_PER_CONVERSATION,
   SUBAGENT_DEFAULT_MAX_CONCURRENCY,
   SUBAGENT_HEARTBEAT_MS,
+  SUBAGENT_RESULT_MAX_CHARS,
   SUBAGENT_TRANSCRIPT_FIELD_MAX_CHARS,
   subagentLimits,
   subagentSegmentLimits,
@@ -1471,6 +1472,35 @@ describe('AgentsSubagentsService', () => {
       });
     });
 
+    it('drops the saved handoff once the run completes or fails', async () => {
+      (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
+      await runJob({ segmentsDone: 1, segmentSummary: 'SAVED' });
+      expect(String(completedWrite()?.[0])).toContain("- 'segmentSummary'");
+
+      repo.query.mockClear();
+      (streamText as jest.Mock).mockImplementationOnce(() => {
+        const boom = Promise.reject(new Error('boom'));
+        boom.catch(() => undefined);
+        return { text: boom, steps: boom };
+      });
+      await runJob({ segmentsDone: 1, segmentSummary: 'SAVED' });
+      const failed = repo.query.mock.calls.find((c) => String(c[0]).includes('error = $3'));
+      expect(String(failed?.[0])).toContain("- 'segmentSummary'");
+    });
+
+    it('cuts a handoff to the size of a result before saving it', async () => {
+      (streamText as jest.Mock)
+        .mockImplementationOnce(exhausted('x'.repeat(30_000)))
+        .mockReturnValueOnce(streamResult({ text: 'done', steps: [] }));
+      await runJob();
+      const saved = repo.query.mock.calls.find((c) =>
+        String(c[1]?.[1] ?? '').includes('segmentSummary'),
+      );
+      const summary = (JSON.parse(saved?.[1][1] as string) as { segmentSummary: string })
+        .segmentSummary;
+      expect(summary.length).toBeLessThanOrEqual(SUBAGENT_RESULT_MAX_CHARS + 64);
+    });
+
     it('resumes from the saved handoff instead of starting over', async () => {
       (streamText as jest.Mock).mockReturnValue(streamResult({ text: 'done', steps: [] }));
       await runJob({ segmentsDone: 1, segmentSummary: 'SAVED' });
@@ -1616,6 +1646,41 @@ describe('AgentsSubagentsService', () => {
         const asked = JSON.stringify((streamText as jest.Mock).mock.calls[1][0].messages);
         // Only the tag the run itself closes: the one in the tool output is defused
         expect(asked.match(/<\/activity_log>/g)).toHaveLength(1);
+      });
+
+      it('does not take a summary cut short by a shutdown as the handoff', async () => {
+        shortDeadline();
+        (streamText as jest.Mock)
+          .mockImplementationOnce(stuckAfterOneStep)
+          .mockImplementationOnce(() => {
+            // The shutdown lands while the summary is being written; the stream
+            // still resolves with what it had
+            (service as unknown as { shutdown: AbortController }).shutdown.abort();
+            return streamResult({ text: 'CUT OFF', steps: [] });
+          });
+        await runJob();
+
+        // Put back in the queue, not completed or saved with a damaged handoff
+        expect(completedWrite()).toBeUndefined();
+        expect(
+          repo.query.mock.calls.some((c) => String(c[0]).includes('"startedAt" = NULL')),
+        ).toBe(true);
+        expect(
+          repo.query.mock.calls.some((c) => String(c[1]?.[1] ?? '').includes('CUT OFF')),
+        ).toBe(false);
+      });
+
+      it('keeps the activity log in its tag when the summary call fails', async () => {
+        shortDeadline();
+        (streamText as jest.Mock)
+          .mockImplementationOnce(stuckAfterOneStep)
+          .mockImplementationOnce(() => {
+            throw new Error('model down');
+          })
+          .mockReturnValueOnce(streamResult({ text: 'done', steps: [] }));
+        await runJob();
+        const next = (streamText as jest.Mock).mock.calls[2][0];
+        expect(next.messages[1].content).toContain('<activity_log>');
       });
 
       it('ends completed and unfinished when it hits the deadline in the last segment', async () => {

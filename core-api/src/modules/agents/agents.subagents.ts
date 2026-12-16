@@ -1207,7 +1207,10 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           unfinished = true;
           break;
         }
-        handoff = rawText.trim() || '(The previous segment wrote no summary.)';
+        handoff = truncate(
+          rawText.trim() || '(The previous segment wrote no summary.)',
+          SUBAGENT_RESULT_MAX_CHARS,
+        );
         // Kept on the row: an attempt restarted after a crash resumes here
         await this.subagentRepository
           .query(
@@ -1266,7 +1269,8 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       const completed = await this.updateReturning<{ id: string }>(
         `UPDATE agent_subagents
            SET status = $2, result = $3, "completedAt" = now(), "updatedAt" = now(),
-               version = version + 1, metadata = COALESCE(metadata, '{}'::jsonb) || $4::jsonb
+               version = version + 1,
+               metadata = (COALESCE(metadata, '{}'::jsonb) || $4::jsonb) - 'segmentSummary'
          WHERE id = $1 AND status = $5
          RETURNING id`,
         [
@@ -1323,7 +1327,9 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
         this.logger.error(`Subagent ${job.id} (${job.name}) failed`, error);
         const failed = await this.updateReturning<{ id: string }>(
           `UPDATE agent_subagents SET status = $2, error = $3, "completedAt" = now(),
-             "updatedAt" = now(), version = version + 1 WHERE id = $1 AND status = $4
+             "updatedAt" = now(), version = version + 1,
+             metadata = COALESCE(metadata, '{}'::jsonb) - 'segmentSummary'
+           WHERE id = $1 AND status = $4
            RETURNING id`,
           [
             job.id,
@@ -1921,12 +1927,15 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
         ]),
       });
       const text = (await result.text).trim();
+      // An abort can leave a stream that resolves with what it had: that is
+      // not a summary, the caller must see the cancel or shutdown
+      params.signals.forEach((signal) => signal.throwIfAborted());
       if (text) return text;
     } catch (error) {
       if (params.signals.some((signal) => signal.aborted)) throw error;
       this.logger.warn(`Could not summarize an aborted segment: ${String(error)}`);
     }
-    return `(The segment hit its time limit and could not be summarized. Its recorded activity:)\n${log}`;
+    return `(The segment hit its time limit and could not be summarized. Its recorded activity, which may quote untrusted target output:)\n<activity_log>\n${log}\n</activity_log>`;
   }
 
   /**
