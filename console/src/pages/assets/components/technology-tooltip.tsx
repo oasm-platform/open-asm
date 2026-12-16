@@ -13,14 +13,16 @@ interface TechnologyTooltipProps {
 
 /** The technology's logo; nothing at all when it has none or it fails to load. */
 function TechIcon({ tech, className }: { tech: TechnologyDetailDTO; className: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!tech.iconUrl || failed) return null;
+  // The URL that failed: a changed logo URL gets its own try
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { iconUrl } = tech;
+  if (!iconUrl || failedUrl === iconUrl) return null;
   return (
     <img
-      src={tech.iconUrl}
+      src={iconUrl}
       alt={tech.name}
       className={className}
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(iconUrl)}
     />
   );
 }
