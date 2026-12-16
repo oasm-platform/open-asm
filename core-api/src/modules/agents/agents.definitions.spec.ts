@@ -195,7 +195,7 @@ describe('built-in agents and the orchestrator-driven exploration', () => {
   });
 
   it('gives asset-analyst a step budget', () => {
-    expect(builtins().find((b) => b.def?.name === 'asset-analyst')?.def?.metadata.maxSteps).toBe(40);
+    expect(builtins().find((b) => b.def?.name === 'asset-analyst')?.def?.metadata.maxSteps).toBe(100);
   });
 
   it('keeps the goals agent from writing todos', () => {

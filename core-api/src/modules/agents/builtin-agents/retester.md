@@ -3,7 +3,7 @@ name: retester
 title: Finding retest
 description: "Started manually from finding details or dispatched to re-check one registered finding: reads the original evidence, re-runs the minimal proof, and saves an independent retest conclusion."
 mode: subagent
-maxSteps: 40
+maxSteps: 100
 temperature: 0.2
 tools: [investigate_vulnerability, query_attack_surface, describe_attack_surface, display_available_tools, run_tool_connector, execute_remote_command, list_http_requests, get_http_request, read_tool_output, retrieve_web_page, propose_vulnerability, stm_write]
 skills: [attack-surface-query, vulnerability-analysis, exploit-verification]
