@@ -6,6 +6,7 @@ import { StatCard } from '@/components/common/stat-card';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SeverityBadge } from '@/components/ui/severity-badge';
+import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import { cn } from '@/lib/utils';
 import {
   InsightLevel,
@@ -462,7 +463,7 @@ export function TargetOverviewTab({ target }: { target: Target }) {
                   params={{ id: vuln.id }}
                   className="-mx-2 flex items-center gap-3 rounded-md px-2 py-2 hover:bg-accent/50"
                 >
-                  <SeverityBadge severity={vuln.severity} />
+                  <SeverityPill severity={vuln.severity} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm">{vuln.name}</p>
                     <p className="truncate text-sm text-muted-foreground">

@@ -30,32 +30,17 @@ import { Fragment, type ReactNode } from 'react';
 import { CreateIssueDialog } from '../create-issue-dialog';
 import { SEVERITIES } from '../../../projects/project-utils';
 import { SourcesList } from './side-cards';
+import {
+  SeverityPill,
+  severityOf,
+} from '@/components/vulnerabilities/severity-pill';
+
+export { SeverityPill, severityOf };
 
 /** Locale-aware day; a missing or malformed date reads as a dash instead of throwing. */
 const fmt = (d?: string | null) => formatDate(d, 'dd MMM yyyy');
 
 type SeverityKey = (typeof SEVERITIES)[number]['key'];
-
-/** The finding's entry in the shared severity scale; unknown values read as info. */
-export const severityOf = (severity?: string | null) => {
-  const key = (severity ?? 'info').toLowerCase();
-  return SEVERITIES.find((s) => s.key === key) ?? SEVERITIES[SEVERITIES.length - 1];
-};
-
-export function SeverityPill({ severity }: { severity?: string | null }) {
-  const s = severityOf(severity);
-  return (
-    <span
-      className={cn(
-        'inline-flex h-6 items-center gap-1.5 rounded-md bg-muted/60 px-2 text-xs font-semibold uppercase tracking-wide ring-1 ring-inset ring-border',
-        s.text,
-      )}
-    >
-      <span className={cn('size-1.5 rounded-full', s.bar)} />
-      {s.label}
-    </span>
-  );
-}
 
 /** Dismissal, risk acceptance or fix claim — whatever a person decided. */
 function TriageChip({ data }: { data: VulnerabilityDetailDto }) {
