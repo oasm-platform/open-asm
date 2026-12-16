@@ -1888,11 +1888,6 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
   // ---------------------------------------------------------------
 
   /**
-   * The user turns of a run: the workflow context (upstream results and
-   * notebook), then its task. A follow-up first replays the task and answer
-   * of the run it continues, so the subagent picks up where it stopped.
-   */
-  /**
    * Summary of a segment that was aborted at its hard deadline: the model sees
    * the steps that finished (the one that hung is not among them) and writes
    * the handoff, or the final report in the last segment. When that call fails
@@ -1934,6 +1929,11 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     return `(The segment hit its time limit and could not be summarized. Its recorded activity:)\n${log}`;
   }
 
+  /**
+   * The user turns of a run: the workflow context (upstream results and
+   * notebook), then its task. A follow-up first replays the task and answer
+   * of the run it continues, so the subagent picks up where it stopped.
+   */
   private async buildRunMessages(
     job: AgentSubagent,
   ): Promise<
