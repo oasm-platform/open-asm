@@ -35,6 +35,9 @@ interface Harness {
   setManifest: (connectors: Array<Record<string, unknown>>) => void;
   seed: (row: Row) => void;
   deletedToolIds: string[];
+  setRawManifest: (raw: string) => void;
+  lockHeldElsewhere: (key: string) => void;
+  managerQuery: jest.Mock;
 }
 
 /**
@@ -130,14 +133,18 @@ const createHarness = (): Harness => {
     }),
   };
 
+  const managerQuery = jest.fn(() => Promise.resolve([]));
   const workspaceToolRepository = {
-    manager: { query: jest.fn(() => Promise.resolve([])) },
+    manager: { query: managerQuery },
     createQueryBuilder: jest.fn(() => makeBuilder()),
     delete: jest.fn(() => Promise.resolve(undefined)),
   };
 
+  const heldLocks = new Set<string>();
   const redisLockService = {
-    withLock: jest.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+    withLock: jest.fn((key: string, _ttl: number, fn: () => Promise<unknown>) =>
+      heldLocks.has(key) ? Promise.resolve(null) : fn(),
+    ),
   };
   jest
     .spyOn(RedisLockService, 'current', 'get')
@@ -172,11 +179,18 @@ const createHarness = (): Harness => {
     setManifest: (connectors: Array<Record<string, unknown>>) => {
       manifestRaw = JSON.stringify({ connectors });
     },
+    setRawManifest: (raw: string) => {
+      manifestRaw = raw;
+    },
+    lockHeldElsewhere: (key: string) => {
+      heldLocks.add(key);
+    },
+    managerQuery,
   };
 };
 
-const runConnectorSync = (service: ToolSyncService): Promise<Tool[]> =>
-  (service as unknown as { syncConnectorTools: () => Promise<Tool[]> }).syncConnectorTools();
+const runConnectorSync = (service: ToolSyncService): Promise<string[] | undefined> =>
+  (service as unknown as { syncConnectorTools: () => Promise<string[] | undefined> }).syncConnectorTools();
 
 describe('ToolSyncService connector logo synchronization', () => {
   beforeEach(() => {
@@ -421,5 +435,62 @@ describe('ToolSyncService built-in to connector conversion', () => {
     await h.service.onModuleInit();
 
     expect(h.rowByName('retired-tool')).toBeUndefined();
+  });
+
+  // Until the connector sync converts it, an upgraded install still has
+  // subfinder/httpx/naabu as BUILT_IN rows; deleting them would cascade to
+  // their jobs, vulnerabilities and tags.
+  it('keeps an unconverted built-in when another replica holds the connector-sync lock', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    h.lockHeldElsewhere('connector-sync');
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toEqual(expect.objectContaining({ id: 'naabu-id', type: WorkerType.BUILT_IN }));
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('keeps an unconverted built-in when the manifest cannot be parsed', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setRawManifest('{ not json');
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toBeDefined();
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('keeps a built-in whose manifest entry is skipped for unsupported capabilities', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([
+      connector({ slug: 'naabu', capabilities: [{ name: 'quantum', targetTypes: ['ip'] }] }),
+      connector({ slug: 'gau' }),
+    ]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toBeDefined();
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  // A job created before the upgrade carries the CLI template; the dispatch
+  // filter treats `command IS NOT NULL` as built-in. In-progress and retryable
+  // failed jobs go back to PENDING later (rejoin, stale-worker sweep), so
+  // every such job is cleared, whatever its status.
+  it('clears the command of every job of the converted tool', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'naabu -host {{target}}' });
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.managerQuery).toHaveBeenCalledWith(
+      `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
+      ['naabu-id'],
+    );
   });
 });
