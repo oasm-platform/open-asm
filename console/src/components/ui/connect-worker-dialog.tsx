@@ -438,6 +438,12 @@ export function ConnectWorkerDialog() {
                   value={getCommand(value)}
                   sensitive={[{ value: apiKey, replace: '<api_key>' }]}
                 />
+                {/* The install one-liners start a CLI-mode worker; dev mode runs as a node. */}
+                {value !== 'devmode' && (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {t('components.connectWorker.cliModeNote')}
+                  </p>
+                )}
               </TabsContent>
             ))}
           </Tabs>

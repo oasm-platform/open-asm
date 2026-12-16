@@ -259,6 +259,7 @@
   "connectWorker.rotated": "Chiave API ruotata correttamente",
   "connectWorker.descriptionTabs": "Seleziona il tuo ambiente e copia il comando per collegare un worker:",
   "connectWorker.description": "Copia il comando per collegare un worker:",
+  "connectWorker.cliModeNote": "Questo comando avvia un worker in modalità CLI, che esegue solo screenshot. Per eseguire i connettori, inclusi subfinder, httpx e naabu, avvia il worker con --mode node su un host con Docker.",
   "connectWorker.globalTitle": "Connetti worker globale",
   "connectWorker.globalDescription": "Un worker globale esegue i job di tutti i workspace di questa piattaforma.",
   "connectWorker.expired": "Chiave API scaduta, generazione di una nuova…",

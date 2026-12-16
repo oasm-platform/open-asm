@@ -255,6 +255,7 @@
   "connectWorker.rotated": "API 키를 교체했습니다",
   "connectWorker.descriptionTabs": "환경을 선택하고 명령을 복사해 워커를 연결하세요:",
   "connectWorker.description": "명령을 복사해 워커를 연결하세요:",
+  "connectWorker.cliModeNote": "이 명령은 CLI 모드 워커를 시작하며, CLI 모드에서는 screenshot만 실행됩니다. subfinder, httpx, naabu를 포함한 커넥터를 실행하려면 Docker가 있는 호스트에서 --mode node로 워커를 시작하세요.",
   "connectWorker.globalTitle": "글로벌 워커 연결",
   "connectWorker.globalDescription": "글로벌 워커는 이 플랫폼의 모든 워크스페이스 작업을 실행합니다.",
   "connectWorker.expired": "API 키가 만료되어 새 키를 생성하는 중…",

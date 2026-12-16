@@ -255,6 +255,7 @@
   "connectWorker.rotated": "API 密钥轮换成功",
   "connectWorker.descriptionTabs": "选择您的环境并复制命令以连接 Worker：",
   "connectWorker.description": "复制命令以连接 Worker：",
+  "connectWorker.cliModeNote": "此命令以 CLI 模式启动 Worker，仅能运行 screenshot。要运行连接器（包括 subfinder、httpx 和 naabu），请在装有 Docker 的主机上使用 --mode node 启动 Worker。",
   "connectWorker.globalTitle": "连接全局 Worker",
   "connectWorker.globalDescription": "全局 Worker 为本平台上的所有工作区运行任务。",
   "connectWorker.expired": "API 密钥已过期，正在生成新密钥…",
