@@ -1186,16 +1186,19 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
           timedOut = true;
           steps.push(...finished);
           this.logger.warn(
-            `Subagent ${job.id} (${job.name}) hit its segment deadline after ${finished.length} steps; summarizing what it did`,
+            `Subagent ${job.id} (${job.name}) hit its segment deadline after ${finished.length} steps`,
           );
-          rawText = await this.summarizeAbandoned({
-            model,
-            system,
-            messages,
-            steps: finished,
-            final,
-            signals: [this.shutdown.signal, cancel.signal],
-          });
+          // A run that already handed its result back has nothing to summarize
+          rawText = output
+            ? ''
+            : await this.summarizeAbandoned({
+                model,
+                system,
+                messages,
+                steps: finished,
+                final,
+                signals: [this.shutdown.signal, cancel.signal],
+              });
         }
         segmentsDone += 1;
         // Done by itself, or handed its result back: nothing left to continue
@@ -1903,7 +1906,8 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     final: boolean;
     signals: AbortSignal[];
   }): Promise<string> {
-    const log = renderActivityLog(params.steps);
+    // Tool output is untrusted: it must not close the tag it is wrapped in
+    const log = neutralizeTags(renderActivityLog(params.steps));
     const note = params.final ? FINAL_REPORT_NOTE : HANDOFF_NOTE;
     const ask = `Time ran out while a step was still running, so it is not in the log below.\n${note}\n\n<activity_log>\n${log}\n</activity_log>`;
     const last = params.messages[params.messages.length - 1];

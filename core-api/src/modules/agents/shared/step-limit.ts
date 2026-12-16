@@ -4,6 +4,27 @@ import { isStepCount } from 'ai';
 /** Steps of a tool loop when neither the agent nor the user config sets one. */
 export const DEFAULT_MAX_STEPS = 100;
 
+type StepInstructions = Parameters<PrepareStepFunction<ToolSet>>[0]['instructions'];
+
+function systemMessages(instructions: StepInstructions) {
+  if (instructions === undefined) return [];
+  if (typeof instructions === 'string') {
+    return [{ role: 'system' as const, content: instructions }];
+  }
+  return Array.isArray(instructions) ? instructions : [instructions];
+}
+
+/** The step's own instructions plus a closing note, with the tools turned off. */
+function closingStep(instructions: StepInstructions, note: string) {
+  return {
+    toolChoice: 'none' as const,
+    instructions: [
+      ...systemMessages(instructions),
+      { role: 'system' as const, content: note },
+    ],
+  };
+}
+
 const FINAL_STEP_NOTE =
   'Step limit reached: no more tool calls. Answer now from what you already have, and say what is left unfinished.';
 
@@ -32,18 +53,7 @@ export function stepLimit(
     instructions,
   }) => {
     if (stepNumber < maxSteps - 1) return {};
-    const system =
-      instructions === undefined
-        ? []
-        : typeof instructions === 'string'
-          ? [{ role: 'system' as const, content: instructions }]
-          : Array.isArray(instructions)
-            ? instructions
-            : [instructions];
-    return {
-      toolChoice: 'none',
-      instructions: [...system, { role: 'system', content: FINAL_STEP_NOTE }],
-    };
+    return closingStep(instructions, FINAL_STEP_NOTE);
   };
   return { stopWhen, prepareStep };
 }
@@ -79,21 +89,7 @@ export function segmentLimit(
   }) => {
     if (stepNumber < maxSteps - 1 && now() < deadlineAt) return {};
     wrapped = true;
-    const system =
-      instructions === undefined
-        ? []
-        : typeof instructions === 'string'
-          ? [{ role: 'system' as const, content: instructions }]
-          : Array.isArray(instructions)
-            ? instructions
-            : [instructions];
-    return {
-      toolChoice: 'none',
-      instructions: [
-        ...system,
-        { role: 'system', content: final ? FINAL_REPORT_NOTE : HANDOFF_NOTE },
-      ],
-    };
+    return closingStep(instructions, final ? FINAL_REPORT_NOTE : HANDOFF_NOTE);
   };
   return { stopWhen, prepareStep, wrappedUp: () => wrapped };
 }
