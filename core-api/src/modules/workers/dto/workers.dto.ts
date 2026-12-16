@@ -71,6 +71,11 @@ export class WorkerJoinDto {
   @IsBoolean()
   @IsOptional()
   upstreamProxy?: boolean;
+
+  /** gRPC Join only: the worker sends subdomains/http_probe items as structured data. */
+  @IsBoolean()
+  @IsOptional()
+  structuredConnectorData?: boolean;
 }
 
 export class WorkerAliveDto {

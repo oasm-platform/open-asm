@@ -1045,6 +1045,90 @@ describe('WorkersService', () => {
       });
     });
 
+    describe('structured connector data capability', () => {
+      const savedRow = () =>
+        (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0] as Record<string, unknown>;
+      const updatedFields = () =>
+        (mockWorkerInstanceRepository.update as jest.Mock).mock.calls.map(
+          ([, fields]: [unknown, Record<string, unknown>]) => fields,
+        );
+      const rejoinAs = (worker: Record<string, unknown>) => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-1',
+          token: 'tok-1',
+          ...worker,
+        });
+        (mockWorkerInstanceRepository.update as jest.Mock).mockResolvedValue(undefined);
+      };
+
+      it('a workspace worker that reports it is stored as capable', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1', structuredConnectorData: true });
+
+        expect(savedRow().structuredConnectorData).toBe(true);
+      });
+
+      it('an older worker that does not report it is stored as not capable', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1' });
+
+        expect(savedRow().structuredConnectorData).toBe(false);
+      });
+
+      it('a cloud worker stores it', async () => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-cloud' });
+
+        await service.join({ apiKey: 'cloud-key', structuredConnectorData: true });
+
+        expect(savedRow().structuredConnectorData).toBe(true);
+      });
+
+      // Global workers run connectors too; leaving them at false would keep
+      // every subdomains/http_probe job away from them.
+      it('a global worker stores it on create and on rejoin', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'gk-1',
+          scope: WorkerScope.CLOUD,
+          createdBy: 'admin-1',
+        });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-g' });
+
+        await service.join({ apiKey: 'global-key', structuredConnectorData: true });
+        expect(savedRow().structuredConnectorData).toBe(true);
+
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'gk-2',
+          scope: WorkerScope.CLOUD,
+          createdBy: 'admin-1',
+        });
+        rejoinAs({
+          scope: WorkerScope.CLOUD,
+          type: WorkerType.BUILT_IN,
+          structuredConnectorData: false,
+        });
+
+        await service.join({ apiKey: 'global-key-2', token: 'tok-1', structuredConnectorData: true });
+
+        expect(updatedFields()).toContainEqual(
+          expect.objectContaining({ structuredConnectorData: true }),
+        );
+      });
+
+      it('a token rejoin follows what the build reports now', async () => {
+        rejoinAs({ structuredConnectorData: true });
+
+        await service.join({ apiKey: 'x', token: 'tok-1' });
+
+        expect(updatedFields()).toContainEqual(
+          expect.objectContaining({ structuredConnectorData: false }),
+        );
+      });
+    });
+
     it('rejects a key that is unknown, expired, already used or a legacy DB key', async () => {
       mockJoinKeyService.consume.mockResolvedValue(null);
 
