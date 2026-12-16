@@ -252,6 +252,104 @@ describe('ToolsService — readiness flags', () => {
         nodeMode: 'node',
       });
     });
+
+    // Dispatch gives subdomains/http_probe connector jobs only to workers
+    // that advertise structured connector data, so older node workers cannot
+    // run httpx even though they can run naabu.
+    it('counts only structured-data capable workers for a structured-only preinstalled connector', async () => {
+      const httpx = makeTool({
+        id: 'tool-httpx',
+        name: 'httpx',
+        categories: [{ name: 'http_probe', targetTypes: ['DOMAIN'] }] as any,
+      });
+      const naabu = makeTool({
+        id: 'tool-naabu',
+        name: 'naabu',
+        categories: [{ name: 'ports_scanner', targetTypes: ['DOMAIN'] }] as any,
+      });
+      connectorRegistry.getConnector.mockImplementation((name: string) =>
+        ['httpx', 'naabu'].includes(name) ? { slug: name, preinstalled: true } : null,
+      );
+      toolsRepo.findAndCount.mockResolvedValue([[httpx, naabu], 2]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+      const counter = (count: number) => ({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getCount: jest.fn().mockResolvedValue(count),
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest.fn().mockResolvedValue([]),
+      });
+      workersService.repo.createQueryBuilder.mockImplementation(() => {
+        const q = counter(0);
+        q.getCount.mockImplementation(() =>
+          Promise.resolve(
+            q.andWhere.mock.calls.some(([sql]) => sql === 'w."structuredConnectorData" = true')
+              ? 1
+              : 3,
+          ),
+        );
+        return q;
+      });
+
+      const result = await service.getManyTools({ page: 1, limit: 10 } as any, 'ws-001');
+
+      const byName = new Map(result.data.map((t: any) => [t.name, t]));
+      expect((byName.get('httpx')).availableWorkersCount).toBe(1);
+      expect((byName.get('naabu')).availableWorkersCount).toBe(3);
+    });
+  });
+
+  describe('hasConnectorWorker', () => {
+    const counter = (count: number) => ({
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getCount: jest.fn().mockResolvedValue(count),
+    });
+
+    it.each([
+      [1, true],
+      [0, false],
+    ])('with %i node-mode worker(s) answers %s', async (count, expected) => {
+      workersService.repo.createQueryBuilder.mockReturnValue(counter(count));
+
+      await expect(service.hasConnectorWorker('ws-001')).resolves.toBe(expected);
+    });
+
+    // Failing a job is final: an offline worker keeps its row, and while it
+    // reboots its queue waits for it as before.
+    it('counts every registered node-mode worker of the workspace or cloud, online or not', async () => {
+      const query = counter(1);
+      workersService.repo.createQueryBuilder.mockReturnValue(query);
+
+      await service.hasConnectorWorker('ws-001');
+
+      expect(query.where).toHaveBeenCalledWith(
+        '(w."workspaceId" = :workspaceId OR w."scope" = :cloudScope)',
+        expect.objectContaining({ workspaceId: 'ws-001' }),
+      );
+      expect(query.andWhere).toHaveBeenCalledWith('w.type = :type', { type: WorkerType.BUILT_IN });
+      expect(query.andWhere).toHaveBeenCalledWith('w."runMode" = :nodeMode', { nodeMode: 'node' });
+      expect(query.andWhere).not.toHaveBeenCalledWith(
+        'w."lastSeenAt" >= :liveSince',
+        expect.anything(),
+      );
+      expect(query.andWhere).not.toHaveBeenCalledWith(
+        'w."structuredConnectorData" = true',
+      );
+    });
+
+    // Dispatch keeps subdomains/http_probe jobs from workers without the
+    // capability, so only capable workers can run them.
+    it('counts only structured-data capable workers when asked', async () => {
+      const query = counter(1);
+      workersService.repo.createQueryBuilder.mockReturnValue(query);
+
+      await service.hasConnectorWorker('ws-001', { structuredData: true });
+
+      expect(query.andWhere).toHaveBeenCalledWith('w."structuredConnectorData" = true');
+    });
   });
 
   // ── Search tests ────────────────────────────────────────────────────
@@ -983,9 +1081,10 @@ describe('ToolsService — preinstalled connectors', () => {
   let toolsRepo: ReturnType<typeof mockRepo>;
   let workspaceToolRepo: ReturnType<typeof mockRepo>;
   const subfinder = makeTool({ id: 'pre-1', name: 'subfinder' });
-  const preinstalled = { slug: 'subfinder', preinstalled: true, agentTool: false };
+  let preinstalled: { slug: string; preinstalled: boolean; agentTool: boolean };
 
   beforeEach(() => {
+    preinstalled = { slug: 'subfinder', preinstalled: true, agentTool: true };
     toolsRepo = mockRepo();
     workspaceToolRepo = mockRepo();
     const connectorRegistry = {
@@ -1044,6 +1143,48 @@ describe('ToolsService — preinstalled connectors', () => {
         agentTool: true,
       }),
     ]);
+  });
+
+  // `agentTool` comes from the manifest alone; preinstalled only means installed.
+  describe('without the manifest agentTool flag', () => {
+    beforeEach(() => {
+      preinstalled.agentTool = false;
+    });
+
+    it('getInstalledTools lists it as installed but not an agent tool', async () => {
+      toolsRepo.find.mockResolvedValue([subfinder]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+
+      const { data } = await service.getInstalledTools({}, 'ws-001');
+
+      expect(data).toEqual([
+        expect.objectContaining({ name: 'subfinder', isInstalled: true, agentTool: false }),
+      ]);
+    });
+
+    it('getAgentTools leaves it out', async () => {
+      workspaceToolRepo.find.mockResolvedValue([]);
+      toolsRepo.find.mockResolvedValue([]);
+
+      await service.getAgentTools('ws-001');
+
+      expect(toolsRepo.find).toHaveBeenCalledTimes(1);
+      expect(toolsRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: [{ type: WorkerType.BUILT_IN }, { id: In([]) }],
+        }),
+      );
+    });
+
+    it('the agentTool=true list filter leaves it out', async () => {
+      toolsRepo.findAndCount.mockResolvedValue([[], 0]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+
+      await service.getManyTools({ page: 1, limit: 10, agentTool: true } as any, 'ws-001');
+
+      const where = toolsRepo.findAndCount.mock.calls[0][0].where;
+      expect(where).toContainEqual({ name: In([]) });
+    });
   });
 
   it('uninstallTool refuses it, with or without a workspace_tools row', async () => {

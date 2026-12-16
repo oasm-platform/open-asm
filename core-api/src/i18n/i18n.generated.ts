@@ -1842,6 +1842,7 @@ export type I18nTranslations = {
         "connectWorker.rotated": string;
         "connectWorker.descriptionTabs": string;
         "connectWorker.description": string;
+        "connectWorker.cliModeNote": string;
         "connectWorker.globalTitle": string;
         "connectWorker.globalDescription": string;
         "connectWorker.expired": string;
@@ -2148,8 +2149,10 @@ export type I18nTranslations = {
         "missingWorkspaceApiKeyHeader": string;
         "mostSubagentsCanActivePerConversation": string;
         "noAvailableWorkerRemoteExecution": string;
+        "noConnectedNodeModeWorkerWorkspaceCanRun": string;
         "noLlmProviderConnectedConnectProvider": string;
         "noNetworkInterfacesFound": string;
+        "noNodeModeWorkerConnectedWorkspace": string;
         "noProjectTriggerScheduledJob": string;
         "noTargetsFoundWorkspace": string;
         "nodeDataTooLarge": string;

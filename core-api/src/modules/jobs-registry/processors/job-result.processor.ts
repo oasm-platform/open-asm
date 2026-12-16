@@ -78,7 +78,8 @@ function isEmptyPayload(payload: unknown): boolean {
  * The subdomains and http_probe connectors report their items once per job as a
  * JSON array in `raw`, with an empty typed payload. Turns that array into what
  * the data adapter takes for the category: subdomains → the array, http_probe →
- * its first item (one probe per job; extras are dropped with a warning).
+ * its first answered item, else its first item (one probe per job; extras are
+ * dropped with a warning).
  * @returns undefined for an empty array, i.e. an empty result.
  * @throws when `raw` is not a JSON array.
  */
@@ -103,12 +104,18 @@ function parseStructuredConnectorRaw(
   }
   if (parsed.length === 0) return undefined;
   if (category === ToolCategory.SUBDOMAINS) return parsed as Asset[];
+  // httpx reports a probe that got no response as `failed: true` without a
+  // status_code; that must not hide a later scheme that answered.
+  const answered = parsed.find((item) => {
+    const probe = item as { failed?: unknown; status_code?: unknown };
+    return probe.failed !== true && typeof probe.status_code === 'number';
+  });
   if (parsed.length > 1) {
     logger.warn(
-      `http_probe job ${jobId} returned ${parsed.length} items; using the first`,
+      `http_probe job ${jobId} returned ${parsed.length} items; using the first ${answered ? 'successful one' : 'one'}`,
     );
   }
-  return parsed[0] as HttpResponse;
+  return (answered ?? parsed[0]) as HttpResponse;
 }
 
 @Processor(BullMQName.JOB_RESULT, {
@@ -248,16 +255,14 @@ export class JobResultProcessor extends WorkerHost {
         ) {
           // A preinstalled connector always sends at least `[]` in raw. An
           // older node-mode worker ignores the structured field and sends
-          // none: that is a lost result, not an empty one.
-          if (
-            !raw &&
+          // none, or the CLI's plain output: a lost result, not an empty one.
+          const lostResult = new UnrecoverableError(
+            `${job.tool.name} result arrived without structured data; upgrade the worker`,
+          );
+          const preinstalled =
             this.connectorRegistry.getConnector(job.tool.name)?.preinstalled ===
-              true
-          ) {
-            throw new UnrecoverableError(
-              `${job.tool.name} result arrived without structured data; upgrade the worker`,
-            );
-          }
+            true;
+          if (!raw && preinstalled) throw lostResult;
           // Empty result is `[]`, or no output at all.
           try {
             dataForSync = raw
@@ -269,6 +274,7 @@ export class JobResultProcessor extends WorkerHost {
                 )
               : undefined;
           } catch (error) {
+            if (preinstalled) throw lostResult;
             // A third-party connector may put a log line in `raw`; that is
             // no result, not a failed job (same as an external tool without
             // a payload).

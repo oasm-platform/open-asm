@@ -441,6 +441,52 @@ describe('JobResultProcessor', () => {
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('2 items'));
     });
 
+    it('prefers the first successful http_probe item over a failed probe', async () => {
+      const job = connectorJob(ToolCategory.HTTP_PROBE, 'httpx');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      jest
+        .spyOn(
+          (processor as unknown as { logger: { warn: () => void } }).logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+      const ok = { url: 'https://a.example.com:8443', status_code: 200 };
+      result(
+        JSON.stringify([
+          { url: 'http://a.example.com:8443', failed: true },
+          { url: 'https://a.example.com:8443' },
+          ok,
+        ]),
+      );
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: ok,
+        job,
+      });
+    });
+
+    it('falls back to the first http_probe item when none succeeded', async () => {
+      const job = connectorJob(ToolCategory.HTTP_PROBE, 'httpx');
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      jest
+        .spyOn(
+          (processor as unknown as { logger: { warn: () => void } }).logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+      const first = { url: 'http://a.example.com', failed: true };
+      result(JSON.stringify([first, { url: 'https://a.example.com', failed: true }]));
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: first,
+        job,
+      });
+    });
+
     it('ignores items that are not plain objects and warns with the count', async () => {
       const job = connectorJob(ToolCategory.SUBDOMAINS, 'subfinder');
       mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
@@ -525,6 +571,32 @@ describe('JobResultProcessor', () => {
           expect.anything(),
           expect.objectContaining({ status: JobStatus.COMPLETED }),
         );
+        expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
+      },
+    );
+
+    // An older worker sends the CLI's plain output (one host per line), which
+    // must not be read as "nothing found".
+    it.each([
+      ['plain text', 'a.example.com\nb.example.com'],
+      ['a JSON value that is not an array', '{"value":"a.example.com"}'],
+    ])(
+      'fails a preinstalled connector job whose raw is %s (old worker)',
+      async (_label, raw) => {
+        mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+          connectorJob(ToolCategory.SUBDOMAINS, 'subfinder'),
+        );
+        result(raw, { payload: [] });
+
+        const error = await processor
+          .process(baseBullJob)
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(UnrecoverableError);
+        expect((error as Error).message).toBe(
+          'subfinder result arrived without structured data; upgrade the worker',
+        );
+        expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
         expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
       },
     );
