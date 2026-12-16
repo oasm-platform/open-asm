@@ -43,7 +43,7 @@ const ACTIVE = [SubagentStatus.PENDING, SubagentStatus.IN_PROGRESS];
 /** Untrusted text must not be able to close the tag it is wrapped in. */
 export const neutralizeTags = (text: string): string =>
   text.replace(
-    /<\/(subagent_result|task|upstream_result|workflow_context|exploration_state|operator_answer|untrusted_specialist_descriptions)\s*>/gi,
+    /<\/(subagent_result|task|upstream_result|workflow_context|exploration_state|operator_answer|untrusted_specialist_descriptions|activity_log)\s*>/gi,
     '<\\/$1>',
   );
 

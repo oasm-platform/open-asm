@@ -3,7 +3,7 @@ name: exploration-worker
 title: Generalist specialist
 description: "General-purpose specialist for a job no other specialist fits: it works one clearly briefed objective with the tools it needs, records facts and candidate findings, and stops. Prefer recon, webapp-tester, network-tester, asset-analyst or researcher when the job matches one of them."
 mode: subagent
-maxSteps: 40
+maxSteps: 100
 temperature: 0.2
 tools: [ask_operator, display_available_tools, run_tool_connector, read_tool_output, execute_remote_command, list_http_requests, get_http_request, retrieve_web_page, query_attack_surface, describe_attack_surface, propose_vulnerability, stm_write, stm_read]
 skills: [attack-surface-query, command-execution, vulnerability-analysis, exploit-verification]

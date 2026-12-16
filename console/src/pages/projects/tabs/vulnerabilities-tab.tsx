@@ -1,7 +1,7 @@
 import { formatDate } from '@/lib/date-locale';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { SeverityBadge } from '@/components/ui/severity-badge';
+import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import {
   Sheet,
   SheetContent,
@@ -55,7 +55,7 @@ export function TimelineSheet({
         ) : (
           <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-4">
             <div className="flex flex-wrap items-center gap-2">
-              <SeverityBadge severity={vuln.severity} />
+              <SeverityPill severity={vuln.severity} />
               <ProvenanceBadge provenance={vuln.provenance} timesSeen={vuln.timesSeen} />
               {vuln.toolName && <Badge variant="outline">{vuln.toolName}</Badge>}
             </div>
