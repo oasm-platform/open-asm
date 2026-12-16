@@ -1,11 +1,13 @@
 import { Badge } from '@/components/ui/badge';
 import { useT } from '@/lib/i18n-dictionary';
-import { cn } from '@/lib/utils';
 import { Lock } from 'lucide-react';
 
 interface TlsDateBadgeProps {
   date: string | Date;
 }
+
+/** Days left under which a certificate counts as expiring soon. */
+const EXPIRING_SOON_DAYS = 30;
 
 /** The colours of the SSL badge on an asset's page, so a list shows the same state in the same colour. */
 const SSL_TONE = {
@@ -22,7 +24,7 @@ export const TlsDateBadge = ({ date }: TlsDateBadgeProps) => {
 
   if (daysLeft <= 0) {
     return (
-      <Badge variant="outline" shape="pill" className={cn(SSL_TONE.expired)}>
+      <Badge variant="outline" shape="pill" className={SSL_TONE.expired}>
         {t('assets.tls.expired')}
       </Badge>
     );
@@ -32,7 +34,9 @@ export const TlsDateBadge = ({ date }: TlsDateBadgeProps) => {
     <Badge
       variant="outline"
       shape="pill"
-      className={cn(daysLeft < 30 ? SSL_TONE.expiringSoon : SSL_TONE.valid)}
+      className={
+        daysLeft < EXPIRING_SOON_DAYS ? SSL_TONE.expiringSoon : SSL_TONE.valid
+      }
     >
       <Lock aria-hidden />
       {t('assets.tls.sslDaysLeft', { days: daysLeft })}
