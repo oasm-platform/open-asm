@@ -47,7 +47,6 @@ export class McpController {
 
   /** The Streamable HTTP endpoint: initialize and every client message arrive as POST. */
   @Post()
-  @Delete()
   async handleStreamable(
     @Req() req: RequestWithMetadata,
     @Res() res: NodeResponse,
@@ -58,6 +57,18 @@ export class McpController {
       this.principalOf(req),
       req.workspaceId,
     );
+  }
+
+  /**
+   * Ends a Streamable HTTP session. Its own handler: stacking `@Post()` and
+   * `@Delete()` on one method registers only the last-applied verb.
+   */
+  @Delete()
+  async handleStreamableDelete(
+    @Req() req: RequestWithMetadata,
+    @Res() res: NodeResponse,
+  ): Promise<void> {
+    await this.handleStreamable(req, res);
   }
 
   /** Legacy SSE transport: the message route announced on the SSE stream. */
