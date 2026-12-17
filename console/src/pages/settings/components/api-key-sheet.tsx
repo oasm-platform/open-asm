@@ -124,20 +124,12 @@ export function ApiKeySheet({ onOpenChange, onCreated, editing }: ApiKeySheetPro
     });
 
   const toggleExtra = (key: string, allowed: boolean) =>
-    setCustomScopes((current) =>
-      allowed
-        ? current.includes(key)
-          ? current
-          : [...current, key]
-        : current.filter((item) => item !== key),
-    );
+    setCustomScopes((current) => {
+      if (!allowed) return current.filter((item) => item !== key);
+      return current.includes(key) ? current : [...current, key];
+    });
 
-  const expiresAt =
-    expiry === 'never'
-      ? undefined
-      : expiry === 'custom'
-        ? expiryFromDate(customDate)
-        : expiryInDays(Number(expiry));
+  const expiresAt = expiryToIso(expiry, customDate);
   const expiryValid = expiry === 'never' || !!expiresAt;
   const pickedScopes = customScopes.filter((scope) => scopes.includes(scope));
   const scopesValid = preset !== 'custom' || pickedScopes.length > 0;
@@ -165,6 +157,89 @@ export function ApiKeySheet({ onOpenChange, onCreated, editing }: ApiKeySheetPro
   const presetScopes = preset === 'custom' ? [] : (grantable?.presets[preset] ?? []);
   const rowGroups = preset === 'custom' ? groups : groupScopesByResource(presetScopes);
 
+  /** What the permissions field shows: loading, an error, nothing to grant, or the tabs and rows. */
+  const renderPermissions = () => {
+    if (isLoading) {
+      return (
+        <div data-testid="api-key-scopes-skeleton" className="space-y-2">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+        </div>
+      );
+    }
+    if (isError || !grantable) {
+      return (
+        <p className="text-sm text-destructive">
+          {t('settings.apiKey.create.scopesLoadFailed')}
+        </p>
+      );
+    }
+    if (scopes.length === 0) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          {t('settings.apiKey.create.noScopes')}
+        </p>
+      );
+    }
+    return (
+      <>
+        <Tabs value={preset} onValueChange={(value) => setPreset(value as Preset)}>
+          <TabsList className="w-full">
+            {PRESETS.map((item) => (
+              <TabsTrigger key={item} value={item} className="flex-1">
+                {t(`settings.apiKey.create.preset.${item}`)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        {/* Stacked in one grid cell: the block keeps the height of the longest
+            description, so switching tabs never moves the rows below. */}
+        <div className="grid text-xs text-muted-foreground">
+          {PRESETS.map((item) => (
+            <p
+              key={item}
+              aria-hidden={item !== preset}
+              className={cn('col-start-1 row-start-1', item !== preset && 'invisible')}
+            >
+              {t(`settings.apiKey.create.preset.${item}Description`)}
+            </p>
+          ))}
+        </div>
+
+        <div
+          className="grid gap-x-6 rounded-md border px-3 py-1 sm:grid-cols-2"
+          data-testid={
+            preset === 'custom' ? 'api-key-custom-scopes' : 'api-key-preset-scopes'
+          }
+        >
+          {rowGroups.map(([resource, keys]) => (
+            <ScopeRows
+              key={resource}
+              resource={resource}
+              keys={keys}
+              descriptions={grantable?.descriptions ?? {}}
+              selected={preset === 'custom' ? customScopes : presetScopes}
+              // Custom is editable; Read only shows its choice locked; All ticks everything
+              mode={modeOf(preset)}
+              onLevel={(level) => setLevel(resource, level)}
+              onExtra={toggleExtra}
+            />
+          ))}
+        </div>
+      </>
+    );
+  };
+
+  let submitLabel: string;
+  if (editing) {
+    submitLabel = isPending ? t('settings.apiKey.edit.saving') : t('common.save');
+  } else {
+    submitLabel = isPending
+      ? t('settings.apiKey.create.creating')
+      : t('settings.apiKey.create.submit');
+  }
+
   return (
     <Sheet open onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 sm:max-w-lg">
@@ -189,67 +264,7 @@ export function ApiKeySheet({ onOpenChange, onCreated, editing }: ApiKeySheetPro
 
           <div className="space-y-2">
             <Label>{t('settings.apiKey.create.permissions')}</Label>
-            {isLoading ? (
-              <div data-testid="api-key-scopes-skeleton" className="space-y-2">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            ) : isError || !grantable ? (
-              <p className="text-sm text-destructive">
-                {t('settings.apiKey.create.scopesLoadFailed')}
-              </p>
-            ) : scopes.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t('settings.apiKey.create.noScopes')}
-              </p>
-            ) : (
-              <>
-                <Tabs value={preset} onValueChange={(value) => setPreset(value as Preset)}>
-                  <TabsList className="w-full">
-                    {PRESETS.map((item) => (
-                      <TabsTrigger key={item} value={item} className="flex-1">
-                        {t(`settings.apiKey.create.preset.${item}`)}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </Tabs>
-                {/* Stacked in one grid cell: the block keeps the height of the longest
-                    description, so switching tabs never moves the rows below. */}
-                <div className="grid text-xs text-muted-foreground">
-                  {PRESETS.map((item) => (
-                    <p
-                      key={item}
-                      aria-hidden={item !== preset}
-                      className={cn('col-start-1 row-start-1', item !== preset && 'invisible')}
-                    >
-                      {t(`settings.apiKey.create.preset.${item}Description`)}
-                    </p>
-                  ))}
-                </div>
-
-                <div
-                  className="grid gap-x-6 rounded-md border px-3 py-1 sm:grid-cols-2"
-                  data-testid={
-                    preset === 'custom' ? 'api-key-custom-scopes' : 'api-key-preset-scopes'
-                  }
-                >
-                  {rowGroups.map(([resource, keys]) => (
-                    <ScopeRows
-                      key={resource}
-                      resource={resource}
-                      keys={keys}
-                      descriptions={grantable?.descriptions ?? {}}
-                      selected={preset === 'custom' ? customScopes : presetScopes}
-                      // Custom is editable; Read only shows its choice locked; All ticks everything
-                      mode={preset === 'custom' ? 'edit' : preset === 'read' ? 'locked' : 'all'}
-                      onLevel={(level) => setLevel(resource, level)}
-                      onExtra={toggleExtra}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
+            {renderPermissions()}
           </div>
 
           {!editing && (
@@ -309,18 +324,25 @@ export function ApiKeySheet({ onOpenChange, onCreated, editing }: ApiKeySheetPro
             {t('common.cancel')}
           </Button>
           <Button onClick={submit} disabled={!canSubmit}>
-            {editing
-              ? isPending
-                ? t('settings.apiKey.edit.saving')
-                : t('common.save')
-              : isPending
-                ? t('settings.apiKey.create.creating')
-                : t('settings.apiKey.create.submit')}
+            {submitLabel}
           </Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
   );
+}
+
+/** The expiry as an ISO date; nothing for a key that never expires, null for a custom date that is not valid. */
+function expiryToIso(expiry: Expiry, customDate: string): string | null | undefined {
+  if (expiry === 'never') return undefined;
+  if (expiry === 'custom') return expiryFromDate(customDate);
+  return expiryInDays(Number(expiry));
+}
+
+/** custom is editable; Read only shows its choice locked; All ticks everything. */
+function modeOf(preset: Preset): ScopeMode {
+  if (preset === 'custom') return 'edit';
+  return preset === 'read' ? 'locked' : 'all';
 }
 
 const ROW_SELECT_CLASS =

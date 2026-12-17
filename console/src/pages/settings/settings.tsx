@@ -313,6 +313,13 @@ export function filterTabGroups(
 // Backward compatibility - flattened array of all tabs
 export const settingsTabs = settingsTabGroups.flatMap((group) => group.tabs);
 
+/** Page width per tab: the table tabs use the whole row, the others a centred column. */
+function tabWidthClass(tabId: string | undefined): string {
+  if (tabId === 'templates' || tabId === 'apikeys') return 'w-full';
+  if (tabId === 'audit' || tabId === 'files') return 'mx-auto w-full sm:w-5/6 xl:w-2/3';
+  return 'mx-auto w-full sm:w-3/4 xl:w-1/2';
+}
+
 const Settings = ({ defaultTab = 'general' }: SettingsProps) => {
   const { tab } = useParams({ strict: false });
   const navigate = useNavigate();
@@ -360,13 +367,7 @@ const Settings = ({ defaultTab = 'general' }: SettingsProps) => {
 
   return (
     <div
-      className={
-        activeTab?.id === 'templates' || activeTab?.id === 'apikeys'
-          ? 'w-full'
-          : activeTab?.id === 'audit' || activeTab?.id === 'files'
-            ? 'mx-auto w-full sm:w-5/6 xl:w-2/3'
-            : 'mx-auto w-full sm:w-3/4 xl:w-1/2'
-      }
+      className={tabWidthClass(activeTab?.id)}
     >
       {activeTab && (
         <div className="space-y-4">

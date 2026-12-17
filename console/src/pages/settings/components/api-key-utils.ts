@@ -1,11 +1,17 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { ApiKeyDto } from '@/services/apis/gen/queries';
+import {
+  getApiKeysControllerListQueryKey,
+  type ApiKeyDto,
+} from '@/services/apis/gen/queries';
 
 /** Mirrors the server's API_KEY_MAX_TTL_DAYS and API_KEY_DEFAULT_TTL_DAYS. */
 export const API_KEY_MAX_TTL_DAYS = 365;
 export const API_KEY_DEFAULT_TTL_DAYS = 90;
 /** A key nobody has used for this long is flagged in the list. */
 export const API_KEY_UNUSED_DAYS = 90;
+
+/** Every API key query key starts with this path, taken from the generated client. */
+const API_KEYS_QUERY_PREFIX: string = getApiKeysControllerListQueryKey()[0];
 
 const DAY_MS = 86_400_000;
 /** Keeps a client-computed expiry inside the server's "within 365 days" window despite latency and clock skew. */
@@ -20,7 +26,7 @@ export function invalidateApiKeyQueries(queryClient: QueryClient) {
   return queryClient.invalidateQueries({
     predicate: (query) =>
       query.queryKey.some(
-        (part) => typeof part === 'string' && part.startsWith('/api/api-keys'),
+        (part) => typeof part === 'string' && part.startsWith(API_KEYS_QUERY_PREFIX),
       ),
   });
 }
