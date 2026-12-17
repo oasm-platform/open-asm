@@ -9,10 +9,9 @@ import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 
 import { AgentFunction } from './agent-function';
 import { projectFor, projectIdInput } from './helpers';
+import { MCP_FIXED_READ_SET } from './mcp-read-set';
 import type { AgentFunctionContext } from './types';
 
-/** What the OASM MCP server (API key, no member) may read. */
-const MCP_PERMISSIONS = ['asset.read', 'vulnerability.read', 'target.read'] as const;
 
 const queryInput = z.object({
   queries: z
@@ -52,7 +51,7 @@ export class AttackSurfaceQueryTools {
   /** The caller of a run: the member's keys, or the fixed MCP read set. */
   private async scopeOf(ctx: AgentFunctionContext, projectId?: string): Promise<QueryScope> {
     if (!ctx.userId) {
-      return { workspaceId: ctx.workspaceId, permissions: MCP_PERMISSIONS, caller: 'mcp', projectId };
+      return { workspaceId: ctx.workspaceId, permissions: MCP_FIXED_READ_SET, caller: 'mcp', projectId };
     }
     const { permissionKeys } = await this.workspacesService.getMembershipWithPermissions(ctx.workspaceId, ctx.userId);
     return {

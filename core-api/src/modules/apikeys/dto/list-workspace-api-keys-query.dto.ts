@@ -1,10 +1,11 @@
+import { API_KEY_NAME_MAX_LENGTH } from '@/common/constants/app.constants';
 import { IsSafeText } from '@/common/decorators/safe-text.decorator';
 import { GetManyBaseQueryParams } from '@/common/dtos/get-many-base.dto';
 import { ApiProperty, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import type { ApiKeyStatus } from '../domain/api-key.aggregate';
-import { API_KEY_NAME_MAX_LENGTH, API_KEY_STATUSES } from './api-key.dto';
+import { API_KEY_STATUSES } from './api-key.dto';
 
 /** Trims a search term; one that is empty afterwards is no filter at all. */
 const trimmedOrAbsent = ({ value }: { value: unknown }): unknown => {

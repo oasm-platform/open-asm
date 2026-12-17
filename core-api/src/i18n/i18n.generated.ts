@@ -2009,7 +2009,7 @@ export type I18nTranslations = {
         "analysisAlreadyRunningVulnerability": string;
         "anotherOpenIssueAlreadyTracksSame": string;
         "apiKeyLimitReached": string;
-        "apiKeyNameMustBeNameMaxLengthCharacters": string;
+        "apiKeyNameMustBeApiKeyNameMaxLengthCharacters": string;
         "apiKeyNotFound": string;
         "apiKeyRateLimitExceeded": string;
         "apiKeyRequired": string;
@@ -2210,7 +2210,7 @@ export type I18nTranslations = {
         "proofCanCiteMost20Findings": string;
         "proposalCannotMergedIntoItself": string;
         "providedUrlDoesNotPointImage": string;
-        "provideBetween1And100DistinctApiKeyIds": string;
+        "provideBetween1AndApiKeyBulkMaxIdsDistinctApiKeyIds": string;
         "provideEitherPresetOrScopesNotBoth": string;
         "provideNamePresetOrScopesUpdate": string;
         "providerIdNotFound": string;

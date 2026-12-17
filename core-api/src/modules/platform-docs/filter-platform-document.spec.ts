@@ -1,5 +1,12 @@
 import type { OpenAPIObject } from '@nestjs/swagger';
-import { filterPlatformDocument } from './filter-platform-document';
+import {
+  API_KEY_HEADER,
+  API_KEY_MIN_INTERVAL_MS,
+} from '@/common/constants/app.constants';
+import {
+  API_KEY_RATE_LIMIT_TEXT,
+  filterPlatformDocument,
+} from './filter-platform-document';
 
 const WORKSPACE_HEADER = {
   name: 'X-Workspace-Id',
@@ -273,6 +280,18 @@ describe('filterPlatformDocument', () => {
     expect(result.info.description).toContain('Authorization: Bearer');
     expect(result.info.description).toContain('ONE workspace');
     expect(result.info.description).toContain('1 request per second');
+    // Built from the constants, not typed twice
+    expect(result.info.description).toContain(`\`${API_KEY_HEADER}\``);
+    expect(result.info.description).toContain(
+      `a key may make ${API_KEY_RATE_LIMIT_TEXT}.`,
+    );
+    expect(API_KEY_RATE_LIMIT_TEXT).toBe(
+      API_KEY_MIN_INTERVAL_MS === 1000
+        ? '1 request per second'
+        : `1 request per ${API_KEY_MIN_INTERVAL_MS / 1000} seconds`,
+    );
+    expect(result.info.description).toContain('MCP');
+    expect(result.info.description).toContain('not throttled per second');
     expect(result.info.description).toContain('429');
     expect(result.info.description).toContain('Retry-After');
     expect(result.servers).toEqual([{ url: '/', description: 'This deployment' }]);

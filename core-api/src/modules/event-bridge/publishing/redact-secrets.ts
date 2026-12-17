@@ -1,3 +1,9 @@
+import {
+  API_KEY_PUBLIC_ID_LENGTH,
+  API_KEY_SECRET_LENGTH,
+  API_KEY_TOKEN_PREFIX,
+} from '@/common/constants/app.constants';
+
 /**
  * Secret redaction for anything that leaves the process.
  *
@@ -24,12 +30,15 @@ const SECRET_KEY_RE =
 const SECRET_VALUE_PREFIX_RE = /^(sk-|AKIA|-----BEGIN)/i;
 
 /**
- * OASM API key token (`oasm_<12-char public id>_<43-char secret>`), matched
+ * OASM API key token (`<prefix><public id>_<secret>`, see the API_KEY_* token
+ * constants; `oasm_` + 12 + `_` + 43 characters today), matched
  * anywhere in the string so a token inside a header dump or a log line is
  * masked too. Independent of the length rule: it must hold even if the format
  * ever shrinks below SECRET_VALUE_MIN_LENGTH.
  */
-const OASM_API_KEY_TOKEN_RE = /oasm_[0-9A-Za-z]{12}_[0-9A-Za-z]{43}/;
+const OASM_API_KEY_TOKEN_RE = new RegExp(
+  `${API_KEY_TOKEN_PREFIX}[0-9A-Za-z]{${API_KEY_PUBLIC_ID_LENGTH}}_[0-9A-Za-z]{${API_KEY_SECRET_LENGTH}}`,
+);
 
 /** Long, delimiter-free strings are almost certainly keys or tokens. */
 const SECRET_VALUE_LONG_RE = /^[A-Za-z0-9+/=_-]+$/;

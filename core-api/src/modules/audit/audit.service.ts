@@ -1,6 +1,10 @@
 import { AuditActorType, AuditOutcome } from '@/common/enums/enum';
 import { requestClientIp } from '@/common/config/trusted-proxies';
 import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
+import {
+  apiKeyActorMetadata,
+  apiKeyActorName,
+} from '@/common/utils/api-key-actor.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
@@ -232,18 +236,9 @@ export class AuditService {
     return {
       actorId: principal?.userId ?? userId,
       actorType,
-      actorName: principal
-        ? `${req.user?.name ?? 'Unknown user'} (API key ${principal.name})`
-        : req.user?.name,
+      actorName: apiKeyActorName(req) ?? req.user?.name,
       actorEmail: req.user?.email,
-      ...(principal
-        ? {
-            metadata: {
-              keyId: principal.apiKeyId,
-              keyPublicId: principal.publicId,
-            },
-          }
-        : {}),
+      ...(principal ? { metadata: apiKeyActorMetadata(principal) } : {}),
       sourceIp: requestClientIp(req) ?? req.session?.ipAddress ?? undefined,
       // Client-supplied: token-masked, then capped at 512
       userAgent: sanitizeUserAgent(

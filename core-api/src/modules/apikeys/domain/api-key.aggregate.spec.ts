@@ -7,6 +7,7 @@ import {
   API_KEY_MAX_TTL_DAYS,
 } from '../../../common/constants/app.constants';
 import { ApiKey, type IssueApiKeyInput } from './api-key.aggregate';
+import { disableForTest } from './api-key.testing';
 import { ApiKeyToken } from './api-key-token';
 
 const CATALOG = [
@@ -188,7 +189,7 @@ describe('ApiKey', () => {
     it('is inactive once disabled, even before its expiry', () => {
       const { apiKey } = issue({ expiresAt: new Date(NOW.getTime() + DAY) });
 
-      apiKey.disable('user-9', NOW);
+      disableForTest(apiKey, 'user-9', NOW);
 
       expect(apiKey.isActive(NOW)).toBe(false);
       expect(apiKey.status(NOW)).toBe('disabled');
@@ -197,7 +198,7 @@ describe('ApiKey', () => {
     it('is expired, not disabled, once past its expiry: expired wins over everything', () => {
       const expiresAt = new Date(NOW.getTime() + DAY);
       const { apiKey } = issue({ expiresAt });
-      apiKey.disable('user-9', NOW);
+      disableForTest(apiKey, 'user-9', NOW);
 
       expect(apiKey.status(new Date(expiresAt.getTime() - 1))).toBe('disabled');
       expect(apiKey.status(expiresAt)).toBe('expired');
@@ -206,7 +207,7 @@ describe('ApiKey', () => {
 
     it('is active again once enabled', () => {
       const { apiKey } = issue();
-      apiKey.disable('user-9', NOW);
+      disableForTest(apiKey, 'user-9', NOW);
 
       apiKey.enable(NOW);
 
@@ -215,47 +216,10 @@ describe('ApiKey', () => {
     });
   });
 
-  describe('disable', () => {
-    it('records who and when and reports the change', () => {
-      const { apiKey } = issue();
-
-      expect(apiKey.disable('user-9', NOW)).toBe(true);
-
-      expect(apiKey.disabledAt).toEqual(NOW);
-      expect(apiKey.disabledByUserId).toBe('user-9');
-    });
-
-    it('is idempotent: a second disable changes nothing and does not throw', () => {
-      const { apiKey } = issue();
-      apiKey.disable('user-9', NOW);
-
-      let changed = true;
-      expect(() => {
-        changed = apiKey.disable('user-2', new Date(NOW.getTime() + 1000));
-      }).not.toThrow();
-
-      expect(changed).toBe(false);
-      expect(apiKey.disabledAt).toEqual(NOW);
-      expect(apiKey.disabledByUserId).toBe('user-9');
-    });
-
-    it('can be done again and again with enable in between', () => {
-      const { apiKey } = issue();
-      const later = new Date(NOW.getTime() + 1000);
-
-      apiKey.disable('user-9', NOW);
-      apiKey.enable(NOW);
-      expect(apiKey.disable('user-2', later)).toBe(true);
-
-      expect(apiKey.disabledAt).toEqual(later);
-      expect(apiKey.disabledByUserId).toBe('user-2');
-    });
-  });
-
   describe('enable', () => {
     it('clears who and when and reports the change', () => {
       const { apiKey } = issue();
-      apiKey.disable('user-9', NOW);
+      disableForTest(apiKey, 'user-9', NOW);
 
       expect(apiKey.enable(NOW)).toBe(true);
 
@@ -277,7 +241,7 @@ describe('ApiKey', () => {
       const message = new ConflictError('An expired API key cannot be enabled');
 
       expect(() => apiKey.enable(later)).toThrow(message);
-      apiKey.disable('user-9', NOW);
+      disableForTest(apiKey, 'user-9', NOW);
       expect(() => apiKey.enable(later)).toThrow(message);
       expect(apiKey.disabledAt).toEqual(NOW);
     });
@@ -285,7 +249,7 @@ describe('ApiKey', () => {
     it('refuses a key that expires exactly now', () => {
       const expiresAt = new Date(NOW.getTime() + DAY);
       const { apiKey } = issue({ expiresAt });
-      apiKey.disable('user-9', NOW);
+      disableForTest(apiKey, 'user-9', NOW);
 
       expect(() => apiKey.enable(expiresAt)).toThrow(ConflictError);
     });
@@ -310,7 +274,7 @@ describe('ApiKey', () => {
     it.each(['disabled', 'expired'])('renames a %s key too', (state) => {
       const expiresAt = new Date(NOW.getTime() + DAY);
       const { apiKey } = issue({ expiresAt });
-      if (state === 'disabled') apiKey.disable('admin-1', NOW);
+      if (state === 'disabled') disableForTest(apiKey, 'admin-1', NOW);
       const now = state === 'expired' ? new Date(expiresAt.getTime() + 1) : NOW;
 
       apiKey.rename('Renamed');
@@ -392,7 +356,7 @@ describe('ApiKey', () => {
 
     it.each(['disabled', 'expired'])('updates the scopes of a %s key too', (state) => {
       const { apiKey } = issue({ expiresAt: new Date(NOW.getTime() + DAY) });
-      if (state === 'disabled') apiKey.disable('admin-1', NOW);
+      if (state === 'disabled') disableForTest(apiKey, 'admin-1', NOW);
 
       apiKey.updateScopes({ scopes: ['asset.write'] }, OWNER_KEYS, CATALOG);
 
@@ -493,7 +457,7 @@ describe('ApiKey', () => {
       const { apiKey, token } = issue();
 
       apiKey.rename('renamed');
-      apiKey.disable('admin-1', NOW);
+      disableForTest(apiKey, 'admin-1', NOW);
       apiKey.enable(NOW);
 
       expect(apiKey.lastChars).toBe(token.slice(-3));

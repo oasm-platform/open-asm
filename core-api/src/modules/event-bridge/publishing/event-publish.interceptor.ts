@@ -1,6 +1,10 @@
 import { requestClientIp } from '@/common/config/trusted-proxies';
 import { AuditActorType, AuditOutcome } from '@/common/enums/enum';
 import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
+import {
+  apiKeyActorMetadata,
+  apiKeyActorName,
+} from '@/common/utils/api-key-actor.util';
 import type {
   CallHandler,
   ExecutionContext,
@@ -227,7 +231,7 @@ export class EventPublishInterceptor implements NestInterceptor {
           ? {
               metadata: redactSecrets({
                 ...extract.metadata,
-                ...this.apiKeyMetadata(req),
+                ...apiKeyActorMetadata(req.apiKey),
               }),
             }
           : {}),
@@ -292,25 +296,13 @@ export class EventPublishInterceptor implements NestInterceptor {
 
     const id = principal?.userId ?? userId;
     // A key is named after its owner and itself; a session after the user
-    const name = principal
-      ? `${req.user?.name ?? 'Unknown user'} (API key ${principal.name})`
-      : req.user?.name;
+    const name = apiKeyActorName(req) ?? req.user?.name;
     return {
       type: principal ? AuditActorType.ApiKey : AuditActorType.User,
       ...(id ? { id } : {}),
       ...(name ? { name } : {}),
       ...(req.user?.email ? { email: req.user.email } : {}),
     };
-  }
-
-  /**
-   * keyId / keyPublicId of the calling key; empty for session requests. Not named
-   * apiKey*: redactSecrets would drop those keys as credential field names.
-   */
-  private apiKeyMetadata(req: RequestWithMetadata): Record<string, string> {
-    return req.apiKey
-      ? { keyId: req.apiKey.apiKeyId, keyPublicId: req.apiKey.publicId }
-      : {};
   }
 
   private describe(event: unknown): string {

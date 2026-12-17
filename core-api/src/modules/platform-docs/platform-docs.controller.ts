@@ -1,13 +1,12 @@
-import {
-  Controller,
-  Get,
-  Header,
-  NotFoundException,
-} from '@nestjs/common';
+import { Controller, Get, Header } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import { Public } from '@/common/decorators/app.decorator';
+import { NotFoundError } from '@/common/errors/domain.errors';
 import { PlatformDocsService } from './platform-docs.service';
+
+/** Both routes answer this until `setupApiDocs` has built the document. */
+const DOCS_NOT_AVAILABLE_MESSAGE = 'Platform API docs are not available';
 
 /**
  * The API reference for workspace API keys, open to everyone (it describes
@@ -25,7 +24,7 @@ export class PlatformDocsController {
   @Header('Content-Type', 'text/html; charset=utf-8')
   reference(): string {
     const html = this.docs.getReferenceHtml();
-    if (!html) throw new NotFoundException('Platform API docs are not available');
+    if (!html) throw new NotFoundError(DOCS_NOT_AVAILABLE_MESSAGE);
     return html;
   }
 
@@ -33,7 +32,7 @@ export class PlatformDocsController {
   @Get('openapi.json')
   document(): OpenAPIObject {
     const document = this.docs.getDocument();
-    if (!document) throw new NotFoundException('Platform API docs are not available');
+    if (!document) throw new NotFoundError(DOCS_NOT_AVAILABLE_MESSAGE);
     return document;
   }
 }

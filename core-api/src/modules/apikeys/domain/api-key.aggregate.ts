@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
 import {
+  API_KEY_LAST_CHARS_LENGTH,
   API_KEY_LAST_USED_THROTTLE_MS,
   API_KEY_MAX_TTL_DAYS,
+  API_KEY_NAME_MAX_LENGTH,
 } from '../../../common/constants/app.constants';
 import {
   ConflictError,
@@ -11,8 +13,9 @@ import { effectivePermissions } from '../../../common/utils/permission-keys.util
 import { ApiKeyScopes, type ApiKeyPreset } from './api-key-scopes';
 import { ApiKeyToken } from './api-key-token';
 
-const NAME_MAX_LENGTH = 100;
-const LAST_CHARS_PATTERN = /^[0-9A-Za-z]{3}$/;
+const LAST_CHARS_PATTERN = new RegExp(
+  `^[0-9A-Za-z]{${API_KEY_LAST_CHARS_LENGTH}}$`,
+);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** `expired` wins over `disabled`, which wins over `active`. */
@@ -54,9 +57,9 @@ export interface IssueApiKeyInput {
 
 function normaliseName(raw: string): string {
   const name = raw.trim();
-  if (name.length < 1 || name.length > NAME_MAX_LENGTH) {
+  if (name.length < 1 || name.length > API_KEY_NAME_MAX_LENGTH) {
     throw new InvalidInputError(
-      `API key name must be 1 to ${NAME_MAX_LENGTH} characters`,
+      `API key name must be 1 to ${API_KEY_NAME_MAX_LENGTH} characters`,
     );
   }
   return name;
@@ -215,19 +218,6 @@ export class ApiKey {
   status(now: Date): ApiKeyStatus {
     if (this.isExpired(now)) return 'expired';
     return this.props.disabledAt ? 'disabled' : 'active';
-  }
-
-  /**
-   * Switches the key off. Idempotent: a key that is already disabled keeps its
-   * first disabledAt/disabledByUserId.
-   *
-   * @returns true when this call changed the key.
-   */
-  disable(byUserId: string, now: Date): boolean {
-    if (this.props.disabledAt) return false;
-    this.props.disabledAt = now;
-    this.props.disabledByUserId = byUserId;
-    return true;
   }
 
   /**

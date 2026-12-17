@@ -1,4 +1,7 @@
-import { API_GLOBAL_PREFIX } from '@/common/constants/app.constants';
+import {
+  API_GLOBAL_PREFIX,
+  INVALID_API_KEY_MESSAGE,
+} from '@/common/constants/app.constants';
 import { ForbiddenError, UnauthenticatedError } from '@/common/errors/domain.errors';
 import { isNotFound } from '@/common/errors/error-checks';
 import {
@@ -40,7 +43,6 @@ interface McpSession {
   apiKeyId: string;
   /** The member that key acts for; a membership that changed ends the session's calls. */
   memberId: string;
-  createdAt: number;
   /** Last accepted POST (or the connection itself); idle time is measured from it. */
   lastSeenAt: number;
 }
@@ -188,7 +190,6 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
       workspaceId,
       apiKeyId: apiKey.apiKeyId,
       memberId: apiKey.memberId,
-      createdAt: now,
       lastSeenAt: now,
     });
     if (evicted) void this.closeQuietly(evicted);
@@ -237,6 +238,8 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
       res.status(403).json({ error: 'MCP session belongs to another API key' });
       return;
     }
+    // Defence in depth: the key-id match above already implies the same workspace
+    // and member, since a key belongs to exactly one membership
     if (
       session.workspaceId !== workspaceId ||
       session.memberId !== apiKey.memberId
@@ -281,7 +284,7 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
   ): () => Promise<string[]> {
     return async () => {
       if (!(await this.authenticator.isActive(apiKey.apiKeyId))) {
-        throw new UnauthenticatedError('Invalid API key');
+        throw new UnauthenticatedError(INVALID_API_KEY_MESSAGE);
       }
       let membership: { id: string };
       let permissionKeys: string[];

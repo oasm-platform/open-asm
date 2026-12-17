@@ -1,10 +1,30 @@
 import { createHash } from 'crypto';
+import {
+  API_KEY_LAST_CHARS_LENGTH,
+  API_KEY_PUBLIC_ID_LENGTH,
+  API_KEY_SECRET_LENGTH,
+} from '../../../common/constants/app.constants';
 import { ApiKeyToken } from './api-key-token';
 
 const TOKEN_REGEX = /^oasm_[0-9A-Za-z]{12}_[0-9A-Za-z]{43}$/;
 
 describe('ApiKeyToken', () => {
   describe('generate', () => {
+    it('takes its lengths from the shared constants (12, 43, 3)', () => {
+      const token = ApiKeyToken.generate();
+
+      expect([
+        API_KEY_PUBLIC_ID_LENGTH,
+        API_KEY_SECRET_LENGTH,
+        API_KEY_LAST_CHARS_LENGTH,
+      ]).toEqual([12, 43, 3]);
+      expect(token.publicId).toHaveLength(API_KEY_PUBLIC_ID_LENGTH);
+      expect(token.lastChars).toHaveLength(API_KEY_LAST_CHARS_LENGTH);
+      expect(token.value).toHaveLength(
+        'oasm_'.length + API_KEY_PUBLIC_ID_LENGTH + 1 + API_KEY_SECRET_LENGTH,
+      );
+    });
+
     it('builds oasm_<12 base62>_<43 base62>', () => {
       const token = ApiKeyToken.generate();
 

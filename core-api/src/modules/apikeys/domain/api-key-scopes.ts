@@ -1,9 +1,6 @@
 import { API_KEY_FORBIDDEN_SCOPES } from '../../../common/constants/app.constants';
 import { InvalidInputError } from '../../../common/errors/domain.errors';
-import {
-  effectivePermissions,
-  firstMissingPermission,
-} from '../../../common/utils/permission-keys.util';
+import { firstMissingPermission } from '../../../common/utils/permission-keys.util';
 
 export type ApiKeyPreset = 'read' | 'write';
 
@@ -40,7 +37,7 @@ function isGrantable(key: string): boolean {
 /**
  * The permission keys an API key was granted, fixed at issue time. Always
  * non-empty, inside the workspace permission catalog, and free of the keys an
- * API key may never hold. What the key can use later is `intersect`.
+ * API key may never hold. What the key can use later is `effectivePermissions`.
  */
 export class ApiKeyScopes {
   private constructor(private readonly keys: readonly string[]) {}
@@ -75,15 +72,45 @@ export class ApiKeyScopes {
     if (preset !== 'read' && preset !== 'write') {
       throw new InvalidInputError(`Unknown API key preset: ${String(preset)}`);
     }
-    const keys = validCatalogKeys.filter(
+    const keys = ApiKeyScopes.grantableFor(ownerKeys, validCatalogKeys).filter(
       (key) =>
-        isGrantable(key) &&
-        (preset === 'write'
+        preset === 'write'
           ? !WRITE_PRESET_EXCLUDED.includes(key)
-          : key.endsWith('.read')) &&
-        firstMissingPermission(ownerKeys, [key]) === null,
+          : key.endsWith('.read'),
     );
     return ApiKeyScopes.nonEmpty(normalise(keys));
+  }
+
+  /**
+   * The catalog keys an owner holding `ownerKeys` may put on a key: held by
+   * the owner now and not forbidden for API keys. Catalog order.
+   */
+  static grantableFor(
+    ownerKeys: readonly string[],
+    validCatalogKeys: readonly string[],
+  ): string[] {
+    return validCatalogKeys.filter(
+      (key) =>
+        isGrantable(key) && firstMissingPermission(ownerKeys, [key]) === null,
+    );
+  }
+
+  /**
+   * What a preset would grant an owner holding `ownerKeys` right now. Empty,
+   * not an error, when the owner holds nothing the preset may grant; any other
+   * failure (an unknown preset) is still thrown.
+   */
+  static presetFor(
+    preset: ApiKeyPreset,
+    ownerKeys: readonly string[],
+    validCatalogKeys: readonly string[],
+  ): string[] {
+    try {
+      return ApiKeyScopes.fromPreset(preset, ownerKeys, validCatalogKeys).toArray();
+    } catch (error) {
+      if (error instanceof InvalidInputError) return [];
+      throw error;
+    }
   }
 
   /**
@@ -95,12 +122,7 @@ export class ApiKeyScopes {
     ownerKeys: readonly string[],
     validCatalogKeys: readonly string[],
   ): string[] {
-    try {
-      return ApiKeyScopes.fromPreset('write', ownerKeys, validCatalogKeys).toArray();
-    } catch (error) {
-      if (error instanceof InvalidInputError) return [];
-      throw error;
-    }
+    return ApiKeyScopes.presetFor('write', ownerKeys, validCatalogKeys);
   }
 
   /**
@@ -158,11 +180,6 @@ export class ApiKeyScopes {
         `API key scopes exceed your permissions. Missing: ${missing.join(', ')}`,
       );
     }
-  }
-
-  /** Scopes limited to what the owner holds right now (see `effectivePermissions`). */
-  intersect(currentOwnerKeys: readonly string[]): string[] {
-    return effectivePermissions(currentOwnerKeys, this.keys);
   }
 
   toArray(): string[] {

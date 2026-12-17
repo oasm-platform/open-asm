@@ -1,5 +1,6 @@
 import type { WorkspaceMembers } from '../../workspaces/entities/workspace-members.entity';
 import { ApiKey } from '../domain/api-key.aggregate';
+import { disableForTest } from '../domain/api-key.testing';
 import { ApiKeyEntity } from '../entities/api-key.entity';
 import { toApiKey, toApiKeyEntity } from './api-key.mapper';
 
@@ -46,7 +47,7 @@ describe('api key mapper', () => {
 
   it('round-trips through the entity without losing a field', () => {
     const apiKey = issued();
-    apiKey.disable('admin-1', new Date('2026-06-02T00:00:00Z'));
+    disableForTest(apiKey, 'admin-1', new Date('2026-06-02T00:00:00Z'));
     const row = toApiKeyEntity(apiKey);
     // The repository joins the member's user id; the table has no user column
     row.member = { user: { id: 'user-1' } } as WorkspaceMembers;

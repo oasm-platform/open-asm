@@ -1,15 +1,16 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
-import { API_KEY_TOKEN_PREFIX } from '../../../common/constants/app.constants';
+import {
+  API_KEY_LAST_CHARS_LENGTH,
+  API_KEY_PUBLIC_ID_LENGTH,
+  API_KEY_SECRET_LENGTH,
+  API_KEY_TOKEN_PREFIX,
+} from '../../../common/constants/app.constants';
 
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 /** Largest multiple of 62 that fits in a byte; bytes at or above it are redrawn so no character is likelier. */
 const UNBIASED_LIMIT = 248;
-const PUBLIC_ID_LENGTH = 12;
-const SECRET_LENGTH = 43;
-/** Characters of the secret's tail kept for display: 3 base62 characters are ~18 of its ~256 bits. */
-const LAST_CHARS_LENGTH = 3;
 const TOKEN_PATTERN = new RegExp(
-  `^${API_KEY_TOKEN_PREFIX}([0-9A-Za-z]{${PUBLIC_ID_LENGTH}})_([0-9A-Za-z]{${SECRET_LENGTH}})$`,
+  `^${API_KEY_TOKEN_PREFIX}([0-9A-Za-z]{${API_KEY_PUBLIC_ID_LENGTH}})_([0-9A-Za-z]{${API_KEY_SECRET_LENGTH}})$`,
 );
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -39,8 +40,8 @@ export class ApiKeyToken {
 
   static generate(): ApiKeyToken {
     return new ApiKeyToken(
-      randomBase62(PUBLIC_ID_LENGTH),
-      randomBase62(SECRET_LENGTH),
+      randomBase62(API_KEY_PUBLIC_ID_LENGTH),
+      randomBase62(API_KEY_SECRET_LENGTH),
     );
   }
 
@@ -58,7 +59,7 @@ export class ApiKeyToken {
 
   /** The last 3 characters of the secret, to recognise a key in a list; never the whole secret. */
   get lastChars(): string {
-    return this.secret.slice(-LAST_CHARS_LENGTH);
+    return this.secret.slice(-API_KEY_LAST_CHARS_LENGTH);
   }
 
   /** SHA-256 hex of the whole token (the public id is part of what is hashed). */

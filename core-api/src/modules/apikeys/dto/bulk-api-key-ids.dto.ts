@@ -22,7 +22,7 @@ export class BulkApiKeyIdsDto {
     format: 'uuid',
     minItems: 1,
     maxItems: API_KEY_BULK_MAX_IDS,
-    description: 'IDs of the API keys; at least one, at most 100, no duplicates.',
+    description: `IDs of the API keys; at least one, at most ${API_KEY_BULK_MAX_IDS}, no duplicates.`,
   })
   // UUIDs are case-insensitive: compare them in one case so a repeat cannot hide
   @Transform(({ value }: { value: unknown }) =>

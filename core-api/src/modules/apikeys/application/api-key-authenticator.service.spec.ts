@@ -2,6 +2,7 @@ import { API_KEY_LAST_USED_THROTTLE_MS } from '../../../common/constants/app.con
 import { AuditActorType, AuditOutcome } from '../../../common/enums/enum';
 import { UnauthenticatedError } from '../../../common/errors/domain.errors';
 import { ApiKey } from '../domain/api-key.aggregate';
+import { disableForTest } from '../domain/api-key.testing';
 import { ApiKeyToken } from '../domain/api-key-token';
 import { ApiKeyAuthenticatorService } from './api-key-authenticator.service';
 import {
@@ -122,7 +123,7 @@ describe('ApiKeyAuthenticatorService', () => {
           'a disabled key',
           (ctx) => {
             const { apiKey, token } = ctx.issue();
-            apiKey.disable('alice', NOW);
+            disableForTest(apiKey, 'alice', NOW);
             return token;
           },
         ],
@@ -132,7 +133,7 @@ describe('ApiKeyAuthenticatorService', () => {
             const { apiKey, token } = ctx.issue({
               expiresAt: new Date(NOW.getTime() + 1000),
             });
-            apiKey.disable('alice', NOW);
+            disableForTest(apiKey, 'alice', NOW);
             return token;
           },
         ],
@@ -280,7 +281,7 @@ describe('ApiKeyAuthenticatorService', () => {
       });
 
       it.each([
-        ['disabled', (key: ApiKey) => key.disable('alice', NOW)],
+        ['disabled', (key: ApiKey) => disableForTest(key, 'alice', NOW)],
       ])('records a failure for a %s key too', async (_name, mutate) => {
         const { authenticator, issue, audit } = setup();
         const { apiKey, token } = issue();
@@ -295,7 +296,7 @@ describe('ApiKeyAuthenticatorService', () => {
       it('audits a disabled key like any known key: same throttle, reason disabled', async () => {
         const { authenticator, issue, audit, redis } = setup();
         const { apiKey, token } = issue();
-        apiKey.disable('alice', NOW);
+        disableForTest(apiKey, 'alice', NOW);
 
         await authenticator.authenticate(token, NOW).catch(() => undefined);
         await flush();
@@ -407,7 +408,7 @@ describe('ApiKeyAuthenticatorService', () => {
     it('is false once the key is disabled and true again once it is enabled', async () => {
       const { authenticator, issue } = setup();
       const { apiKey } = issue();
-      apiKey.disable('alice', NOW);
+      disableForTest(apiKey, 'alice', NOW);
 
       await expect(authenticator.isActive(apiKey.id, NOW)).resolves.toBe(false);
 

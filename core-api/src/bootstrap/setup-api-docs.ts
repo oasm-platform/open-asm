@@ -3,10 +3,18 @@ import type { OpenAPIObject } from '@nestjs/swagger';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { apiReference } from '@scalar/nestjs-api-reference';
 import * as path from 'path';
-import { API_GLOBAL_PREFIX, APP_NAME } from '@/common/constants/app.constants';
+import {
+  API_GLOBAL_PREFIX,
+  API_KEY_HEADER,
+  API_KEY_TOKEN_PREFIX,
+  APP_NAME,
+} from '@/common/constants/app.constants';
 import { shippedLanguages } from '@/common/i18n/shipped-languages';
 import { mergeBetterAuthSpec } from '@/common/utils/merge-better-auth.util';
-import { API_KEY_HEADER_SCHEME } from '@/modules/platform-docs/filter-platform-document';
+import {
+  API_KEY_HEADER_SCHEME,
+  API_KEY_RATE_LIMIT_TEXT,
+} from '@/modules/platform-docs/filter-platform-document';
 import { PlatformDocsService } from '@/modules/platform-docs/platform-docs.service';
 
 export interface ApiDocsOptions {
@@ -46,7 +54,7 @@ export function setupApiDocs(
         type: 'http',
         scheme: 'bearer',
         description:
-          'Workspace API key (`oasm_…`), also accepted in the `x-oasm-api-key` header. Limited to 1 request per second per key.',
+          `Workspace API key (\`${API_KEY_TOKEN_PREFIX}…\`), also accepted in the \`${API_KEY_HEADER}\` header. On the REST API a key is limited to ${API_KEY_RATE_LIMIT_TEXT}; MCP is not throttled per second.`,
       },
       'api-key',
     )

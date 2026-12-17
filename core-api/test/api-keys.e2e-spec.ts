@@ -50,14 +50,15 @@ import {
  *     session belongs to the key that opened it, and a cookie is refused.
  *
  * Every key request is spaced more than a second from the previous request of
- * the same key (`paced`), since the per-key throttle would otherwise turn
- * unrelated assertions into 429s. Key requests carry an X-Forwarded-For from a
+ * the same key (`paced`), since the per-key REST throttle would otherwise turn
+ * unrelated assertions into 429s (MCP routes are not throttled; one case sends
+ * the MCP handshake unspaced on purpose). Key requests carry an X-Forwarded-For from a
  * reserved test range, with loopback trusted as a proxy for the duration of
  * the suite, so the per-IP failure counter of each scenario is its own and
  * never the developer's localhost counter.
  */
 
-/** One request per second per key; this margin keeps paced calls clear of it. */
+/** One request per second per key on the REST API (MCP is exempt); this margin keeps paced calls clear of it. */
 const KEY_SPACING_MS = 1_150;
 const FORBIDDEN_FOR_KEYS = 'This endpoint is not available to API keys';
 const BASE62 =
@@ -1932,6 +1933,37 @@ describe('Workspace API keys', () => {
       const text = reply.result?.content?.map((c) => c.text).join('\n') ?? '';
       expect(text).toContain('Not executed');
       expect(text).toContain('project.read');
+    });
+
+    it('does not throttle an MCP client that sends its handshake back to back', async () => {
+      const { token } = await issue(ownerHeaders(), { name: 'mcp burst', scopes: ['asset.read'] });
+      const sessionId = await openSession(token);
+
+      // Unspaced on purpose: a real client sends all three inside one second
+      const statuses: number[] = [];
+      const send = async (message: Record<string, unknown>) => {
+        const res = await asKey(
+          token,
+          (r) =>
+            r.post('/api/mcp/message').query({ sessionId }).send({ jsonrpc: '2.0', ...message }),
+          { pace: false },
+        );
+        statuses.push(res.status);
+      };
+      await send({
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'oasm-e2e', version: '1.0.0' },
+        },
+      });
+      await send({ method: 'notifications/initialized' });
+      await send({ id: 2, method: 'tools/list' });
+
+      expect(statuses).toEqual([202, 202, 202]);
+      expect((await rpcResult(2)).result).toBeDefined();
     });
 
     it('refuses a message posted to another key’s session (403)', async () => {

@@ -27,6 +27,7 @@ import {
   API_KEY_MIN_INTERVAL_MS,
   API_KEY_TOKEN_PREFIX,
   AUTH_INSTANCE_KEY,
+  INVALID_API_KEY_MESSAGE,
   ROLE_METADATA_KEY,
 } from '../constants/app.constants';
 import { ApiKeyOnly } from '../decorators/api-key-access.decorator';
@@ -49,7 +50,6 @@ export type UserSession = NonNullable<
 >;
 
 const BEARER_PATTERN = /^Bearer\s+(\S+)\s*$/i;
-const INVALID_API_KEY_MESSAGE = 'Invalid API key';
 
 /** Two different API keys in the two headers: no key is chosen, nothing is looked up. */
 const AMBIGUOUS_API_KEYS = Symbol('ambiguous-api-keys');
@@ -120,13 +120,7 @@ export class AuthGuard implements CanActivate {
     } else if (apiKeyToken !== undefined) {
       await this.authenticateWithApiKey(context, request, apiKeyToken);
     } else {
-      // getAllAndOverride so a class-level mark covers its handlers too.
-      if (
-        this.reflector.getAllAndOverride(ApiKeyOnly, [
-          context.getHandler(),
-          context.getClass(),
-        ]) === true
-      ) {
+      if (this.isApiKeyOnly(context)) {
         throw new UnauthorizedException();
       }
       const authenticated = await this.authenticateWithSession(context, request);
@@ -179,8 +173,21 @@ export class AuthGuard implements CanActivate {
   }
 
   /**
-   * Authenticates by API key only: the key first, then the 1 request/second/key
-   * throttle. A wrong token is counted against the client IP afterwards (see
+   * Whether the matched route is marked @ApiKeyOnly (the MCP routes). The handler
+   * overrides the class, so a class-level mark covers its handlers too.
+   */
+  private isApiKeyOnly(context: ExecutionContext): boolean {
+    return (
+      this.reflector.getAllAndOverride(ApiKeyOnly, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true
+    );
+  }
+
+  /**
+   * Authenticates by API key only: the key first, then, on REST routes, the
+   * 1 request/second/key throttle (@ApiKeyOnly MCP routes are not throttled). A wrong token is counted against the client IP afterwards (see
    * rejectFailedAttempt); a valid key is never held back by that counter. Sets
    * `request.apiKey` and `request.user`; never `request.session` and never
    * presence, since a key is not a person at a screen.
@@ -200,7 +207,12 @@ export class AuthGuard implements CanActivate {
     }
     const { principal, owner } = result;
 
-    await this.assertWithinRateLimit(context, principal.apiKeyId);
+    // MCP clients send several requests back to back (initialize, initialized,
+    // tools/list), so the per-second throttle is for the REST API only. The
+    // failed-attempt limiter, the key checks and the MCP session caps still apply.
+    if (!this.isApiKeyOnly(context)) {
+      await this.assertWithinRateLimit(context, principal.apiKeyId);
+    }
 
     request.apiKey = principal;
     request.user = owner;

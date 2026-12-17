@@ -1,4 +1,7 @@
-import { API_KEY_LAST_USED_THROTTLE_MS } from '@/common/constants/app.constants';
+import {
+  API_KEY_LAST_USED_THROTTLE_MS,
+  INVALID_API_KEY_MESSAGE,
+} from '@/common/constants/app.constants';
 import { AuditActorType, AuditOutcome } from '@/common/enums/enum';
 import { UnauthenticatedError } from '@/common/errors/domain.errors';
 import type {
@@ -24,7 +27,6 @@ import {
   type MemberPermissionsReader,
 } from './member-permissions.port';
 
-const INVALID_API_KEY = 'Invalid API key';
 /** Compared against when the public id is unknown, so a miss costs as much as a wrong secret. */
 const DUMMY_HASH = '0'.repeat(64);
 /** One `api_key.auth_failed` audit row per key per window, so a guessing loop cannot flood the log. */
@@ -41,7 +43,7 @@ function isBanned(account: KeyOwnerAccount, now: Date): boolean {
 }
 
 const invalid = (): UnauthenticatedError =>
-  new UnauthenticatedError(INVALID_API_KEY);
+  new UnauthenticatedError(INVALID_API_KEY_MESSAGE);
 
 /**
  * Resolves a raw token to the member it acts for. Every failure answers the
@@ -137,7 +139,11 @@ export class ApiKeyAuthenticatorService implements ApiKeyAuthenticator {
 
   /** Audits (detached) a failure of a key whose public id exists, then answers like every other failure. */
   private reject(apiKey: ApiKey, reason: FailureReason): never {
-    void this.recordFailure(apiKey, reason).catch(() => undefined);
+    void this.recordFailure(apiKey, reason).catch((error) => {
+      this.logger.warn(
+        `Failed to audit the failed use of API key ${apiKey.id}: ${String(error)}`,
+      );
+    });
     throw invalid();
   }
 

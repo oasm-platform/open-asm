@@ -1,3 +1,4 @@
+import { API_KEY_NAME_MAX_LENGTH } from '@/common/constants/app.constants';
 import { IsSafeText } from '@/common/decorators/safe-text.decorator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -14,7 +15,7 @@ import {
   type ValidationArguments,
 } from 'class-validator';
 import type { ApiKeyPreset } from '../domain/api-key-scopes';
-import { API_KEY_NAME_MAX_LENGTH, API_KEY_PRESETS } from './api-key.dto';
+import { API_KEY_PRESETS } from './api-key.dto';
 import {
   API_KEY_MAX_REQUEST_SCOPES,
   NotWith,

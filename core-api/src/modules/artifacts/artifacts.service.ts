@@ -1,4 +1,5 @@
 import { ArtifactShareType, ArtifactSource, ArtifactStatus, AuditActorType, AuditOutcome } from '@/common/enums/enum';
+import { PRESIGNED_DOWNLOAD_TTL_SECONDS } from '@/common/constants/app.constants';
 import { ArtifactListScope } from '@/modules/artifacts/enums/artifact.enums';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import type { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
@@ -45,7 +46,6 @@ export const ARTIFACT_WRITE_PERMISSION = 'artifact.write';
 export const PENDING_UPLOAD_TTL_SECONDS = 15 * 60;
 /** Extra time after `expiresAt` before the sweep purges a pending or deleted row. */
 export const PENDING_PURGE_GRACE_MS = 15 * 60 * 1000;
-const DOWNLOAD_TTL_SECONDS = 5 * 60;
 const SWEEP_BATCH_SIZE = 200;
 const SORTABLE_COLUMNS = new Set(['createdAt', 'updatedAt', 'name', 'sizeBytes']);
 
@@ -698,7 +698,7 @@ export class ArtifactsService {
       // Never the stored type: storage is proxied on the app origin, so a
       // file served as a script or stylesheet could be loaded by a page.
       contentType: 'application/octet-stream',
-      expiresIn: DOWNLOAD_TTL_SECONDS,
+      expiresIn: PRESIGNED_DOWNLOAD_TTL_SECONDS,
     });
   }
 

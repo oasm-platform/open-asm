@@ -32,6 +32,7 @@ import {
 import { HttpRequestLogTools } from './tools/http-request-log.tools';
 import { MemoryTools } from './tools/memory.tools';
 import { OperatorTools } from './tools/operator.tools';
+import { MCP_FIXED_READ_SET } from './tools/mcp-read-set';
 import { ProjectBuildTools } from './tools/project-build.tools';
 import { ProjectTools } from './tools/project.tools';
 import { RemoteExecuteTools } from './tools/remote-execute.tool';
@@ -113,15 +114,10 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, readonly string[]>> =
  * Keys the MCP server needs on top of `TOOL_PERMISSIONS`: the attack surface
  * query checks a fixed read set instead of the caller's keys on MCP (it has no
  * user), so the key must hold that whole set for the tool to be offered
- * (`withMcpCeiling` requires every one of them). This is the single source of
- * that set: `tools/attack-surface-query.tools.ts` must take its MCP scope from
- * here, so the gate and the query can never disagree.
+ * (`withMcpCeiling` requires every one of them). The set itself lives in
+ * `tools/mcp-read-set.ts`, shared with the query tool.
  */
-export const MCP_FIXED_READ_SET = [
-  'asset.read',
-  'vulnerability.read',
-  'target.read',
-] as const;
+export { MCP_FIXED_READ_SET };
 const MCP_EXTRA_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   describe_attack_surface: MCP_FIXED_READ_SET,
   query_attack_surface: MCP_FIXED_READ_SET,
@@ -135,6 +131,10 @@ const mcpRequiredPermissions = (name: string): readonly string[] => [
 /** Returned when an MCP call finds its API key revoked or its owner removed. */
 const MCP_KEY_REFUSAL =
   'Not executed: the API key is no longer valid for this workspace.';
+
+/** The refusal a tool call gets when `who` lacks the workspace permission `key`. */
+const lacksPermission = (who: string, key: string): string =>
+  `Not executed: ${who} lacks the "${key}" workspace permission for this.`;
 
 /** What the approval gate reads off a tool. */
 interface GateableTool {
@@ -241,9 +241,10 @@ export class AgentTool {
     toolDef: Tool,
     permissionCeiling: () => Promise<string[]>,
   ): Tool {
-    const { execute: original } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         let held: string[];
         try {
@@ -261,7 +262,7 @@ export class AgentTool {
         const missingKey = firstMissingPermission(held, required);
         if (missingKey) {
           return {
-            error: `Not executed: the API key lacks the "${missingKey}" workspace permission for this.`,
+            error: lacksPermission('the API key', missingKey),
           };
         }
         return original(params, options);
@@ -427,9 +428,10 @@ export class AgentTool {
     workspaceId: string,
     userId: string,
   ): Tool {
-    const { execute: original } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         const refused = await this.permissionRefusal(
           required,
@@ -447,9 +449,10 @@ export class AgentTool {
    * does not stop it.
    */
   private withUpstreamProxyCheck(toolDef: Tool, workspaceId: string): Tool {
-    const { execute: original } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         if (await this.proxyGate.hasEnabledProxies(workspaceId)) {
           return { error: UPSTREAM_PROXY_REFUSAL };
@@ -480,7 +483,7 @@ export class AgentTool {
     }
     const missingKey = firstMissingPermission(permissionKeys, required);
     return missingKey
-      ? `Not executed: the user lacks the "${missingKey}" workspace permission for this.`
+      ? lacksPermission('the user', missingKey)
       : null;
   }
 
@@ -497,13 +500,10 @@ export class AgentTool {
     readOnly = false,
     external = false,
   ): Tool {
-    const {
-      execute: original,
-      description,
-      metadata,
-    } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original, description, metadata } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         const context = ctx();
         const verdict = await this.guard.evaluate({

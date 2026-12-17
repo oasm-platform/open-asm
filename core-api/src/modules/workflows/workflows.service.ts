@@ -1,4 +1,5 @@
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
+import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -24,10 +25,6 @@ import {
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
 const ALLOWED_WORKFLOW_SORT_FIELDS = ['createdAt', 'updatedAt', 'name'] as const;
-
-/** Escapes `%`, `_` and the escape character itself for a LIKE pattern. */
-const escapeLikePattern = (value: string): string =>
-  value.replace(/[\\%_]/g, '\\$&');
 
 @Injectable()
 export class WorkflowsService {
@@ -257,7 +254,7 @@ export class WorkflowsService {
     // Apply filters
     if (name) {
       queryBuilder.andWhere("workflow.name LIKE :name ESCAPE '\\'", {
-        name: `%${escapeLikePattern(name)}%`,
+        name: containsLikePattern(name),
       });
     }
 

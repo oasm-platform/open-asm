@@ -6,6 +6,7 @@ import {
   getWorkspaceIdFromRequest,
   getWorkspaceIdHeader,
 } from '../decorators/workspace-id.decorator';
+import { INVALID_API_KEY_MESSAGE } from '../constants/app.constants';
 import { RequestWithMetadata } from '../interfaces/app.interface';
 import {
   effectivePermissions,
@@ -72,10 +73,7 @@ export class WorkspacePermissionGuard implements CanActivate {
     const apiKey = request.apiKey;
     const workspaceId = apiKey
       ? this.resolveApiKeyWorkspaceId(request, apiKey, workspaceParam)
-      : ((request.params?.workspaceId as string | undefined) ??
-        (workspaceParam
-          ? (request.params?.[workspaceParam] as string | undefined)
-          : undefined) ??
+      : (this.workspaceIdFromRoute(request, workspaceParam) ??
         getWorkspaceIdFromRequest(request) ??
         (request.params?.id as string | undefined));
     if (!workspaceId) {
@@ -115,7 +113,7 @@ export class WorkspacePermissionGuard implements CanActivate {
       // The member row must be the one that issued the key: a member removed
       // and invited back is a new row, and the old key must not revive.
       if (request.membership?.id !== apiKey.memberId) {
-        throw new UnauthorizedException('Invalid API key');
+        throw new UnauthorizedException(INVALID_API_KEY_MESSAGE);
       }
       // Recomputed on every request from the owner's current keys, never
       // cached: a demoted owner weakens the key on the very next call.
@@ -140,6 +138,19 @@ export class WorkspacePermissionGuard implements CanActivate {
     return true;
   }
 
+  /** The workspace id a route names: its `:workspaceId` param, else the param `workspaceParam` points at. */
+  private workspaceIdFromRoute(
+    request: RequestWithMetadata,
+    workspaceParam: string | undefined,
+  ): string | undefined {
+    return (
+      (request.params?.workspaceId as string | undefined) ??
+      (workspaceParam
+        ? (request.params?.[workspaceParam] as string | undefined)
+        : undefined)
+    );
+  }
+
   /**
    * The workspace an API key request acts on: its own, unless the request
    * names another one, which is refused with the same 403 a non-member gets.
@@ -150,10 +161,7 @@ export class WorkspacePermissionGuard implements CanActivate {
     workspaceParam: string | undefined,
   ): string {
     const named =
-      (request.params?.workspaceId as string | undefined) ??
-      (workspaceParam
-        ? (request.params?.[workspaceParam] as string | undefined)
-        : undefined) ??
+      this.workspaceIdFromRoute(request, workspaceParam) ??
       getWorkspaceIdHeader(request);
     if (named !== undefined && named !== apiKey.workspaceId) {
       throw new ForbiddenException(

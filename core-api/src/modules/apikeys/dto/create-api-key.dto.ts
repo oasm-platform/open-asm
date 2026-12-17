@@ -1,3 +1,7 @@
+import {
+  API_KEY_MAX_TTL_DAYS,
+  API_KEY_NAME_MAX_LENGTH,
+} from '@/common/constants/app.constants';
 import { IsSafeText } from '@/common/decorators/safe-text.decorator';
 import { isIsoDateTime } from '@/common/utils/filter-tree';
 import { ApiProperty } from '@nestjs/swagger';
@@ -16,7 +20,7 @@ import {
   ValidateIf,
   type ValidationArguments,
 } from 'class-validator';
-import { API_KEY_NAME_MAX_LENGTH, API_KEY_PRESETS } from './api-key.dto';
+import { API_KEY_PRESETS } from './api-key.dto';
 import type { ApiKeyPreset } from '../domain/api-key-scopes';
 
 /** Trims a string before it is validated, so a name of only whitespace is empty. */
@@ -102,7 +106,7 @@ export class CreateApiKeyDto {
     type: String,
     format: 'date-time',
     description:
-      'When the key stops working, within 365 days, as an ISO 8601 date-time with a zone (2027-01-31T10:00:00Z). Omit for a key that never expires.',
+      `When the key stops working, within ${API_KEY_MAX_TTL_DAYS} days, as an ISO 8601 date-time with a zone (2027-01-31T10:00:00Z). Omit for a key that never expires.`,
   })
   @IsOptional()
   @IsZonedIsoDateTime()

@@ -1,3 +1,4 @@
+import { UNKNOWN_USER_NAME } from '@/common/constants/app.constants';
 import { ApiKeyScopes } from '../domain/api-key-scopes';
 import type { ApiKey } from '../domain/api-key.aggregate';
 import type { ApiKeyDto } from '../dto/api-key.dto';
@@ -46,7 +47,7 @@ export function toApiKeyDto(
     createdAt: apiKey.createdAt,
     owner: {
       id: apiKey.ownerUserId,
-      name: owner?.name ?? 'Unknown user',
+      name: owner?.name ?? UNKNOWN_USER_NAME,
       image: owner?.image ?? null,
     },
   };

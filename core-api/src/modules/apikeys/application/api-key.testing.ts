@@ -1,5 +1,6 @@
 import { API_KEY_LAST_USED_THROTTLE_MS } from '../../../common/constants/app.constants';
 import { ApiKey } from '../domain/api-key.aggregate';
+import { disableForTest } from '../domain/api-key.testing';
 import type {
   ApiKeyRepository,
   Page,
@@ -160,7 +161,7 @@ export class InMemoryApiKeyRepository implements ApiKeyRepository {
       if (!key || key.workspaceId !== workspaceId) continue;
       const done = change.disabled
         ? // WHERE disabledAt IS NULL
-          key.disable(change.byUserId ?? '', change.at)
+          disableForTest(key, change.byUserId ?? '', change.at)
         : // WHERE disabledAt IS NOT NULL AND not expired at `at`
           key.status(change.at) === 'disabled' && key.enable(change.at);
       if (done) changed.push(id);

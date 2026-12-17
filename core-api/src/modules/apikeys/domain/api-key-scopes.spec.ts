@@ -122,7 +122,6 @@ describe('ApiKeyScopes', () => {
       ]);
 
       expect(scopes.toArray()).toEqual(['asset.read']);
-      expect(scopes.intersect(['*'])).toEqual(['asset.read']);
     });
 
     it('keeps the grantable sibling of a dropped scope', () => {
@@ -350,12 +349,70 @@ describe('ApiKeyScopes', () => {
     });
   });
 
-  describe('intersect', () => {
-    it('is the effective permission set for the owner right now', () => {
-      const scopes = ApiKeyScopes.of(['asset.write', 'target.read'], CATALOG);
+  describe('presetFor', () => {
+    const owner = ['asset.write', 'target.read', 'apikey.write'];
 
-      expect(scopes.intersect(['asset.read'])).toEqual(['asset.read']);
-      expect(scopes.intersect([])).toEqual([]);
+    it('expands the read preset like fromPreset', () => {
+      expect(ApiKeyScopes.presetFor('read', owner, CATALOG)).toEqual(
+        ApiKeyScopes.fromPreset('read', owner, CATALOG).toArray(),
+      );
+      expect(ApiKeyScopes.presetFor('read', owner, CATALOG)).toEqual([
+        'asset.read',
+        'target.read',
+      ]);
+    });
+
+    it('expands the write preset like fromPreset', () => {
+      expect(ApiKeyScopes.presetFor('write', owner, CATALOG)).toEqual([
+        'asset.write',
+        'target.read',
+      ]);
+    });
+
+    it('is empty, not an error, when the owner holds nothing grantable', () => {
+      expect(ApiKeyScopes.presetFor('read', [], CATALOG)).toEqual([]);
+      expect(ApiKeyScopes.presetFor('write', ['apikey.write'], CATALOG)).toEqual(
+        [],
+      );
+    });
+
+    it('treats a refused preset (unknown name) like an empty one', () => {
+      expect(ApiKeyScopes.presetFor('admin' as 'read', owner, CATALOG)).toEqual(
+        [],
+      );
+    });
+
+    it('rethrows any failure that is not a refusal of the domain', () => {
+      expect(() =>
+        ApiKeyScopes.presetFor('read', owner, null as unknown as string[]),
+      ).toThrow(TypeError);
+    });
+  });
+
+  describe('grantableFor', () => {
+    it('is the catalog limited to what the owner holds and a key may carry', () => {
+      expect(
+        ApiKeyScopes.grantableFor(
+          ['asset.write', 'target.read', 'apikey.write'],
+          CATALOG,
+        ),
+      ).toEqual(['asset.read', 'asset.write', 'target.read']);
+    });
+
+    it('never offers a forbidden scope, even to a wildcard owner', () => {
+      const keys = ApiKeyScopes.grantableFor(['*'], [...CATALOG, '*']);
+
+      expect(keys).toContain('asset.write');
+      expect(keys).not.toContain('*');
+      expect(keys).not.toContain('apikey.write');
+      expect(keys).not.toContain('workspace.delete');
+    });
+
+    it('keeps the catalog order and is empty for an owner holding nothing', () => {
+      expect(ApiKeyScopes.grantableFor([], CATALOG)).toEqual([]);
+      expect(ApiKeyScopes.grantableFor(['*'], ['target.read', 'asset.read'])).toEqual(
+        ['target.read', 'asset.read'],
+      );
     });
   });
 });

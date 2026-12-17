@@ -1,6 +1,7 @@
 import type { OpenAPIObject } from '@nestjs/swagger';
 import {
   API_KEY_HEADER,
+  API_KEY_MIN_INTERVAL_MS,
   API_KEY_TOKEN_PREFIX,
   LANGUAGE_HEADER,
   WORKSPACE_HEADER_NAME,
@@ -18,6 +19,13 @@ export const API_KEY_BEARER_SCHEME = 'ApiKeyBearer';
 /** Name of the reusable header parameter in `components.parameters`. */
 export const LANGUAGE_PARAMETER = 'Language';
 const LANGUAGE_PARAMETER_REF = `#/components/parameters/${LANGUAGE_PARAMETER}`;
+
+/** The per-key rate limit in words, from the interval AuthGuard enforces. */
+const intervalSeconds = API_KEY_MIN_INTERVAL_MS / 1000;
+export const API_KEY_RATE_LIMIT_TEXT =
+  intervalSeconds === 1
+    ? '1 request per second'
+    : `1 request per ${intervalSeconds} seconds`;
 
 /** One entry of `components.parameters`, as the OpenAPI types declare it. */
 type ParameterEntry = NonNullable<
@@ -51,7 +59,7 @@ const DESCRIPTION = [
   '',
   '## Rate limit',
   '',
-  'A key may make 1 request per second. A faster request is answered with 429 and a `Retry-After` header (in seconds); batch bulk work accordingly.',
+  `On the REST API a key may make ${API_KEY_RATE_LIMIT_TEXT}. A faster request is answered with 429 and a \`Retry-After\` header (in seconds); batch bulk work accordingly. The MCP server is not throttled per second.`,
   '',
   '## Language',
   '',
@@ -89,17 +97,18 @@ function collectRefs(value: unknown, into: Set<string>): void {
   }
 }
 
-const isWorkspaceHeader = (parameter: unknown): boolean =>
+/** True for a header parameter called `name`; header names are case-insensitive. */
+const isHeaderNamed = (parameter: unknown, name: string): boolean =>
   isObject(parameter) &&
   parameter.in === 'header' &&
   typeof parameter.name === 'string' &&
-  parameter.name.toLowerCase() === WORKSPACE_HEADER_NAME.toLowerCase();
+  parameter.name.toLowerCase() === name.toLowerCase();
+
+const isWorkspaceHeader = (parameter: unknown): boolean =>
+  isHeaderNamed(parameter, WORKSPACE_HEADER_NAME);
 
 const isLanguageHeader = (parameter: unknown): boolean =>
-  isObject(parameter) &&
-  parameter.in === 'header' &&
-  typeof parameter.name === 'string' &&
-  parameter.name.toLowerCase() === LANGUAGE_HEADER;
+  isHeaderNamed(parameter, LANGUAGE_HEADER);
 
 const hasLanguageHeader = (holder: Json): boolean =>
   Array.isArray(holder.parameters) && holder.parameters.some(isLanguageHeader);

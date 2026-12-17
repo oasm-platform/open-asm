@@ -4,6 +4,7 @@ import {
   ArtifactStatus,
   AuditActorType,
 } from '@/common/enums/enum';
+import { PRESIGNED_DOWNLOAD_TTL_SECONDS } from '@/common/constants/app.constants';
 import type { StorageService } from '@/modules/storage/storage.service';
 import { ConflictException, InternalServerErrorException, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import type { DataSource, Repository } from 'typeorm';
@@ -271,7 +272,7 @@ describe('ArtifactsService', () => {
         expect.objectContaining({
           fileName: 'report.pdf',
           contentType: 'application/octet-stream',
-          expiresIn: 300,
+          expiresIn: PRESIGNED_DOWNLOAD_TTL_SECONDS,
         }),
       );
     });

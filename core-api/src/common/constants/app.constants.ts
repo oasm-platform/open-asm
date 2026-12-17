@@ -41,6 +41,14 @@ export const API_KEY_HEADER = 'x-oasm-api-key';
  */
 export const LANGUAGE_HEADER = 'x-custom-lang';
 export const API_KEY_TOKEN_PREFIX = 'oasm_';
+/** Token `oasm_<public id>_<secret>`: length of the base62 public id that finds the key row. */
+export const API_KEY_PUBLIC_ID_LENGTH = 12;
+/** Length of the base62 secret (~256 bits) that is never stored, only hashed. */
+export const API_KEY_SECRET_LENGTH = 43;
+/** Trailing characters of the secret kept for display (~18 of its ~256 bits). */
+export const API_KEY_LAST_CHARS_LENGTH = 3;
+/** Longest API key name, after trimming. */
+export const API_KEY_NAME_MAX_LENGTH = 100;
 export const API_KEY_MAX_ACTIVE_PER_MEMBER = 25;
 /** Longest allowed expiry when a key has one; a key may also never expire. */
 export const API_KEY_MAX_TTL_DAYS = 365;
@@ -51,6 +59,13 @@ export const API_KEY_AUTH_FAILURE_WINDOW_SECONDS = 300;
 /** Minimum gap between two requests of one key (1 request/second); no total cap. */
 export const API_KEY_MIN_INTERVAL_MS = 1000;
 export const API_KEY_LAST_USED_THROTTLE_MS = 60_000;
+/**
+ * The one message every API key failure carries: a wrong, revoked, disabled,
+ * expired or owner-less key is indistinguishable to the caller.
+ */
+export const INVALID_API_KEY_MESSAGE = 'Invalid API key';
+/** Owner name shown when the owner's user record is gone. */
+export const UNKNOWN_USER_NAME = 'Unknown user';
 /**
  * Scopes an API key never holds, whatever its owner holds: key management,
  * membership and workspace administration, the secrets and credentials of
@@ -79,6 +94,11 @@ export const API_KEY_FORBIDDEN_SCOPES: readonly string[] = [
   'job.delete',
   'audit.read',
 ];
+/**
+ * Lifetime of a presigned download link, in seconds. A signed URL is a bearer
+ * credential, so it is short-lived; shared by artifact and report downloads.
+ */
+export const PRESIGNED_DOWNLOAD_TTL_SECONDS = 5 * 60;
 export const WORKER_TOKEN_HEADER = 'worker-token';
 /**
  * How long `GrpcWorkerTokenGuard` trusts a worker token it checked, per

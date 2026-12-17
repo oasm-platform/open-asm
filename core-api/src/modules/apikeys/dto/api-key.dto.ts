@@ -2,7 +2,6 @@ import { ApiProperty } from '@nestjs/swagger';
 import type { ApiKeyStatus } from '../domain/api-key.aggregate';
 import type { ApiKeyPermissionType, ApiKeyPreset } from '../domain/api-key-scopes';
 
-export const API_KEY_NAME_MAX_LENGTH = 100;
 export const API_KEY_PRESETS: ApiKeyPreset[] = ['read', 'write'];
 export const API_KEY_PERMISSION_TYPES: ApiKeyPermissionType[] = ['all', 'read', 'custom'];
 export const API_KEY_STATUSES: ApiKeyStatus[] = ['active', 'disabled', 'expired'];

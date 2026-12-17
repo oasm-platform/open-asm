@@ -1,4 +1,9 @@
 import { getMetadataArgsStorage } from 'typeorm';
+import {
+  API_KEY_LAST_CHARS_LENGTH,
+  API_KEY_NAME_MAX_LENGTH,
+  API_KEY_PUBLIC_ID_LENGTH,
+} from '../../../common/constants/app.constants';
 import { ApiKeyEntity } from './api-key.entity';
 
 describe('ApiKeyEntity columns', () => {
@@ -6,6 +11,17 @@ describe('ApiKeyEntity columns', () => {
     getMetadataArgsStorage().columns.find(
       (c) => c.target === ApiKeyEntity && c.propertyName === name,
     );
+
+  it('sizes name, publicId and lastChars from the shared constants, as the migration has them (100 / 12 / 3)', () => {
+    expect([
+      API_KEY_NAME_MAX_LENGTH,
+      API_KEY_PUBLIC_ID_LENGTH,
+      API_KEY_LAST_CHARS_LENGTH,
+    ]).toEqual([100, 12, 3]);
+    expect(column('name')?.options).toMatchObject({ type: 'varchar', length: 100 });
+    expect(column('publicId')?.options).toMatchObject({ type: 'varchar', length: 12 });
+    expect(column('lastChars')?.options).toMatchObject({ type: 'varchar', length: 3 });
+  });
 
   it('stores lastChars as a required varchar(3), matching the migration', () => {
     expect(column('lastChars')?.options).toMatchObject({ type: 'varchar', length: 3 });

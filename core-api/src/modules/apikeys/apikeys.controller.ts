@@ -1,9 +1,12 @@
+import { API_KEY_MAX_TTL_DAYS } from '@/common/constants/app.constants';
 import { UserContext } from '@/common/decorators/app.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
-import type { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
-import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
+import {
+  getManyResponse,
+  GetManyResponseDto,
+} from '@/common/utils/get-many-response.util';
 import type { UserContextPayload } from '@/common/interfaces/app.interface';
 import {
   Body,
@@ -31,6 +34,7 @@ import {
 } from './application/api-keys.service';
 import { ApiKeyDto } from './dto/api-key.dto';
 import {
+  API_KEY_BULK_MAX_IDS,
   BulkApiKeyIdsDto,
   BulkApiKeyResultDto,
 } from './dto/bulk-api-key-ids.dto';
@@ -45,6 +49,9 @@ import {
 } from './strict-body.interceptor';
 
 const idParam = [{ name: 'id', type: String, description: 'API key ID' }];
+
+/** Swagger wording of the bulk id bounds, built from the constant so it cannot drift. */
+const BULK_IDS_HINT = `Give 1 to ${API_KEY_BULK_MAX_IDS} distinct ids.`;
 
 /**
  * What the event of a call needs to know beyond the response. The interceptor
@@ -75,7 +82,7 @@ const perAffectedKey = {
   metadata: (_body: unknown, item: unknown) => {
     const key = item as AffectedApiKey | undefined;
     return key
-      ? { keyId: key.id, publicId: key.publicId, name: key.name }
+      ? { keyId: key.id, keyPublicId: key.publicId, name: key.name }
       : undefined;
   },
 };
@@ -113,7 +120,7 @@ export class ApiKeysController {
   @Doc({
     summary: 'Create an API key',
     description:
-      'Issues a key for you in this workspace, limited to scopes you hold now. Give either a preset or scopes; omit expiresAt for a key that never expires (otherwise at most 365 days). The response carries the full token once; it cannot be read again.',
+      `Issues a key for you in this workspace, limited to scopes you hold now. Give either a preset or scopes; omit expiresAt for a key that never expires (otherwise at most ${API_KEY_MAX_TTL_DAYS} days). The response carries the full token once; it cannot be read again.`,
     response: { serialization: CreateApiKeyResponseDto },
     request: { getWorkspaceId: true },
   })
@@ -126,6 +133,7 @@ export class ApiKeysController {
       const apiKey = (result as CreateApiKeyResponseDto | undefined)?.apiKey;
       return apiKey
         ? {
+            keyId: apiKey.id,
             keyPublicId: apiKey.publicId,
             scopes: apiKey.scopes,
             neverExpires: apiKey.expiresAt === null,
@@ -187,14 +195,7 @@ export class ApiKeysController {
       search: query.search,
       status: query.status,
     });
-    return {
-      data: page.data,
-      total: page.total,
-      page: page.page,
-      limit: page.limit,
-      pageCount: Math.ceil(page.total / page.limit),
-      hasNextPage: page.page * page.limit < page.total,
-    } satisfies GetManyBaseResponseDto<ApiKeyDto>;
+    return getManyResponse({ query: page, data: page.data, total: page.total });
   }
 
   @Doc({
@@ -230,7 +231,7 @@ export class ApiKeysController {
       return apiKey && facts
         ? {
             keyId: apiKey.id,
-            publicId: apiKey.publicId,
+            keyPublicId: apiKey.publicId,
             nameChanged: facts.nameChanged,
             addedScopes: facts.addedScopes,
             removedScopes: facts.removedScopes,
@@ -269,7 +270,7 @@ export class ApiKeysController {
   @Doc({
     summary: 'Disable API keys',
     description:
-      'Switches the keys off at once: their tokens are refused like an unknown one until you enable them again. Give 1 to 100 distinct ids. All or nothing: if any id is not found (or is another member\'s key and you lack apikey.manage) the answer is 404 and nothing changes. An expired key can be disabled. count is the number of keys this call changed; a key that was already disabled is not counted. Your own keys need apikey.write, other members\' keys also apikey.manage.',
+      `Switches the keys off at once: their tokens are refused like an unknown one until you enable them again. ${BULK_IDS_HINT} All or nothing: if any id is not found (or is another member's key and you lack apikey.manage) the answer is 404 and nothing changes. An expired key can be disabled. count is the number of keys this call changed; a key that was already disabled is not counted. Your own keys need apikey.write, other members' keys also apikey.manage.`,
     response: { serialization: BulkApiKeyResultDto },
     request: { getWorkspaceId: true },
   })
@@ -291,7 +292,7 @@ export class ApiKeysController {
   @Doc({
     summary: 'Enable API keys',
     description:
-      'Switches disabled keys on again. Give 1 to 100 distinct ids. All or nothing: any id that is not found is 404, and if any selected key is expired the answer is 409 (an expired key cannot be enabled); nothing changes in either case. count is the number of keys this call changed; a key that was already enabled is not counted. Your own keys need apikey.write, other members\' keys also apikey.manage.',
+      `Switches disabled keys on again. ${BULK_IDS_HINT} All or nothing: any id that is not found is 404, and if any selected key is expired the answer is 409 (an expired key cannot be enabled); nothing changes in either case. count is the number of keys this call changed; a key that was already enabled is not counted. Your own keys need apikey.write, other members' keys also apikey.manage.`,
     response: { serialization: BulkApiKeyResultDto },
     request: { getWorkspaceId: true },
   })
@@ -311,7 +312,7 @@ export class ApiKeysController {
   @Doc({
     summary: 'Delete API keys',
     description:
-      'Deletes the keys for good: their tokens stop working and they disappear from every list. A POST with a body on purpose: proxies drop the body of a DELETE. Give 1 to 100 distinct ids. All or nothing: if any id is not found (or is another member\'s key and you lack apikey.manage) the answer is 404 and nothing is deleted. count is the number of keys deleted. Your own keys need apikey.write, other members\' keys also apikey.manage.',
+      `Deletes the keys for good: their tokens stop working and they disappear from every list. A POST with a body on purpose: proxies drop the body of a DELETE. ${BULK_IDS_HINT} All or nothing: if any id is not found (or is another member's key and you lack apikey.manage) the answer is 404 and nothing is deleted. count is the number of keys deleted. Your own keys need apikey.write, other members' keys also apikey.manage.`,
     response: { serialization: BulkApiKeyResultDto },
     request: { getWorkspaceId: true },
   })

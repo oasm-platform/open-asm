@@ -1,3 +1,8 @@
+import {
+  API_KEY_LAST_CHARS_LENGTH,
+  API_KEY_NAME_MAX_LENGTH,
+  API_KEY_PUBLIC_ID_LENGTH,
+} from '@/common/constants/app.constants';
 import { BaseEntity } from '@/common/entities/base.entity';
 import { User } from '@/modules/auth/entities/user.entity';
 import { WorkspaceMembers } from '@/modules/workspaces/entities/workspace-members.entity';
@@ -34,18 +39,18 @@ export class ApiKeyEntity extends BaseEntity {
   @JoinColumn({ name: 'memberId' })
   member?: Relation<WorkspaceMembers>;
 
-  @Column({ type: 'varchar', length: 100 })
+  @Column({ type: 'varchar', length: API_KEY_NAME_MAX_LENGTH })
   name: string;
 
   @Index('UQ_api_keys_publicId', { unique: true })
-  @Column({ type: 'varchar', length: 12 })
+  @Column({ type: 'varchar', length: API_KEY_PUBLIC_ID_LENGTH })
   publicId: string;
 
   @Column({ type: 'char', length: 64 })
   secretHash: string;
 
   /** Last 3 characters of the secret (~18 of its ~256 bits), to recognise a key in a list. */
-  @Column({ type: 'varchar', length: 3 })
+  @Column({ type: 'varchar', length: API_KEY_LAST_CHARS_LENGTH })
   lastChars: string;
 
   /** Granted at issue time; what the key may use now is limited by its owner's current permissions. */

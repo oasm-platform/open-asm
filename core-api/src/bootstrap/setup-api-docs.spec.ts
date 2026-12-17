@@ -3,8 +3,11 @@ import { NodeAdapter } from '@nestjs/platform-node';
 import type { NestNodeApplication } from '@nestjs/platform-node';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
+import { API_KEY_HEADER } from '@/common/constants/app.constants';
 import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
+import { DomainExceptionFilter } from '@/common/filters/domain-exception.filter';
+import { API_KEY_RATE_LIMIT_TEXT } from '@/modules/platform-docs/filter-platform-document';
 import { PlatformDocsModule } from '@/modules/platform-docs/platform-docs.module';
 import { setupApiDocs } from './setup-api-docs';
 
@@ -53,6 +56,8 @@ async function boot(production: boolean, setup = true) {
     { logger: false },
   );
   app.setGlobalPrefix('api');
+  // As configureApp does: the platform routes throw domain errors
+  app.useGlobalFilters(new DomainExceptionFilter(app.getHttpAdapter()));
   const document = setup ? setupApiDocs(app, { production }) : undefined;
   await app.init();
   return { app, document };
@@ -148,6 +153,11 @@ describe('setupApiDocs', () => {
     );
     expect(document?.info.title).toBe('Open Attack Surface Management');
     expect(document?.components?.securitySchemes).toHaveProperty('api-key');
+    const scheme = document?.components?.securitySchemes?.['api-key'] as { description?: string };
+    expect(scheme.description).toContain('REST API');
+    expect(scheme.description).toContain('MCP is not throttled per second');
+    expect(scheme.description).toContain(`\`${API_KEY_HEADER}\` header`);
+    expect(scheme.description).toContain(`limited to ${API_KEY_RATE_LIMIT_TEXT};`);
   });
 
   it('answers 404 JSON on the platform routes when setup was never called', async () => {

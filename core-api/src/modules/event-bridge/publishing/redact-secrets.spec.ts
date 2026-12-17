@@ -1,3 +1,4 @@
+import { ApiKeyToken } from '../../apikeys/domain/api-key-token';
 import { REDACTED, redactSecrets } from './redact-secrets';
 
 /**
@@ -57,6 +58,16 @@ describe('redactSecrets', () => {
     it('masks an OASM API key token under an innocuous name', () => {
       const token = `oasm_${'a'.repeat(12)}_${'B'.repeat(43)}`;
       expect(redactSecrets({ value: token })).toEqual({ value: REDACTED });
+    });
+
+    it('masks a freshly generated token, so the pattern follows the token format', () => {
+      for (let i = 0; i < 50; i++) {
+        const token = ApiKeyToken.generate().value;
+        expect(redactSecrets({ value: token })).toEqual({ value: REDACTED });
+        expect(redactSecrets({ note: `key ${token} sent` })).toEqual({
+          note: REDACTED,
+        });
+      }
     });
 
     it('masks a token embedded in a longer string and inside arrays', () => {

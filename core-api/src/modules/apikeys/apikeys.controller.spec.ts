@@ -168,7 +168,7 @@ describe('ApiKeysController', () => {
         expect(config(name)?.resourceId?.(item)).toBe('k-1');
         expect(config(name)?.metadata?.({}, item)).toEqual({
           keyId: 'k-1',
-          publicId: 'a'.repeat(12),
+          keyPublicId: 'a'.repeat(12),
           name: 'CI',
         });
         expect(JSON.stringify(config(name)?.metadata?.({}, item))).not.toContain('xyz');
@@ -185,6 +185,23 @@ describe('ApiKeysController', () => {
       }
       expect(JSON.stringify(config('create')?.metadata?.({}, created) ?? {})).not.toContain('xyz');
       expect(JSON.stringify(config('create')?.metadata?.({}, created) ?? {})).not.toContain('lastChars');
+    });
+
+    it('names the key the same way in every event: keyId and keyPublicId, never publicId', () => {
+      const result = { id: 'k-1', publicId: 'a'.repeat(12), scopes: ['asset.read'], expiresAt: null } as ApiKeyDto;
+      const created = { apiKey: result, token: 'oasm_aaaaaaaaaaaa_' + 'b'.repeat(43) };
+
+      expect(config('create')?.metadata?.({}, created)).toEqual({
+        keyId: 'k-1',
+        keyPublicId: 'a'.repeat(12),
+        scopes: ['asset.read'],
+        neverExpires: true,
+      });
+      for (const name of ['disable', 'enable', 'remove']) {
+        expect(
+          config(name)?.metadata?.({}, { id: 'k-1', publicId: 'a'.repeat(12), name: 'CI' }),
+        ).not.toHaveProperty('publicId');
+      }
     });
 
     it('takes the resource id from the result and never publishes the result itself', () => {
@@ -399,8 +416,8 @@ describe('ApiKeysController', () => {
         expect(items).toHaveLength(2);
         expect(items.map((item) => config.resourceId?.(item))).toEqual(['k-1', 'k-2']);
         expect(items.map((item) => config.metadata?.({}, item))).toEqual([
-          { keyId: 'k-1', publicId: 'a'.repeat(12), name: 'key k-1' },
-          { keyId: 'k-2', publicId: 'a'.repeat(12), name: 'key k-2' },
+          { keyId: 'k-1', keyPublicId: 'a'.repeat(12), name: 'key k-1' },
+          { keyId: 'k-2', keyPublicId: 'a'.repeat(12), name: 'key k-2' },
         ]);
 
         service[serviceMethod].mockResolvedValue({ count: 0, keys: [] });
@@ -440,7 +457,7 @@ describe('ApiKeysController', () => {
       expect(config.resourceId?.(result)).toBe('k-1');
       expect(config.metadata?.({ scopes: ['x.y'] }, result)).toEqual({
         keyId: 'k-1',
-        publicId: 'a'.repeat(12),
+        keyPublicId: 'a'.repeat(12),
         nameChanged: true,
         addedScopes: ['asset.write'],
         removedScopes: ['asset.read'],

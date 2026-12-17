@@ -1,4 +1,4 @@
-import { API_KEY_FORBIDDEN_SCOPES, API_KEY_MAX_ACTIVE_PER_MEMBER } from '@/common/constants/app.constants';
+import { API_KEY_MAX_ACTIVE_PER_MEMBER } from '@/common/constants/app.constants';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 import { firstMissingPermission } from '@/common/utils/permission-keys.util';
 import { Inject, Injectable } from '@nestjs/common';
@@ -332,28 +332,15 @@ export class ApiKeysService {
   ): Promise<GrantableScopesDto> {
     const caller = await this.requireMember(workspaceId, userId);
     const catalog = this.catalog.validKeys();
-    const scopes = catalog.filter(
-      (key) =>
-        !API_KEY_FORBIDDEN_SCOPES.includes(key) &&
-        firstMissingPermission(caller.permissionKeys, [key]) === null,
-    );
-    const expand = (preset: ApiKeyPreset): string[] => {
-      try {
-        return ApiKeyScopes.fromPreset(
-          preset,
-          caller.permissionKeys,
-          catalog,
-        ).toArray();
-      } catch (error) {
-        // A caller holding nothing grantable has an empty preset, not an error
-        if (error instanceof InvalidInputError) return [];
-        throw error;
-      }
-    };
+    const scopes = ApiKeyScopes.grantableFor(caller.permissionKeys, catalog);
     return {
       scopes,
       descriptions: this.describer.describe(scopes, lang),
-      presets: { read: expand('read'), write: expand('write') },
+      // A caller holding nothing grantable has an empty preset, not an error
+      presets: {
+        read: ApiKeyScopes.presetFor('read', caller.permissionKeys, catalog),
+        write: ApiKeyScopes.presetFor('write', caller.permissionKeys, catalog),
+      },
     };
   }
 
@@ -394,7 +381,9 @@ export class ApiKeysService {
       ids.length > API_KEY_BULK_MAX_IDS ||
       new Set(ids).size !== ids.length
     ) {
-      throw new InvalidInputError('Provide between 1 and 100 distinct API key ids');
+      throw new InvalidInputError(
+        `Provide between 1 and ${API_KEY_BULK_MAX_IDS} distinct API key ids`,
+      );
     }
     const caller = await this.requireMember(workspaceId, userId);
     const mayManage =

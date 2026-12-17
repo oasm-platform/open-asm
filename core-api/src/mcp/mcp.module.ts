@@ -7,9 +7,9 @@ import { McpController } from './mcp.controller';
 import { McpService } from './mcp.service';
 
 /**
- * The message route is reached before any key check (the session id is what
- * ties a message to a key), so its body is bounded explicitly: body-parser's
- * 100kb default is only implicit.
+ * The JSON body parser runs before the guards, so this limit bounds requests
+ * that are not authenticated yet (any caller can post to the message route).
+ * It is explicit because body-parser's 100kb default is only implicit.
  */
 export const MCP_BODY_LIMIT = '256kb';
 

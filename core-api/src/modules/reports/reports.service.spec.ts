@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getQueueToken } from '@nestjs/bullmq';
+import { PRESIGNED_DOWNLOAD_TTL_SECONDS } from '@/common/constants/app.constants';
 import { AuditOutcome, BullMQName } from '@/common/enums/enum';
 import { NotFoundError } from '@/common/errors/domain.errors';
 import { ArtifactsService } from '@/modules/artifacts/artifacts.service';
@@ -230,8 +231,9 @@ describe('ReportsService', () => {
         contentType: 'application/pdf',
         disposition: 'attachment',
         // A short-lived link: the signed URL is a bearer credential (same TTL as artifacts)
-        expiresIn: 300,
+        expiresIn: PRESIGNED_DOWNLOAD_TTL_SECONDS,
       });
+      expect(PRESIGNED_DOWNLOAD_TTL_SECONDS).toBe(300);
     });
 
     it('presigns an inline disposition when the console previews the report', async () => {

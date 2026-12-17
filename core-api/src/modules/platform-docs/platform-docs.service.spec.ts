@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import type { ApiKeyOperationsDiscovery } from './api-key-operations.discovery';
 import { PlatformDocsService } from './platform-docs.service';
@@ -71,6 +72,46 @@ describe('PlatformDocsService', () => {
     service.setSourceDocument(source, OPTIONS);
 
     expect(service.getReferenceHtml()).toBeUndefined();
+  });
+
+  describe('operations that match no path', () => {
+    const warn = () => jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    afterEach(() => jest.restoreAllMocks());
+
+    it('warns, naming the Controller_method format, when none of the operations is in the document', () => {
+      const spy = warn();
+      const service = new PlatformDocsService({
+        discover: jest.fn(() => [
+          { operationId: 'assets_list', permissions: ['asset.read'] },
+        ]),
+      } as unknown as ApiKeyOperationsDiscovery);
+
+      service.setSourceDocument(source, OPTIONS);
+
+      expect(service.getDocument()?.paths).toEqual({});
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0][0])).toMatch(/Controller_method/);
+    });
+
+    it('does not warn when at least one operation is in the document', () => {
+      const spy = warn();
+      const service = new PlatformDocsService(discovery);
+
+      service.setSourceDocument(source, OPTIONS);
+
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('does not warn when no route is open to API keys at all', () => {
+      const spy = warn();
+      const service = new PlatformDocsService({
+        discover: jest.fn(() => []),
+      } as unknown as ApiKeyOperationsDiscovery);
+
+      service.setSourceDocument(source, OPTIONS);
+
+      expect(spy).not.toHaveBeenCalled();
+    });
   });
 
   it('renders again after a new source document', () => {

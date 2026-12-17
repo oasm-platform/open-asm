@@ -445,6 +445,48 @@ describe('AuthGuard', () => {
         expect(request.apiKey).toBe(principal);
       });
 
+      it('does not throttle an @ApiKeyOnly (MCP) route, even for back-to-back requests', async () => {
+        Reflect.defineMetadata(ApiKeyOnly.KEY, true, handlerFn);
+        redis.set.mockResolvedValue(null);
+        redis.pttl.mockResolvedValue(900);
+
+        await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+        await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+        expect(redis.set).not.toHaveBeenCalled();
+        expect(request.apiKey).toBe(principal);
+      });
+
+      it('does not throttle a route whose controller is @ApiKeyOnly', async () => {
+        Reflect.defineMetadata(ApiKeyOnly.KEY, true, classRef);
+        redis.set.mockResolvedValue(null);
+
+        await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+        expect(redis.set).not.toHaveBeenCalled();
+      });
+
+      it('still throttles a handler that opts out of an @ApiKeyOnly controller', async () => {
+        Reflect.defineMetadata(ApiKeyOnly.KEY, true, classRef);
+        Reflect.defineMetadata(ApiKeyOnly.KEY, false, handlerFn);
+        redis.set.mockResolvedValue(null);
+        redis.pttl.mockResolvedValue(430);
+
+        await expect(guard.canActivate(makeContext())).rejects.toMatchObject({
+          status: 429,
+        });
+      });
+
+      it('still counts a failed key attempt on an @ApiKeyOnly route', async () => {
+        Reflect.defineMetadata(ApiKeyOnly.KEY, true, handlerFn);
+        authenticator.authenticate.mockRejectedValue(
+          new UnauthenticatedError('Invalid API key'),
+        );
+
+        await expect(guard.canActivate(makeContext())).rejects.toThrow(
+          UnauthorizedException,
+        );
+        expect(redis.multi).toHaveBeenCalled();
+      });
+
       it('does not throttle session requests', async () => {
         delete request.headers['x-oasm-api-key'];
         signedInAs(Role.USER);
