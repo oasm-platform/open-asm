@@ -30,6 +30,7 @@ import { Route as SettingsTabRouteImport } from './routes/settings/$tab'
 import { Route as AuthedAgentsCreateRouteImport } from './routes/_authed/agents/create'
 import { Route as AuthedAistudioIndexRouteImport } from './routes/_authed/aistudio/index'
 import { Route as AuthedAistudioAgentsRouteImport } from './routes/_authed/aistudio/agents'
+import { Route as AuthedAistudioConnectAgentsRouteImport } from './routes/_authed/aistudio/connect-agents'
 import { Route as AuthedAistudioConnectorsRouteImport } from './routes/_authed/aistudio/connectors'
 import { Route as AuthedAistudioUsageRouteImport } from './routes/_authed/aistudio/usage'
 import { Route as AuthedAssetsIndexRouteImport } from './routes/_authed/assets/index'
@@ -180,6 +181,12 @@ const AuthedAistudioAgentsRoute = AuthedAistudioAgentsRouteImport.update({
   path: '/aistudio/agents',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedAistudioConnectAgentsRoute =
+  AuthedAistudioConnectAgentsRouteImport.update({
+    id: '/aistudio/connect-agents',
+    path: '/aistudio/connect-agents',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedAistudioConnectorsRoute =
   AuthedAistudioConnectorsRouteImport.update({
     id: '/aistudio/connectors',
@@ -437,6 +444,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof SettingsIndexRoute
   '/agents/create': typeof AuthedAgentsCreateRoute
   '/aistudio/agents': typeof AuthedAistudioAgentsRoute
+  '/aistudio/connect-agents': typeof AuthedAistudioConnectAgentsRoute
   '/aistudio/connectors': typeof AuthedAistudioConnectorsRoute
   '/aistudio/usage': typeof AuthedAistudioUsageRoute
   '/internal-networks/$id': typeof AuthedInternalNetworksIdRoute
@@ -502,6 +510,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsIndexRoute
   '/agents/create': typeof AuthedAgentsCreateRoute
   '/aistudio/agents': typeof AuthedAistudioAgentsRoute
+  '/aistudio/connect-agents': typeof AuthedAistudioConnectAgentsRoute
   '/aistudio/connectors': typeof AuthedAistudioConnectorsRoute
   '/aistudio/usage': typeof AuthedAistudioUsageRoute
   '/internal-networks/$id': typeof AuthedInternalNetworksIdRoute
@@ -571,6 +580,7 @@ export interface FileRoutesById {
   '/settings/': typeof SettingsIndexRoute
   '/_authed/agents/create': typeof AuthedAgentsCreateRoute
   '/_authed/aistudio/agents': typeof AuthedAistudioAgentsRoute
+  '/_authed/aistudio/connect-agents': typeof AuthedAistudioConnectAgentsRoute
   '/_authed/aistudio/connectors': typeof AuthedAistudioConnectorsRoute
   '/_authed/aistudio/usage': typeof AuthedAistudioUsageRoute
   '/_authed/internal-networks/$id': typeof AuthedInternalNetworksIdRoute
@@ -640,6 +650,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/agents/create'
     | '/aistudio/agents'
+    | '/aistudio/connect-agents'
     | '/aistudio/connectors'
     | '/aistudio/usage'
     | '/internal-networks/$id'
@@ -705,6 +716,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/agents/create'
     | '/aistudio/agents'
+    | '/aistudio/connect-agents'
     | '/aistudio/connectors'
     | '/aistudio/usage'
     | '/internal-networks/$id'
@@ -773,6 +785,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/_authed/agents/create'
     | '/_authed/aistudio/agents'
+    | '/_authed/aistudio/connect-agents'
     | '/_authed/aistudio/connectors'
     | '/_authed/aistudio/usage'
     | '/_authed/internal-networks/$id'
@@ -979,6 +992,13 @@ declare module '@tanstack/react-router' {
       path: '/aistudio/agents'
       fullPath: '/aistudio/agents'
       preLoaderRoute: typeof AuthedAistudioAgentsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/aistudio/connect-agents': {
+      id: '/_authed/aistudio/connect-agents'
+      path: '/aistudio/connect-agents'
+      fullPath: '/aistudio/connect-agents'
+      preLoaderRoute: typeof AuthedAistudioConnectAgentsRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/aistudio/connectors': {
@@ -1305,6 +1325,7 @@ interface AuthedRouteChildren {
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedAgentsCreateRoute: typeof AuthedAgentsCreateRoute
   AuthedAistudioAgentsRoute: typeof AuthedAistudioAgentsRoute
+  AuthedAistudioConnectAgentsRoute: typeof AuthedAistudioConnectAgentsRoute
   AuthedAistudioConnectorsRoute: typeof AuthedAistudioConnectorsRoute
   AuthedAistudioUsageRoute: typeof AuthedAistudioUsageRoute
   AuthedInternalNetworksIdRoute: typeof AuthedInternalNetworksIdRoute
@@ -1351,6 +1372,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedAgentsCreateRoute: AuthedAgentsCreateRoute,
   AuthedAistudioAgentsRoute: AuthedAistudioAgentsRoute,
+  AuthedAistudioConnectAgentsRoute: AuthedAistudioConnectAgentsRoute,
   AuthedAistudioConnectorsRoute: AuthedAistudioConnectorsRoute,
   AuthedAistudioUsageRoute: AuthedAistudioUsageRoute,
   AuthedInternalNetworksIdRoute: AuthedInternalNetworksIdRoute,

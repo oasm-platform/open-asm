@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router';
 import {
   BarChart3,
+  Cable,
   FolderKanban,
   Loader2,
   MoreHorizontal,
@@ -342,6 +343,21 @@ export function AiStudioSidebar() {
                   <Plug />
                   <span className="truncate">
                     {t('shell.aiStudio.connectors')}
+                  </span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                isActive={pathname === '/aistudio/connect-agents'}
+                tooltip={t('shell.aiStudio.connectAgents')}
+                className={sidebarItemClassName}
+              >
+                <Link to="/aistudio/connect-agents" onClick={() => setOpenMobile(false)}>
+                  <Cable />
+                  <span className="truncate">
+                    {t('shell.aiStudio.connectAgents')}
                   </span>
                 </Link>
               </SidebarMenuButton>

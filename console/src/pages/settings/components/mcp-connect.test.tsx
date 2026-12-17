@@ -1,60 +1,41 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders, screen, waitFor } from '@/test/utils';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithProviders, screen } from '@/test/utils';
 import type { CreateApiKeyResponseDto } from '@/services/apis/gen/queries';
 import McpConnect from './mcp-connect';
 
-const mutate = vi.fn();
-let mutationOptions:
-  | { mutation?: { onSuccess?: (created: CreateApiKeyResponseDto) => void } }
-  | undefined;
 const TOKEN = 'oasm_AbCdEfGhIjKl_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
 
-vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useApiKeysControllerCreate: (options: typeof mutationOptions) => {
-    mutationOptions = options;
-    return { mutate, reset: vi.fn(), isPending: false };
-  },
+vi.mock('./api-key-sheet', () => ({
+  ApiKeySheet: ({ onCreated }: { onCreated?: (created: CreateApiKeyResponseDto) => void }) => (
+    <button
+      type="button"
+      onClick={() =>
+        onCreated?.({ token: TOKEN, apiKey: { name: 'k' } } as CreateApiKeyResponseDto)
+      }
+    >
+      submit sheet
+    </button>
+  ),
 }));
 
-async function renderMcp() {
-  const result = renderWithProviders(<McpConnect />);
-  await screen.findByTestId('test-wrapper');
-  return result;
-}
-
 describe('McpConnect', () => {
-  beforeEach(() => {
-    mutate.mockReset();
+  it('shows the server url and a placeholder config before a key exists', async () => {
+    renderWithProviders(<McpConnect />);
+    expect(await screen.findByTestId('mcp-server-url')).toHaveTextContent(/\/api\/mcp$/);
+    expect(screen.getByTestId('mcp-config')).toHaveTextContent('<YOUR_API_KEY>');
+    expect(screen.queryByTestId('mcp-api-key')).not.toBeInTheDocument();
   });
 
-  it('shows the placeholder until a key is created', async () => {
-    await renderMcp();
-    expect(screen.getAllByText(/<YOUR_API_KEY>/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/x-oasm-api-key/).length).toBeGreaterThan(0);
-  });
+  it('shows a created key in step 2 and the config, and hides it on demand', async () => {
+    const { user } = renderWithProviders(<McpConnect />);
+    await user.click(await screen.findByRole('button', { name: 'Create API key' }));
+    await user.click(screen.getByRole('button', { name: 'submit sheet' }));
 
-  it('creates a read-only key and puts the token in the snippet once', async () => {
-    mutate.mockImplementation(() =>
-      mutationOptions?.mutation?.onSuccess?.({ token: TOKEN } as CreateApiKeyResponseDto),
-    );
-    const { user } = await renderMcp();
+    expect(await screen.findByTestId('mcp-api-key')).toHaveTextContent(TOKEN);
+    expect(screen.getByTestId('mcp-config')).toHaveTextContent(TOKEN);
 
-    await user.click(screen.getByRole('button', { name: 'Create a read-only key for MCP' }));
-
-    const [{ data }] = mutate.mock.calls[0];
-    expect(data).toMatchObject({ name: 'MCP read-only key', preset: 'read' });
-    expect(data).not.toHaveProperty('scopes');
-    expect(typeof data.expiresAt).toBe('string');
-
-    // Token shows in the one-time view and in the snippet.
-    expect(await screen.findByTestId('api-key-token')).toHaveTextContent(TOKEN);
-    // Once in the one-time view, once in the snippet's header value.
-    expect(screen.getAllByText(new RegExp(TOKEN))).toHaveLength(2);
-    expect(screen.queryByText(/<YOUR_API_KEY>/)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(screen.queryByText(new RegExp(TOKEN))).not.toBeInTheDocument());
-    expect(screen.getAllByText(/<YOUR_API_KEY>/).length).toBeGreaterThan(0);
+    await user.click(screen.getAllByRole('button', { name: 'Hide' })[0]);
+    expect(screen.getByTestId('mcp-api-key')).not.toHaveTextContent(TOKEN);
+    expect(screen.getByTestId('mcp-config')).not.toHaveTextContent(TOKEN);
   });
 });

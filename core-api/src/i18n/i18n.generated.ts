@@ -3834,6 +3834,15 @@ export type I18nTranslations = {
         "mcp.token.title": string;
         "mcp.headerNote": string;
         "mcp.client": string;
+        "mcp.serverUrl": string;
+        "mcp.step1.title": string;
+        "mcp.step1.description": string;
+        "mcp.step2.title": string;
+        "mcp.step2.description": string;
+        "mcp.step3.title": string;
+        "mcp.step3.description": string;
+        "mcp.show": string;
+        "mcp.hide": string;
         "mcp.selectClient": string;
         "mcp.addTo": string;
         "mcp.copiedShort": string;
@@ -4131,6 +4140,7 @@ export type I18nTranslations = {
         "aiStudio.newChat": string;
         "aiStudio.usage": string;
         "aiStudio.connectors": string;
+        "aiStudio.connectAgents": string;
         "aiStudio.chats": string;
         "aiStudio.chatsActions": string;
         "aiStudio.deleteAllTitle": string;
