@@ -1,5 +1,3 @@
-import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
-import { useWorkspacesControllerGetWorkspaceApiKey } from '@/services/apis/gen/queries';
 import {
   Select,
   SelectContent,
@@ -7,17 +5,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { CopyButton, useCopyToClipboard } from '@/components/common/copy-button';
 import { Button } from '@/components/ui/button';
-import { toast } from 'sonner';
 import {
-  RefreshCw,
-  Copy,
   Check,
   ExternalLink,
+  KeyRound,
   Terminal,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { t, useT } from '@/lib/i18n-dictionary';
+import { ApiKeyTokenReveal } from './api-key-token-reveal';
+import { API_KEY_DEFAULT_TTL_DAYS, expiryInDays } from './api-key-utils';
+import { useCreateApiKey } from './use-create-api-key';
+
+/** Shown in the snippet until the user creates a key here and gets the real one once. */
+const API_KEY_PLACEHOLDER = '<YOUR_API_KEY>';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -300,19 +303,12 @@ function tokenizeJsonLine(line: string): HlPart[] {
 
 export default function McpConnect() {
   const t = useT();
-  const {
-    state: { selectedWorkspaceId },
-  } = useWorkspaceState();
-  const { data: apiKeyData, isLoading } =
-    useWorkspacesControllerGetWorkspaceApiKey({
-      query: {
-        queryKey: ['/api/workspaces/api-key', selectedWorkspaceId],
-        enabled: !!selectedWorkspaceId,
-      },
-    });
-
   const [selectedClientId, setSelectedClientId] = useState('vscode');
-  const [copied, setCopied] = useState(false);
+  // The Open button copies the config for clients that have no deep link
+  const { copied: openCopied, copy } = useCopyToClipboard();
+  // Plaintext token of the key created here. Dropping it ends the one-time view.
+  const [token, setToken] = useState<string | null>(null);
+  const { create, isPending } = useCreateApiKey((created) => setToken(created.token));
 
   const selectedClient = useMemo(
     () => MCP_CLIENTS.find((c) => c.id === selectedClientId) ?? MCP_CLIENTS[0],
@@ -320,19 +316,11 @@ export default function McpConnect() {
   );
 
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-  // Empty string must also fall back to the placeholder; real key only on copy.
-  const apiKey = (apiKeyData?.apiKey ?? '').trim() || 'YOUR_API_KEY';
-  const displayApiKey = 'YOUR_API_KEY';
 
-  // Display config shows placeholder; copy substitutes the real key
+  // The snippet carries the real token only while the one-time view is open.
   const configJson = useMemo(
-    () => selectedClient.generateConfig(baseUrl, displayApiKey),
-    [selectedClient, baseUrl],
-  );
-
-  const copyConfigJson = useMemo(
-    () => selectedClient.generateConfig(baseUrl, apiKey),
-    [selectedClient, baseUrl, apiKey],
+    () => selectedClient.generateConfig(baseUrl, token ?? API_KEY_PLACEHOLDER),
+    [selectedClient, baseUrl, token],
   );
 
   const highlightedLines = useMemo(
@@ -345,17 +333,6 @@ export default function McpConnect() {
 
   // ---- Actions ----
 
-  const copyConfig = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(copyConfigJson);
-      setCopied(true);
-      toast.success(t('settings.mcp.copied'));
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error(t('settings.mcp.copyFailed'));
-    }
-  }, [copyConfigJson, t]);
-
   const openInClient = useCallback(() => {
     const deepLinks: Record<string, string> = {
       cursor: `cursor://open?file=mcp.json`,
@@ -364,27 +341,42 @@ export default function McpConnect() {
     if (link) {
       window.open(link, '_blank');
     } else {
-      copyConfig();
+      void copy(configJson);
     }
-  }, [selectedClientId, copyConfig]);
+  }, [selectedClientId, copy, configJson]);
 
-  // ---- Loading state ----
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <RefreshCw className="h-4 w-4 animate-spin" />
-        <span className="ml-2 text-sm text-muted-foreground">
-          {t('settings.mcp.loading')}
-        </span>
-      </div>
-    );
-  }
+  const createReadOnlyKey = () =>
+    create({
+      name: t('settings.mcp.createKey.keyName'),
+      preset: 'read',
+      expiresAt: expiryInDays(API_KEY_DEFAULT_TTL_DAYS),
+    });
 
   // ---- Render ----
 
   return (
     <div className="space-y-6">
+      {/* ---------- API key: create once, or keep the placeholder ---------- */}
+      {token ? (
+        <div className="space-y-2 rounded-lg border p-4">
+          <p className="text-sm font-medium">{t('settings.mcp.token.title')}</p>
+          <ApiKeyTokenReveal token={token} onDone={() => setToken(null)} />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">{t('settings.mcp.createKey.title')}</p>
+            <p className="text-muted-foreground">
+              {t('settings.mcp.createKey.description', { days: API_KEY_DEFAULT_TTL_DAYS })}
+            </p>
+          </div>
+          <Button onClick={createReadOnlyKey} disabled={isPending} className="shrink-0">
+            <KeyRound />
+            {isPending ? t('settings.mcp.createKey.creating') : t('settings.mcp.createKey.button')}
+          </Button>
+        </div>
+      )}
+
       {/* ---------- Client selector row ---------- */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
         {/* Label + Select */}
@@ -437,27 +429,26 @@ export default function McpConnect() {
             {selectedClient.configPath}
           </span>
           <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
+            <CopyButton
+              value={configJson}
               size="sm"
               className="h-7 gap-1.5 text-xs"
-              onClick={copyConfig}
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-green-500" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copied ? t('settings.mcp.copiedShort') : t('common.copy')}
-            </Button>
+              iconClassName="size-3.5"
+              label={t('common.copy')}
+              copiedLabel={t('settings.mcp.copiedShort')}
+            />
             <Button
               variant="ghost"
               size="sm"
               className="h-7 gap-1.5 text-xs"
               onClick={openInClient}
             >
-              <ExternalLink className="h-3.5 w-3.5" />
-              {t('settings.mcp.open')}
+              {openCopied ? (
+                <Check className="h-3.5 w-3.5 text-green-500" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5" />
+              )}
+              {openCopied ? t('settings.mcp.copiedShort') : t('settings.mcp.open')}
             </Button>
           </div>
         </div>
@@ -487,7 +478,7 @@ export default function McpConnect() {
         </div>
       </div>
 
-
+      <p className="text-xs text-muted-foreground">{t('settings.mcp.headerNote')}</p>
     </div>
   );
 }

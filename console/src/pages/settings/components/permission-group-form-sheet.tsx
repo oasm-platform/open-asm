@@ -4,6 +4,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { invalidateApiKeyQueries } from './api-key-utils';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import {
   useWorkspacesControllerCreatePermissionGroup,
@@ -59,6 +60,7 @@ export function PermissionGroupFormSheet({
           queryClient.invalidateQueries({
             queryKey: ['/api/workspaces/members'],
           });
+          void invalidateApiKeyQueries(queryClient);
           onClose();
         },
         onError: () => toast.error(t('settings.groupForm.createFailed')),
@@ -75,6 +77,7 @@ export function PermissionGroupFormSheet({
           queryClient.invalidateQueries({
             queryKey: ['/api/workspaces/members'],
           });
+          void invalidateApiKeyQueries(queryClient);
           onClose();
         },
         onError: () => toast.error(t('settings.groupForm.updateFailed')),

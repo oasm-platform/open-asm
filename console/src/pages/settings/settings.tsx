@@ -100,7 +100,7 @@ export const settingsTabGroups: SettingsTabGroup[] = [
           },
         },
         component: <ApiKeysSettings />,
-        permission: 'workspace.apikey',
+        permission: 'apikey.write',
       },
       {
         id: 'members',
@@ -277,7 +277,7 @@ export const settingsTabGroups: SettingsTabGroup[] = [
           },
         },
         component: <McpConnect />,
-        permission: 'workspace.apikey',
+        permission: 'apikey.write',
       },
     ],
   },
@@ -361,7 +361,7 @@ const Settings = ({ defaultTab = 'general' }: SettingsProps) => {
   return (
     <div
       className={
-        activeTab?.id === 'templates'
+        activeTab?.id === 'templates' || activeTab?.id === 'apikeys'
           ? 'w-full'
           : activeTab?.id === 'audit' || activeTab?.id === 'files'
             ? 'mx-auto w-full sm:w-5/6 xl:w-2/3'
