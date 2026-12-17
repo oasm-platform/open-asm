@@ -1,5 +1,6 @@
 import { PermissionGroupForm } from '@/pages/settings/components/permission-group-form';
 import { Card, CardContent } from '@/components/ui/card';
+import { invalidateApiKeyQueries } from '@/pages/settings/components/api-key-utils';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import {
   useWorkspacesControllerGetPermissionCatalog,
@@ -42,6 +43,7 @@ export default function EditPermissionGroupPage({
         onSuccess: () => {
           toast.success(t('settings.groupForm.updated'));
           queryClient.invalidateQueries({ queryKey: ['/api/workspaces'] });
+          void invalidateApiKeyQueries(queryClient);
           navigate({
             to: '/settings/$tab',
             params: { tab: 'members' },

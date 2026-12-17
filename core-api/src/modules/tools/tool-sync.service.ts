@@ -71,7 +71,6 @@ export class ToolSyncService implements OnModuleInit {
       | 'vulnerabilities'
       | 'assetTags'
       | 'provider'
-      | 'apiKey'
       | 'workers'
       | 'parser'
       | 'isInstalled'
@@ -196,7 +195,6 @@ export class ToolSyncService implements OnModuleInit {
       | 'vulnerabilities'
       | 'assetTags'
       | 'provider'
-      | 'apiKey'
       | 'workers'
       | 'parser'
       | 'isInstalled'
@@ -395,7 +393,6 @@ export class ToolSyncService implements OnModuleInit {
           [dupId, keepId],
         );
         await this.workspaceToolRepository.manager.query(`UPDATE "tool_config_profiles" SET "toolId" = $1 WHERE "toolId" = $2`, [keepId, dupId]);
-        await this.workspaceToolRepository.manager.query(`UPDATE "api_keys" SET "ref" = $1 WHERE "ref" = $2 AND "type" = 'tool'`, [String(keepId), String(dupId)]);
         await this.workspaceToolRepository.manager.query(`UPDATE "jobs" SET "toolId" = $1 WHERE "toolId" = $2`, [keepId, dupId]);
         await this.workspaceToolRepository.manager.query(`UPDATE "vulnerabilities" SET "toolId" = $1 WHERE "toolId" = $2`, [keepId, dupId]);
         await this.workspaceToolRepository.manager.query(`UPDATE "asset_services_tags" SET "toolId" = $1 WHERE "toolId" = $2`, [keepId, dupId]);

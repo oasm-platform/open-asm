@@ -19,6 +19,8 @@ type Runnable = {
 type Tools = Record<string, Runnable>;
 
 const call = { toolCallId: 'e2e-call', messages: [] };
+// A key holding every permission: the MCP ceiling never refuses a tool
+const allPermissions = () => Promise.resolve(['*']);
 
 /**
  * The agent's tool set as the running app builds it: the @AgentFunction
@@ -123,7 +125,7 @@ describe('Agent tools in the running app', () => {
       ]),
     );
     expect(agent.filter((name) => !(name in TOOL_PERMISSIONS))).toEqual([]);
-    expect(Object.keys(agentTool.getMcpTools(workspaceId)).sort()).toEqual(
+    expect(Object.keys(agentTool.getMcpTools(workspaceId, allPermissions)).sort()).toEqual(
       [...MCP_TOOLS].sort(),
     );
     expect(Object.keys(agentTool.getTodoTools(workspaceId, 'c1'))).toEqual([
@@ -173,7 +175,7 @@ describe('Agent tools in the running app', () => {
   });
 
   it('serves the MCP tools unwrapped', async () => {
-    const tools = agentTool.getMcpTools(workspaceId) as Tools;
+    const tools = agentTool.getMcpTools(workspaceId, allPermissions) as Tools;
 
     const result = await tools.list_projects.execute({}, call);
 

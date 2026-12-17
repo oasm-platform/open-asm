@@ -1,6 +1,6 @@
 import { GetManyBaseQueryParams } from '@/common/dtos/get-many-base.dto';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 /**
  * Query parameters for getting many workflows
@@ -8,6 +8,7 @@ import { IsOptional, IsString, IsUUID } from 'class-validator';
 export class GetManyWorkflowsQueryDto extends GetManyBaseQueryParams {
   @ApiProperty({ required: false, description: 'Filter by workflow name' })
   @IsString()
+  @MaxLength(255)
   @IsOptional()
   name?: string;
 }
@@ -42,15 +43,6 @@ export class GetManyWorkflowsResponseDto {
     required: false,
   })
   createdBy?: {
-    id: string;
-    email: string;
-  };
-
-  @ApiProperty({
-    description: 'The workspace this workflow belongs to',
-    required: false,
-  })
-  workspace?: {
     id: string;
     name: string;
   };

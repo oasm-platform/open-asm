@@ -60,7 +60,7 @@ export class MCPServerConfigDto {
 
   @ApiPropertyOptional({
     description: 'HTTP headers included with MCP server requests',
-    example: { 'x-oasm-api-key': 'sk-...' },
+    example: { 'x-oasm-api-key': '<api key>' },
     type: 'object',
     additionalProperties: { type: 'string' },
   })

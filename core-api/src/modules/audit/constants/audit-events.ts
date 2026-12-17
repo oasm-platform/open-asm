@@ -35,7 +35,6 @@ export const AUDIT_ACTION_CATALOG = [
   { action: 'workspace.updated', label: 'Workspace updated', controller: 'WorkspacesController', method: 'updateWorkspace' },
   { action: 'workspace.deleted', label: 'Deleted workspace', controller: 'WorkspacesController', method: 'deleteWorkspace' },
   { action: 'workspace.config.updated', label: 'Updated workspace config', controller: 'WorkspacesController', method: 'updateWorkspaceConfigs' },
-  { action: 'workspace.api_key.rotated', label: 'Rotated API key', controller: 'WorkspacesController', method: 'rotateApiKey' },
   { action: 'member.invited', label: 'Invited members', controller: 'WorkspacesController', method: 'createInvitations' },
   { action: 'member.invitation.cancelled', label: 'Cancelled invitation', controller: 'WorkspacesController', method: 'cancelInvitation' },
   { action: 'member.removed', label: 'Removed member', controller: 'WorkspacesController', method: 'removeMember' },
@@ -86,9 +85,13 @@ export const AUDIT_ACTION_CATALOG = [
   { action: 'integration.connected', label: 'Connected integration', controller: 'IntegrationsController', method: 'createIntegration' },
   { action: 'integration.disconnected', label: 'Disconnected integration', controller: 'IntegrationsController', method: 'deleteIntegration' },
   { action: 'integration.settings.updated', label: 'Updated integration settings', controller: 'IntegrationsController', method: 'updateIntegration' },
-  // api keys (33–34)
+  // api keys (33–35)
   { action: 'api_key.created', label: 'Created API key', controller: 'ApiKeysController', method: 'create' },
-  { action: 'api_key.revoked', label: 'Revoked API key', controller: 'ApiKeysController', method: 'revoke' },
+  { action: 'api_key.updated', label: 'Updated API key', controller: 'ApiKeysController', method: 'update' },
+  { action: 'api_key.disabled', label: 'Disabled API key', controller: 'ApiKeysController', method: 'disable' },
+  { action: 'api_key.enabled', label: 'Enabled API key', controller: 'ApiKeysController', method: 'enable' },
+  { action: 'api_key.deleted', label: 'Deleted API key', controller: 'ApiKeysController', method: 'remove' },
+  { action: 'api_key.auth_failed', label: 'API key authentication failed', controller: 'ApiKeyAuthenticatorService', method: 'authenticate' },
   // audit (35)
   { action: 'audit.exported', label: 'Exported audit log', controller: 'AuditEventsController', method: 'exportAuditEvents' },
   // artifacts / storage (36–42)
@@ -129,11 +132,11 @@ export const AUDIT_EVENT_LABELS = Object.fromEntries(
 
 /**
  * Validates `resource(.sub_resource).action` naming (e.g. `workspace.created`,
- * `workspace.api_key.rotated`, `permission_group.created`). One or more
+ * `workspace.config.updated`, `permission_group.created`). One or more
  * `[a-z_]+` segments after the resource noun.
  * ponytail: plan §4 wrote `^[a-z]+\.[a-z_]+$` (single dot, no underscore in
- * the first segment), which cannot match `workspace.config.updated` /
- * `workspace.api_key.rotated` / `permission_group.created`; the
+ * the first segment), which cannot match
+ * `workspace.config.updated` / `permission_group.created`; the
  * repeated-segment form below is the intent-preserving fix.
  */
 export const AUDIT_EVENTS_RE = /^[a-z_]+(\.[a-z_]+)+$/;
@@ -142,7 +145,7 @@ export const AUDIT_EVENTS_RE = /^[a-z_]+(\.[a-z_]+)+$/;
  * Static map action → controller class + method where the event will be
  * emitted (plan §6 wiring map). Derived from the catalog. Entries whose
  * endpoint does not exist in the v1 surface yet (asset delete, api key
- * create/revoke, audit export) point at the planned method on the module's
+ * create/update/disable/enable/delete, audit export) point at the planned method on the module's
  * main controller; S11 tracks them via its NOT_YET_RESOLVABLE list until the
  * endpoint lands (M3/M4).
  */

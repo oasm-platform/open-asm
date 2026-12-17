@@ -30,6 +30,9 @@ describe('WorkersController workspace permission guards', () => {
   const cases: Array<[string, string, string[]]> = [
     ['getWorkers', 'GET /', ['worker.read']],
     ['removeWorker', 'DELETE /:id', ['worker.write']],
+    ['createJoinKey', 'POST /join-keys', ['worker.write']],
+    ['rotateJoinKey', 'POST /join-keys/:id/rotate', ['worker.write']],
+    ['revokeJoinKey', 'DELETE /join-keys/:id', ['worker.write']],
   ];
 
   it.each(cases)('%s (%s) requires %j', (method, route, keys) => {

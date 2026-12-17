@@ -18,7 +18,7 @@ export function getManyResponse<T>({
   total,
   ignoreFields,
 }: {
-  query: GetManyBaseQueryParams;
+  query: Pick<GetManyBaseQueryParams, 'page' | 'limit'>;
   data: T[];
   total: number;
   ignoreFields?: (keyof T)[];

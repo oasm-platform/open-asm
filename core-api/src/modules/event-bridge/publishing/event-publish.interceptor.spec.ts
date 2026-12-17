@@ -153,19 +153,68 @@ describe('EventPublishInterceptor', () => {
       expect(publish).not.toHaveBeenCalled();
     });
 
-    it('attributes an API-key request to api_key with no actor id', async () => {
+    const RAW_TOKEN = `oasm_${'a'.repeat(12)}_${'B'.repeat(43)}`;
+    const apiKeyRequest = (
+      overrides: Partial<RequestWithMetadata> = {},
+    ): RequestWithMetadata =>
+      makeRequest({
+        session: undefined,
+        headers: {
+          'x-oasm-api-key': RAW_TOKEN,
+          authorization: `Bearer ${RAW_TOKEN}`,
+        },
+        apiKey: {
+          apiKeyId: 'key-uuid',
+          publicId: 'a'.repeat(12),
+          name: 'CI scanner',
+          workspaceId: WORKSPACE,
+          memberId: 'm-1',
+          userId: 'u-1',
+          scopes: ['target.write'],
+        },
+        ...overrides,
+      });
+
+    it('attributes an API-key request to the key owner as api_key', async () => {
+      await run(
+        { event: EVENT_CATALOG.target.created },
+        { id: 't-1' },
+        apiKeyRequest(),
+      );
+      expect(published()).toMatchObject({
+        actor: {
+          type: 'api_key',
+          id: 'u-1',
+          name: 'Alice (API key CI scanner)',
+          email: 'a@example.com',
+        },
+        metadata: { keyId: 'key-uuid', keyPublicId: 'a'.repeat(12) },
+      });
+    });
+
+    it('never puts the raw token, or any token-looking string, in the envelope', async () => {
+      await run(
+        { event: EVENT_CATALOG.target.created },
+        { id: 't-1' },
+        apiKeyRequest(),
+      );
+      const serialized = JSON.stringify(published());
+      expect(serialized).not.toContain(RAW_TOKEN);
+      expect(serialized).not.toMatch(/oasm_[0-9A-Za-z]{12}_[0-9A-Za-z]{43}/);
+    });
+
+    it('does not attribute a request that only carries a raw API key header', async () => {
       await run(
         { event: EVENT_CATALOG.target.created },
         { id: 't-1' },
         makeRequest({
           session: undefined,
           user: undefined,
-          headers: { 'x-oasm-api-key': 'key-123' },
+          headers: { 'x-oasm-api-key': RAW_TOKEN },
         }),
       );
-      expect(published()).toMatchObject({
-        actor: { type: 'api_key', name: 'key-123' },
-      });
+      expect(publish).not.toHaveBeenCalled();
+      expect(publishSafely).not.toHaveBeenCalled();
     });
   });
 
@@ -200,6 +249,212 @@ describe('EventPublishInterceptor', () => {
       expect(publish.mock.calls.at(-1)?.[2]).toMatchObject({
         subject: 'custom',
       });
+    });
+  });
+
+  describe('skipWhen', () => {
+    it('publishes nothing when the predicate says the result is a no-op', async () => {
+      await run(
+        { event: EVENT_CATALOG.target.created, skipWhen: () => true },
+        { id: 't-1' },
+      );
+      expect(publish).not.toHaveBeenCalled();
+      expect(publishSafely).not.toHaveBeenCalled();
+    });
+
+    it('publishes normally when the predicate says no, and passes it the result', async () => {
+      const skipWhen = jest.fn().mockReturnValue(false);
+      await run({ event: EVENT_CATALOG.target.created, skipWhen }, { id: 't-1' });
+      expect(skipWhen).toHaveBeenCalledWith({ id: 't-1' });
+      expect(published()).toMatchObject({ outcome: AuditOutcome.Success });
+    });
+
+    it('is not consulted for a failed request: a failure is always audited', async () => {
+      const skipWhen = jest.fn().mockReturnValue(true);
+      await runFailing(
+        { event: EVENT_CATALOG.target.created, skipWhen },
+        new Error('boom'),
+      );
+      expect(skipWhen).not.toHaveBeenCalled();
+      expect(published()).toMatchObject({ outcome: AuditOutcome.Failure });
+    });
+
+    it('skips the publish, without failing the request, when the predicate throws', async () => {
+      const result = await run(
+        {
+          event: EVENT_CATALOG.target.created,
+          skipWhen: () => {
+            throw new Error('bad predicate');
+          },
+        },
+        { id: 't-1' },
+      );
+      expect(result).toEqual({ id: 't-1' });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('still extracts nothing from an undefined result on the failure path', async () => {
+      const metadata = jest.fn().mockReturnValue({ k: 'v' });
+      await runFailing(
+        { event: EVENT_CATALOG.target.created, metadata },
+        new Error('boom'),
+      );
+      expect(metadata).toHaveBeenCalledWith({}, undefined);
+    });
+  });
+
+  describe('fanOut', () => {
+    const keys = [
+      { id: 'k-1', publicId: 'pub1', name: 'One' },
+      { id: 'k-2', publicId: 'pub2', name: 'Two' },
+    ];
+    const config = (fanOut: PublishEventConfig['fanOut']) => ({
+      event: EVENT_CATALOG.api_key.disabled,
+      fanOut,
+      resourceId: (item: unknown) => (item as { id?: string } | undefined)?.id,
+      metadata: (_body: unknown, item: unknown) =>
+        item ? { keyId: (item as { id: string }).id } : undefined,
+    });
+
+    it('publishes one event per item, each extracted from its own item', async () => {
+      await run(config(() => keys), { count: 2 });
+      expect(publish).toHaveBeenCalledTimes(2);
+      expect(publish.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+        expect.objectContaining({
+          resourceId: 'k-1',
+          metadata: { keyId: 'k-1' },
+          outcome: AuditOutcome.Success,
+        }),
+        expect.objectContaining({
+          resourceId: 'k-2',
+          metadata: { keyId: 'k-2' },
+          outcome: AuditOutcome.Success,
+        }),
+      ]);
+    });
+
+    it('hands the whole handler result to fanOut', async () => {
+      const fanOut = jest.fn().mockReturnValue([]);
+      await run(config(fanOut), { count: 2 });
+      expect(fanOut).toHaveBeenCalledWith({ count: 2 });
+    });
+
+    it('keeps the request context on every event', async () => {
+      await run(
+        config(() => keys),
+        { count: 2 },
+        makeRequest({ headers: { 'user-agent': 'jest/1' }, requestId: 'req-9' }),
+      );
+      for (const call of publish.mock.calls) {
+        expect(call[1]).toMatchObject({
+          workspaceId: WORKSPACE,
+          actor: expect.objectContaining({ id: 'u-1' }),
+          userAgent: 'jest/1',
+          requestId: 'req-9',
+        });
+      }
+    });
+
+    it('publishes nothing when fanOut returns no items', async () => {
+      await run(config(() => []), { count: 0 });
+      expect(publish).not.toHaveBeenCalled();
+      expect(publishSafely).not.toHaveBeenCalled();
+    });
+
+    it('is not consulted for a failed request, which publishes once as a failure', async () => {
+      const fanOut = jest.fn().mockReturnValue(keys);
+      await runFailing(config(fanOut), new Error('boom'));
+      expect(fanOut).not.toHaveBeenCalled();
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(published()).toMatchObject({ outcome: AuditOutcome.Failure });
+    });
+
+    it('skips the publish, without failing the request, when fanOut throws', async () => {
+      const result = await run(
+        config(() => {
+          throw new Error('bad fanOut');
+        }),
+        { count: 2 },
+      );
+      expect(result).toEqual({ count: 2 });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('keeps publishing the other items when one extractor throws', async () => {
+      await run(
+        {
+          ...config(() => keys),
+          metadata: (_body: unknown, item: unknown) => {
+            if ((item as { id: string }).id === 'k-1') throw new Error('bad');
+            return { keyId: 'k-2' };
+          },
+        },
+        { count: 2 },
+      );
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(published()).toMatchObject({ resourceId: 'k-2' });
+    });
+  });
+
+  describe('client-supplied headers', () => {
+    const withHeaders = (headers: Record<string, unknown>) =>
+      makeRequest({ headers: headers as never });
+
+    it.each(['req-1234', 'a.b_c:d-e', 'A'.repeat(128)])(
+      'keeps the correlation id %s',
+      async (id) => {
+        await run(
+          { event: EVENT_CATALOG.target.created },
+          { id: 't-1' },
+          withHeaders({ 'x-correlation-id': id }),
+        );
+        expect(published()).toMatchObject({ correlationId: id });
+      },
+    );
+
+    it.each([
+      ['has a space', 'a b'],
+      ['has a newline', 'abc\ndef'],
+      ['is longer than 128', 'A'.repeat(129)],
+      ['has a quote', 'a"b'],
+      ['is empty', ''],
+      ['is an array', ['a', 'b']],
+    ])('omits a correlation id that %s', async (_label, id) => {
+      await run(
+        { event: EVENT_CATALOG.target.created },
+        { id: 't-1' },
+        withHeaders({ 'x-correlation-id': id }),
+      );
+      expect(published()).not.toHaveProperty('correlationId');
+    });
+
+    it('caps the user agent at 512 characters', async () => {
+      await run(
+        { event: EVENT_CATALOG.target.created },
+        { id: 't-1' },
+        withHeaders({ 'user-agent': 'Mozilla/5.0 ' + 'x '.repeat(400) }),
+      );
+      expect((published().userAgent as string).length).toBe(512);
+    });
+
+    it('masks a user agent that carries an API key token', async () => {
+      const token = `oasm_${'a'.repeat(12)}_${'B'.repeat(43)}`;
+      await run(
+        { event: EVENT_CATALOG.target.created },
+        { id: 't-1' },
+        withHeaders({ 'user-agent': `curl/8 ${token}` }),
+      );
+      expect(published().userAgent).toBe('***');
+      expect(JSON.stringify(published())).not.toContain(token);
+    });
+
+    it('keeps an ordinary user agent as it is', async () => {
+      await run(
+        { event: EVENT_CATALOG.target.created },
+        { id: 't-1' },
+        withHeaders({ 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64)' }),
+      );
+      expect(published().userAgent).toBe('Mozilla/5.0 (X11; Linux x86_64)');
     });
   });
 

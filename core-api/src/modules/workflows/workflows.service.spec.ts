@@ -8,7 +8,10 @@ import type { User } from '../auth/entities/user.entity';
 import { TargetType } from '@/common/enums/enum';
 import { Tool } from '../tools/entities/tools.entity';
 import type { CreateWorkflowDto } from './dto/create-workflow.dto';
-import type { GetManyWorkflowsQueryDto } from './dto/get-many-workflows.dto';
+import { NotFoundError } from '@/common/errors/domain.errors';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { GetManyWorkflowsQueryDto } from './dto/get-many-workflows.dto';
 import { Workflow } from './entities/workflow.entity';
 import { WorkflowsService } from './workflows.service';
 
@@ -50,6 +53,7 @@ describe('WorkflowsService', () => {
             createQueryBuilder: jest.fn(() => ({
               leftJoinAndSelect: jest.fn().mockReturnThis(),
               leftJoin: jest.fn().mockReturnThis(),
+              addSelect: jest.fn().mockReturnThis(),
               where: jest.fn().mockReturnThis(),
               andWhere: jest.fn().mockReturnThis(),
               select: jest.fn().mockReturnThis(),
@@ -239,6 +243,7 @@ describe('WorkflowsService', () => {
       const mockQueryBuilder = {
         leftJoinAndSelect: jest.fn().mockReturnThis(),
         leftJoin: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         select: jest.fn().mockReturnThis(),
@@ -257,6 +262,104 @@ describe('WorkflowsService', () => {
 
       expect(result.data).toEqual(mockWorkflows);
       expect(result.total).toBe(1);
+    });
+  });
+
+  describe('data exposure', () => {
+    // Keys of the whole Workspace / User rows that must never reach a client.
+    const FORBIDDEN_COLUMNS = ['dek', 'settings', 'email', 'role', 'banned', 'banReason'];
+
+    const buildQueryBuilder = (result: unknown[] = []) => ({
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      leftJoin: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([result, result.length]),
+    });
+
+    const query: GetManyWorkflowsQueryDto = {
+      page: 1,
+      limit: 10,
+      sortBy: 'createdAt',
+      sortOrder: SortOrder.ASC,
+    };
+
+    it('lists workflows without selecting whole User or Workspace rows', async () => {
+      const queryBuilder = buildQueryBuilder();
+      jest
+        .spyOn(workflowRepository, 'createQueryBuilder')
+        .mockReturnValue(queryBuilder as never);
+
+      await service.getManyWorkflows(query, 'workspace-1');
+
+      const joinedAndSelected = queryBuilder.leftJoinAndSelect.mock.calls.map(
+        ([relation]: [string]) => relation,
+      );
+      expect(joinedAndSelected).not.toContain('workflow.createdBy');
+      expect(joinedAndSelected).not.toContain('workflow.workspace');
+      expect(queryBuilder.leftJoin).toHaveBeenCalledWith(
+        'workflow.createdBy',
+        'createdBy',
+      );
+      expect(queryBuilder.addSelect).toHaveBeenCalledWith([
+        'createdBy.id',
+        'createdBy.name',
+      ]);
+    });
+
+    it('requests only the creator id and name when fetching one workflow', async () => {
+      const findOne = jest
+        .spyOn(workflowRepository, 'findOne')
+        .mockResolvedValue(mockWorkflow as Workflow);
+
+      await service.getWorkspaceWorkflow('workflow-1', { id: 'workspace-1' });
+
+      const options = findOne.mock.calls[0][0];
+      expect(options.relations).toEqual({ createdBy: true });
+      expect(options.select).toEqual(
+        expect.objectContaining({ createdBy: { id: true, name: true } }),
+      );
+      expect(options.select).not.toHaveProperty('workspace');
+      for (const column of FORBIDDEN_COLUMNS) {
+        expect(JSON.stringify(options.select)).not.toContain(`"${column}"`);
+      }
+    });
+
+    it('rejects a name filter longer than 255 characters', async () => {
+      const dto = plainToInstance(GetManyWorkflowsQueryDto, {
+        name: 'a'.repeat(256),
+      });
+      const errors = await validate(dto);
+      expect(errors.map((error) => error.property)).toContain('name');
+    });
+
+    it('escapes LIKE wildcards in the name filter', async () => {
+      const queryBuilder = buildQueryBuilder();
+      jest
+        .spyOn(workflowRepository, 'createQueryBuilder')
+        .mockReturnValue(queryBuilder as never);
+
+      await service.getManyWorkflows(
+        { ...query, name: '100%_done\\x' },
+        'workspace-1',
+      );
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        "workflow.name LIKE :name ESCAPE '\\'",
+        { name: '%100\\%\\_done\\\\x%' },
+      );
+    });
+
+    it('throws the domain NotFoundError when the workflow is missing', async () => {
+      jest.spyOn(workflowRepository, 'findOne').mockResolvedValue(null);
+
+      await expect(
+        service.getWorkspaceWorkflow('workflow-1', { id: 'workspace-1' }),
+      ).rejects.toBeInstanceOf(NotFoundError);
     });
   });
 

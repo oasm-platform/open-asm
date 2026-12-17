@@ -279,7 +279,7 @@ This builds and starts console, core API, worker, Postgres, Redis, Geo-IP proxy,
 | Service | Address |
 |---------|---------|
 | Console | `http://localhost:3000` |
-| Core API | `http://localhost:6276` (gRPC `:16276`, docs `/api/docs`, health `/api/health`) |
+| Core API | `http://localhost:6276` (gRPC `:16276`, docs `/api/docs` (development only) and `/api/platform/docs`, health `/api/health`) |
 | Postgres | `localhost:5432` |
 | Redis | `localhost:6379` |
 | Geo-IP | `localhost:4360` |

@@ -29,6 +29,7 @@ None. Reads translations already loaded by `nestjs-i18n`; never reads JSON files
 - Integration schema texts (`integrations.schema.*`) are looked up by the console (`console/src/pages/integrations/schema-i18n.ts`): app-specific key, then shared `field.` key, then the schema's own English. A changed schema title/description needs its key updated too.
 - Console text lives here too: one namespace file per console area (`common`, `ui`, `shell`, `components`, and one per page group such as `assets`, `targets`, `agents`). `notification` and `validation` are backend-only. `console/src/lib/i18n-keys.test.ts` fails when the console uses a literal `t('ns.key')` that is missing from `en/`.
 - The console sends the chosen language as `Accept-Language` (`console/src/utils/languageState.ts`), so notifications and validation errors come back in it.
+- Request language, first match wins (`common/i18n/language-resolvers.ts`, wired in `app.module.ts`): `?lang=`, then the `x-custom-lang` header (`LANGUAGE_HEADER`; API clients use it to override the browser language; `common/i18n/language-header.resolver.ts` lowercases it, trims it, maps `vi-VN` to `vi`, and IGNORES a value that is not a shipped language instead of forcing English like nestjs-i18n's `HeaderResolver`), then `Accept-Language`, then English. Shipped languages = the folders of `src/i18n` (`common/i18n/shipped-languages.ts`).
 
 ## Coupling
 

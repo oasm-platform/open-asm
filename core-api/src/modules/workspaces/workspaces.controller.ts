@@ -3,6 +3,7 @@ import {
   UserContext,
   WorkspaceId,
 } from '@/common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
@@ -49,7 +50,6 @@ import {
 import {
   ArchiveWorkspaceDto,
   CreateWorkspaceDto,
-  GetApiKeyResponseDto,
   GetManyWorkspacesDto,
   UpdateWorkspaceDto,
   WorkspaceResponseDto,
@@ -99,26 +99,6 @@ export class WorkspacesController {
     @UserContext() userContextPayload: UserContextPayload,
   ) {
     return this.workspacesService.createWorkspace(dto, userContextPayload);
-  }
-
-  @Doc({
-    summary: 'Get workspace API key',
-    description:
-      'Retrieves the authentication API key for secure access to the specified workspace, enabling programmatic interactions with workspace resources.',
-    response: {
-      serialization: GetApiKeyResponseDto,
-    },
-    request: {
-      getWorkspaceId: true,
-    },
-  })
-  @WorkspaceAccess('workspace.apikey')
-  @Get('api-key')
-  getWorkspaceApiKey(
-    @WorkspaceId() workspaceId: string,
-    @UserContext() userContext: UserContextPayload,
-  ) {
-    return this.workspacesService.getWorkspaceApiKey(workspaceId, userContext);
   }
 
   @Doc({
@@ -272,6 +252,7 @@ export class WorkspacesController {
     response: { serialization: WorkspaceMembers, isArray: true },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('member.read')
   @Get('members')
   getWorkspaceMembers(@WorkspaceId() workspaceId: string) {
@@ -542,6 +523,7 @@ export class WorkspacesController {
       serialization: Workspace,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read', { workspaceParam: 'id' })
   @Get(':id')
   async getWorkspaceById(
@@ -619,24 +601,6 @@ export class WorkspacesController {
       userContext,
       this.auditService.buildActorContext(req as RequestWithMetadata),
     );
-  }
-
-  @Doc({
-    summary: 'Rotate API key',
-    description:
-      'Generates a new API key for the specified workspace, invalidating the previous key to enhance security and maintain authorized access.',
-    response: {
-      serialization: GetApiKeyResponseDto,
-    },
-  })
-  @PublishEvent(EVENT_CATALOG.workspace.api_key.rotated)
-  @WorkspaceAccess('workspace.apikey', { workspaceParam: 'id' })
-  @Post(':id/api-key/rotate')
-  rotateApiKey(
-    @Param() { id }: IdQueryParamDto,
-    @UserContext() userContext: UserContextPayload,
-  ) {
-    return this.workspacesService.rotateApiKey(id, userContext);
   }
 
   @Doc({

@@ -17,8 +17,14 @@ import { WorkspaceMembers } from './entities/workspace-members.entity';
 import { WorkspacePermission } from './entities/workspace-permission.entity';
 import { WorkspaceMembershipService } from './workspace-membership.service';
 
-// Retired with the move of templates onto artifacts; stripped so groups that still hold them stay editable.
-const RETIRED_PERMISSION_KEYS = new Set(['template.read', 'template.write']);
+// Retired keys: templates moved onto artifacts, and `workspace.apikey` went with the single workspace API key
+// (replaced by `apikey.write` / `apikey.manage`). Stripped on group create/update so groups that still hold
+// them stay editable; ignored by `assertCanGrantGroups`.
+const RETIRED_PERMISSION_KEYS = new Set([
+  'template.read',
+  'template.write',
+  'workspace.apikey',
+]);
 /** Name of the system permission group granted to the workspace creator */
 export const OWNER_PERMISSION_GROUP_NAME = 'Admin';
 /** Wildcard permission key that grants every action */
@@ -330,9 +336,10 @@ export class WorkspacePermissionGroupsService {
 
   /**
    * Flattens permission-catalog.json into the set of valid `domain.action`
-   * keys. Anything not in the catalog is rejected on group create/update.
+   * keys. Anything not in the catalog is rejected on group create/update, and
+   * the apikeys module validates API key scopes against it.
    */
-  private getAllPermissionKeys(): Set<string> {
+  public getAllPermissionKeys(): Set<string> {
     const catalog = this.getPermissionCatalog();
     const keys = new Set<string>();
     for (const resource of catalog) {

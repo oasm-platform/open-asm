@@ -1,3 +1,4 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { Reflector } from '@nestjs/core';
 import { VulnerabilitiesController } from './vulnerabilities.controller';
@@ -35,5 +36,31 @@ describe('VulnerabilitiesController workspace permission guards', () => {
       VulnerabilitiesController,
     ]);
     expect(required).toEqual(keys);
+  });
+});
+
+describe('VulnerabilitiesController API key allow-list', () => {
+  const reflector = new Reflector();
+
+  const allowsApiKey = (method: () => unknown): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [method, VulnerabilitiesController]) === true;
+
+  const handlerNames = (): string[] =>
+    Object.getOwnPropertyNames(VulnerabilitiesController.prototype)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof VulnerabilitiesController.prototype[name] === 'function');
+
+  const open = ['scan', 'getVulnerabilities', 'getVulnerabilitiesStatistics', 'getActivity', 'getSettings', 'claimFix', 'getVulnerabilityById', 'getVulnerabilityTimeline', 'approveProposal', 'rejectProposal', 'mergeProposal', 'getProposalDuplicates', 'bulkApproveProposals', 'bulkRejectProposals', 'bulkDismissVulnerabilities', 'bulkReopenVulnerabilities'];
+
+  it.each(open)('%s is open to API keys', (method) => {
+    expect(allowsApiKey(VulnerabilitiesController.prototype[method])).toBe(true);
+  });
+
+  it('opens no other route to API keys', () => {
+    const opened = handlerNames()
+      .filter((name) => allowsApiKey(VulnerabilitiesController.prototype[name]))
+      .sort();
+
+    expect(opened).toEqual([...open].sort());
   });
 });

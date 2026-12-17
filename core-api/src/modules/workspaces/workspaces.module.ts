@@ -1,6 +1,5 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ApiKeysModule } from '../apikeys/apikeys.module';
 import { ArtifactsModule } from '../artifacts/artifacts.module';
 import { WorkspaceMembers } from './entities/workspace-members.entity';
 import { Workspace } from './entities/workspace.entity';
@@ -24,7 +23,6 @@ import { NotificationsModule } from '../notifications/notifications.module';
       WorkspaceMemberPermission,
       WorkspaceInvitation,
     ]),
-    ApiKeysModule,
     ArtifactsModule,
     NotificationsModule,
   ],
@@ -36,6 +34,6 @@ import { NotificationsModule } from '../notifications/notifications.module';
     WorkspaceMembersService,
     WorkspaceInvitationsService,
   ],
-  exports: [WorkspacesService],
+  exports: [WorkspacesService, WorkspacePermissionGroupsService],
 })
 export class WorkspacesModule {}

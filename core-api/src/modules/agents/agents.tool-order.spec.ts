@@ -189,7 +189,7 @@ describe('built-in tools declared with @AgentFunction', () => {
     expect(TOOL_PERMISSIONS).toEqual(LEGACY_TOOL_PERMISSIONS);
     expect(sorted(READ_ONLY_TOOLS)).toEqual(sorted(LEGACY_READ_ONLY_TOOLS));
     expect(sorted(MCP_TOOLS)).toEqual(sorted(LEGACY_MCP_TOOLS));
-    expect(sorted(Object.keys(agentTool.getMcpTools('w1')))).toEqual(
+    expect(sorted(Object.keys(agentTool.getMcpTools('w1', () => Promise.resolve(['*']))))).toEqual(
       sorted(LEGACY_MCP_TOOLS),
     );
   });
@@ -337,7 +337,7 @@ describe('replaced attack surface lookups', () => {
     const everywhere = [
       ...offered(AgentMode.ASK),
       ...offered(AgentMode.AGENT),
-      ...Object.keys(agentTool.getMcpTools('w1')),
+      ...Object.keys(agentTool.getMcpTools('w1', () => Promise.resolve(['*']))),
     ];
     for (const name of REPLACED) expect(everywhere).not.toContain(name);
   });

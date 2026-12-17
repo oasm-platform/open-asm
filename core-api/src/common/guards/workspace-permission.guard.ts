@@ -1,12 +1,20 @@
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
-import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { WorkspacePermissions } from '../decorators/workspace-permissions.decorator';
-import { getWorkspaceIdFromRequest } from '../decorators/workspace-id.decorator';
+import {
+  getWorkspaceIdFromRequest,
+  getWorkspaceIdHeader,
+} from '../decorators/workspace-id.decorator';
+import { INVALID_API_KEY_MESSAGE } from '../constants/app.constants';
 import { RequestWithMetadata } from '../interfaces/app.interface';
-import { firstMissingPermission } from '../utils/permission-keys.util';
+import {
+  effectivePermissions,
+  firstMissingPermission,
+} from '../utils/permission-keys.util';
 import { isUUID } from 'class-validator';
 import { isNotFound } from '@/common/errors/error-checks';
+import type { ApiKeyPrincipal } from '../interfaces/api-key-principal.interface';
 
 // Same check `WorkspaceId` uses, applied here so a malformed header is a 400
 // instead of a Postgres UUID-cast 500 from the membership lookup.
@@ -33,6 +41,14 @@ export const WORKSPACE_ROUTE_PARAM = 'workspaceRouteParam';
  *  4. the generic `:id` route param (feature routes use entity ids in `:id`,
  *     so the header/cookie wins for them unless step 2 is set).
  * A member whose permission groups grant `'*'` passes every check.
+ *
+ * An API key request (`request.apiKey`) is bound to the key's workspace: that
+ * is the default, and a `:workspaceId` param, the `workspaceParam` param or an
+ * X-Workspace-Id header naming any other workspace is a 403. The wid cookie
+ * and a bare `:id` param are not consulted. The membership found must be the
+ * one that issued the key, and the permissions checked (and published on
+ * `request.permissions`) are the key's scopes limited to what the owner holds
+ * right now.
  */
 @Injectable()
 export class WorkspacePermissionGuard implements CanActivate {
@@ -54,13 +70,12 @@ export class WorkspacePermissionGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    const workspaceId =
-      (request.params?.workspaceId as string | undefined) ??
-      (workspaceParam
-        ? (request.params?.[workspaceParam] as string | undefined)
-        : undefined) ??
-      getWorkspaceIdFromRequest(request) ??
-      (request.params?.id as string | undefined);
+    const apiKey = request.apiKey;
+    const workspaceId = apiKey
+      ? this.resolveApiKeyWorkspaceId(request, apiKey, workspaceParam)
+      : (this.workspaceIdFromRoute(request, workspaceParam) ??
+        getWorkspaceIdFromRequest(request) ??
+        (request.params?.id as string | undefined));
     if (!workspaceId) {
       throw new ForbiddenException('Workspace ID not provided in headers');
     }
@@ -94,6 +109,17 @@ export class WorkspacePermissionGuard implements CanActivate {
       throw error;
     }
 
+    if (apiKey) {
+      // The member row must be the one that issued the key: a member removed
+      // and invited back is a new row, and the old key must not revive.
+      if (request.membership?.id !== apiKey.memberId) {
+        throw new UnauthorizedException(INVALID_API_KEY_MESSAGE);
+      }
+      // Recomputed on every request from the owner's current keys, never
+      // cached: a demoted owner weakens the key on the very next call.
+      permissionKeys = effectivePermissions(permissionKeys, apiKey.scopes);
+    }
+
     request.permissions = permissionKeys;
 
     const required = this.reflector.getAllAndOverride(
@@ -110,5 +136,38 @@ export class WorkspacePermissionGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  /** The workspace id a route names: its `:workspaceId` param, else the param `workspaceParam` points at. */
+  private workspaceIdFromRoute(
+    request: RequestWithMetadata,
+    workspaceParam: string | undefined,
+  ): string | undefined {
+    return (
+      (request.params?.workspaceId as string | undefined) ??
+      (workspaceParam
+        ? (request.params?.[workspaceParam] as string | undefined)
+        : undefined)
+    );
+  }
+
+  /**
+   * The workspace an API key request acts on: its own, unless the request
+   * names another one, which is refused with the same 403 a non-member gets.
+   */
+  private resolveApiKeyWorkspaceId(
+    request: RequestWithMetadata,
+    apiKey: ApiKeyPrincipal,
+    workspaceParam: string | undefined,
+  ): string {
+    const named =
+      this.workspaceIdFromRoute(request, workspaceParam) ??
+      getWorkspaceIdHeader(request);
+    if (named !== undefined && named !== apiKey.workspaceId) {
+      throw new ForbiddenException(
+        'You do not have permission to perform this action',
+      );
+    }
+    return apiKey.workspaceId;
   }
 }

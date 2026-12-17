@@ -2,11 +2,9 @@ import {
   resolveTrustedOrigins,
   trustedRequestOrigins,
 } from '@/common/config/allowed-origins';
+import { isLocalEnv } from '@/common/config/runtime-env';
 import { parseTrustedProxies } from '@/common/config/trusted-proxies';
-import {
-  AUTH_IGNORE_ROUTERS,
-  PENDING_APPROVAL_REASON,
-} from '@/common/constants/app.constants';
+import { PENDING_APPROVAL_REASON } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
 import { databaseConnectionConfig } from '@/database/database-config';
 import { betterAuth, type Auth } from 'better-auth';
@@ -62,6 +60,10 @@ export const auth: unknown = betterAuth({
     }),
     openAPI({
       path: '/docs',
+      // The plugin's own Scalar page (/api/auth/docs) is a second API
+      // reference of the auth endpoints; deployed, only /api/platform/docs is
+      // served. /open-api/generate-schema is a separate endpoint and stays.
+      disableDefaultReference: !isLocalEnv(),
     }),
   ],
   // A cookie-carrying POST is refused unless its Origin is trusted: BASE_URL,
@@ -160,7 +162,6 @@ export const auth: unknown = betterAuth({
   // accounts it makes wait for approval (`databaseHooks` below). Admins create
   // accounts with `/admin/create-user`.
   disabledPaths: [
-    ...AUTH_IGNORE_ROUTERS,
     '/admin/remove-user',
     '/admin/list-users',
     '/admin/get-user',

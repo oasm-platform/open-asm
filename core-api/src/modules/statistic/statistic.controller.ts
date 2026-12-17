@@ -1,4 +1,5 @@
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { Controller, Get } from '@nestjs/common';
@@ -31,6 +32,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get()
   getStatistics(
@@ -50,6 +52,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('timeline')
   getTimelineStatistics(
@@ -69,6 +72,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('issues-timeline')
   getIssuesTimeline(
@@ -92,6 +96,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('top-tags-assets')
   getTopTagsAssets(@WorkspaceId() workspaceId: string): Promise<TopTagAsset[]> {
@@ -113,6 +118,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('asset-locations')
   getAssetLocations(
@@ -132,6 +138,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('tls')
   getTlsStatistics(
@@ -151,6 +158,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('attention')
   getAttention(
@@ -174,6 +182,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('top-assets-vulnerabilities')
   getTopAssetsWithMostVulnerabilities(
@@ -195,6 +204,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('top-ports')
   getTopPorts(@WorkspaceId() workspaceId: string): Promise<TopPortsResponseDto> {
@@ -212,6 +222,7 @@ export class StatisticController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('top-technologies')
   getTopTechnologies(

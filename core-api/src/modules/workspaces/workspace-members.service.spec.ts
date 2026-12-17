@@ -76,6 +76,17 @@ describe('WorkspaceMembersService', () => {
     );
   });
 
+  describe('getMembersWithPermissions', () => {
+    it('selects only id, name and image of each member user', async () => {
+      await service.getMembersWithPermissions(testWorkspaceId);
+
+      const options = (mockWorkspaceMembersRepository.find as jest.Mock).mock
+        .calls[0][0] as { select: { user: unknown }; relations: string[] };
+      expect(options.select.user).toEqual({ id: true, name: true, image: true });
+      expect(options.relations).toContain('user');
+    });
+  });
+
   describe('members', () => {
     const memberId = randomUUID();
     const anotherUserId = randomUUID();

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AdminModule } from './admin/admin.module';
 import { ApiKeysModule } from './apikeys/apikeys.module';
+import { PlatformDocsModule } from './platform-docs/platform-docs.module';
 import { ProjectsModule } from './projects/projects.module';
 import { AssetsModule } from './assets/assets.module';
 import { AuthModule } from './auth/auth.module';
@@ -59,6 +60,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     WorkflowsModule,
     StatisticModule,
     ApiKeysModule,
+    PlatformDocsModule,
     ProvidersModule,
     TemplatesModule,
     ProjectsModule,

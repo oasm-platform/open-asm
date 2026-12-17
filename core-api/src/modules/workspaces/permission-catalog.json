@@ -5,8 +5,14 @@
       { "action": "read", "description": "View workspace information" },
       { "action": "write", "description": "Update workspace settings" },
       { "action": "delete", "description": "Delete the workspace" },
-      { "action": "config", "description": "View and update workspace configuration" },
-      { "action": "apikey", "description": "View and rotate the workspace API key" }
+      { "action": "config", "description": "View and update workspace configuration" }
+    ]
+  },
+  {
+    "resource": "apikey",
+    "actions": [
+      { "action": "write", "description": "Create, view, edit, disable and delete your own API keys" },
+      { "action": "manage", "description": "View, disable, enable and delete every member's API keys in the workspace" }
     ]
   },
   {

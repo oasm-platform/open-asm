@@ -1,14 +1,26 @@
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import type { WorkspaceMembers } from '@/modules/workspaces/entities/workspace-members.entity';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
+import { effectivePermissions } from '../utils/permission-keys.util';
 import {
   WORKSPACE_ROUTE_PARAM,
   WorkspacePermissionGuard,
 } from './workspace-permission.guard';
+
+// effectivePermissions is implemented separately; the guard only has to feed it
+// the owner's current keys and the key's scopes and honour what it returns.
+jest.mock('../utils/permission-keys.util', () => ({
+  ...jest.requireActual<object>('../utils/permission-keys.util'),
+  effectivePermissions: jest.fn(),
+}));
 
 describe('WorkspacePermissionGuard', () => {
   let guard: WorkspacePermissionGuard;
@@ -24,6 +36,7 @@ describe('WorkspacePermissionGuard', () => {
     membership?: unknown;
     permissions?: unknown;
     workspaceId?: string;
+    apiKey?: unknown;
   };
 
   const workspaceId = randomUUID();
@@ -304,6 +317,171 @@ describe('WorkspacePermissionGuard', () => {
       await expect(guard.canActivate(makeContext())).rejects.toThrow(
         ForbiddenException,
       );
+    });
+  });
+
+  describe('API key requests', () => {
+    const memberId = randomUUID();
+    const otherWorkspaceId = randomUUID();
+    const scopes = ['asset.read', 'target.write'];
+    const effective = jest.mocked(effectivePermissions);
+
+    beforeEach(() => {
+      mockRequest.apiKey = {
+        apiKeyId: randomUUID(),
+        publicId: 'abcdefghijkl',
+        name: 'ci',
+        workspaceId,
+        memberId,
+        userId,
+        scopes,
+      };
+      mockWorkspacesService.getMembershipWithPermissions.mockResolvedValue({
+        membership: { id: memberId } as WorkspaceMembers,
+        permissionKeys: ['asset.write', 'target.write', 'member.read'],
+      });
+      mockReflector.getAllAndOverride.mockImplementation((key: string) =>
+        key === WORKSPACE_ROUTE_PARAM ? undefined : ['asset.read'],
+      );
+      effective.mockReset();
+      effective.mockReturnValue(['asset.read', 'target.write']);
+    });
+
+    it('defaults the workspace to the key workspace when the request names none', async () => {
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+      expect(
+        mockWorkspacesService.getMembershipWithPermissions,
+      ).toHaveBeenCalledWith(workspaceId, userId);
+      expect(mockRequest.workspaceId).toBe(workspaceId);
+    });
+
+    it('ignores the wid cookie', async () => {
+      mockRequest.cookies = { wid: otherWorkspaceId };
+
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+      expect(
+        mockWorkspacesService.getMembershipWithPermissions,
+      ).toHaveBeenCalledWith(workspaceId, userId);
+    });
+
+    it('does not read a generic :id route param as a workspace', async () => {
+      mockRequest.params = { id: randomUUID() };
+
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+      expect(
+        mockWorkspacesService.getMembershipWithPermissions,
+      ).toHaveBeenCalledWith(workspaceId, userId);
+    });
+
+    it('accepts an explicit header naming the key workspace', async () => {
+      mockRequest.headers = { 'x-workspace-id': workspaceId };
+
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+    });
+
+    it.each([
+      ['header', () => (mockRequest.headers = { 'X-Workspace-Id': otherWorkspaceId })],
+      ['lowercased header', () => (mockRequest.headers = { 'x-workspace-id': otherWorkspaceId })],
+      ['malformed header', () => (mockRequest.headers = { 'x-workspace-id': 'not-a-uuid' })],
+      ['workspaceId route param', () => (mockRequest.params = { workspaceId: otherWorkspaceId })],
+      [
+        'workspaceParam route param',
+        () => {
+          mockRequest.params = { id: otherWorkspaceId };
+          mockReflector.getAllAndOverride.mockImplementation((key: string) =>
+            key === WORKSPACE_ROUTE_PARAM ? 'id' : ['asset.read'],
+          );
+        },
+      ],
+    ])('forbids a different workspace named by the %s without a lookup', async (_name, arrange) => {
+      arrange();
+
+      await expect(guard.canActivate(makeContext())).rejects.toThrow(
+        new ForbiddenException('You do not have permission to perform this action'),
+      );
+      expect(
+        mockWorkspacesService.getMembershipWithPermissions,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rejects with 401 when the membership is not the one that issued the key', async () => {
+      mockWorkspacesService.getMembershipWithPermissions.mockResolvedValue({
+        membership: { id: randomUUID() } as WorkspaceMembers,
+        permissionKeys: ['asset.write'],
+      });
+
+      await expect(guard.canActivate(makeContext())).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('sets request.permissions to the effective permissions, not the owner keys', async () => {
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+      expect(effective).toHaveBeenCalledWith(
+        ['asset.write', 'target.write', 'member.read'],
+        scopes,
+      );
+      expect(mockRequest.permissions).toEqual(['asset.read', 'target.write']);
+      expect(mockRequest.membership).toEqual({ id: memberId });
+    });
+
+    it('forbids a route whose key the effective set lacks, even though the owner holds it', async () => {
+      mockReflector.getAllAndOverride.mockImplementation((key: string) =>
+        key === WORKSPACE_ROUTE_PARAM ? undefined : ['member.read'],
+      );
+
+      await expect(guard.canActivate(makeContext())).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('forbids x.write when the key was degraded to x.read', async () => {
+      mockReflector.getAllAndOverride.mockImplementation((key: string) =>
+        key === WORKSPACE_ROUTE_PARAM ? undefined : ['target.write'],
+      );
+      effective.mockReturnValue(['target.read']);
+
+      await expect(guard.canActivate(makeContext())).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('passes x.read when the effective set holds x.write', async () => {
+      mockReflector.getAllAndOverride.mockImplementation((key: string) =>
+        key === WORKSPACE_ROUTE_PARAM ? undefined : ['target.read'],
+      );
+
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+    });
+
+    it('forbids a key whose effective set is empty', async () => {
+      effective.mockReturnValue([]);
+
+      await expect(guard.canActivate(makeContext())).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('recomputes the effective permissions on every request', async () => {
+      await guard.canActivate(makeContext());
+      effective.mockReturnValue(['asset.read']);
+      await guard.canActivate(makeContext());
+
+      expect(effective).toHaveBeenCalledTimes(2);
+      expect(mockRequest.permissions).toEqual(['asset.read']);
+    });
+
+    it('never calls effectivePermissions for session requests', async () => {
+      delete mockRequest.apiKey;
+      mockRequest.headers = { 'X-Workspace-Id': workspaceId };
+      mockWorkspacesService.getMembershipWithPermissions.mockResolvedValue({
+        membership: { id: randomUUID() } as WorkspaceMembers,
+        permissionKeys: ['asset.read'],
+      });
+
+      await expect(guard.canActivate(makeContext())).resolves.toBe(true);
+      expect(effective).not.toHaveBeenCalled();
+      expect(mockRequest.permissions).toEqual(['asset.read']);
     });
   });
 });
