@@ -353,7 +353,7 @@ export function VulnerabilityOverview({
               <span className={fieldLabel}>
                 {t('vulnerabilities.overview.extractedResults')}
               </span>
-              <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
+              <pre className="max-h-64 overflow-auto rounded-lg bg-code p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
                 {data.extractedResults.join('\n')}
               </pre>
             </div>

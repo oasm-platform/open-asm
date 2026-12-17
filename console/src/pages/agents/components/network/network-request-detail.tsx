@@ -135,7 +135,7 @@ function Body({
         </div>
       )}
       {(!binary || showBase64) && (
-        <pre className="max-h-80 overflow-auto rounded-lg bg-muted/60 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
+        <pre className="max-h-80 overflow-auto rounded-lg bg-code p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
           {body}
         </pre>
       )}

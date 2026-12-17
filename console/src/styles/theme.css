@@ -8,6 +8,9 @@
   --card-foreground: oklch(0.1805 0.0233 264.05);
   /* The Card fill: solid here, see-through in dark mode */
   --card-surface: var(--card);
+  /* Code and monospace values: the page fill in light mode */
+  --code: var(--background);
+  --code-header: color-mix(in oklab, var(--muted) 80%, transparent);
 
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.1805 0.0233 264.05);
@@ -71,6 +74,9 @@
   --card-foreground: oklch(0.9674 0.0061 247.86);
   /* Slightly see-through: cards near the top take a little of the page glow */
   --card-surface: color-mix(in oklab, var(--card) 80%, transparent);
+  /* Darker than the page and the card, so code reads as an inset well, in or out of a card */
+  --code: oklch(0.13 0.02 264.05);
+  --code-header: oklch(0.165 0.02 264.05);
 
   --popover: oklch(0.1938 0.0213 264.05);
   --popover-foreground: oklch(0.9674 0.0061 247.86);
@@ -150,6 +156,8 @@
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-card-surface: var(--card-surface);
+  --color-code: var(--code);
+  --color-code-header: var(--code-header);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);

@@ -56,12 +56,12 @@ export function CodeBlock({
     <div
       data-slot="code-block"
       className={cn(
-        'w-full overflow-hidden rounded-lg border bg-background shadow-sm',
+        'w-full overflow-hidden rounded-lg border bg-code shadow-sm',
         className,
       )}
       {...props}
     >
-      <div className="flex items-center justify-between border-b bg-muted/50 px-4 py-2">
+      <div className="flex items-center justify-between border-b bg-code-header px-4 py-2">
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {language || 'text'}
         </span>
@@ -117,7 +117,7 @@ export function CodeBlock({
           <div className="flex text-sm font-mono leading-relaxed">
             <span
               aria-hidden
-              className="shrink-0 self-stretch whitespace-pre border-r bg-muted/40 px-3 py-4 text-right text-muted-foreground"
+              className="shrink-0 self-stretch whitespace-pre border-r bg-code-header px-3 py-4 text-right text-muted-foreground"
             >
               {displayValue.split('\n').map((_, i) => i + 1).join('\n')}
             </span>
