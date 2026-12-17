@@ -1,5 +1,6 @@
 import { UserContext } from '@/common/decorators/app.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
@@ -93,6 +94,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('scan')
   scan(@Body() scanDto: ScanDto, @WorkspaceId() workspaceId: string) {
@@ -110,6 +112,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get()
   async getVulnerabilities(
@@ -130,6 +133,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get('statistics')
   async getVulnerabilitiesStatistics(
@@ -153,6 +157,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get('activity')
   getActivity(
@@ -173,6 +178,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get('settings')
   getSettings(@WorkspaceId() workspaceId: string) {
@@ -224,6 +230,7 @@ export class VulnerabilitiesController {
       return { action: 'claim_fix', count: ids.length, ids };
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('claim-fix')
   @HttpCode(HttpStatus.OK)
@@ -251,6 +258,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get(':id')
   getVulnerabilityById(
@@ -271,6 +279,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get(':id/timeline')
   getVulnerabilityTimeline(
@@ -303,6 +312,7 @@ export class VulnerabilitiesController {
       return metadata;
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post(':id/review/approve')
   @HttpCode(HttpStatus.OK)
@@ -328,6 +338,7 @@ export class VulnerabilitiesController {
   @PublishEvent(EVENT_CATALOG.vulnerability.review.rejected, {
     resourceIdFromRoute: true,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post(':id/review/reject')
   @HttpCode(HttpStatus.OK)
@@ -358,6 +369,7 @@ export class VulnerabilitiesController {
         (body as MergeVulnerabilityDto | undefined)?.targetVulnerabilityId ?? '',
     }),
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post(':id/review/merge')
   @HttpCode(HttpStatus.OK)
@@ -381,6 +393,7 @@ export class VulnerabilitiesController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get(':id/review/duplicates')
   getProposalDuplicates(
@@ -404,6 +417,7 @@ export class VulnerabilitiesController {
   @PublishEvent(EVENT_CATALOG.vulnerability.review.approved, {
     metadata: (_body, result) => reviewedMetadata(result),
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('review/approve')
   @HttpCode(HttpStatus.OK)
@@ -429,6 +443,7 @@ export class VulnerabilitiesController {
   @PublishEvent(EVENT_CATALOG.vulnerability.review.rejected, {
     metadata: (_body, result) => reviewedMetadata(result),
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('review/reject')
   @HttpCode(HttpStatus.OK)
@@ -516,6 +531,7 @@ export class VulnerabilitiesController {
       };
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('dismiss')
   bulkDismissVulnerabilities(
@@ -548,6 +564,7 @@ export class VulnerabilitiesController {
       return { action: 'reopen', count: ids.length, ids };
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('reopen')
   bulkReopenVulnerabilities(

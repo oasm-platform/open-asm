@@ -229,6 +229,8 @@ describe('ReportsService', () => {
         fileName: 'acme-vulnerability-report-2026-11-27-1430.pdf',
         contentType: 'application/pdf',
         disposition: 'attachment',
+        // A short-lived link: the signed URL is a bearer credential (same TTL as artifacts)
+        expiresIn: 300,
       });
     });
 

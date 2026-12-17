@@ -1,4 +1,5 @@
 import { UserContext } from '@/common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
@@ -48,6 +49,7 @@ export class CommentsController {
     response: { serialization: GetManyResponseDto(CommentResponseDto) },
     request: { getWorkspaceId: true, params: issueParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('issues/:issueId/comments')
   listIssueComments(
@@ -69,6 +71,7 @@ export class CommentsController {
     response: { serialization: CommentResponseDto },
     request: { getWorkspaceId: true, params: issueParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Post('issues/:issueId/comments')
   createIssueComment(
@@ -91,6 +94,7 @@ export class CommentsController {
     response: { serialization: GetManyResponseDto(CommentResponseDto) },
     request: { getWorkspaceId: true, params: vulnerabilityParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.read')
   @Get('vulnerabilities/:vulnerabilityId/comments')
   listVulnerabilityComments(
@@ -112,6 +116,7 @@ export class CommentsController {
     response: { serialization: CommentResponseDto },
     request: { getWorkspaceId: true, params: vulnerabilityParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('vulnerability.write')
   @Post('vulnerabilities/:vulnerabilityId/comments')
   createVulnerabilityComment(

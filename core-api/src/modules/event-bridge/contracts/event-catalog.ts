@@ -89,12 +89,6 @@ export const EVENT_CATALOG = {
         summary: 'Workspace configuration updated',
       },
     },
-    api_key: {
-      rotated: {
-        name: 'workspace.api_key.rotated',
-        summary: 'Workspace API key rotated',
-      },
-    },
   },
   member: {
     invited: { name: 'member.invited', summary: 'Members invited to a workspace' },
@@ -399,7 +393,14 @@ export const EVENT_CATALOG = {
   },
   api_key: {
     created: { name: 'api_key.created', summary: 'API key created' },
-    revoked: { name: 'api_key.revoked', summary: 'API key revoked' },
+    updated: { name: 'api_key.updated', summary: 'API key updated' },
+    disabled: { name: 'api_key.disabled', summary: 'API key disabled' },
+    enabled: { name: 'api_key.enabled', summary: 'API key enabled' },
+    deleted: { name: 'api_key.deleted', summary: 'API key deleted' },
+    auth_failed: {
+      name: 'api_key.auth_failed',
+      summary: 'API key authentication failed',
+    },
   },
   audit: {
     exported: { name: 'audit.exported', summary: 'Audit log exported' },

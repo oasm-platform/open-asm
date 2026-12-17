@@ -1,3 +1,4 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { Reflector } from '@nestjs/core';
 import type { TestingModule } from '@nestjs/testing';
@@ -136,5 +137,31 @@ describe('StatisticController workspace permission guards', () => {
       StatisticController,
     ]);
     expect(required).toEqual(keys);
+  });
+});
+
+describe('StatisticController API key allow-list', () => {
+  const reflector = new Reflector();
+
+  const allowsApiKey = (method: () => unknown): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [method, StatisticController]) === true;
+
+  const handlerNames = (): string[] =>
+    Object.getOwnPropertyNames(StatisticController.prototype)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof StatisticController.prototype[name] === 'function');
+
+  const open = ['getStatistics', 'getTimelineStatistics', 'getIssuesTimeline', 'getTopTagsAssets', 'getAssetLocations', 'getTlsStatistics', 'getAttention', 'getTopAssetsWithMostVulnerabilities', 'getTopPorts', 'getTopTechnologies'];
+
+  it.each(open)('%s is open to API keys', (method) => {
+    expect(allowsApiKey(StatisticController.prototype[method])).toBe(true);
+  });
+
+  it('opens no other route to API keys', () => {
+    const opened = handlerNames()
+      .filter((name) => allowsApiKey(StatisticController.prototype[name]))
+      .sort();
+
+    expect(opened).toEqual([...open].sort());
   });
 });

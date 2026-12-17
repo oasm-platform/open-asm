@@ -48,6 +48,13 @@ function toReportOptions(options: PreviewOptions = {}): ReportOptions {
   };
 }
 
+/**
+ * Lifetime of a report download link. A signed URL is a bearer credential, so
+ * it is short-lived; same value as the artifacts module's download TTL (that
+ * constant is private to its service).
+ */
+const DOWNLOAD_TTL_SECONDS = 5 * 60;
+
 type BuiltinType = 'SUMMARY' | 'VULNERABILITY';
 
 /** Payload of a REPORT_GENERATE job: the member as they were when they asked. */
@@ -162,6 +169,7 @@ export class ReportsService implements OnApplicationBootstrap {
       fileName: report.fileName,
       contentType: 'application/pdf',
       disposition,
+      expiresIn: DOWNLOAD_TTL_SECONDS,
     });
     return { url, expiresIn };
   }

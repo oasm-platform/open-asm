@@ -47,10 +47,11 @@ Workflow definitions per workspace: a DAG of tool jobs stored as jsonb in `workf
 
 ## Gotchas
 
-- `getWorkspaceWorkflow` throws a plain `Error` when nothing matches, so get, update and delete of a missing or foreign id return 500, not 404.
+- `getWorkspaceWorkflow` throws `NotFoundError` when nothing matches, so get, update and delete of a missing or foreign id return 404. The `:id` param goes through `ParseUUIDPipe` (400 on a malformed id).
 - The server never checks `isCanEdit` / `isCanDelete`, and `filePath` can be set by the client. The `/workflows` routes can edit or delete template rows and project-owned workflows (the latter bypasses the project's archived check).
-- `getManyWorkflows` also lists project-owned workflows. Its `name` filter is a case-sensitive `LIKE`.
-- List and get join the whole `createdBy` `User` entity into the response (email, role, …). That breaks the repo rule that user data exposes only `id`, `name`, `image`. Do not copy the pattern.
+- `getManyWorkflows` also lists project-owned workflows. Its `name` filter is a case-sensitive `LIKE` with `%`, `_` and `\` escaped (`ESCAPE '\'`); the DTO caps it at 255 characters.
+- List, get (and so update, which returns the saved row) select `createdBy` as `id` and `name` only and never load the `workspace` (its `dek`, settings and ban fields, and the user's email and role, must not reach a response). `workflows.service.spec.ts` (`data exposure`) pins this; do not switch back to `leftJoinAndSelect` or `relations: [...]`.
+- The list and get routes are open to API keys (`workflow.read`), so a key can read the whole `content` of every workflow in the workspace.
 - `getTemplate(name)` looks a row up by name across all workspaces.
 
 ## Testing

@@ -18,6 +18,8 @@ Comment threads on issues and vulnerabilities, stored in one `comments` table.
 | `GET/POST vulnerabilities/:vulnerabilityId/comments` | `vulnerability.read` / `vulnerability.write` |
 | `PATCH/DELETE comments/:id` | workspace membership only (`@WorkspaceAccess()`); the service checks authorship |
 
+The issue and vulnerability comment list/create routes carry `@ApiKeyAccess()` (open to workspace API keys); `PATCH/DELETE comments/:id` are session-only for API keys.
+
 Exports `CommentsService`. Events published (via the global `EventBridgeService`):
 `issue.comment.created`, `issue.comment.updated`, `vulnerability.comment.created`.
 Vulnerability comment updates publish nothing.

@@ -1,4 +1,6 @@
+import { ForbiddenError, UnauthenticatedError } from '@/common/errors/domain.errors';
 import { WorkerType } from '@/common/enums/enum';
+import type { Tool } from 'ai';
 import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { EventEmitter } from 'node:events';
@@ -1006,9 +1008,10 @@ describe('pageToolOutput', () => {
 
 describe('AgentTool MCP surface', () => {
   const agentTool = agentToolWith();
+  const ceiling = () => Promise.resolve(['*']);
 
   it('offers only the read-only workspace data tools', () => {
-    const names = Object.keys(agentTool.getMcpTools('w1'));
+    const names = Object.keys(agentTool.getMcpTools('w1', ceiling));
     expect(names.sort()).toEqual([...MCP_TOOLS].sort());
     expect(names.every((name) => READ_ONLY_TOOLS.has(name))).toBe(true);
   });
@@ -1022,8 +1025,104 @@ describe('AgentTool MCP surface', () => {
     'list_tool_config_profiles',
     'inspect_pipeline_tool',
   ])('never offers %s', (name) => {
-    expect(agentTool.getMcpTools('w1')).not.toHaveProperty(name);
+    expect(agentTool.getMcpTools('w1', ceiling)).not.toHaveProperty(name);
   });
+});
+
+describe('AgentTool MCP permission ceiling', () => {
+  const callOptions = { toolCallId: 'call-1' };
+  const workers = { data: [{ id: 'worker-1', name: 'w', scope: 'workspace' }] };
+
+  function mcpTools(
+    permissionCeiling: () => Promise<string[]>,
+    getWorkers = jest.fn().mockResolvedValue(workers),
+  ) {
+    const agentTool = agentToolWith({ workersService: { getWorkers } });
+    return { tools: agentTool.getMcpTools('w1', permissionCeiling), getWorkers };
+  }
+
+  const run = (tools: Record<string, Tool>, name: string) =>
+    (
+      tools[name] as unknown as {
+        execute: (input: unknown, options: unknown) => Promise<unknown>;
+      }
+    ).execute({}, callOptions);
+
+  it('runs a tool whose permission the ceiling holds', async () => {
+    const { tools, getWorkers } = mcpTools(() =>
+      Promise.resolve(['worker.read']),
+    );
+
+    await expect(run(tools, 'list_active_workers')).resolves.toMatchObject({
+      data: [{ id: 'worker-1' }],
+    });
+    expect(getWorkers).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a tool when only the matching write key is held', async () => {
+    const { tools } = mcpTools(() => Promise.resolve(['worker.write']));
+
+    await expect(run(tools, 'list_active_workers')).resolves.not.toHaveProperty(
+      'error',
+    );
+  });
+
+  it('refuses a tool whose permission the ceiling lacks, without running it', async () => {
+    const { tools, getWorkers } = mcpTools(() =>
+      Promise.resolve(['asset.read']),
+    );
+
+    await expect(run(tools, 'list_active_workers')).resolves.toEqual({
+      error: expect.stringMatching(/^Not executed: .*"worker\.read"/),
+    });
+    expect(getWorkers).not.toHaveBeenCalled();
+  });
+
+  it('reads the ceiling again on every call', async () => {
+    const ceiling = jest
+      .fn<Promise<string[]>, []>()
+      .mockResolvedValueOnce(['worker.read'])
+      .mockResolvedValueOnce([]);
+    const { tools, getWorkers } = mcpTools(ceiling);
+
+    await expect(run(tools, 'list_active_workers')).resolves.not.toHaveProperty(
+      'error',
+    );
+    await expect(run(tools, 'list_active_workers')).resolves.toHaveProperty(
+      'error',
+    );
+    expect(ceiling).toHaveBeenCalledTimes(2);
+    expect(getWorkers).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['unauthenticated', new UnauthenticatedError('Invalid API key')],
+    ['forbidden', new ForbiddenError('gone')],
+  ])('refuses the call when the ceiling is %s (revoked key, removed member)', async (_label, error) => {
+    const { tools, getWorkers } = mcpTools(() => Promise.reject(error));
+
+    await expect(run(tools, 'list_active_workers')).resolves.toEqual({
+      error: expect.stringMatching(/^Not executed: .*API key/),
+    });
+    expect(getWorkers).not.toHaveBeenCalled();
+  });
+
+  it('does not swallow an unexpected ceiling failure', async () => {
+    const { tools } = mcpTools(() => Promise.reject(new Error('db down')));
+
+    await expect(run(tools, 'list_active_workers')).rejects.toThrow('db down');
+  });
+
+  it.each(['describe_attack_surface', 'query_attack_surface'])(
+    'needs the whole fixed read set for %s, whose own check does not see the key',
+    async (name) => {
+      const { tools } = mcpTools(() => Promise.resolve(['asset.read']));
+
+      await expect(run(tools, name)).resolves.toEqual({
+        error: expect.stringMatching(/^Not executed: .*"(vulnerability|target)\.read"/),
+      });
+    },
+  );
 });
 
 describe('renamed tools', () => {

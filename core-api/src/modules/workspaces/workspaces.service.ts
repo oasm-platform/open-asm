@@ -5,7 +5,7 @@ import {
 import { getWorkspaceIdFromRequest } from '@/common/decorators/workspace-id.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { SortOrder } from '@/common/dtos/get-many-base.dto';
-import { ApiKeyType, AuditOutcome } from '@/common/enums/enum';
+import { AuditOutcome } from '@/common/enums/enum';
 import { UserContextPayload } from '@/common/interfaces/app.interface';
 import { Job } from '@/modules/jobs-registry/entities/job.entity';
 import { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
@@ -17,7 +17,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import type { NodeRequest, NodeResponse } from '@nestjs/platform-node';
 import { DataSource, In, Repository } from 'typeorm';
-import { ApiKeysService } from '../apikeys/apikeys.service';
 import { ArtifactsService } from '../artifacts/artifacts.service';
 import { AuditContext, AuditService } from '../audit/audit.service';
 import { Target } from '../targets/entities/target.entity';
@@ -29,7 +28,6 @@ import {
 } from './dto/workspace-agent-settings.dto';
 import {
   CreateWorkspaceDto,
-  GetApiKeyResponseDto,
   GetManyWorkspacesDto,
   UpdateWorkspaceDto,
 } from './dto/workspaces.dto';
@@ -48,7 +46,11 @@ import {
   type WorkspaceInitializingEvent,
 } from './workspace.events';
 import { ForbiddenError, InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import type { User } from '../auth/entities/user.entity';
 
+/** The only user fields a workspace response may show: id, name and image. */
+const pickPublicUser = (user: User): User =>
+  ({ id: user.id, name: user.name, image: user.image }) as User;
 
 @Injectable()
 export class WorkspacesService implements OnModuleInit {
@@ -70,7 +72,6 @@ export class WorkspacesService implements OnModuleInit {
     private readonly repo: Repository<Workspace>,
     @InjectRepository(WorkspaceMembers)
     private readonly workspaceMembersRepository: Repository<WorkspaceMembers>,
-    private apiKeyService: ApiKeysService,
     private events: EventEmitter2,
     private workspaceEncryptionService: WorkspaceEncryptionService,
     private auditService: AuditService,
@@ -119,7 +120,6 @@ export class WorkspacesService implements OnModuleInit {
         owner: { id },
         dek: wrappedDEK,
         dekAt: new Date(),
-        // apiKey: generateToken(API_KEY_LENGTH),
       });
 
       await manager.getRepository(WorkspaceMembers).save({
@@ -347,36 +347,6 @@ export class WorkspacesService implements OnModuleInit {
 
     return {
       message: 'Workspace deleted successfully',
-    };
-  }
-
-  /**
-   * Regenerates the API key for a user.
-   * @param userId The ID of the user to regenerate the API key for.
-   * @returns The new API key for the user.
-   */
-  public async rotateApiKey(
-    workspaceId: string,
-    _userContext: UserContextPayload,
-  ): Promise<GetApiKeyResponseDto> {
-    const apiKey = await this.apiKeyService.create({
-      name: `API Key for workspace ${workspaceId}`,
-      type: ApiKeyType.WORKSPACE,
-      ref: workspaceId,
-    });
-
-    const workspace = await this.repo.findOne({
-      where: { id: workspaceId },
-    });
-
-    if (!workspace) {
-      throw new NotFoundError('Workspace not found');
-    }
-
-    workspace.apiKey = apiKey;
-    await this.repo.save(workspace);
-    return {
-      apiKey: workspace.apiKey.key,
     };
   }
 
@@ -609,32 +579,6 @@ export class WorkspacesService implements OnModuleInit {
   }
 
   /**
-   * Retrieves the API key for a workspace.
-   * @param workspaceId The ID of the workspace to retrieve the API key for.
-   * @returns The API key for the workspace.
-   */
-  public async getWorkspaceApiKey(
-    workspaceId: string,
-    userContext: UserContextPayload,
-  ): Promise<GetApiKeyResponseDto> {
-    try {
-      const apiKey = await this.apiKeyService.getCurrentApiKey(
-        ApiKeyType.WORKSPACE,
-        workspaceId,
-      );
-
-      if (!apiKey) {
-        return this.rotateApiKey(workspaceId, userContext);
-      }
-      return {
-        apiKey: apiKey.key,
-      };
-    } catch {
-      return this.rotateApiKey(workspaceId, userContext);
-    }
-  }
-
-  /**
    * Retrieves a workspace by its ID, but only if the user is a member of the workspace.
    * @param id - The ID of the workspace to retrieve.
    * @param userContext - The user's context data, which includes the user's ID.
@@ -668,6 +612,23 @@ export class WorkspacesService implements OnModuleInit {
 
     if (!workspace) {
       throw new NotFoundError('Workspace not found');
+    }
+
+    // The entity carries the encrypted DEK and ban state, and the user rows
+    // carry email, role and ban state: none of it leaves this method.
+    const exposed = workspace as Partial<Workspace>;
+    delete exposed.dek;
+    delete exposed.dekAt;
+    delete exposed.banned;
+    delete exposed.banReason;
+    delete exposed.banExpires;
+    if (workspace.owner) {
+      workspace.owner = pickPublicUser(workspace.owner);
+    }
+    for (const member of workspace.workspaceMembers ?? []) {
+      if (member.user) {
+        member.user = pickPublicUser(member.user);
+      }
     }
 
     if (permissions !== undefined) {

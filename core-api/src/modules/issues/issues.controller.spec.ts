@@ -1,3 +1,5 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
+import { Reflector } from '@nestjs/core';
 import { IssueStatus } from '@/common/enums/enum';
 import { IssueRulesController, IssuesController } from './issues.controller';
 import { IssuesModule } from './issues.module';
@@ -39,5 +41,50 @@ describe('Issues controllers', () => {
     const controller = new IssueRulesController(rules as never);
     await controller.createDefaultRules({ id: 'u-1' } as never, 'ws-1');
     expect(rules.createDefaults).toHaveBeenCalledWith('ws-1', 'u-1');
+  });
+});
+
+describe('IssuesController API key allow-list', () => {
+  const reflector = new Reflector();
+
+  const allowsApiKey = (method: () => unknown): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [method, IssuesController]) === true;
+
+  const handlerNames = (): string[] =>
+    Object.getOwnPropertyNames(IssuesController.prototype)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof IssuesController.prototype[name] === 'function');
+
+  const open = ['getMany', 'create', 'getById', 'update', 'changeStatus', 'addLinks', 'removeLink', 'delete'];
+
+  it.each(open)('%s is open to API keys', (method) => {
+    expect(allowsApiKey(IssuesController.prototype[method])).toBe(true);
+  });
+
+  it('opens no other route to API keys', () => {
+    const opened = handlerNames()
+      .filter((name) => allowsApiKey(IssuesController.prototype[name]))
+      .sort();
+
+    expect(opened).toEqual([...open].sort());
+  });
+});
+
+describe('IssueRulesController API key allow-list', () => {
+  const reflector = new Reflector();
+
+  it('opens no rule route to API keys', () => {
+    const opened = Object.getOwnPropertyNames(IssueRulesController.prototype)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof IssueRulesController.prototype[name] === 'function')
+      .filter(
+        (name) =>
+          reflector.getAllAndOverride(ApiKeyAccess, [
+            IssueRulesController.prototype[name],
+            IssueRulesController,
+          ]) === true,
+      );
+
+    expect(opened).toEqual([]);
   });
 });

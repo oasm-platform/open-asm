@@ -1,4 +1,5 @@
 import { UserContext } from '@/common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
@@ -133,6 +134,7 @@ export class IssuesController {
     response: { serialization: GetManyResponseDto(IssueListItemDto) },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get()
   getMany(
@@ -149,6 +151,7 @@ export class IssuesController {
     response: { serialization: IssueDetailDto },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Post()
   create(
@@ -165,6 +168,7 @@ export class IssuesController {
     response: { serialization: IssueDetailDto },
     request: { getWorkspaceId: true, params: idParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get(':id')
   getById(
@@ -181,6 +185,7 @@ export class IssuesController {
     response: { serialization: IssueDetailDto },
     request: { getWorkspaceId: true, params: idParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Patch(':id')
   update(
@@ -199,6 +204,7 @@ export class IssuesController {
     response: { serialization: IssueDetailDto },
     request: { getWorkspaceId: true, params: idParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Patch(':id/status')
   changeStatus(
@@ -217,6 +223,7 @@ export class IssuesController {
     response: { serialization: IssueDetailDto },
     request: { getWorkspaceId: true, params: idParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Post(':id/links')
   addLinks(
@@ -239,6 +246,7 @@ export class IssuesController {
       ],
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Delete(':id/links/:linkId')
   removeLink(
@@ -256,6 +264,7 @@ export class IssuesController {
     response: { serialization: DefaultMessageResponseDto },
     request: { getWorkspaceId: true, params: idParam },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.write')
   @Delete(':id')
   delete(

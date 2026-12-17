@@ -1,3 +1,4 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { UserId } from '@/common/decorators/app.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
@@ -126,6 +127,7 @@ export class ProjectsController {
     response: { serialization: GetManyResponseDto(ProjectListItemDto) },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get()
   getMany(
@@ -152,6 +154,7 @@ export class ProjectsController {
       added: (result as Project | undefined)?.totalAssets ?? 0,
     }),
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Post()
   create(@Body() dto: CreateProjectDto, @WorkspaceId() workspaceId: string) {
@@ -164,6 +167,7 @@ export class ProjectsController {
     response: { serialization: WorkflowTemplateDto, isArray: true },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get('workflow-templates')
   getWorkflowTemplates(@WorkspaceId() workspaceId: string) {
@@ -177,6 +181,7 @@ export class ProjectsController {
     response: { serialization: ScopePreviewResultDto },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Post('scope-preview')
   previewScope(
@@ -192,6 +197,7 @@ export class ProjectsController {
     response: { serialization: Project },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id')
   getById(@Param('id', ParseUUIDPipe) id: string, @WorkspaceId() workspaceId: string) {
@@ -205,6 +211,7 @@ export class ProjectsController {
     request: withWorkspace,
   })
   @PROJECT_UPDATED(ProjectChange.SETTINGS)
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Patch(':id')
   update(
@@ -237,6 +244,7 @@ export class ProjectsController {
     request: withWorkspace,
   })
   @PublishEvent(EVENT_CATALOG.project.archived, { resourceIdFromRoute: true })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Post(':id/archive')
   archive(@Param('id', ParseUUIDPipe) id: string, @WorkspaceId() workspaceId: string) {
@@ -250,6 +258,7 @@ export class ProjectsController {
     request: withWorkspace,
   })
   @PublishEvent(EVENT_CATALOG.project.unarchived, { resourceIdFromRoute: true })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Post(':id/unarchive')
   unarchive(
@@ -266,6 +275,7 @@ export class ProjectsController {
     response: { serialization: ProjectOverviewDto },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/overview')
   getOverview(
@@ -284,6 +294,7 @@ export class ProjectsController {
     response: { serialization: GetManyResponseDto(ProjectAssetDto) },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/assets')
   getAssets(
@@ -300,6 +311,7 @@ export class ProjectsController {
     response: { serialization: GetManyResponseDto(Asset) },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/assets/candidates')
   getAssetCandidates(
@@ -318,6 +330,7 @@ export class ProjectsController {
     request: withWorkspace,
   })
   @PROJECT_UPDATED(ProjectChange.ASSETS_ADDED, assetsAdded)
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Post(':id/assets')
   addAssets(
@@ -336,6 +349,7 @@ export class ProjectsController {
     request: withWorkspace,
   })
   @PROJECT_UPDATED(ProjectChange.ASSETS_REMOVED, assetsRemoved)
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Delete(':id/assets')
   removeAssets(
@@ -352,6 +366,7 @@ export class ProjectsController {
     response: { serialization: ProjectScopeDto },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/scope-rules')
   getScopeRules(
@@ -372,6 +387,7 @@ export class ProjectsController {
     const { added, removed } = result as ScopeSyncResultDto;
     return { added, removed };
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.write')
   @Put(':id/scope-rules')
   replaceScopeRules(
@@ -395,6 +411,8 @@ export class ProjectsController {
     response: { serialization: ProjectWorkflow, isArray: true },
     request: withWorkspace,
   })
+  // Deliberately not open to API keys: it returns full workflow definitions
+  // (jobs, configs, triggers), which go beyond what project.read grants.
   @WorkspaceAccess('project.read')
   @Get(':id/workflows')
   getWorkflows(
@@ -492,6 +510,7 @@ export class ProjectsController {
     response: { serialization: ProjectWorkflowTrigger, isArray: true },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/triggers')
   getTriggers(
@@ -562,6 +581,7 @@ export class ProjectsController {
     response: { serialization: GetManyResponseDto(ProjectRunDto) },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/runs')
   getRuns(
@@ -579,6 +599,7 @@ export class ProjectsController {
     response: { serialization: ProjectVulnerabilitiesResponseDto },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/vulnerabilities')
   getVulnerabilities(
@@ -596,6 +617,7 @@ export class ProjectsController {
     response: { serialization: VulnerabilityTimelineDto },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/vulnerabilities/:vulnerabilityId/timeline')
   getVulnerabilityTimeline(
@@ -614,6 +636,7 @@ export class ProjectsController {
     response: { serialization: ProjectFileDto, isArray: true },
     request: withWorkspace,
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('project.read')
   @Get(':id/files')
   getFiles(

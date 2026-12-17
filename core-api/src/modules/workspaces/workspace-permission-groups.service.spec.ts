@@ -247,6 +247,56 @@ describe('WorkspacePermissionGroupsService', () => {
       expect(group.permissions).toEqual(['asset.read']);
     });
 
+    it('updatePermissionGroup drops the retired workspace.apikey key but keeps the group editable', async () => {
+      const group = {
+        id: randomUUID(),
+        name: 'Operators',
+        isSystem: false,
+        permissions: ['asset.read', 'workspace.apikey'],
+      };
+      (mockPermissionRepository.findOne as jest.Mock).mockResolvedValue(group);
+      (mockWorkspaceMembersRepository.findOne as jest.Mock).mockResolvedValue({
+        memberPermissions: [{ permission: { permissions: ['*'] } }],
+      });
+
+      await service.updatePermissionGroup(
+        testWorkspaceId,
+        group.id,
+        { permissions: ['asset.read', 'workspace.apikey', 'apikey.write'] },
+        testUserId,
+      );
+
+      expect(group.permissions).toEqual(['asset.read', 'apikey.write']);
+    });
+
+    it('createPermissionGroup drops the retired workspace.apikey key', async () => {
+      (mockWorkspaceMembersRepository.findOne as jest.Mock).mockResolvedValue(
+        holderMembership,
+      );
+
+      const result = await service.createPermissionGroup(
+        testWorkspaceId,
+        { name: 'Operators', permissions: ['project.read', 'workspace.apikey'] },
+        testUserId,
+      );
+
+      expect(result.permissions).toEqual(['project.read']);
+    });
+
+    it('assertCanGrantGroups ignores a stored retired workspace.apikey key', () => {
+      expect(() =>
+        service.assertCanGrantGroups(
+          ['asset.read'],
+          [
+            {
+              name: 'Operators',
+              permissions: ['asset.read', 'workspace.apikey'],
+            } as WorkspacePermission,
+          ],
+        ),
+      ).not.toThrow();
+    });
+
     it('updatePermissionGroup still rejects other unknown keys', async () => {
       (mockPermissionRepository.findOne as jest.Mock).mockResolvedValue({
         id: randomUUID(),
@@ -371,6 +421,35 @@ describe('WorkspacePermissionGroupsService', () => {
           expect(action.description.trim().length).toBeGreaterThan(0);
         }
       }
+    });
+
+    it('catalog has the apikey resource with write and manage, and no workspace.apikey', () => {
+      const keys = service.getAllPermissionKeys();
+
+      expect(keys).toContain('apikey.write');
+      expect(keys).toContain('apikey.manage');
+      expect(keys).not.toContain('workspace.apikey');
+
+      const apikey = service
+        .getPermissionCatalog()
+        .find((resource) => resource.resource === 'apikey');
+      expect(apikey?.actions).toEqual([
+        { action: 'write', description: 'Create, view, edit, disable and delete your own API keys' },
+        {
+          action: 'manage',
+          description: "View, disable, enable and delete every member's API keys in the workspace",
+        },
+      ]);
+    });
+
+    it('getAllPermissionKeys is public and flattens every catalog entry', () => {
+      const expected = service
+        .getPermissionCatalog()
+        .flatMap((resource) =>
+          resource.actions.map((action) => `${resource.resource}.${action.action}`),
+        );
+
+      expect([...service.getAllPermissionKeys()].sort()).toEqual(expected.sort());
     });
 
     it('catalog includes audit.read for the audit log endpoints', () => {

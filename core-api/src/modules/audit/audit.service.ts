@@ -1,6 +1,5 @@
 import { AuditActorType, AuditOutcome } from '@/common/enums/enum';
 import { requestClientIp } from '@/common/config/trusted-proxies';
-import { MCP_API_KEY_HEADER } from '@/common/constants/app.constants';
 import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -11,6 +10,7 @@ import type { AuditAction } from './constants/audit-events';
 import type { GetAuditEventsQueryDto } from './dto/audit.dto';
 import { AuditEvent } from './entities/audit-event.entity';
 import { redactSecrets } from '../event-bridge/publishing/redact-secrets';
+import { sanitizeUserAgent } from '../event-bridge/publishing/request-headers';
 import { InvalidInputError } from '@/common/errors/domain.errors';
 
 /** Separator between the occurredAt ISO and the id inside a keyset cursor. */
@@ -117,6 +117,11 @@ export interface AuditContext {
   sourceIp?: string;
   userAgent?: string;
   requestId?: string;
+  /**
+   * Set only for API key requests: keyId + keyPublicId, never the token. Named
+   * `keyId`, not `apiKeyId`: redactSecrets drops any key matching /api.?key/.
+   */
+  metadata?: Record<string, AuditMetadataValue>;
 }
 
 @Injectable()
@@ -204,36 +209,48 @@ export class AuditService {
   }
 
   /**
-   * Derives the actor + request context for an audited handler. v1 scope:
-   * when the request carries a user session → actorType User, else actorType
-   * ApiKey (actorId null, actorName truncated from the API key header). Prefers
-   * the current request's ip/user-agent over the session's login-time values
-   * (which can be stale). The userAgent is capped at 512 chars.
+   * Derives the actor + request context for an audited handler. A request
+   * authenticated by an API key (`req.apiKey`, set by AuthGuard) → actorType
+   * ApiKey, actorId = the key owner's user id, actorName
+   * "<user name> (API key <key name>)", and metadata keyId/keyPublicId (not
+   * "apiKey*": redactSecrets drops those key names).
+   * Otherwise a user session → actorType User. The raw API key / Authorization
+   * headers are NEVER read: the principal is the only source, so no token can
+   * reach the audit table. Prefers the current request's ip/user-agent over the
+   * session's login-time values (which can be stale). The userAgent is
+   * client-supplied: it is masked like any published string, then capped at
+   * 512 chars.
    */
   buildActorContext(req: RequestWithMetadata): AuditContext {
     const headerUserAgent = req.headers['user-agent'];
-    const apiKeyHeader = req.headers?.[MCP_API_KEY_HEADER];
-    const hasUserIdentity = Boolean(
-      req.user?.id ?? req.session?.userId,
-    );
-    const apiKeyActorName =
-      typeof apiKeyHeader === 'string' && apiKeyHeader.length > 0
-        ? apiKeyHeader.slice(0, 64)
-        : 'API key';
-    return {
-      actorId: req.user?.id ?? req.session?.userId,
-      actorType: hasUserIdentity
+    const principal = req.apiKey;
+    const userId = req.user?.id ?? req.session?.userId;
+    const actorType = principal
+      ? AuditActorType.ApiKey
+      : userId
         ? AuditActorType.User
-        : AuditActorType.ApiKey,
-      actorName: hasUserIdentity ? req.user?.name : apiKeyActorName,
+        : AuditActorType.System;
+    return {
+      actorId: principal?.userId ?? userId,
+      actorType,
+      actorName: principal
+        ? `${req.user?.name ?? 'Unknown user'} (API key ${principal.name})`
+        : req.user?.name,
       actorEmail: req.user?.email,
+      ...(principal
+        ? {
+            metadata: {
+              keyId: principal.apiKeyId,
+              keyPublicId: principal.publicId,
+            },
+          }
+        : {}),
       sourceIp: requestClientIp(req) ?? req.session?.ipAddress ?? undefined,
-      userAgent:
-        ((typeof headerUserAgent === 'string'
-          ? headerUserAgent
-          : undefined) ??
-          req.session?.userAgent ??
-          undefined)?.slice(0, 512),
+      // Client-supplied: token-masked, then capped at 512
+      userAgent: sanitizeUserAgent(
+        (typeof headerUserAgent === 'string' ? headerUserAgent : undefined) ??
+          req.session?.userAgent,
+      ),
       requestId: req.requestId,
     };
   }

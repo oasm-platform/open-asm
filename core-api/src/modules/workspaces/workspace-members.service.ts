@@ -41,6 +41,13 @@ export class WorkspaceMembersService {
     return this.workspaceMembersRepository.find({
       where: { workspace: { id: workspaceId } },
       relations: ['user', 'memberPermissions', 'memberPermissions.permission'],
+      // The user is reduced at the query, so no other user column is read.
+      select: {
+        id: true,
+        createdAt: true,
+        updatedAt: true,
+        user: { id: true, name: true, image: true },
+      },
       order: { createdAt: 'ASC' },
     });
   }

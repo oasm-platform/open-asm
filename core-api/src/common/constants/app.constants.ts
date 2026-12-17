@@ -33,9 +33,52 @@ export const WORKER_JOIN_KEY_ID_PREFIX = 'workers:api-id:';
 export const USER_EVENT_CHANNEL_PREFIX = 'events:user:';
 export const LIMIT_WORKSPACE_CREATE = 5;
 export const API_KEY_LENGTH = 36;
-export const MCP_API_KEY_HEADER = 'x-oasm-api-key';
-/** Controller path (under API_GLOBAL_PREFIX) that authenticates with MCP_API_KEY_HEADER instead of a session. */
-export const MCP_AUTH_PATH = 'mcp';
+export const API_KEY_HEADER = 'x-oasm-api-key';
+/**
+ * Header that overrides the browser's Accept-Language for the response
+ * language (`?lang=` still wins). A value that is not a shipped language is
+ * ignored.
+ */
+export const LANGUAGE_HEADER = 'x-custom-lang';
+export const API_KEY_TOKEN_PREFIX = 'oasm_';
+export const API_KEY_MAX_ACTIVE_PER_MEMBER = 25;
+/** Longest allowed expiry when a key has one; a key may also never expire. */
+export const API_KEY_MAX_TTL_DAYS = 365;
+export const API_KEY_DEFAULT_TTL_DAYS = 90;
+/** Wrong-token attempts per client IP within the window before AuthGuard answers 429. */
+export const API_KEY_AUTH_FAILURE_LIMIT = 20;
+export const API_KEY_AUTH_FAILURE_WINDOW_SECONDS = 300;
+/** Minimum gap between two requests of one key (1 request/second); no total cap. */
+export const API_KEY_MIN_INTERVAL_MS = 1000;
+export const API_KEY_LAST_USED_THROTTLE_MS = 60_000;
+/**
+ * Scopes an API key never holds, whatever its owner holds: key management,
+ * membership and workspace administration, the secrets and credentials of
+ * integrations and proxies, and what drives workers, agents or audit data.
+ * Enforced when a key is issued and again on every use (`effectivePermissions`,
+ * `ApiKeyScopes.restore`), so a key issued before this list grew loses a scope
+ * the moment it is added. No `@ApiKeyAccess()` route may require one
+ * (api-key-allowlist.spec.ts).
+ */
+export const API_KEY_FORBIDDEN_SCOPES: readonly string[] = [
+  '*',
+  'apikey.write',
+  'apikey.manage',
+  'member.write',
+  'invitation.write',
+  'workspace.delete',
+  'workspace.config',
+  'integration.read',
+  'integration.write',
+  'proxy.read',
+  'proxy.write',
+  'worker.read',
+  'worker.write',
+  'agent.write',
+  'artifact.manage',
+  'job.delete',
+  'audit.read',
+];
 export const WORKER_TOKEN_HEADER = 'worker-token';
 /**
  * How long `GrpcWorkerTokenGuard` trusts a worker token it checked, per
@@ -56,16 +99,6 @@ export const AGENT_SANDBOX_HEADER = 'x-agent-sandbox';
  * keepalive pings, so older ones never log an unknown event type.
  */
 export const REMOTE_EXECUTE_KEEPALIVE_HEADER = 'x-remote-execute-keepalive';
-/**
- * Controller paths (under API_GLOBAL_PREFIX) that authenticate with
- * MCP_API_KEY_HEADER via McpGuard instead of a browser session.
- *
- * Deliberately narrow: every entry here is removed from the global AuthGuard
- * for the whole sub-tree, so a path added here becomes unauthenticated for every
- * method beneath it. Keep this list to controllers that actually carry
- * `@UseGuards(McpGuard)` on all of their routes.
- */
-export const AUTH_IGNORE_ROUTERS = ['mcp'];
 /**
  * Ban reason that marks an account made through public sign-up and not yet
  * approved by an admin. Approving is unbanning.

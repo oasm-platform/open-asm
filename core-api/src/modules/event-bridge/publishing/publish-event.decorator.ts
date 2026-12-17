@@ -41,7 +41,7 @@ export interface PublishEventConfig {
   metadata?: (
     body: unknown,
     result: unknown,
-  ) => Record<string, string | number | boolean | string[]>;
+  ) => Record<string, string | number | boolean | string[]> | undefined;
   /**
    * Actor for non-HTTP producers (BullMQ processor, scheduler, worker gRPC),
    * which have no request and therefore no ALS session. HTTP handlers get the
@@ -55,6 +55,23 @@ export interface PublishEventConfig {
   payload?: (args: unknown, result: unknown) => unknown;
   /** Overrides the auto-built `workspace:{wid}/{type}:{resourceId}` subject. */
   subject?: (result: unknown) => string | undefined;
+  /**
+   * Skips the publish when it returns true for the handler's success result,
+   * for calls that may change nothing (disabling an already disabled key). Not
+   * consulted when the request fails: a failure is always published. A
+   * predicate that throws skips the publish, like any extractor.
+   */
+  skipWhen?: (result: unknown) => boolean;
+  /**
+   * For a handler that acts on several resources in one call (a bulk disable):
+   * maps the success result to one item per affected resource, and the event is
+   * published once per item, every other extractor receiving the ITEM where it
+   * would receive the result. No items, nothing published. Every event keeps
+   * the request's actor, ip, user agent and request id. Not consulted when the
+   * request fails: that publishes a single failure event, extractors getting
+   * `undefined`. A function that throws skips the publish, like any extractor.
+   */
+  fanOut?: (result: unknown) => unknown[];
 }
 
 /**

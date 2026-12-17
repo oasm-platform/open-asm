@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -17,6 +18,7 @@ import {
   UserContext,
   WorkspaceId,
 } from '../../common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '../../common/decorators/workspace-access.decorator';
 import { UserContextPayload } from '../../common/interfaces/app.interface';
 import { CreateWorkflowDto } from './dto/create-workflow.dto';
@@ -63,6 +65,7 @@ export class WorkflowsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workflow.read')
   @Get()
   async getManyWorkflows(
@@ -115,10 +118,11 @@ export class WorkflowsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workflow.read')
   @Get(':id')
   async getWorkspaceWorkflow(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
   ) {
     return this.workflowsService.getWorkspaceWorkflow(id, { id: workspaceId });
@@ -147,7 +151,7 @@ export class WorkflowsController {
   @WorkspaceAccess('workflow.write')
   @Patch(':id')
   async updateWorkflow(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateWorkflowDto: UpdateWorkflowDto,
     @WorkspaceId() workspaceId: string,
   ) {
@@ -170,7 +174,7 @@ export class WorkflowsController {
   @WorkspaceAccess('workflow.write')
   @Delete(':id')
   async deleteWorkflow(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @WorkspaceId() workspaceId: string,
   ) {
     await this.workflowsService.deleteWorkflow(id, { id: workspaceId });

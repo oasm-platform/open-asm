@@ -23,6 +23,14 @@ const SECRET_KEY_RE =
 /** Prefixes that mark a VALUE as a credential (OpenAI, AWS, PEM). */
 const SECRET_VALUE_PREFIX_RE = /^(sk-|AKIA|-----BEGIN)/i;
 
+/**
+ * OASM API key token (`oasm_<12-char public id>_<43-char secret>`), matched
+ * anywhere in the string so a token inside a header dump or a log line is
+ * masked too. Independent of the length rule: it must hold even if the format
+ * ever shrinks below SECRET_VALUE_MIN_LENGTH.
+ */
+const OASM_API_KEY_TOKEN_RE = /oasm_[0-9A-Za-z]{12}_[0-9A-Za-z]{43}/;
+
 /** Long, delimiter-free strings are almost certainly keys or tokens. */
 const SECRET_VALUE_LONG_RE = /^[A-Za-z0-9+/=_-]+$/;
 
@@ -35,11 +43,20 @@ const SECRET_VALUE_MIN_LENGTH = 40;
 
 export const REDACTED = '***';
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * A literal or `Object.create(null)` object. Dates, Maps, class instances and
+ * the like are NOT plain: walking their (non-existent) own entries would turn
+ * a Date into `{}`.
+ */
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
 
 const looksLikeSecretValue = (value: string): boolean =>
   SECRET_VALUE_PREFIX_RE.test(value) ||
+  OASM_API_KEY_TOKEN_RE.test(value) ||
   (value.length >= SECRET_VALUE_MIN_LENGTH && SECRET_VALUE_LONG_RE.test(value));
 
 /**
@@ -69,6 +86,6 @@ export function redactSecrets<T>(value: T): T {
     return copy as T;
   }
 
-  // Numbers, booleans, null, undefined, Dates — nothing to scrub.
+  // Numbers, booleans, null, undefined, Dates and other non-plain objects: passed through as they are.
   return value;
 }

@@ -1195,7 +1195,9 @@ export class TargetsService implements OnModuleInit {
       .createQueryBuilder('asset')
       .where('asset.targetId = :id', { id });
     if (search) {
-      qb.andWhere('asset.value ILIKE :search', { search: `%${search}%` });
+      qb.andWhere("asset.value ILIKE :search ESCAPE '\\'", {
+        search: containsLikePattern(search),
+      });
     }
     if (isEnabled !== undefined) {
       qb.andWhere('asset.isEnabled = :isEnabled', { isEnabled });

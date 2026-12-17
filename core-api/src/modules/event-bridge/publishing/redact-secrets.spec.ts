@@ -54,6 +54,22 @@ describe('redactSecrets', () => {
       });
     });
 
+    it('masks an OASM API key token under an innocuous name', () => {
+      const token = `oasm_${'a'.repeat(12)}_${'B'.repeat(43)}`;
+      expect(redactSecrets({ value: token })).toEqual({ value: REDACTED });
+    });
+
+    it('masks a token embedded in a longer string and inside arrays', () => {
+      const token = `oasm_${'Z9'.repeat(6)}_${'q'.repeat(43)}`;
+      expect(
+        redactSecrets({ note: `Authorization: Bearer ${token} sent`, list: [token] }),
+      ).toEqual({ note: REDACTED, list: [REDACTED] });
+    });
+
+    it('keeps a short string that merely starts with the oasm_ prefix', () => {
+      expect(redactSecrets({ value: 'oasm_docs' })).toEqual({ value: 'oasm_docs' });
+    });
+
     it('masks a PEM block under an innocuous name', () => {
       expect(redactSecrets({ value: '-----BEGIN RSA PRIVATE KEY-----' })).toEqual({
         value: REDACTED,
@@ -115,6 +131,35 @@ describe('redactSecrets', () => {
         b: true,
         z: null,
       });
+    });
+  });
+
+  describe('non-plain objects', () => {
+    it('passes a Date through unchanged instead of turning it into {}', () => {
+      const at = new Date('2026-06-01T00:00:00Z');
+
+      const out = redactSecrets({ at, nested: { until: at } });
+
+      expect(out.at).toBe(at);
+      expect(out.nested.until).toBe(at);
+    });
+
+    it('passes other class instances through by reference', () => {
+      class Money {
+        constructor(readonly cents: number) {}
+      }
+      const price = new Money(500);
+
+      expect(redactSecrets({ price }).price).toBe(price);
+    });
+
+    it('treats an object without a prototype as plain', () => {
+      const bare = Object.assign(Object.create(null) as Record<string, unknown>, {
+        password: 'x',
+        keep: 1,
+      });
+
+      expect(redactSecrets(bare)).toEqual({ keep: 1 });
     });
   });
 

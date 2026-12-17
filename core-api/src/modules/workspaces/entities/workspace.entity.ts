@@ -1,5 +1,4 @@
 import { BaseEntity } from '@/common/entities/base.entity';
-import { ApiKey } from '@/modules/apikeys/entities/apikey.entity';
 import { User } from '@/modules/auth/entities/user.entity';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsBoolean, IsDateString, IsOptional, IsString } from 'class-validator';
@@ -8,10 +7,8 @@ import {
   DeleteDateColumn,
   Entity,
   Index,
-  JoinColumn,
   ManyToOne,
   OneToMany,
-  OneToOne,
   Relation,
 } from 'typeorm';
 import { WorkspaceMembers } from './workspace-members.entity';
@@ -72,10 +69,6 @@ export class Workspace extends BaseEntity {
 
   @Column('date', { nullable: true })
   banExpires?: Date | null;
-
-  @OneToOne(() => ApiKey)
-  @JoinColumn({ name: 'apiKeyId', referencedColumnName: 'id' })
-  apiKey: Relation<ApiKey>;
 
   @ApiProperty({
     example: true,

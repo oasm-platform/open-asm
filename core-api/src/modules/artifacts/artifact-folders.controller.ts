@@ -1,4 +1,5 @@
 import { UserContext } from '@/common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
@@ -25,6 +26,7 @@ export class ArtifactFoldersController {
     response: { serialization: ArtifactFolderDto, isArray: true },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('artifact.read')
   @Get()
   getMany(
@@ -41,6 +43,7 @@ export class ArtifactFoldersController {
     response: { serialization: ArtifactFolderDetailDto },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('artifact.read')
   @Get(':id')
   getById(

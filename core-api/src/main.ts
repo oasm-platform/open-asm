@@ -3,13 +3,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { MicroserviceOptions } from '@nestjs/microservices';
 import { Transport } from '@nestjs/microservices';
-import type {
-  NestNodeApplication,
-  NodeRequest,
-  NodeResponse,
-} from '@nestjs/platform-node';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { apiReference } from '@scalar/nestjs-api-reference';
+import type { NestNodeApplication } from '@nestjs/platform-node';
 import 'dotenv/config';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -17,14 +11,13 @@ import { join } from 'path';
 import 'reflect-metadata';
 import { AppModule } from './app.module';
 import { configureApp, createHttpAdapter } from './bootstrap/configure-app';
+import { setupApiDocs } from './bootstrap/setup-api-docs';
+import { isLocalEnv } from './common/config/runtime-env';
 import {
-  API_GLOBAL_PREFIX,
-  APP_NAME,
   DEFAULT_GRPC_PORT,
   DEFAULT_PORT,
 } from './common/constants/app.constants';
 import { assertEncryptionKeys } from './common/utils/encryption.util';
-import { mergeBetterAuthSpec } from './common/utils/merge-better-auth.util';
 import { registerGracefulShutdown } from './modules/agents/run-control/graceful-shutdown';
 import { RunControl } from './modules/agents/run-control/run-control';
 async function bootstrap() {
@@ -44,34 +37,10 @@ async function bootstrap() {
   // `app.enableShutdownHooks()`, which would close the app at once.
   registerGracefulShutdown(app, app.get(RunControl, { strict: false }));
 
-  // API docs at http://localhost:6276/api/docs (Scalar)
-  const config = new DocumentBuilder()
-    .setTitle(APP_NAME)
-    .setDescription(
-      'Open-source platform for cybersecurity Attack Surface Management (ASM)',
-    )
-    .setVersion('1.0')
-    .setExternalDoc('Authentication Docs', 'auth/docs')
-    .addTag('Admin')
-    .addTag('Authentication')
-    .build();
-
-  // Built once: Scalar serves it and the codegen file below is written from it
-  const document = mergeBetterAuthSpec(SwaggerModule.createDocument(app, config));
-
-  const renderApiReference = apiReference({
-    content: document,
-    darkMode: true,
-  }) as (req: NodeRequest, res: NodeResponse) => void;
-  // Scalar replies with res.send(html), which the Node adapter sends as
-  // text/plain unless a Content-Type is already set.
-  app.use(
-    `/${API_GLOBAL_PREFIX}/docs`,
-    (req: NodeRequest, res: NodeResponse) => {
-      res.type('html');
-      renderApiReference(req, res);
-    },
-  );
+  // Full API reference at http://localhost:6276/api/docs (not served when
+  // deployed); the API-key reference at /api/platform/docs, always. The codegen
+  // file below is written from the full document.
+  const document = setupApiDocs(app, { production: !isLocalEnv() });
 
   const pathOutputOpenApi = '../.open-api/open-api.json';
 

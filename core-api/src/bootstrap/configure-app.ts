@@ -1,9 +1,12 @@
 import { resolveTrustedOrigins } from '@/common/config/allowed-origins';
 import { API_GLOBAL_PREFIX, AUTH_INSTANCE_KEY, CACHE_STATIC_RESOURCE } from '@/common/constants/app.constants';
 import { DomainExceptionFilter } from '@/common/filters/domain-exception.filter';
+import { ApiKeyAccessGuard } from '@/common/guards/api-key-access.guard';
 import { AuthGuard } from '@/common/guards/auth.guard';
+import { API_KEY_AUTHENTICATOR } from '@/common/interfaces/api-key-principal.interface';
 import { requestIdMiddleware } from '@/common/middleware/request-id.middleware';
 import { UserPresenceService } from '@/modules/auth/user-presence.service';
+import { RedisService } from '@/services/redis/redis.service';
 import { I18nValidationExceptionFilter, I18nValidationPipe } from 'nestjs-i18n';
 import { Reflector } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
@@ -73,13 +76,19 @@ export function configureApp(app: NestNodeApplication): void {
     credentials: true,
   });
 
-  // Configure global guards
+  // Configure global guards. Order matters: AuthGuard authenticates (session
+  // or API key) and sets request.apiKey, which ApiKeyAccessGuard then reads to
+  // keep API keys off routes that are not marked @ApiKeyAccess().
+  const reflector = app.get(Reflector);
   app.useGlobalGuards(
     new AuthGuard(
-      app.get(Reflector),
+      reflector,
       app.get(AUTH_INSTANCE_KEY),
       app.get(UserPresenceService),
+      app.get(API_KEY_AUTHENTICATOR),
+      app.get(RedisService),
     ),
+    new ApiKeyAccessGuard(reflector),
   );
 
   // Configure cookie parser
