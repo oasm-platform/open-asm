@@ -200,7 +200,6 @@
   "mcp.token.title": "Your new key is in the configuration below",
   "mcp.headerNote": "The key goes in the x-oasm-api-key header; Authorization: Bearer <key> works as well. A key is limited to 1 request per second.",
   "mcp.client": "Client",
-  "mcp.serverUrl": "MCP server URL",
   "mcp.step1.title": "Copy the server URL",
   "mcp.step1.description": "Use this URL with any MCP-compatible client.",
   "mcp.step2.title": "Copy your API key",

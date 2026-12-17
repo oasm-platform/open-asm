@@ -200,7 +200,6 @@
   "mcp.token.title": "La tua nuova chiave è nella configurazione qui sotto",
   "mcp.headerNote": "La chiave va nell'intestazione x-oasm-api-key; funziona anche Authorization: Bearer <chiave>. Una chiave è limitata a 1 richiesta al secondo.",
   "mcp.client": "Client",
-  "mcp.serverUrl": "URL del server MCP",
   "mcp.step1.title": "Copia l'URL del server",
   "mcp.step1.description": "Usa questo URL con qualsiasi client compatibile con MCP.",
   "mcp.step2.title": "Copia la tua chiave API",

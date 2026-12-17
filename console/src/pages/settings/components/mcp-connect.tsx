@@ -1,7 +1,6 @@
 import { CopyButton } from '@/components/common/copy-button';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/lib/i18n-dictionary';
-import { cn } from '@/lib/utils';
 import type { CreateApiKeyResponseDto } from '@/services/apis/gen/queries';
 import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -23,6 +22,12 @@ function maskToken(token: string): string {
   return `${token.slice(0, 8)}${'•'.repeat(12)}${token.slice(-4)}`;
 }
 
+/** What the key reads as on screen: the placeholder, the masked token or the token itself. */
+function displayKey(token: string | null, revealed: boolean): string {
+  if (!token) return API_KEY_PLACEHOLDER;
+  return revealed ? token : maskToken(token);
+}
+
 function buildConfig(url: string, apiKey: string): string {
   return JSON.stringify(
     { mcpServers: { 'oasm-platform': { url, headers: { [API_KEY_HEADER]: apiKey } } } },
@@ -40,7 +45,7 @@ export default function McpConnect() {
   const [revealed, setRevealed] = useState(false);
   const url = getMcpServerUrl();
 
-  const shownKey = token ? (revealed ? token : maskToken(token)) : API_KEY_PLACEHOLDER;
+  const shownKey = displayKey(token, revealed);
   const shownConfig = useMemo(() => buildConfig(url, shownKey), [url, shownKey]);
   const copyableConfig = useMemo(
     () => buildConfig(url, token ?? API_KEY_PLACEHOLDER),
@@ -178,7 +183,7 @@ function Step({
         {index}
       </span>
       {!last && (
-        <span aria-hidden className={cn('absolute left-[18px] top-12 -bottom-8 w-px bg-border')} />
+        <span aria-hidden className="absolute left-[18px] top-12 -bottom-8 w-px bg-border" />
       )}
       <h3 className="text-base font-medium">{title}</h3>
       <p className="mt-1 mb-4 text-sm text-muted-foreground">{description}</p>

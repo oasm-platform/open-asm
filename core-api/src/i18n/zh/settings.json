@@ -192,7 +192,6 @@
   "mcp.token.title": "你的新密钥已放入下方配置",
   "mcp.headerNote": "密钥放在 x-oasm-api-key 请求头中；也可使用 Authorization: Bearer <密钥>。每个密钥限制为每秒 1 次请求。",
   "mcp.client": "客户端",
-  "mcp.serverUrl": "MCP 服务器地址",
   "mcp.step1.title": "复制服务器地址",
   "mcp.step1.description": "在任何兼容 MCP 的客户端中使用此地址。",
   "mcp.step2.title": "复制 API 密钥",

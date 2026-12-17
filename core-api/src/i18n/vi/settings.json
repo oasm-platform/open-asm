@@ -192,7 +192,6 @@
   "mcp.token.title": "Khóa mới của bạn nằm trong cấu hình bên dưới",
   "mcp.headerNote": "Khóa được đặt trong header x-oasm-api-key; Authorization: Bearer <khóa> cũng dùng được. Mỗi khóa bị giới hạn 1 yêu cầu mỗi giây.",
   "mcp.client": "Client",
-  "mcp.serverUrl": "URL máy chủ MCP",
   "mcp.step1.title": "Sao chép URL máy chủ",
   "mcp.step1.description": "Dùng URL này với mọi client tương thích MCP.",
   "mcp.step2.title": "Sao chép API key",

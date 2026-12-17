@@ -3834,7 +3834,6 @@ export type I18nTranslations = {
         "mcp.token.title": string;
         "mcp.headerNote": string;
         "mcp.client": string;
-        "mcp.serverUrl": string;
         "mcp.step1.title": string;
         "mcp.step1.description": string;
         "mcp.step2.title": string;

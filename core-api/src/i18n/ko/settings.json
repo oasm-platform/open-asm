@@ -192,7 +192,6 @@
   "mcp.token.title": "새 키가 아래 설정에 들어 있습니다",
   "mcp.headerNote": "키는 x-oasm-api-key 헤더에 넣습니다. Authorization: Bearer <키>도 사용할 수 있습니다. 키는 초당 1회 요청으로 제한됩니다.",
   "mcp.client": "클라이언트",
-  "mcp.serverUrl": "MCP 서버 URL",
   "mcp.step1.title": "서버 URL 복사",
   "mcp.step1.description": "MCP를 지원하는 모든 클라이언트에서 이 URL을 사용하세요.",
   "mcp.step2.title": "API 키 복사",
