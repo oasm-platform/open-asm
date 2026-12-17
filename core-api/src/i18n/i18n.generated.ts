@@ -3916,8 +3916,6 @@ export type I18nTranslations = {
         "apiKey.noPermissions": string;
         "apiKey.unused": string;
         "apiKey.neverExpires": string;
-        "apiKey.expiresOn": string;
-        "apiKey.expiredOn": string;
         "apiKey.neverUsed": string;
         "apiKey.columns.key": string;
         "apiKey.columns.createdBy": string;
@@ -3928,8 +3926,6 @@ export type I18nTranslations = {
         "apiKey.filter.allStatuses": string;
         "apiKey.noMatch": string;
         "apiKey.lastUsed": string;
-        "apiKey.scopes.more": string;
-        "apiKey.scopes.less": string;
         "apiKey.filter.member": string;
         "apiKey.filter.all": string;
         "apiKey.pageOf": string;
