@@ -225,11 +225,10 @@ export class AuditService {
     const headerUserAgent = req.headers['user-agent'];
     const principal = req.apiKey;
     const userId = req.user?.id ?? req.session?.userId;
-    const actorType = principal
-      ? AuditActorType.ApiKey
-      : userId
-        ? AuditActorType.User
-        : AuditActorType.System;
+    let actorType: AuditActorType;
+    if (principal) actorType = AuditActorType.ApiKey;
+    else if (userId) actorType = AuditActorType.User;
+    else actorType = AuditActorType.System;
     return {
       actorId: principal?.userId ?? userId,
       actorType,

@@ -291,16 +291,14 @@ export class EventPublishInterceptor implements NestInterceptor {
     }
 
     const id = principal?.userId ?? userId;
+    // A key is named after its owner and itself; a session after the user
+    const name = principal
+      ? `${req.user?.name ?? 'Unknown user'} (API key ${principal.name})`
+      : req.user?.name;
     return {
       type: principal ? AuditActorType.ApiKey : AuditActorType.User,
       ...(id ? { id } : {}),
-      ...(principal
-        ? {
-            name: `${req.user?.name ?? 'Unknown user'} (API key ${principal.name})`,
-          }
-        : req.user?.name
-          ? { name: req.user.name }
-          : {}),
+      ...(name ? { name } : {}),
       ...(req.user?.email ? { email: req.user.email } : {}),
     };
   }
