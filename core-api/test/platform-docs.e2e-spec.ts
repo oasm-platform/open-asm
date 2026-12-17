@@ -50,7 +50,12 @@ const allowListedOperationIds: string[] = (
 ).map((id) => id.replace('.', '_'));
 
 /** @ApiKeyOnly(): not in the snapshot (it lists @ApiKeyAccess routes only). */
-const apiKeyOnlyOperationIds = ['McpController_handleMessage', 'McpController_handleSSE'];
+const apiKeyOnlyOperationIds = [
+  'McpController_handleMessage',
+  'McpController_handleSSE',
+  'McpController_handleStreamable',
+  'McpController_handleStreamableDelete',
+];
 
 const FORBIDDEN_PATH_PREFIXES = [
   '/api/admin',
