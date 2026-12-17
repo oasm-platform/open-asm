@@ -16,8 +16,14 @@ jest.mock('@scalar/nestjs-api-reference', () => ({
 }));
 
 // A deployed API: NODE_ENV is unset there (runtime-env.ts), so the better-auth
-// plugin is built with its own reference page disabled.
-jest.mock('@/common/config/runtime-env', () => ({ isLocalEnv: () => false }));
+// plugin is built with its own reference page disabled. A deployed API also
+// refuses to boot without a real auth secret, so the mock supplies one: CI has
+// none, and a developer's .env would otherwise hide that.
+jest.mock('@/common/config/runtime-env', () => {
+  const { randomBytes } = jest.requireActual('node:crypto');
+  process.env.BETTER_AUTH_SECRET = randomBytes(48).toString('base64');
+  return { isLocalEnv: () => false };
+});
 
 /**
  * The API reference for workspace API keys, on the real app: the filtered
