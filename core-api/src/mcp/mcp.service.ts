@@ -23,7 +23,10 @@ import {
 } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { NodeRequest, NodeResponse } from '@nestjs/platform-node';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 interface AiToolLike {
@@ -35,8 +38,11 @@ interface AiToolLike {
   ) => Promise<unknown>;
 }
 
+/** The session id of a Streamable HTTP client travels in this header (lower-cased by Node). */
+const MCP_SESSION_HEADER = 'mcp-session-id';
+
 interface McpSession {
-  transport: SSEServerTransport;
+  transport: SSEServerTransport | StreamableHTTPServerTransport;
   server: McpServer;
   workspaceId: string;
   /** The key that opened the session: only it may post messages to it. */
@@ -232,23 +238,19 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    // A session id alone is not a credential: only the key that opened it may
-    // post, from the workspace and for the membership it was opened under
-    if (session.apiKeyId !== apiKey.apiKeyId) {
-      res.status(403).json({ error: 'MCP session belongs to another API key' });
-      return;
-    }
-    // Defence in depth: the key-id match above already implies the same workspace
-    // and member, since a key belongs to exactly one membership
-    if (
-      session.workspaceId !== workspaceId ||
-      session.memberId !== apiKey.memberId
-    ) {
-      res.status(403).json({ error: 'MCP session belongs to another workspace member' });
+    const refusal = this.sessionRefusal(session, apiKey, workspaceId);
+    if (refusal) {
+      res.status(403).json({ error: refusal });
       return;
     }
 
     session.lastSeenAt = Date.now();
+
+    // Legacy sessions are only ever opened by handleSSEConnection
+    if (!(session.transport instanceof SSEServerTransport)) {
+      res.status(404).json({ error: 'MCP session not found' });
+      return;
+    }
 
     // Body is parsed by express.json() middleware (configured in McpServerModule)
     await session.transport.handlePostMessage(
@@ -256,6 +258,136 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
       res,
       (req as unknown as Record<string, unknown>).body,
     );
+  }
+
+  /**
+   * Why a caller may not use a session, or null when it may. A session id alone
+   * is not a credential: only the key that opened it may use it, from the
+   * workspace and for the membership it was opened under.
+   */
+  private sessionRefusal(
+    session: McpSession,
+    apiKey: ApiKeyPrincipal,
+    workspaceId: string,
+  ): string | null {
+    if (session.apiKeyId !== apiKey.apiKeyId) {
+      return 'MCP session belongs to another API key';
+    }
+    // Defence in depth: the key-id match above already implies the same workspace
+    // and member, since a key belongs to exactly one membership
+    if (
+      session.workspaceId !== workspaceId ||
+      session.memberId !== apiKey.memberId
+    ) {
+      return 'MCP session belongs to another workspace member';
+    }
+    return null;
+  }
+
+  /** A JSON-RPC error body on a plain Node response (works with or without Express). */
+  private rejectStreamable(
+    res: NodeResponse,
+    status: number,
+    message: string,
+  ): void {
+    res.statusCode = status;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        error: { code: -32000, message },
+        id: null,
+      }),
+    );
+  }
+
+  /**
+   * The Streamable HTTP endpoint: POST, GET (server-to-client stream) and DELETE
+   * on one route. A request without a session id may only be an `initialize`
+   * POST, which opens a session under the same caps as the legacy SSE one.
+   */
+  async handleStreamableRequest(
+    req: NodeRequest,
+    res: NodeResponse,
+    apiKey: ApiKeyPrincipal,
+    workspaceId: string,
+  ): Promise<void> {
+    // Body is parsed by body-parser (configured in McpServerModule)
+    const body = (req as unknown as { body?: unknown }).body;
+    const header = req.headers[MCP_SESSION_HEADER];
+    const sessionId = Array.isArray(header) ? header[0] : header;
+
+    if (sessionId) {
+      const session = this.sessions.get(sessionId);
+      if (!session || !(session.transport instanceof StreamableHTTPServerTransport)) {
+        this.rejectStreamable(res, 404, 'MCP session not found');
+        return;
+      }
+      const refusal = this.sessionRefusal(session, apiKey, workspaceId);
+      if (refusal) {
+        this.rejectStreamable(res, 403, refusal);
+        return;
+      }
+      session.lastSeenAt = Date.now();
+      await session.transport.handleRequest(req, res, body);
+      return;
+    }
+
+    if (req.method !== 'POST' || !isInitializeRequest(body)) {
+      this.rejectStreamable(
+        res,
+        400,
+        'Missing Mcp-Session-Id header: send an initialize request first',
+      );
+      return;
+    }
+
+    // Refuses with 429 before any transport exists. The slot is taken when the
+    // session id is issued, so concurrent initializes can overshoot a cap briefly.
+    const evicted = this.makeRoom(workspaceId, apiKey);
+
+    const server = this.createMcpServer(workspaceId, apiKey);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => {
+        this.sessions.set(id, {
+          transport,
+          server,
+          workspaceId,
+          apiKeyId: apiKey.apiKeyId,
+          memberId: apiKey.memberId,
+          lastSeenAt: Date.now(),
+        });
+      },
+    });
+    if (evicted) void this.closeQuietly(evicted);
+
+    // Closed by DELETE, by the sweep or by an eviction: forget the session
+    transport.onclose = () => {
+      const id = transport.sessionId;
+      const session = id ? this.sessions.get(id) : undefined;
+      if (!id || !session) return;
+      this.sessions.delete(id);
+      void this.closeQuietly(session);
+    };
+    transport.onerror = (error) => {
+      this.logger.warn(`MCP transport error: ${describeError(error)}`);
+    };
+
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch (error) {
+      const id = transport.sessionId;
+      const session = id ? this.sessions.get(id) : undefined;
+      if (id && session) {
+        this.sessions.delete(id);
+        void this.closeQuietly(session);
+      } else {
+        await server.close().catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   private createMcpServer(

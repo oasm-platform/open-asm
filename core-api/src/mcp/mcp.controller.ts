@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Post,
   Req,
@@ -26,8 +27,16 @@ import { McpService } from './mcp.service';
 export class McpController {
   constructor(private readonly mcpService: McpService) {}
 
+  /**
+   * Streamable HTTP clients open their server stream with GET plus an
+   * `Mcp-Session-Id` header; a GET without one is a legacy SSE client.
+   */
   @Get()
   async handleSSE(@Req() req: RequestWithMetadata, @Res() res: NodeResponse): Promise<void> {
+    if (req.headers['mcp-session-id']) {
+      await this.handleStreamable(req, res);
+      return;
+    }
     await this.mcpService.handleSSEConnection(
       req.workspaceId,
       this.principalOf(req),
@@ -36,6 +45,22 @@ export class McpController {
     );
   }
 
+  /** The Streamable HTTP endpoint: initialize and every client message arrive as POST. */
+  @Post()
+  @Delete()
+  async handleStreamable(
+    @Req() req: RequestWithMetadata,
+    @Res() res: NodeResponse,
+  ): Promise<void> {
+    await this.mcpService.handleStreamableRequest(
+      req,
+      res,
+      this.principalOf(req),
+      req.workspaceId,
+    );
+  }
+
+  /** Legacy SSE transport: the message route announced on the SSE stream. */
   @Post('message')
   async handleMessage(
     @Req() req: RequestWithMetadata & NodeRequest,
