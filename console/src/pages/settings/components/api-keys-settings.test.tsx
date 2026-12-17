@@ -503,6 +503,16 @@ describe('ApiKeysSettings', () => {
       expect(await screen.findByText('Bob key')).toBeInTheDocument();
     });
 
+    it('stays on page 1 when the workspace has no keys at all (the server reports 0 pages)', async () => {
+      permissions = ['apikey.write', 'apikey.manage', 'member.read'];
+      workspaceKeys = { data: { data: [], pageCount: 0 }, isLoading: false };
+      const { user } = await renderSettings();
+      await user.click(screen.getByRole('tab', { name: 'All workspace keys' }));
+
+      await waitFor(() => expect(workspaceParams).toMatchObject({ page: 1 }));
+      expect(workspaceParams).not.toMatchObject({ page: 0 });
+    });
+
     it('keeps the toolbar in one place: the create button sits in it, not in a separate row', async () => {
       await renderSettings();
       const toolbarSearch = screen.getByRole('textbox', { name: 'Search by name or key…' });

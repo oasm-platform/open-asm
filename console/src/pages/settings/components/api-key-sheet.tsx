@@ -51,7 +51,9 @@ import {
 import { useCreateApiKey } from './use-create-api-key';
 
 const NAME_MAX_LENGTH = 100;
-const TTL_CHOICES = [7, 30, API_KEY_DEFAULT_TTL_DAYS, 180, API_KEY_MAX_TTL_DAYS];
+const TTL_CHOICES = [
+  ...new Set([7, 30, API_KEY_DEFAULT_TTL_DAYS, 180, API_KEY_MAX_TTL_DAYS]),
+].sort((a, b) => a - b);
 /** 'write' is shown as "All" and comes first; the form still starts on 'read'. */
 const PRESETS = ['write', 'read', 'custom'] as const;
 type Preset = (typeof PRESETS)[number];

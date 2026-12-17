@@ -97,8 +97,8 @@ export class ApiKeyScopes {
 
   /**
    * What a preset would grant an owner holding `ownerKeys` right now. Empty,
-   * not an error, when the owner holds nothing the preset may grant; any other
-   * failure (an unknown preset) is still thrown.
+   * not an error, when the owner holds nothing the preset may grant or the
+   * preset is unknown (both are domain refusals); any other failure is thrown.
    */
   static presetFor(
     preset: ApiKeyPreset,

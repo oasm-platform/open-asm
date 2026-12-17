@@ -317,11 +317,12 @@ function WorkspaceKeys({
     ...(search !== '' && { search }),
     ...(status !== ALL && { status }),
   });
-  const pageCount = data?.pageCount ?? 1;
+  // An empty list reports 0 pages; there is still a page 1 to show.
+  const pageCount = Math.max(1, data?.pageCount ?? 1);
 
   // A bulk delete can empty the last page; step back so the user never sits on an empty page without pagination.
   useEffect(() => {
-    if (data && page > pageCount) setPage(pageCount);
+    if (data && page > pageCount) setPage(Math.max(1, pageCount));
   }, [data, page, pageCount]);
 
   return (
