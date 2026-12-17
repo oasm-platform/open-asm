@@ -14,12 +14,21 @@ const RESET_MS = 2000;
 export function useCopyToClipboard(resetMs: number = RESET_MS) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const mounted = useRef(true);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(timer.current);
+    };
+  }, []);
 
   const copy = useCallback(
     async (value: string) => {
-      if (!(await copyText(value))) return;
+      const ok = await copyText(value);
+      // Unmounted while the write was pending: no state update, no new timer.
+      if (!ok || !mounted.current) return;
       setCopied(true);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setCopied(false), resetMs);

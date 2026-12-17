@@ -41,6 +41,7 @@ import { toast } from 'sonner';
 import { apiMessage } from './proxy-utils';
 import {
   API_KEY_DEFAULT_TTL_DAYS,
+  API_KEY_MAX_TTL_DAYS,
   customExpiryBounds,
   expiryFromDate,
   expiryInDays,
@@ -50,7 +51,7 @@ import {
 import { useCreateApiKey } from './use-create-api-key';
 
 const NAME_MAX_LENGTH = 100;
-const TTL_CHOICES = [7, 30, 90, 180, 365];
+const TTL_CHOICES = [7, 30, API_KEY_DEFAULT_TTL_DAYS, 180, API_KEY_MAX_TTL_DAYS];
 /** 'write' is shown as "All" and comes first; the form still starts on 'read'. */
 const PRESETS = ['write', 'read', 'custom'] as const;
 type Preset = (typeof PRESETS)[number];
@@ -129,8 +130,8 @@ export function ApiKeySheet({ onOpenChange, onCreated, editing }: ApiKeySheetPro
       return current.includes(key) ? current : [...current, key];
     });
 
-  const expiresAt = expiryToIso(expiry, customDate);
-  const expiryValid = expiry === 'never' || !!expiresAt;
+  // Only validity is kept from render; the date itself is computed on submit so it is never stale.
+  const expiryValid = expiry === 'never' || !!expiryToIso(expiry, customDate);
   const pickedScopes = customScopes.filter((scope) => scopes.includes(scope));
   const scopesValid = preset !== 'custom' || pickedScopes.length > 0;
   const canSubmit =
@@ -145,10 +146,11 @@ export function ApiKeySheet({ onOpenChange, onCreated, editing }: ApiKeySheetPro
       });
       return;
     }
+    const expiresAt = expiryToIso(expiry, customDate);
     const body: CreateApiKeyDto = {
       name: name.trim(),
       // Exactly one of preset or scopes.
-      ...(preset === 'custom' ? { scopes: customScopes } : { preset }),
+      ...(preset === 'custom' ? { scopes: pickedScopes } : { preset }),
       ...(expiresAt ? { expiresAt } : {}),
     };
     create(body);

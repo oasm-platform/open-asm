@@ -85,6 +85,28 @@ describe('CopyButton', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('does nothing when it unmounts while the copy is still pending', async () => {
+    const { user, unmount } = await renderButton();
+    let finish: () => void = () => {};
+    vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await user.click(button());
+    unmount();
+    const timersBefore = setTimeoutSpy.mock.calls.length;
+
+    await act(async () => {
+      finish();
+    });
+
+    expect(setTimeoutSpy.mock.calls.length).toBe(timersBefore);
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
   it('shows the copied label next to the tick when it has a text label', async () => {
     const { user } = await renderButton({
       'aria-label': undefined,

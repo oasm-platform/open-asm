@@ -4,11 +4,17 @@ import type { CreateApiKeyResponseDto } from '@/services/apis/gen/queries';
 import McpConnect from './mcp-connect';
 
 const mutate = vi.fn();
+let mutationOptions:
+  | { mutation?: { onSuccess?: (created: CreateApiKeyResponseDto) => void } }
+  | undefined;
 const TOKEN = 'oasm_AbCdEfGhIjKl_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
 
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useApiKeysControllerCreate: () => ({ mutate, reset: vi.fn(), isPending: false }),
+  useApiKeysControllerCreate: (options: typeof mutationOptions) => {
+    mutationOptions = options;
+    return { mutate, reset: vi.fn(), isPending: false };
+  },
 }));
 
 async function renderMcp() {
@@ -29,9 +35,8 @@ describe('McpConnect', () => {
   });
 
   it('creates a read-only key and puts the token in the snippet once', async () => {
-    mutate.mockImplementation(
-      (_vars, callbacks: { onSuccess: (created: CreateApiKeyResponseDto) => void }) =>
-        callbacks.onSuccess({ token: TOKEN } as CreateApiKeyResponseDto),
+    mutate.mockImplementation(() =>
+      mutationOptions?.mutation?.onSuccess?.({ token: TOKEN } as CreateApiKeyResponseDto),
     );
     const { user } = await renderMcp();
 

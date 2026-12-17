@@ -20,16 +20,22 @@ const enable = vi.fn();
 const remove = vi.fn();
 const update = vi.fn();
 const create = vi.fn();
+let createOptions:
+  | { mutation?: { onSuccess?: (created: CreateApiKeyResponseDto) => void } }
+  | undefined;
 const TOKEN = 'oasm_AbCdEfGhIjKl_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
 
 let permissions: string[];
 let ownKeys: { data?: ApiKeyDto[]; isLoading: boolean; isError?: boolean };
 let workspaceParams: Record<string, unknown> | undefined;
-let workspaceKeys: {
+type WorkspaceKeysResult = {
   data?: { data: ApiKeyDto[]; pageCount: number };
   isLoading: boolean;
   isError?: boolean;
 };
+let workspaceKeys: WorkspaceKeysResult;
+// Per-page override of workspaceKeys, for tests that move between pages.
+let workspaceByPage: Record<number, WorkspaceKeysResult> | undefined;
 
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({
@@ -51,13 +57,16 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   useApiKeysControllerList: () => ownKeys,
   useApiKeysControllerListWorkspace: (params: Record<string, unknown>) => {
     workspaceParams = params;
-    return workspaceKeys;
+    return workspaceByPage?.[params.page as number] ?? workspaceKeys;
   },
   useApiKeysControllerDisable: () => ({ mutate: disable, isPending: false }),
   useApiKeysControllerEnable: () => ({ mutate: enable, isPending: false }),
   useApiKeysControllerRemove: () => ({ mutate: remove, isPending: false }),
   useApiKeysControllerUpdate: () => ({ mutate: update, isPending: false }),
-  useApiKeysControllerCreate: () => ({ mutate: create, reset: vi.fn(), isPending: false }),
+  useApiKeysControllerCreate: (options: typeof createOptions) => {
+    createOptions = options;
+    return { mutate: create, reset: vi.fn(), isPending: false };
+  },
   useApiKeysControllerGrantableScopes: () => ({
     data: {
       scopes: ['asset.read', 'asset.write', 'target.read'],
@@ -111,6 +120,7 @@ describe('ApiKeysSettings', () => {
     ownKeys = { data: [apiKey()], isLoading: false };
     workspaceKeys = { data: { data: [], pageCount: 1 }, isLoading: false };
     workspaceParams = undefined;
+    workspaceByPage = undefined;
   });
 
   it('renders a skeleton while loading', async () => {
@@ -475,6 +485,24 @@ describe('ApiKeysSettings', () => {
       );
     });
 
+    it('steps back to the last page when the current one is gone, instead of an empty page without paging', async () => {
+      permissions = ['apikey.write', 'apikey.manage', 'member.read'];
+      workspaceKeys = {
+        data: { data: [apiKey({ id: 'k9', name: 'Bob key' })], pageCount: 2 },
+        isLoading: false,
+      };
+      // Page 2 no longer exists (a bulk delete emptied it): the server reports a single page
+      workspaceByPage = { 2: { data: { data: [], pageCount: 1 }, isLoading: false } };
+      const { user } = await renderSettings();
+      await user.click(screen.getByRole('tab', { name: 'All workspace keys' }));
+      await screen.findByText('Bob key');
+
+      await user.click(screen.getByRole('link', { name: /next/i }));
+
+      await waitFor(() => expect(workspaceParams).toMatchObject({ page: 1 }));
+      expect(await screen.findByText('Bob key')).toBeInTheDocument();
+    });
+
     it('keeps the toolbar in one place: the create button sits in it, not in a separate row', async () => {
       await renderSettings();
       const toolbarSearch = screen.getByRole('textbox', { name: 'Search by name or key…' });
@@ -578,11 +606,8 @@ describe('ApiKeysSettings', () => {
   });
 
   it('shows a created token once and discards it when closed', async () => {
-    create.mockImplementation(
-      (
-        _vars: { data: CreateApiKeyDto },
-        callbacks: { onSuccess: (created: CreateApiKeyResponseDto) => void },
-      ) => callbacks.onSuccess({ apiKey: apiKey({ name: 'Brand new' }), token: TOKEN }),
+    create.mockImplementation((_vars: { data: CreateApiKeyDto }) =>
+      createOptions?.mutation?.onSuccess?.({ apiKey: apiKey({ name: 'Brand new' }), token: TOKEN }),
     );
     const { user } = await renderSettings();
 

@@ -48,7 +48,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import { usePermission } from '@/hooks/usePermission';
 import { formatDate, fromNow } from '@/lib/date-locale';
-import { t as translate, useT } from '@/lib/i18n-dictionary';
+import { useT } from '@/lib/i18n-dictionary';
 import {
   useApiKeysControllerList,
   useApiKeysControllerListWorkspace,
@@ -74,7 +74,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiKeyTokenReveal } from './api-key-token-reveal';
 import { invalidateApiKeyQueries, isUnused, tokenHint } from './api-key-utils';
@@ -87,6 +87,7 @@ const ALL = 'all';
 const STATUSES: ApiKeyStatus[] = ['active', 'disabled', 'expired'];
 const SEARCH_DEBOUNCE_MS = 300;
 type StatusFilter = typeof ALL | ApiKeyStatus;
+type KeysTab = 'mine' | 'workspace';
 
 /**
  * Personal API keys: the caller's own keys, and for members holding
@@ -99,7 +100,7 @@ export default function ApiKeysSettings() {
   } = useWorkspaceState();
   const { hasPermission } = usePermission();
   const canManage = hasPermission('apikey.manage');
-  const [tab, setTab] = useState<'mine' | 'workspace'>('mine');
+  const [tab, setTab] = useState<KeysTab>('mine');
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>(ALL);
@@ -140,7 +141,7 @@ export default function ApiKeysSettings() {
   return (
     <div className="space-y-4">
       {canManage ? (
-        <Tabs value={tab} onValueChange={(value) => setTab(value as 'mine' | 'workspace')}>
+        <Tabs value={tab} onValueChange={(value) => setTab(value as KeysTab)}>
           <TabsList>
             <TabsTrigger value="mine">{t('settings.apiKey.tabs.mine')}</TabsTrigger>
             <TabsTrigger value="workspace">{t('settings.apiKey.tabs.workspace')}</TabsTrigger>
@@ -317,6 +318,11 @@ function WorkspaceKeys({
     ...(status !== ALL && { status }),
   });
   const pageCount = data?.pageCount ?? 1;
+
+  // A bulk delete can empty the last page; step back so the user never sits on an empty page without pagination.
+  useEffect(() => {
+    if (data && page > pageCount) setPage(pageCount);
+  }, [data, page, pageCount]);
 
   return (
     <div className="space-y-4">
@@ -582,34 +588,30 @@ function ApiKeyRow({
     toast.success(message);
     void invalidateApiKeyQueries(queryClient);
   };
-  const onToggle = () =>
-    (apiKey.status === 'disabled' ? enable : disable)(
+  const onToggle = () => {
+    const enabling = apiKey.status === 'disabled';
+    (enabling ? enable : disable)(
       { data: { ids: [apiKey.id] } },
       {
         onSuccess: () =>
-          done(
-            translate(
-              apiKey.status === 'disabled' ? 'settings.apiKey.enable.done' : 'settings.apiKey.disable.done',
-            ),
-          ),
+          done(t(enabling ? 'settings.apiKey.enable.done' : 'settings.apiKey.disable.done')),
         onError: (error) =>
           toast.error(
             apiMessage(
               error,
-              translate(
-                apiKey.status === 'disabled' ? 'settings.apiKey.enable.failed' : 'settings.apiKey.disable.failed',
-              ),
+              t(enabling ? 'settings.apiKey.enable.failed' : 'settings.apiKey.disable.failed'),
             ),
           ),
       },
     );
+  };
   const onDelete = () =>
     remove(
       { data: { ids: [apiKey.id] } },
       {
-        onSuccess: () => done(translate('settings.apiKey.delete.done')),
+        onSuccess: () => done(t('settings.apiKey.delete.done')),
         onError: (error) =>
-          toast.error(apiMessage(error, translate('settings.apiKey.delete.failed'))),
+          toast.error(apiMessage(error, t('settings.apiKey.delete.failed'))),
       },
     );
 

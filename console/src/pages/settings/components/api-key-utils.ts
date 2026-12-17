@@ -7,6 +7,8 @@ import {
 /** Mirrors the server's API_KEY_MAX_TTL_DAYS and API_KEY_DEFAULT_TTL_DAYS. */
 export const API_KEY_MAX_TTL_DAYS = 365;
 export const API_KEY_DEFAULT_TTL_DAYS = 90;
+/** Mirrors the server's API_KEY_TOKEN_PREFIX: every token starts with it. */
+export const API_KEY_TOKEN_PREFIX = 'oasm_';
 /** A key nobody has used for this long is flagged in the list. */
 export const API_KEY_UNUSED_DAYS = 90;
 
@@ -33,7 +35,7 @@ export function invalidateApiKeyQueries(queryClient: QueryClient) {
 
 /** What is left to recognise a key by: oasm_<publicId>_, an ellipsis for the hidden secret, then its last 3 characters. */
 export function tokenHint(key: Pick<ApiKeyDto, 'publicId' | 'lastChars'>): string {
-  return `oasm_${key.publicId}_…${key.lastChars}`;
+  return `${API_KEY_TOKEN_PREFIX}${key.publicId}_…${key.lastChars}`;
 }
 
 /** An active key that has gone API_KEY_UNUSED_DAYS without a call (never used counts from creation). */
@@ -43,10 +45,14 @@ export function isUnused(key: ApiKeyDto, now = Date.now()): boolean {
   return Number.isFinite(reference) && now - reference >= API_KEY_UNUSED_DAYS * DAY_MS;
 }
 
+/** The latest expiry (ms) the server accepts: max TTL from `now`, minus a margin for latency and clock skew. */
+function latestExpiryMs(now: number): number {
+  return now + API_KEY_MAX_TTL_DAYS * DAY_MS - EXPIRY_MARGIN_MS;
+}
+
 /** ISO expiry `days` from now, never past the server's 365-day limit. */
 export function expiryInDays(days: number, now = Date.now()): string {
-  const latest = now + API_KEY_MAX_TTL_DAYS * DAY_MS - EXPIRY_MARGIN_MS;
-  return new Date(Math.min(now + days * DAY_MS, latest)).toISOString();
+  return new Date(Math.min(now + days * DAY_MS, latestExpiryMs(now))).toISOString();
 }
 
 /** yyyy-mm-dd of a local date, the value format of <input type="date">. */
@@ -73,8 +79,7 @@ export function expiryFromDate(value: string, now = new Date()): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < min || value > max) return null;
   const [year, month, day] = value.split('-').map(Number);
   const endOfDay = new Date(year, month - 1, day, 23, 59, 59);
-  const latest = now.getTime() + API_KEY_MAX_TTL_DAYS * DAY_MS - EXPIRY_MARGIN_MS;
-  return new Date(Math.min(endOfDay.getTime(), latest)).toISOString();
+  return new Date(Math.min(endOfDay.getTime(), latestExpiryMs(now.getTime()))).toISOString();
 }
 
 /** Groups permission keys by resource (`asset.read` → asset), resources and keys sorted. */

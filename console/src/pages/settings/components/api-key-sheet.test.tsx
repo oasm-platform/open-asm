@@ -13,7 +13,9 @@ globalThis.ResizeObserver ??= class {
 const mutate = vi.fn();
 const update = vi.fn();
 const DAY = 86_400_000;
-let mutationOptions: { mutation?: { gcTime?: number } } | undefined;
+let mutationOptions:
+  | { mutation?: { gcTime?: number; onSuccess?: (created: CreateApiKeyResponseDto) => void } }
+  | undefined;
 
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -281,9 +283,8 @@ describe('ApiKeySheet', () => {
         owner: { id: 'u', name: 'U', image: null },
       },
     };
-    mutate.mockImplementation((_vars, callbacks: { onSuccess: (c: CreateApiKeyResponseDto) => void }) =>
-      callbacks.onSuccess(created),
-    );
+    // The hand-off runs from the hook-level onSuccess, which still fires after an unmount
+    mutate.mockImplementation(() => mutationOptions?.mutation?.onSuccess?.(created));
     const { user, onCreated, onOpenChange } = await renderSheet();
     await user.type(screen.getByLabelText('Name'), 'x');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
