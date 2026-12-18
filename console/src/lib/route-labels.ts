@@ -47,6 +47,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/aistudio/conversations/:conversationId': 'shell.route.conversation',
   '/aistudio/agents': 'shell.route.agents',
   '/aistudio/connectors': 'shell.aiStudio.connectors',
+  '/aistudio/connect-agents': 'shell.aiStudio.connectAgents',
   '/aistudio/usage': 'shell.route.aiUsage',
   '/agents/create': 'shell.route.newAgent',
   '/agents/:id': 'shell.route.agent',

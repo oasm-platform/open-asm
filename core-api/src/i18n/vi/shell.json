@@ -47,6 +47,7 @@
   "aiStudio.newChat": "Cuộc trò chuyện mới",
   "aiStudio.usage": "Mức sử dụng",
   "aiStudio.connectors": "Connector",
+  "aiStudio.connectAgents": "Kết nối agent",
   "aiStudio.chats": "Trò chuyện",
   "aiStudio.chatsActions": "Thao tác trò chuyện",
   "aiStudio.deleteAllTitle": "Xóa tất cả cuộc trò chuyện",

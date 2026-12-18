@@ -380,7 +380,7 @@ export default function DetailAsset() {
                 <CardContent className="px-6 pt-4 pb-6">
                   <div className="relative">
                     <div className="bg-muted/50 rounded-lg p-4 border">
-                      <pre className="whitespace-pre-wrap leading-relaxed text-sm font-mono overflow-x-auto">
+                      <pre className="whitespace-pre-wrap leading-relaxed text-sm font-mono overflow-x-auto rounded-lg bg-code p-4">
                         {httpResponses.raw_header}
                       </pre>
                     </div>

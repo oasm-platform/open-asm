@@ -13,7 +13,7 @@ export default function ViewCode({ code }: ViewCodeProps) {
     toast.success(t('assets.copiedToClipboard'));
   };
   return (
-    <div className="relative font-mono rounded-xl p-4 sm:p-6 shadow-lg border border-gray-200 dark:border-stone-800 w-full max-w-full overflow-x-auto">
+    <div className="relative font-mono rounded-xl bg-code p-4 sm:p-6 shadow-lg border border-gray-200 dark:border-transparent w-full max-w-full overflow-x-auto">
       <pre className="whitespace-pre leading-relaxed overflow-x-auto max-w-full min-w-0">
         {code}
       </pre>

@@ -297,11 +297,11 @@ function JobDetailBody({ job }: { job: JobListItemDto }) {
               key={errorLog.id ?? index}
               className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3"
             >
-              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background/60 p-2 font-mono text-sm text-destructive">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-code p-2 font-mono text-sm text-destructive">
                 {stripTrailingNewline(errorLog.logMessage)}
               </pre>
               {!!errorLog.payload && (
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-background/60 p-2 font-mono text-xs text-muted-foreground">
+                <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-code p-2 font-mono text-xs text-muted-foreground">
                   {stripTrailingNewline(errorLog.payload)}
                 </pre>
               )}

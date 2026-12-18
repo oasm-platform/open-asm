@@ -10,7 +10,6 @@ import {
   KeyRound,
   Loader2,
   Network,
-  Plug,
   ScrollText,
   ShieldAlert,
   ShieldCheck,
@@ -22,7 +21,6 @@ import { Files } from '@/pages/files/files';
 import Templates from '@/pages/templates/templates';
 import { TemplatesHeaderActions } from '@/pages/templates/components/templates-header-actions';
 import AuditLogSettings from './components/audit-log-settings';
-import McpConnect from './components/mcp-connect';
 import MembersSettings from './components/members-settings';
 import Preferences from './components/preferences';
 import ProxiesSettings from './components/proxies-settings';
@@ -252,32 +250,6 @@ export const settingsTabGroups: SettingsTabGroup[] = [
           },
         },
         component: <SecuritySettings />,
-      },
-    ],
-  },
-  // // Group: Integration
-  {
-    get name() {
-      return t('settings.groups.integration');
-    },
-    tabs: [
-      {
-        id: 'mcp',
-        get label() {
-          return t('settings.tabs.mcp.label');
-        },
-        path: '/settings/mcp',
-        icon: <Plug />,
-        content: {
-          get title() {
-            return t('settings.tabs.mcp.title');
-          },
-          get description() {
-            return t('settings.tabs.mcp.description');
-          },
-        },
-        component: <McpConnect />,
-        permission: 'apikey.write',
       },
     ],
   },

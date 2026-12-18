@@ -47,6 +47,7 @@
   "aiStudio.newChat": "新しいチャット",
   "aiStudio.usage": "使用量",
   "aiStudio.connectors": "コネクタ",
+  "aiStudio.connectAgents": "エージェント接続",
   "aiStudio.chats": "チャット",
   "aiStudio.chatsActions": "チャットの操作",
   "aiStudio.deleteAllTitle": "すべての会話を削除",

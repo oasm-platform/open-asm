@@ -73,9 +73,8 @@ describe('Settings Page', () => {
     });
   });
 
-  it('gates the API keys and MCP tabs on apikey.write', () => {
+  it('gates the API keys tab on apikey.write', () => {
     expect(settingsTabs.find((tab) => tab.id === 'apikeys')?.permission).toBe('apikey.write');
-    expect(settingsTabs.find((tab) => tab.id === 'mcp')?.permission).toBe('apikey.write');
   });
 
   it('hides the API keys tab from a member without apikey.write', async () => {

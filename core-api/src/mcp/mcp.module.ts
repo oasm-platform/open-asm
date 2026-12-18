@@ -8,7 +8,7 @@ import { McpService } from './mcp.service';
 
 /**
  * The JSON body parser runs before the guards, so this limit bounds requests
- * that are not authenticated yet (any caller can post to the message route).
+ * that are not authenticated yet (any caller can post to the MCP routes).
  * It is explicit because body-parser's 100kb default is only implicit.
  */
 export const MCP_BODY_LIMIT = '256kb';
@@ -21,9 +21,12 @@ export const MCP_BODY_LIMIT = '256kb';
 })
 export class McpServerModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    // MCP message endpoint needs JSON body parser (global bodyParser: false)
+    // MCP POST routes need a JSON body parser (global bodyParser: false)
     consumer
       .apply(json({ limit: MCP_BODY_LIMIT }))
-      .forRoutes(`/${API_GLOBAL_PREFIX}/mcp/message`);
+      .forRoutes(
+        `/${API_GLOBAL_PREFIX}/mcp`,
+        `/${API_GLOBAL_PREFIX}/mcp/message`,
+      );
   }
 }

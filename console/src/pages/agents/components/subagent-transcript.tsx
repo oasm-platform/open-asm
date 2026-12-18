@@ -181,7 +181,7 @@ function ToolCallDetail({ call }: { call: SubagentToolCallDto }) {
               className="mt-1.5 size-3 shrink-0 text-sky-500"
               aria-hidden
             />
-            <pre className="max-h-60 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2">
+            <pre className="max-h-60 min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded bg-code p-2">
               {formatJson(call.input)}
             </pre>
           </div>

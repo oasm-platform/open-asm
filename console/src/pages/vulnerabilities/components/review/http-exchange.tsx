@@ -30,7 +30,7 @@ const caption =
 const surface = 'bg-background';
 
 const code =
-  'max-h-72 overflow-auto [&_pre]:!p-3 [&_pre]:!text-xs [&_code]:!text-xs';
+  'max-h-72 overflow-auto bg-code [&_pre]:!p-3 [&_pre]:!text-xs [&_code]:!text-xs';
 
 /** Method or status plus the line it came with, e.g. `GET /orders` or `200 in 5.02 s`. */
 function StartLine({ message }: { message: HttpMessage }) {
@@ -135,7 +135,7 @@ function Body({ body, fallbackRaw }: { body: string; fallbackRaw?: boolean }) {
           />
         </div>
       ) : (
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs leading-relaxed">
+        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all bg-code p-3 font-mono text-xs leading-relaxed">
           {formatted.text}
         </pre>
       )}
