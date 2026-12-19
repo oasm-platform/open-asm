@@ -267,3 +267,37 @@ func TestFrameGone(t *testing.T) {
 		}
 	}
 }
+
+// Each step of the advice runs as typed: the tokenizer gives back the target.
+func TestFrameGoneQuotesTargets(t *testing.T) {
+	targets := []string{"#outer", "text=Foo bar", `text=it's "x"`, `xpath=//a[@x='1']`}
+	msg := frameGone(targets).Error()
+	_, steps, ok := strings.Cut(msg, "enter it again with ")
+	if !ok {
+		t.Fatal(msg)
+	}
+	for i, step := range strings.Split(steps, " then ") {
+		step = strings.TrimSuffix(strings.TrimPrefix(step, `"`), `"`)
+		toks, err := tokenize(step)
+		if err != nil || len(toks) != 2 || toks[0].val != "frame" || toks[1].val != targets[i] {
+			t.Errorf("step %q: %v %v", step, toks, err)
+		}
+	}
+}
+
+// The frame check runs inside the handler runHandler guards, and a failed
+// check stops the command before its handler.
+func TestRefreshingFrameRunsBeforeTheHandler(t *testing.T) {
+	f := &rod.Page{}
+	s := &browserSession{backend: config.BrowserBackendObscura, frame: f, obscuraFrame: obscuraFrameRef{page: f}}
+	ran := false
+	h := func(context.Context, *browserSession, []string) (string, error) { ran = true; return "ok", nil }
+	_, _, err := runHandler(context.Background(), refreshingFrame("click", h), s, nil)
+	if err == nil || ran {
+		t.Fatalf("err=%v ran=%t", err, ran)
+	}
+	out, _, err := runHandler(context.Background(), refreshingFrame("frame", h), s, []string{"main"})
+	if err != nil || out != "ok" {
+		t.Fatalf("frame main: %q %v", out, err)
+	}
+}

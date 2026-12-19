@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -340,7 +339,7 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 			const r = this.getBoundingClientRect(), cs = getComputedStyle(this);
 			const pl = parseFloat(cs.paddingLeft) || 0, pt = parseFloat(cs.paddingTop) || 0;
 			const pr = parseFloat(cs.paddingRight) || 0, pb = parseFloat(cs.paddingBottom) || 0;
-			const transformed = Math.abs(r.width - this.offsetWidth) > 1 || Math.abs(r.height - this.offsetHeight) > 1;
+			const transformed = Math.abs(r.width - this.offsetWidth) > 1 || Math.abs(r.height - this.offsetHeight) > 1 || (` + obscuraTransformedJS + `)(this);
 			return [r.left + this.clientLeft + pl, r.top + this.clientTop + pt, this.clientWidth - pl - pr, this.clientHeight - pt - pb, transformed];
 		}`)
 		if err != nil {
@@ -348,8 +347,8 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 		}
 		v := res.Value
 		if v.Get("4").Bool() {
-			// A scaled or rotated iframe maps its content non-linearly to
-			// the tab. A 180° turn or a flip keeps the size and is missed.
+			// A scaled, rotated or flipped iframe maps its content to the
+			// tab in a way the offsets here do not model.
 			return proto.Point{}, errObscuraUnsupported("inside a transformed iframe")
 		}
 		boxes = append(boxes, box{X: v.Get("0").Num(), Y: v.Get("1").Num(), W: v.Get("2").Num(), H: v.Get("3").Num()})
@@ -417,6 +416,30 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 	}
 	return pt, nil
 }
+
+// obscuraTransformedJS reports whether iframe f, or an ancestor in its
+// document, is transformed beyond a translation; each document's own owner
+// covers that document. Obscura 0.2.9 reports transform (as matrix()),
+// rotate, scale and perspective, but not zoom or offset-path (""), and its
+// DOMMatrix ignores its argument, so the matrix string is parsed here.
+const obscuraTransformedJS = `(f) => {
+	const set = (v) => v !== undefined && v !== '' && v !== 'none';
+	for (let e = f; e; e = e.parentElement) {
+		const cs = getComputedStyle(e);
+		if (set(cs.transform)) {
+			const m = /^matrix(3d)?\((.*)\)$/.exec(cs.transform);
+			if (!m) return true;
+			const v = m[2].split(',').map(Number);
+			const [a, b, c, d] = m[1] ? [v[0], v[1], v[4], v[5]] : v;
+			const off = (x, want) => !(Math.abs(x - want) < 1e-6);
+			if (off(a, 1) || off(b, 0) || off(c, 0) || off(d, 1)) return true;
+		}
+		if (set(cs.rotate) || set(cs.scale) || set(cs.offsetPath)) return true;
+		if (cs.zoom !== undefined && cs.zoom !== '' && cs.zoom !== '1') return true;
+		if (e !== f && set(cs.perspective)) return true;
+	}
+	return false;
+}`
 
 var (
 	errNoBox = errors.New("element has no visible box in the viewport (hidden or scrolled away?)")
@@ -661,6 +684,15 @@ func (s *browserSession) refreshFrame(ctx context.Context, name string, args []s
 
 const frameReentryWindow = 3 * time.Second
 
+// quoteArg quotes s so tokenize reads it back as one argument, and nothing
+// in it as a command separator.
+func quoteArg(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\n'\"\\;&|") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // leaveObscuraFrame puts the session back on the main page, unless it has
 // left frame f already.
 func (s *browserSession) leaveObscuraFrame(f *rod.Page) {
@@ -675,11 +707,12 @@ func (s *browserSession) leaveObscuraFrame(f *rod.Page) {
 }
 
 // frameGone tells the agent how to get back into the frame it was in, from
-// the main page.
+// the main page. Inside the "..." each step is quoted for tokenize, so it
+// runs as written.
 func frameGone(targets []string) error {
 	steps := make([]string, len(targets))
 	for i, t := range targets {
-		steps[i] = strconv.Quote("frame " + t)
+		steps[i] = `"frame ` + quoteArg(t) + `"`
 	}
 	return fmt.Errorf("the frame navigated or was removed; back on the main page — enter it again with %s", strings.Join(steps, " then "))
 }

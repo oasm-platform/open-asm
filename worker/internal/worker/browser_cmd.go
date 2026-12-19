@@ -234,6 +234,17 @@ func runHandler(ctx context.Context, h browserHandler, s *browserSession, args [
 	}
 }
 
+// refreshingFrame runs h after s.refreshFrame, so a re-entry into the frame
+// that hangs is ended by runHandler's wedge backstop like the command itself.
+func refreshingFrame(name string, h browserHandler) browserHandler {
+	return func(ctx context.Context, s *browserSession, args []string) (string, error) {
+		if err := s.refreshFrame(ctx, name, args); err != nil {
+			return "", err
+		}
+		return h(ctx, s, args)
+	}
+}
+
 // browserResult is what one browser command gives the agent.
 type browserResult struct {
 	out    string
@@ -317,10 +328,7 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image strin
 	if msg := obscuraUnsupported(s, c.name, c.args); msg != "" {
 		return browserResult{out: msg, failed: true, shot: s.screenshot(parent)}, nil
 	}
-	if err := s.refreshFrame(ctx, c.name, c.args); err != nil {
-		return browserResult{out: "error: " + err.Error(), failed: true, shot: s.screenshot(parent)}, nil
-	}
-	out, wedged, err := runHandler(ctx, browserCommands[c.name], s, c.args)
+	out, wedged, err := runHandler(ctx, refreshingFrame(c.name, browserCommands[c.name]), s, c.args)
 	out = prefix + out
 	if blocked := s.drainBlocked(); len(blocked) > 0 {
 		out += fmt.Sprintf("\n\nblocked (this worker is shared, so it reaches only public addresses):\n%s", strings.Join(blocked, "\n"))

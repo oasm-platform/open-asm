@@ -242,6 +242,29 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "get text #ic", want: "0"},
 		{cmd: "frame main", want: "in main frame"},
 
+		// Transforms that keep the iframe's size are caught from computed style.
+		{cmd: "open " + base + "transforms.html", want: "Transforms"},
+		{cmd: "frame #r180", want: "in frame #r180"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
+		{cmd: "frame #flip", want: "in frame #flip"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
+		{cmd: "frame #r90", want: "in frame #r90"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
+		{cmd: "frame #rprop", want: "in frame #rprop"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
+		{cmd: "frame #persp", want: "in frame #persp"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
+		// translateZ(0) only promotes a layer: clicks still map.
+		{cmd: "frame #tz", want: "in frame #tz"},
+		{cmd: "click #nb", want: "clicked #nb"},
+		{cmd: "get text #ic", want: "1"},
+		{cmd: "frame main", want: "in main frame"},
+
 		// Obscura does not enforce CSP; eval must work on such a page either way.
 		{cmd: "open " + base + "csp.html", want: "CSP page"},
 		{cmd: "eval document.title", want: "CSP page"},
