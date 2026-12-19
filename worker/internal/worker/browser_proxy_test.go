@@ -15,7 +15,7 @@ import (
 	"oasm-worker/internal/egress"
 )
 
-func proxiedClient(t *testing.T, p *publicProxy) *http.Client {
+func proxiedClient(t *testing.T, p *sessionProxy) *http.Client {
 	t.Helper()
 	pu, _ := url.Parse("http://" + p.addr())
 	return &http.Client{Transport: &http.Transport{

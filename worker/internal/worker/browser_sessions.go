@@ -107,7 +107,7 @@ type browserSession struct {
 	frame        *rod.Page // non-nil while inside an iframe of the active tab
 	dialogAccept bool
 	dialogText   string
-	blocked      []string          // publicProxy refusals since the last command
+	blocked      []string          // sessionProxy refusals since the last command
 	headers      map[string]string // extra request headers for every tab; replaced, never mutated
 	// Obscura only: the iframe the current frame was entered through, and
 	// the tabs whose requests are failed while "set offline on".
@@ -349,7 +349,10 @@ type agentBrowsers struct {
 	// Chromium meanwhile.
 	imagePresent func(ctx context.Context, ref string) (bool, error)
 	pullImage    func(ref string)
-	life         *sandboxSessions
+	// egressLease (nil: no egress proxy) gives a session that falls back
+	// from Obscura to Chromium the egress policy of an Obscura session.
+	egressLease egressLeaser
+	life        *sandboxSessions
 	// publicOnly limits every session to public addresses. Set on a sandboxed
 	// worker, which may serve other workspaces: its network is the platform's.
 	publicOnly bool
@@ -503,11 +506,10 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 		return nil, nil, fmt.Errorf("%w: the worker is shutting down", errBrowserUnavailable)
 	}
 	backend, image := a.backendFor(image)
-	note := ""
-	if backend == a.obscura && !a.obscuraImageReady(ctx, image) {
-		backend, note = a.chromium, obscuraPullingNote
-	}
-	if backend.name() == config.BrowserBackendChromium {
+	coldImage := backend == a.obscura && !a.obscuraImageReady(ctx, image)
+	if coldImage {
+		backend = a.chromium
+	} else if backend.name() == config.BrowserBackendChromium {
 		// A dead Chromium's sessions still hold slots; relaunching frees them.
 		if err := a.chromium.ready(ctx, a.publicOnly); err != nil {
 			return nil, nil, err
@@ -517,7 +519,7 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 	if ok, _ := a.life.begin(id); !ok {
 		return nil, nil, fmt.Errorf("too many browser sessions on this worker (%d); close one with \"browser -s <id> close\"", maxBrowserSessions)
 	}
-	s := &browserSession{id: id, backend: backend.name(), note: note, publicOnly: a.publicOnly}
+	s := &browserSession{id: id, backend: backend.name(), publicOnly: a.publicOnly}
 	var gone atomic.Bool
 	onGone := func() {
 		gone.Store(true)
@@ -529,12 +531,18 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 		}
 	}
 	req := browserOpenRequest{SessionID: id, Image: image, PublicOnly: a.publicOnly, OnBlocked: s.recordBlocked, OnGone: onGone}
-	b, release, err := backend.open(ctx, req)
-	if err != nil && backend == a.obscura && obscuraFallbackOK(ctx, err) {
-		a.warnObscuraFailed(image, err)
-		if err = a.chromium.ready(ctx, a.publicOnly); err == nil {
+	var b *rod.Browser
+	var release func(context.Context) error
+	var err error
+	if coldImage {
+		s.note = obscuraPullingNote
+		b, release, err = a.openFallback(ctx, req, "its image is still downloading")
+	} else {
+		b, release, err = backend.open(ctx, req)
+		if err != nil && backend == a.obscura && obscuraFallbackOK(ctx, err) {
+			a.warnObscuraFailed(image, err)
 			s.backend, s.note = a.chromium.name(), obscuraFailedNote
-			b, release, err = a.chromium.open(ctx, req)
+			b, release, err = a.openFallback(ctx, req, "it could not start")
 		}
 	}
 	if err != nil {
@@ -696,6 +704,34 @@ func remoteObjectString(o *proto.RuntimeRemoteObject) string {
 }
 
 const obscuraFailedNote = "note: obscura could not start on this worker; this session runs on chromium"
+
+// openFallback opens on the worker's Chromium a session meant for Obscura.
+// It gets the policy the Obscura container would have: its traffic goes
+// through the egress proxy under a lease that ends with the session. Without
+// an egress proxy there is no such policy, so the open fails instead.
+func (a *agentBrowsers) openFallback(ctx context.Context, req browserOpenRequest, reason string) (*rod.Browser, func(context.Context) error, error) {
+	if a.egressLease == nil {
+		return nil, nil, fmt.Errorf("%w: obscura is unavailable (%s); retry shortly", errBrowserUnavailable, reason)
+	}
+	via, endLease := a.egressLease(a.publicOnly)
+	req.Egress = &via
+	// true: the session's proxy is its only egress policy, so Chromium must
+	// be known to honour per-context proxies.
+	err := a.chromium.ready(ctx, true)
+	var b *rod.Browser
+	var release func(context.Context) error
+	if err == nil {
+		b, release, err = a.chromium.open(ctx, req)
+	}
+	if err != nil {
+		endLease()
+		return nil, nil, err
+	}
+	return b, func(ctx context.Context) error {
+		defer endLease()
+		return release(ctx)
+	}, nil
+}
 
 // obscuraFallbackOK reports whether a failed Obscura open should run the
 // session on Chromium: the image did not start (exited, never ready, CDP

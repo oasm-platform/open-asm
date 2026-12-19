@@ -207,3 +207,42 @@ func TestNoConnectorRequiresExclusive(t *testing.T) {
 		t.Fatalf("created %d containers", len(rt.CreateSpecs))
 	}
 }
+
+// An egress lease is a proxy credential with no container (an agent browser
+// session that fell back from Obscura to the worker's Chromium): the proxy
+// accepts it with its route's policy, the gateway never does, the sweep keeps
+// it while held, and release ends it.
+func TestLeaseEgress(t *testing.T) {
+	m := NewManager(runtime.NewFakeRuntime(), 1)
+	label, token, release := m.LeaseEgress(true)
+	if got, ok := m.ProxyAuth(token); !ok || got != label {
+		t.Fatalf("ProxyAuth = %q, %t; want %q", got, ok, label)
+	}
+	if rt, ok := m.RouteFor(label); !ok || !rt.PublicOnly {
+		t.Fatalf("route = %+v, %t; want public-only", rt, ok)
+	}
+	if tok, ok := m.RegisterToken(label); !ok || tok != "" {
+		t.Fatal("the connector gateway must refuse a lease")
+	}
+	m.gcEgressTokens()
+	if _, ok := m.ProxyAuth(token); !ok {
+		t.Fatal("the sweep dropped a held lease")
+	}
+	// A lease is not an execution: it takes no concurrency slot.
+	if m.ActiveCount() != 0 {
+		t.Fatalf("active = %d", m.ActiveCount())
+	}
+	if _, err := m.Submit(context.Background(), JobSpec{Tool: "t", Image: "i:1"}); err != nil {
+		t.Fatalf("a lease held a concurrency slot: %v", err)
+	}
+	release()
+	release()
+	if _, ok := m.ProxyAuth(token); ok {
+		t.Fatal("a released lease still authenticates")
+	}
+	if _, ok := m.RouteFor(label); ok {
+		t.Fatal("a released lease keeps its route")
+	}
+	_, _, release2 := m.LeaseEgress(false)
+	defer release2()
+}

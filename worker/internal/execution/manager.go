@@ -71,6 +71,9 @@ type Manager struct {
 	// noConnector marks executions whose container never registers on the
 	// connector gateway (JobSpec.NoConnector). Guarded by tokenMu.
 	noConnector map[string]struct{}
+	// leases are egress credentials without a container (LeaseEgress), kept
+	// live for gcEgressTokens. Guarded by mu.
+	leases map[string]struct{}
 
 	// pending holds the IDs of Submits holding a reserved maxConcurrency slot
 	// whose execution is not yet in execs: with the lock narrowed (rt.Create/
@@ -111,6 +114,7 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		execs:          map[string]*Execution{},
 		tokens:         map[string]string{},
 		noConnector:    map[string]struct{}{},
+		leases:         map[string]struct{}{},
 		pending:        map[string]struct{}{},
 		routes:         map[string]Route{},
 	}
@@ -959,6 +963,9 @@ func (m *Manager) gcEgressTokens() {
 	for id := range m.pending {
 		live[id] = true
 	}
+	for id := range m.leases {
+		live[id] = true
+	}
 	// Routes first: a pooled creator keeps its token, never its route.
 	m.gcEgressRoutes(live)
 	if m.pool != nil {
@@ -979,6 +986,35 @@ func (m *Manager) gcEgressTokens() {
 		}
 	}
 	m.tokenMu.Unlock()
+}
+
+// LeaseEgress mints an egress proxy credential that no container carries:
+// an agent browser session that fell back from Obscura to the worker's own
+// Chromium gets the policy an Obscura session would (public-only on a shared
+// worker). The connector gateway refuses it, it takes no concurrency slot,
+// and it lasts until release (idempotent).
+func (m *Manager) LeaseEgress(publicOnly bool) (label, token string, release func()) {
+	m.mu.Lock()
+	m.nextID++
+	label = fmt.Sprintf("exec-%d", m.nextID)
+	m.leases[label] = struct{}{}
+	token = generateExecToken()
+	m.tokenMu.Lock()
+	m.tokens[label] = token
+	m.noConnector[label] = struct{}{}
+	m.tokenMu.Unlock()
+	m.setRoute(label, JobSpec{PublicOnly: publicOnly})
+	m.mu.Unlock()
+	return label, token, sync.OnceFunc(func() {
+		m.mu.Lock()
+		delete(m.leases, label)
+		m.mu.Unlock()
+		m.tokenMu.Lock()
+		delete(m.tokens, label)
+		delete(m.noConnector, label)
+		m.tokenMu.Unlock()
+		m.deleteRoutes(label)
+	})
 }
 
 // ExecToken returns the per-execution token for an execution (the egress

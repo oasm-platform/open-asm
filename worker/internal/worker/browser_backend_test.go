@@ -72,10 +72,10 @@ func TestObscuraBackend_FallsBackWithoutImage(t *testing.T) {
 		t.Fatal("obscura must not be used without an image")
 	}
 
-	// Obscura is tried; its failure falls back to Chromium, which cannot
-	// launch here.
-	if _, _, err := a.open(context.Background(), "img:1"); err == nil || !strings.Contains(err.Error(), "no chromium") {
-		t.Fatalf("err = %v, want the obscura attempt then the chromium fallback", err)
+	// Obscura is tried; with no egress proxy to confine a Chromium fallback,
+	// its failure fails the open, retryably.
+	if _, _, err := a.open(context.Background(), "img:1"); err == nil || !strings.Contains(err.Error(), "obscura is unavailable (it could not start); retry shortly") {
+		t.Fatalf("err = %v, want the obscura attempt then a retryable error", err)
 	}
 	if len(rec.opens) != 1 || rec.opens[0].Image != "img:1" || !strings.HasPrefix(rec.opens[0].SessionID, "b-") {
 		t.Fatalf("opens = %+v", rec.opens)

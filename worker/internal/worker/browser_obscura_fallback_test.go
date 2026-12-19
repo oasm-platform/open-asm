@@ -55,6 +55,7 @@ func TestObscuraImageMissing_PullsInBackgroundAndRunsOnChromium(t *testing.T) {
 	o, rt, _ := newTestObscura(t, srv)
 	a := newTestBrowsers(t)
 	a.obscura = o
+	a.egressLease = startTestEgress(t, "127.0.0.1/32").lease
 	images := &imageStub{}
 	a.imagePresent, a.pullImage = images.isPresent, images.pull
 	page := serveHTML(t, map[string]string{"/": `<title>Page</title>`})
@@ -117,6 +118,7 @@ func TestObscuraFallback_FailedStartRunsOnChromium(t *testing.T) {
 			events := make(chan TuiEvent, 64)
 			a.log = NewTuiLogger(events, "test")
 			a.obscura = o
+			a.egressLease = startTestEgress(t, "127.0.0.1/32").lease
 			page := serveHTML(t, map[string]string{"/": `<title>Page</title>`})
 
 			for i := range 2 {

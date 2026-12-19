@@ -27,6 +27,10 @@ type browserOpenRequest struct {
 	OnBlocked func(line string)
 	// OnGone is called once if the session's browser dies on its own.
 	OnGone func()
+	// Egress, for the chromium backend, routes the session through the
+	// worker egress proxy (a fallback from Obscura); it wins over PublicOnly,
+	// whose policy its lease already carries.
+	Egress *egressVia
 }
 
 // obscuraUsable decides at startup whether WORKER_BROWSER_BACKEND=obscura can
@@ -59,6 +63,8 @@ type chromiumBackend struct {
 	// stopped is set by shutdown: an open already past agentBrowsers'
 	// stopped check must not launch a Chromium nobody will stop.
 	stopped bool
+	// proxyVerified: this browser is known to honour per-context proxies.
+	proxyVerified bool
 }
 
 func (c *chromiumBackend) name() string { return config.BrowserBackendChromium }
@@ -73,11 +79,16 @@ func (c *chromiumBackend) open(ctx context.Context, req browserOpenRequest) (*ro
 			return nil, nil, err
 		}
 	}
-	var proxy *publicProxy
+	var proxy *sessionProxy
 	create := proto.TargetCreateBrowserContext{}
-	if req.PublicOnly {
+	if req.Egress != nil || req.PublicOnly {
 		var err error
-		if proxy, err = newPublicProxy(req.OnBlocked); err != nil {
+		if req.Egress != nil {
+			proxy, err = newEgressProxy(*req.Egress, req.OnBlocked)
+		} else {
+			proxy, err = newPublicProxy(req.OnBlocked)
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		// "<-loopback>" sends localhost through the proxy too, which refuses it.
@@ -126,7 +137,7 @@ func (c *chromiumBackend) ensureBrowser(ctx context.Context, publicOnly bool) er
 		_, err := proto.BrowserGetVersion{}.Call(c.browser.Context(hctx))
 		cancel()
 		if err == nil {
-			return nil
+			return c.verifyProxy(ctx, publicOnly)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err() // the command ran out of time, not the browser
@@ -144,13 +155,24 @@ func (c *chromiumBackend) ensureBrowser(ctx context.Context, publicOnly bool) er
 	if err != nil {
 		return fmt.Errorf("%w: %w", errBrowserUnavailable, err)
 	}
-	if publicOnly {
-		if err := verifyContextProxy(ctx, b); err != nil {
-			stop()
-			return fmt.Errorf("%w: %w", errBrowserUnavailable, err)
-		}
-	}
 	c.browser, c.stop = b, stop
+	if err := c.verifyProxy(ctx, publicOnly); err != nil {
+		c.stopBrowser()
+		return err
+	}
+	return nil
+}
+
+// verifyProxy checks once per browser, when a session will rely on its
+// per-context proxy, that Chromium honours it. Caller holds c.mu.
+func (c *chromiumBackend) verifyProxy(ctx context.Context, needed bool) error {
+	if !needed || c.proxyVerified {
+		return nil
+	}
+	if err := verifyContextProxy(ctx, c.browser); err != nil {
+		return fmt.Errorf("%w: %w", errBrowserUnavailable, err)
+	}
+	c.proxyVerified = true
 	return nil
 }
 
@@ -158,7 +180,7 @@ func (c *chromiumBackend) stopBrowser() {
 	if c.stop != nil {
 		c.stop()
 	}
-	c.browser, c.stop = nil, nil
+	c.browser, c.stop, c.proxyVerified = nil, nil, false
 }
 
 // shutdown stops the agent Chromium (worker exit).
