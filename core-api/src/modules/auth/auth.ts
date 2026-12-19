@@ -8,7 +8,8 @@ import { PENDING_APPROVAL_REASON } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
 import { databaseConnectionConfig } from '@/database/database-config';
 import { betterAuth, type Auth } from 'better-auth';
-import { admin, openAPI } from 'better-auth/plugins';
+import { APIError } from 'better-auth/api';
+import { admin, genericOAuth, openAPI } from 'better-auth/plugins';
 import { randomUUID } from 'crypto';
 import 'dotenv/config';
 import { readdirSync } from 'fs';
@@ -19,6 +20,11 @@ import { resolveAuthSecret } from './auth-env';
 import { logBetterAuth } from './auth-logger';
 import { createRateLimitStorage } from './rate-limit-storage';
 import { createSessionRedis, createSessionStorage } from './session-storage';
+import {
+  getSsoProvider,
+  ssoOAuthConfigs,
+  takePendingRole,
+} from './sso/sso-registry';
 
 // Redis for the session cache and the rate limiter. The connection is its
 // own: this instance is built at import time, outside Nest DI, before
@@ -34,6 +40,26 @@ const SUPPORTED_LANGUAGES = readdirSync(join(__dirname, '../../i18n'), {
 })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
+
+/**
+ * Sets the user's platform role from the role claim read at this SSO sign-in
+ * (sso-registry.ts), when the provider has role sync on. Runs after the
+ * account row is written and before the session is created, so the session
+ * already carries the new role. The bot user is never touched.
+ */
+async function syncSsoRole(account: {
+  providerId: string;
+  accountId: string;
+  userId: string;
+}): Promise<void> {
+  const role = takePendingRole(account.providerId, account.accountId);
+  if (!role) return;
+  const ctx = await (auth as Auth).$context;
+  const user = await ctx.internalAdapter.findUserById(account.userId);
+  const current = (user as { role?: string } | null)?.role;
+  if (!user || current === role || current === Role.BOT) return;
+  await ctx.internalAdapter.updateUser(account.userId, { role });
+}
 
 export const auth: unknown = betterAuth({
   // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call
@@ -65,6 +91,10 @@ export const auth: unknown = betterAuth({
       // served. /open-api/generate-schema is a separate endpoint and stays.
       disableDefaultReference: !isLocalEnv(),
     }),
+    // Single sign-on (OpenID Connect). The providers are edited in the admin
+    // console and loaded into this array by SsoProvidersService; it starts
+    // empty, so a deployment without providers serves no SSO.
+    genericOAuth({ config: ssoOAuthConfigs }),
   ],
   // A cookie-carrying POST is refused unless its Origin is trusted: BASE_URL,
   // TRUSTED_ORIGINS, or the request's own origin (see trustedRequestOrigins).
@@ -120,6 +150,34 @@ export const auth: unknown = betterAuth({
     expiresIn: 24 * 60 * 60,
   },
   databaseHooks: {
+    account: {
+      create: {
+        // An SSO sign-in whose email matches an existing account would link
+        // to it (better-auth links when the provider says the email is
+        // verified). That hands the local account, possibly an admin, to
+        // whoever controls that address at the provider, so it only happens
+        // when the admin turned on linking for the provider. A new user has
+        // no accounts yet: their own account is the first.
+        before: async (account) => {
+          const provider = getSsoProvider(account.providerId);
+          if (!provider || provider.allowAccountLinking) return;
+          const ctx = await (auth as Auth).$context;
+          const existing = await ctx.internalAdapter.findAccounts(
+            account.userId,
+          );
+          if (existing.length > 0) {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error
+            throw new APIError('FORBIDDEN', {
+              message: 'account not linked',
+            });
+          }
+        },
+        after: (account) => syncSsoRole(account),
+      },
+      // Each SSO sign-in updates the account's tokens, so the role follows
+      // the provider's claim at every sign-in.
+      update: { after: (account) => syncSsoRole(account) },
+    },
     user: {
       create: {
         // Accounts made through public sign-up wait for an admin: they start
