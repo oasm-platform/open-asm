@@ -28,6 +28,7 @@ jobs:
     outputs:
       core-api: ${{ steps.filter.outputs.core-api }}
       workflow: ${{ steps.filter.outputs.workflow }}
+      schema: ${{ steps.filter.outputs.schema }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v3
@@ -42,6 +43,65 @@ jobs:
               - 'package.json'
             workflow:
               - '.github/workflows/check-e2e.yml'
+            schema:
+              - 'core-api/src/**/*.entity.ts'
+              - 'core-api/src/database/migrations/**'
+              - 'scripts/check-migration-drift.sh'
+
+  # Entities and migrations must describe the same schema, otherwise every
+  # `task migration:generate` emits unrelated statements (#980).
+  migration-drift:
+    name: Check E2E / Migration Drift
+    needs: changes
+    if: needs.changes.outputs.schema == 'true' || needs.changes.outputs.workflow == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: open_asm_drift
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install Task
+        uses: go-task/setup-task@v2
+        with:
+          version: 3.x
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check entities against migrations
+        run: bash scripts/check-migration-drift.sh
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: '5432'
+          POSTGRES_USERNAME: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: open_asm_drift
+          POSTGRES_SSL: 'false'
 
   e2e:
     name: Check E2E / Core-API E2E
