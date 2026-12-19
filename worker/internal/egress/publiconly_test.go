@@ -1,0 +1,139 @@
+package egress
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"testing"
+
+	"oasm-worker/internal/egress/upstream"
+)
+
+// startRouted allowlists 127.0.0.0/8, standing in for WORKER_EGRESS_ALLOW
+// (e.g. 10.0.0.0/8 on a sandboxed worker): a public-only route must not
+// reach it over CONNECT, plain HTTP or SOCKS5.
+func TestEgress_PublicOnlyTokenDeniesAllowlistedPrivate(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", PublicOnly: true})
+	wantDenied(t, env, backend.addr)
+	if backend.conns.Load() != 0 {
+		t.Fatalf("backend conns = %d, want 0", backend.conns.Load())
+	}
+
+	// The brief's case verbatim: WORKER_EGRESS_ALLOW=10.0.0.0/8, target 10.0.0.5.
+	env.srv.allow = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	env.srv.dialIP = func(_ context.Context, _, addr string) (net.Conn, error) {
+		t.Fatalf("public-only route dialed %s", addr)
+		return nil, nil
+	}
+	_, err := env.srv.dialFor(t.Context(), identity{label: "exec-test"}, "tcp", "10.0.0.5:443")
+	var be *blockedError
+	if !errors.As(err, &be) {
+		t.Fatalf("10.0.0.5 err = %v, want blockedError", err)
+	}
+}
+
+// Default behaviour is unchanged: without PublicOnly the allowlisted range
+// is reachable on every path.
+func TestEgress_NormalTokenAllowsAllowlistedPrivate(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1"})
+
+	code, c := connectStatus(t, env.srv, routeTok, backend.addr)
+	if code != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want 200", code)
+	}
+	echoThroughTunnel(t, c, "connect")
+
+	c2, err := socksDial(t, env.srv, routeTok, backend.addr)
+	if err != nil {
+		t.Fatalf("SOCKS dial: %v", err)
+	}
+	echoThroughTunnel(t, c2, "socks")
+
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("web:" + r.URL.Path))
+	}))
+	t.Cleanup(web.Close)
+	if code, body := getStatus(t, env.srv, routeTok, web.URL+"/p"); code != http.StatusOK || body != "web:/p" {
+		t.Fatalf("GET = %d %q", code, body)
+	}
+}
+
+// DNS rebinding: a name that resolves to an allowlisted private address is
+// refused at the resolved IP, not let through because the name is not a
+// literal.
+func TestEgress_PublicOnlyTokenDeniesReboundName(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	_, port, _ := net.SplitHostPort(backend.addr)
+	env.srv.lookup = func(_ context.Context, host string) ([]string, error) {
+		if host == "rebound.example" {
+			return []string{"127.0.0.1"}, nil
+		}
+		return net.DefaultResolver.LookupHost(context.Background(), host)
+	}
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", PublicOnly: true})
+	wantDenied(t, env, net.JoinHostPort("rebound.example", port))
+	if backend.conns.Load() != 0 {
+		t.Fatalf("backend conns = %d, want 0", backend.conns.Load())
+	}
+
+	// Same name, normal route: the allowlist applies.
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1"})
+	code, c := connectStatus(t, env.srv, routeTok, net.JoinHostPort("rebound.example", port))
+	if code != http.StatusOK {
+		t.Fatalf("normal route CONNECT status = %d, want 200", code)
+	}
+	echoThroughTunnel(t, c, "rebound")
+}
+
+// A public target stays reachable for a public-only route, by name and by
+// literal (SOCKS5 hands the proxy a literal).
+func TestEgress_PublicOnlyTokenAllowsPublicTarget(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	_, port, _ := net.SplitHostPort(backend.addr)
+	const pub = "203.0.113.10"
+	env.mu.Lock()
+	env.mapped[net.JoinHostPort(pub, port)] = backend.addr
+	env.mu.Unlock()
+	env.srv.lookup = func(_ context.Context, host string) ([]string, error) {
+		if host == "public.example" || host == pub {
+			return []string{pub}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", PublicOnly: true})
+
+	code, c := connectStatus(t, env.srv, routeTok, net.JoinHostPort("public.example", port))
+	if code != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want 200", code)
+	}
+	echoThroughTunnel(t, c, "public")
+
+	c2, err := socksDial(t, env.srv, routeTok, net.JoinHostPort(pub, port))
+	if err != nil {
+		t.Fatalf("SOCKS dial: %v", err)
+	}
+	echoThroughTunnel(t, c2, "public-socks")
+}
+
+// The upstream-proxy path vets the target with the same policy: a
+// public-only route never asks its proxy for an allowlisted private target.
+func TestEgress_PublicOnlyTokenUpstreamRouteDeniesAllowlistedPrivate(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	fp := startFakeUpstream(t, "")
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", PublicOnly: true,
+		Upstream: []upstream.Proxy{env.proxyAt("p1", "192.0.2.1", fp.ln.Addr().String())}})
+	wantDenied(t, env, backend.addr)
+	if fp.conns.Load() != 0 || backend.conns.Load() != 0 {
+		t.Fatalf("proxy conns = %d, backend conns = %d, want 0", fp.conns.Load(), backend.conns.Load())
+	}
+}

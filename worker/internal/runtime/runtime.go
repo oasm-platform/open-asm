@@ -64,6 +64,10 @@ type JobSpec struct {
 	// Manager strips Upstream before Create (the runtime must never hold the
 	// credentials), so this credential-free flag is what Create checks.
 	UpstreamRouted bool
+	// PublicOnly limits the execution's egress to public addresses, ignoring
+	// WORKER_EGRESS_ALLOW (agent browser sessions on a sandboxed worker). The
+	// egress proxy enforces it per token, so it requires proxied egress.
+	PublicOnly bool
 }
 
 type RuntimeOpts struct {

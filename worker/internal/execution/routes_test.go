@@ -409,3 +409,59 @@ func TestRouteConcurrentSubmitReleaseLookup(t *testing.T) {
 		t.Fatalf("routes left after all releases: %d", n)
 	}
 }
+
+// PublicOnly travels from the spec to the route the egress proxy looks up
+// per token; it defaults to off.
+func TestRoutePublicOnlyFromSpec(t *testing.T) {
+	m := NewManager(&fakeEgressRT{}, 0)
+	ctx := context.Background()
+	pub, err := m.Submit(ctx, JobSpec{Tool: "obscura", Image: "img:x", WorkspaceID: "ws", PublicOnly: true})
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if r, ok := m.RouteFor(pub); !ok || !r.PublicOnly {
+		t.Fatalf("RouteFor(public-only) = %+v,%v; want PublicOnly", r, ok)
+	}
+	def, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws"})
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if r, ok := m.RouteFor(def); !ok || r.PublicOnly {
+		t.Fatalf("RouteFor(default) = %+v,%v; want PublicOnly off", r, ok)
+	}
+}
+
+// A warm container keeps the keep-alive tunnels its connector dialled under
+// its last route, so a public-only job never takes over a container that
+// may hold tunnels to allowlisted private targets, and vice versa.
+func TestPoolReuseKeepsPublicOnlyApart(t *testing.T) {
+	m := newEgressManager()
+	ctx := context.Background()
+	idA, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws"})
+	if err != nil {
+		t.Fatalf("submit A: %v", err)
+	}
+	tok, _ := m.ExecToken(idA)
+	if err := m.Release(ctx, idA); err != nil {
+		t.Fatal(err)
+	}
+	idB, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", PublicOnly: true})
+	if err != nil {
+		t.Fatalf("submit B: %v", err)
+	}
+	if label, _ := m.ProxyAuth(tok); label == idB {
+		t.Fatal("public-only job reused a container created for a normal route")
+	}
+}
+
+// Direct egress skips the egress proxy, so it cannot honour PublicOnly:
+// such a spec is refused instead of silently running unrestricted.
+func TestSubmitRefusesPublicOnlyDirectEgress(t *testing.T) {
+	m := NewManager(&fakeEgressRT{}, 0)
+	if _, err := m.Submit(context.Background(), JobSpec{Tool: "naabu", Image: "img:x", PublicOnly: true, DirectEgress: true}); err == nil {
+		t.Fatal("public-only + direct egress must be refused")
+	}
+	if m.ActiveCount() != 0 {
+		t.Fatalf("active = %d, want 0", m.ActiveCount())
+	}
+}

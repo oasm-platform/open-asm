@@ -217,6 +217,10 @@ var ErrMaxConcurrency = errors.New("max concurrency reached")
 // If spec.Limits[JobTimeoutSecondsKey] is set (>0), a timer auto-cancels the execution.
 // The 1:1 model: exactly one container per execution, never shared.
 func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
+	// Direct egress bypasses the proxy that enforces PublicOnly.
+	if spec.PublicOnly && spec.DirectEgress {
+		return "", errors.New("execution: public-only egress cannot run with direct egress")
+	}
 	m.mu.Lock()
 	// maxConcurrency <= 0 means unlimited — worker semaphore is the sole concurrency gate.
 	// Admission counts Submits holding a reserved slot too (m.pending): with
@@ -257,6 +261,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// the flag the runtime refuses an unroutable container on.
 	upstreamRouted := len(spec.Upstream) > 0
 	route := routeFingerprint(spec.Upstream)
+	if spec.PublicOnly {
+		route += "+public-only"
+	}
 	spec.Upstream = nil
 
 	// Manifest resource limits → runtime opts. Malformed values must never

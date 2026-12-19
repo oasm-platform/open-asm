@@ -54,7 +54,7 @@ func egressRoutes(routeFor func(string) (execution.Route, bool)) func(string) (e
 		if !ok || (len(r.Upstream) > 0 && r.WorkspaceID == "") {
 			return egress.Route{}, false
 		}
-		return egress.Route{Upstream: r.Upstream, WorkspaceID: r.WorkspaceID}, true
+		return egress.Route{Upstream: r.Upstream, WorkspaceID: r.WorkspaceID, PublicOnly: r.PublicOnly}, true
 	}
 }
 
