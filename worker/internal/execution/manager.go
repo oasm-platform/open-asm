@@ -309,6 +309,13 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	p := m.pool
 	binder := m.binder
 	evictor := m.evictor
+	// An agent browser session (exclusive, no connector) is never reused and
+	// is bounded by the session cap and its own Docker limits: kept out of
+	// the pool, it holds none of the node budget connector jobs need.
+	// Cancel/Release remove it like any exclusive container.
+	if spec.Exclusive && spec.NoConnector {
+		p = nil
+	}
 
 	// Reserve the concurrency slot across the Create/Start window (see the
 	// admission check above): the execution is not in m.execs yet.
