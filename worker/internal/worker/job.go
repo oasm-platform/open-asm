@@ -1033,8 +1033,8 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	// dataBytes is the length of dataItems joined as a JSON array ("[" plus
 	// each item and its trailing "," or "]").
 	dataBytes := 1
-	// The last non-empty Result.data of a single-data category (screenshot),
-	// submitted once at drain end.
+	// The last non-empty payload of a single-data category (screenshot; see
+	// singleDataPayload), submitted once at drain end.
 	var singleData string
 	mode := resultModeFor(entry.category)
 	// resultOversized marks a job failed for its result size: the connector
@@ -1092,20 +1092,21 @@ drain:
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d ports=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
 			} else if mode == resultSingleData {
-				if len(msg.Data) > maxSingleDataBytes {
+				payload, dropped := singleDataPayload(msg)
+				if len(payload) > maxSingleDataBytes {
 					singleData = ""
 					failOversized(fmt.Sprintf("%s connector result exceeds %d MiB", entry.category, maxSingleDataBytes>>20))
 					break drain
 				}
 				// Each chunk replaces the previous one; an empty chunk (e.g. a
 				// progress message) must not erase a payload already received.
-				if len(msg.Data) > 0 {
-					singleData = string(msg.Data)
+				if payload != "" {
+					singleData = payload
 				}
-				if len(msg.Findings) > 0 {
-					log.Warning("[%s] connector result chunk: dropped %d %s finding(s); this category keeps only the data exec=%s", entry.jobID, len(msg.Findings), entry.category, execID)
+				if dropped > 0 {
+					log.Warning("[%s] connector result chunk: dropped %d %s finding(s); this category keeps one payload exec=%s", entry.jobID, dropped, entry.category, execID)
 				}
-				log.Info("[%s] connector result chunk: exec=%s bytes=%d", entry.jobID, execID, len(msg.Data))
+				log.Info("[%s] connector result chunk: exec=%s bytes=%d", entry.jobID, execID, len(payload))
 			} else if mode == resultDataArray {
 				empty, invalid := 0, 0
 				for _, f := range msg.Findings {

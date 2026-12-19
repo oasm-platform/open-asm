@@ -1041,15 +1041,57 @@ func TestConnectorScreenshotPartialDrainKeepsData(t *testing.T) {
 	}
 }
 
-// A single-data category keeps only Result.data: findings sent alongside are
-// dropped, and the worker says how many (never their content) so the loss is
-// visible in the logs.
-func TestConnectorScreenshotLogsDroppedFindings(t *testing.T) {
+// The connector SDK sends results as findings only (sdk/runtime Result{Findings})
+// and the Obscura screenshot connector puts its {"screenshot","url"} object in
+// Finding.Data: with no Result.data the last finding with JSON data is the
+// payload. The others are dropped and counted in the log.
+func TestConnectorScreenshotFromFindingData(t *testing.T) {
+	events := make(chan TuiEvent, 64)
+	mask := security.NewSecretMasker(map[string]any{"apiKey": "sekret-key-1"}, nil)
+	first := `{"screenshot":"AAAA","url":"https://a.example.com"}`
+	last := `{"screenshot":"BBBB","url":"https://a.example.com/?k=sekret-key-1"}`
+	results := runChunks(t, "screenshot", []rawChunk{
+		{findings: []*connectorpb.Finding{{Data: first}}},
+		{findings: []*connectorpb.Finding{{Data: last}, {Data: "not json"}, {Data: ""}}},
+		{},
+	}, mask, true, events)
+	want := `{"screenshot":"BBBB","url":"https://a.example.com/?k=***"}`
+	if len(results) != 1 || results[0].isError || results[0].raw != want {
+		t.Fatalf("want one non-error submission of %s, got %+v", want, results)
+	}
+	var warned bool
+	for len(events) > 0 {
+		if e := <-events; strings.Contains(e.Message, "dropped 2 screenshot finding(s)") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatal("the two unused findings were not logged as dropped")
+	}
+}
+
+// A screenshot in Finding.Data has the same size cap as one in Result.data.
+func TestConnectorScreenshotFindingTooLargeFails(t *testing.T) {
+	withMaxSingleDataBytes(t, 1<<20)
+	big := `{"screenshot":"` + strings.Repeat("A", 1<<20) + `","url":"https://a.example.com"}`
+	results := runChunks(t, "screenshot", []rawChunk{{findings: []*connectorpb.Finding{{Data: big}}}}, nil, true, make(chan TuiEvent, 64))
+	if len(results) != 1 || !results[0].isError {
+		t.Fatalf("want one error submission, got %d results", len(results))
+	}
+	if !strings.Contains(results[0].raw, "screenshot connector result exceeds 1 MiB") {
+		t.Fatalf("unexpected error raw: %.200s", results[0].raw)
+	}
+}
+
+// Result.data, when a connector sends it, wins over findings in the same
+// chunk; the findings are dropped and counted (never their content) in the
+// log.
+func TestConnectorScreenshotDataWinsOverFindings(t *testing.T) {
 	events := make(chan TuiEvent, 64)
 	data := `{"screenshot":"AAAA","url":"https://a.example.com"}`
 	results := runChunks(t, "screenshot", []rawChunk{{
 		data:     data,
-		findings: []*connectorpb.Finding{{Data: `{"secret":"do-not-log"}`}, {Data: `{}`}},
+		findings: []*connectorpb.Finding{{Data: `{"screenshot":"do-not-log","url":"u"}`}, {Data: `{}`}},
 	}}, nil, true, events)
 	if len(results) != 1 || results[0].isError || results[0].raw != data {
 		t.Fatalf("want one non-error submission of %s, got %+v", data, results)
