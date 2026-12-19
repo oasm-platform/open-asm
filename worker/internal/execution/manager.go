@@ -986,8 +986,9 @@ func (m *Manager) ExecToken(execID string) (string, bool) {
 }
 
 // RegisterToken implements connector.TokenLookup: the token the gateway
-// checks a Register against, read from its handshake goroutines. A no-connector execution reads as known with an empty token, which
-// matches nothing and never falls back to the shared secret.
+// checks a Register against, read from its handshake goroutines. A
+// no-connector execution reads as known with an empty token, which matches
+// nothing and never falls back to the shared secret.
 func (m *Manager) RegisterToken(execID string) (string, bool) {
 	m.tokenMu.RLock()
 	defer m.tokenMu.RUnlock()
