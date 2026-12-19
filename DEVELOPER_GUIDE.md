@@ -200,8 +200,8 @@ core-api to the registry host and path holding the mirrored images, e.g.
 `ghcr.io/oasm-platform/connector-httpx:<tag>`, for every manifest image under
 `ghcr.io/oasm-platform/`; tags and digests stay as they are and other images are
 untouched. The value has no scheme (`https://` is refused) and its first segment
-must be a registry host (with a dot or a port, or `localhost`): core-api refuses
-to boot on an invalid one. Keep the image names and tags when mirroring.
+must be a registry host (with a dot or a port, `localhost`, or a bracketed IPv6
+address such as `[fd00::1]:5000`): core-api refuses to boot on an invalid one. Keep the image names and tags when mirroring.
 Upgrading an existing install: see [docs/upgrading.md](docs/upgrading.md).
 
 ## Database Setup

@@ -1,6 +1,6 @@
 import { isIpOrCidr } from '@/common/utils/ip-range.util';
 import { z } from 'zod';
-import { parseConnectorImageRegistry } from './connector-image-registry';
+import { connectorImageRegistryProblem } from './connector-image-registry';
 import { parseTrustedProxies } from './trusted-proxies';
 
 /** An empty value means unset, as `example.env` leaves optional variables. */
@@ -45,11 +45,8 @@ const ipList = z.string().superRefine((value, ctx) => {
 });
 
 const imageRegistry = z.string().superRefine((value, ctx) => {
-  try {
-    parseConnectorImageRegistry(value);
-  } catch (error) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: (error as Error).message });
-  }
+  const problem = connectorImageRegistryProblem(value);
+  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
 });
 
 /**

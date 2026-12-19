@@ -20,6 +20,10 @@ describe('parseConnectorImageRegistry', () => {
     ['localhost', 'localhost'],
     ['10.0.0.5:5000/oasm', '10.0.0.5:5000/oasm'],
     [' harbor.internal/oasm-platform ', 'harbor.internal/oasm-platform'],
+    // Docker's grammar takes a bracketed IPv6 host, with or without a port.
+    ['[fd00::1]:5000', '[fd00::1]:5000'],
+    ['[fd00::1]:5000/oasm', '[fd00::1]:5000/oasm'],
+    ['[::1]', '[::1]'],
   ])('accepts %s as %s', (raw, expected) => {
     expect(parseConnectorImageRegistry(raw)).toBe(expected);
   });
@@ -36,6 +40,10 @@ describe('parseConnectorImageRegistry', () => {
     '-bad.example.com',
     'registry.example.com/oasm:1.0',
     'registry.example.com/oasm@sha256:abc',
+    '[fd00::1',
+    'fd00::1:5000',
+    '[fd00::g]:5000',
+    '[fd00::1]x/oasm',
   ])('rejects %s', (raw) => {
     expect(() => parseConnectorImageRegistry(raw)).toThrow(
       'CONNECTOR_IMAGE_REGISTRY',
@@ -78,6 +86,22 @@ describe('rewriteConnectorImage', () => {
     '',
   ])('leaves %p untouched', (image) => {
     expect(rewriteConnectorImage(image, 'registry.example.com')).toBe(image);
+  });
+
+  // Registry hosts are case-insensitive; the repository path is not.
+  it('matches the registry host of the image case-insensitively', () => {
+    expect(
+      rewriteConnectorImage(
+        'GHCR.io/oasm-platform/connector-httpx:1.7.1',
+        'registry.example.com',
+      ),
+    ).toBe('registry.example.com/connector-httpx:1.7.1');
+    expect(
+      rewriteConnectorImage(
+        'ghcr.io/OASM-platform/connector-httpx:1.7.1',
+        'registry.example.com',
+      ),
+    ).toBe('ghcr.io/OASM-platform/connector-httpx:1.7.1');
   });
 
   it('leaves every image untouched without a registry', () => {
