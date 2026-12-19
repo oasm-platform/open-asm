@@ -124,7 +124,7 @@ func TestClickPoint(t *testing.T) {
 		{"none", nil, proto.Point{}, proto.Point{}, false},
 		{"malformed", []proto.DOMQuad{{1, 2, 3}}, proto.Point{}, proto.Point{}, false},
 	} {
-		got, ok := clickPoint(tc.quads, tc.offset, vw, vh)
+		got, ok := clickPoint(tc.quads, tc.offset, box{W: vw, H: vh})
 		if ok != tc.ok || (ok && got != tc.want) {
 			t.Errorf("%s: got %v %t, want %v %t", tc.name, got, ok, tc.want, tc.ok)
 		}
@@ -200,22 +200,55 @@ func TestRefreshFrameSkips(t *testing.T) {
 	f := &rod.Page{}
 	inFrame := &browserSession{backend: config.BrowserBackendObscura, frame: f, obscuraFrame: obscuraFrameRef{page: f}}
 	for name := range frameFreeCommands {
-		if err := inFrame.refreshFrame(context.Background(), name); err != nil {
+		if err := inFrame.refreshFrame(context.Background(), name, nil); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	if err := inFrame.refreshFrame(context.Background(), "frame", []string{"main"}); err != nil {
+		t.Errorf("frame main: %v", err)
+	}
 	chromium := &browserSession{backend: config.BrowserBackendChromium, frame: f}
-	if err := chromium.refreshFrame(context.Background(), "click"); err != nil {
+	if err := chromium.refreshFrame(context.Background(), "click", nil); err != nil {
 		t.Errorf("chromium: %v", err)
 	}
 	// Entered some other way (not this frame ref): nothing to refresh.
 	other := &browserSession{backend: config.BrowserBackendObscura, frame: f}
-	if err := other.refreshFrame(context.Background(), "click"); err != nil {
+	if err := other.refreshFrame(context.Background(), "click", nil); err != nil {
 		t.Errorf("foreign frame: %v", err)
 	}
-	for _, name := range []string{"click", "get", "eval", "find", "wait", "fill", "storage", "snapshot"} {
-		if frameFreeCommands[name] {
-			t.Errorf("%s acts inside the frame", name)
+	for _, c := range [][]string{{"click"}, {"get"}, {"eval"}, {"find"}, {"wait"}, {"fill"}, {"storage"}, {"snapshot"}, {"frame", "#inner"}, {"frame"}} {
+		if frameFree(c[0], c[1:]) {
+			t.Errorf("%v acts inside the frame", c)
 		}
+	}
+}
+
+func TestFrameChain(t *testing.T) {
+	// Values measured on Obscura for testdata/browser_site/nested.html.
+	outer := box{X: 61, Y: 143, W: 500, H: 300}
+	inner := box{X: 78, Y: 58, W: 300, H: 150}
+	off, clip := frameChain([]box{outer, inner}, 1920, 1080)
+	if off != (proto.Point{X: 139, Y: 201}) {
+		t.Errorf("offset %v", off)
+	}
+	if clip != (box{X: 139, Y: 201, W: 300, H: 150}) {
+		t.Errorf("clip %v", clip)
+	}
+	// The inner button's centre (102.5, 69) lands at (241.5, 270) in the tab.
+	if pt, ok := clickPoint([]proto.DOMQuad{{55, 50, 150, 50, 150, 88, 55, 88}}, off, clip); !ok || pt != (proto.Point{X: 241.5, Y: 270}) {
+		t.Errorf("point %v %t", pt, ok)
+	}
+	// Scrolled out of the inner iframe: outside its visible box.
+	if _, ok := clickPoint([]proto.DOMQuad{{0, 200, 10, 200, 10, 210, 0, 210}}, off, clip); ok {
+		t.Error("a point below the inner iframe must not be clickable")
+	}
+	// An outer iframe partly off screen clips the inner one.
+	_, clip = frameChain([]box{{X: 1800, Y: 0, W: 500, H: 300}, {X: 50, Y: 0, W: 300, H: 150}}, 1920, 1080)
+	if clip != (box{X: 1850, Y: 0, W: 70, H: 150}) {
+		t.Errorf("clipped %v", clip)
+	}
+	// No frames: the tab's viewport.
+	if off, clip := frameChain(nil, 1920, 1080); off != (proto.Point{}) || clip != (box{W: 1920, H: 1080}) {
+		t.Errorf("tab: %v %v", off, clip)
 	}
 }

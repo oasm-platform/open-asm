@@ -198,6 +198,29 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "tab close", want: "closed tab 0"},
 		{cmd: "tab list", want: "* 0"},
 
+		// Nested frames: the click lands in the inner document only.
+		{cmd: "open " + base + "nested.html", want: "Nested Top"},
+		{cmd: "frame #outer", want: "in frame #outer"},
+		{cmd: "frame #inner", want: "in frame #inner"},
+		{cmd: "click #nb", want: "clicked #nb"},
+		{cmd: "get text #ic", want: "1"},
+		{cmd: "hover #nb", want: "hovered #nb"},
+		{cmd: "click #nl", want: "clicked #nl"},
+		{cmd: "get text #ic", want: "link"},
+		{cmd: "click #hl", want: "no visible box", fail: true},
+		{cmd: "get text #ic", want: "link"},
+		{cmd: "frame main", want: "in main frame"},
+		{cmd: "frame #outer", want: "in frame #outer"},
+		{cmd: "get text #oc", want: "0"},
+		{cmd: "frame main", want: "in main frame"},
+		{cmd: "get text #tc", want: "0"},
+		// An overlay over the outer iframe covers the inner button.
+		{cmd: "click #showovl", want: "clicked #showovl"},
+		{cmd: "frame #outer", want: "in frame #outer"},
+		{cmd: "frame #inner", want: "in frame #inner"},
+		{cmd: "click #nb", want: "element is covered by <div#ovl>", fail: true},
+		{cmd: "frame main", want: "in main frame"},
+
 		// Obscura does not enforce CSP; eval must work on such a page either way.
 		{cmd: "open " + base + "csp.html", want: "CSP page"},
 		{cmd: "eval document.title", want: "CSP page"},

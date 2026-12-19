@@ -317,7 +317,7 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image strin
 	if msg := obscuraUnsupported(s, c.name, c.args); msg != "" {
 		return browserResult{out: msg, failed: true, shot: s.screenshot(parent)}, nil
 	}
-	if err := s.refreshFrame(ctx, c.name); err != nil {
+	if err := s.refreshFrame(ctx, c.name, c.args); err != nil {
 		return browserResult{out: "error: " + err.Error(), failed: true, shot: s.screenshot(parent)}, nil
 	}
 	out, wedged, err := runHandler(ctx, browserCommands[c.name], s, c.args)

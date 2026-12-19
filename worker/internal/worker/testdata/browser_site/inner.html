@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Inner Nested</title></head><body style="margin:15px">
+<p>inner clicks: <span id="ic">0</span></p>
+<button id="nb" style="margin-left:40px">Nested button</button>
+<a id="nl" href="#x" onclick="document.getElementById('ic').textContent = 'link'; return false">inline link</a>
+<div style="display:none"><a id="hl" href="#h" onclick="document.getElementById('ic').textContent = 'hidden link'">hidden</a></div>
+<script>document.addEventListener('click', () => { const c = document.getElementById('ic'); if (/^\d+$/.test(c.textContent)) c.textContent = String(Number(c.textContent) + 1); });</script>
+</body></html>
