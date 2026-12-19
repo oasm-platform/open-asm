@@ -1,4 +1,5 @@
 import * as fs from 'fs/promises';
+import { Logger } from '@nestjs/common';
 import { FindOperator, type DataSource, type Repository } from 'typeorm';
 import { DataKind, TargetType, ToolCategory, WorkerType } from '@/common/enums/enum';
 import { RedisLockService } from '@/services/redis/distributed-lock.service';
@@ -695,6 +696,28 @@ describe('ToolSyncService preinstalled backfill', () => {
     await runConnectorSync(h.service);
 
     expect(backfills(h)).toHaveLength(1);
+  });
+
+  it('logs a failed backfill and still finishes the sync', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    h.managerQuery.mockImplementation((sql: string) =>
+      sql.includes('INSERT INTO "workspace_tools"')
+        ? Promise.reject(new Error('deadlock detected'))
+        : Promise.resolve([]),
+    );
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await expect(runConnectorSync(h.service)).resolves.toEqual(['naabu']);
+      expect(logError).toHaveBeenCalledWith(
+        expect.stringContaining('deadlock detected'),
+      );
+    } finally {
+      logError.mockRestore();
+    }
   });
 
   it('writes nothing when no connector is preinstalled', async () => {

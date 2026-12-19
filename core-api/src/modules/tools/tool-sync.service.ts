@@ -337,8 +337,16 @@ export class ToolSyncService implements OnModuleInit {
     // Backfill: existing workspaces get the rows a new workspace gets at
     // creation, including for a connector newly marked preinstalled. A
     // connector that stops being preinstalled keeps its rows and becomes an
-    // ordinary installed connector the workspace can uninstall.
-    await installPreinstalledTools(this.workspaceToolRepository.manager, preinstalledSlugs);
+    // ordinary installed connector the workspace can uninstall. A failure
+    // leaves those workspaces without the rows until the next boot, so it is
+    // logged; the connector rows above are already in place.
+    try {
+      await installPreinstalledTools(this.workspaceToolRepository.manager, preinstalledSlugs);
+    } catch (error) {
+      this.logger.error(
+        `Preinstalled connector backfill failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
 
     return manifestSlugs;
   }
