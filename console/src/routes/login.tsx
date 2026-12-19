@@ -11,6 +11,8 @@ const loginSearchSchema = z.object({
   // is better-auth's code for an invalid or expired link
   verified: z.coerce.string().optional(),
   error: z.string().optional(),
+  // Set when a single sign-on attempt came back with an error (utils/sso.ts)
+  sso: z.string().optional(),
 });
 
 export const Route = createFileRoute('/login')({

@@ -3011,6 +3011,23 @@ export type UpdateWorkspaceProxyDto = {
   headers?: ProxyHeaderDto[];
 };
 
+export type SsoProviderType =
+  (typeof SsoProviderType)[keyof typeof SsoProviderType];
+
+export const SsoProviderType = {
+  entra: 'entra',
+  google: 'google',
+  okta: 'okta',
+  keycloak: 'keycloak',
+  oidc: 'oidc',
+} as const;
+
+export type PublicSsoProviderDto = {
+  providerId: string;
+  name: string;
+  type: SsoProviderType;
+};
+
 /**
  * Current system version
  */
@@ -3027,6 +3044,8 @@ export type GetMetadataDto = {
   logoPath: string | null;
   /** Whether public sign-up is open, so the console shows the sign-up button */
   allowSignUp: boolean;
+  /** Enabled single sign-on providers, so the console shows a button for each */
+  ssoProviders: PublicSsoProviderDto[];
   /** Current system version */
   currentVersion: GetMetadataDtoCurrentVersion;
   /** TTL in seconds for storage presigned URLs */
@@ -3162,6 +3181,116 @@ export type LogoPresignResponseDto = {
 export type ConfirmLogoRequestDto = {
   /** Object key returned by the logo presign endpoint */
   key: string;
+};
+
+export type SsoProviderResponseDto = {
+  id: string;
+  providerId: string;
+  name: string;
+  type: SsoProviderType;
+  /** @nullable */
+  tenantId: string | null;
+  /** @nullable */
+  issuerUrl: string | null;
+  clientId: string;
+  /** Whether a client secret is stored; it is never returned */
+  hasClientSecret: boolean;
+  scopes: string[];
+  enabled: boolean;
+  pkce: boolean;
+  allowSignUp: boolean;
+  allowAccountLinking: boolean;
+  roleSync: boolean;
+  roleClaim: string;
+  adminRoleValues: string[];
+  allowedRoleValues: string[];
+  /**
+   * Redirect URI to register at the provider. Null when BASE_URL is not set: the console then builds it from its own address
+   * @nullable
+   */
+  callbackUrl: string | null;
+  /** Path of the callback below the public URL */
+  callbackPath: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateSsoProviderDto = {
+  /** Identifier in the callback URL (`/api/auth/oauth2/callback/<providerId>`): lowercase letters, digits and dashes. Cannot be changed later */
+  providerId: string;
+  /** Label of the sign-in button */
+  name: string;
+  type: SsoProviderType;
+  /**
+   * Entra ID directory (tenant) id or primary domain. Required for type entra
+   * @nullable
+   */
+  tenantId?: string | null;
+  /**
+   * Issuer URL of the OpenID Connect provider (its discovery document is read from `<issuer>/.well-known/openid-configuration`). Required for every type but entra
+   * @nullable
+   */
+  issuerUrl?: string | null;
+  /** OAuth client (application) id */
+  clientId: string;
+  /** OAuth client secret */
+  clientSecret: string;
+  /** Requested scopes; `openid` is always added */
+  scopes?: string[];
+  /** Show the provider on the sign-in page */
+  enabled?: boolean;
+  /** Use PKCE */
+  pkce?: boolean;
+  /** Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this */
+  allowSignUp?: boolean;
+  /** Attach a sign-in to an existing account with the same email address. Only turn on when the provider guarantees the address belongs to the person */
+  allowAccountLinking?: boolean;
+  /** Set the platform role (admin or user) from `roleClaim` at every sign-in */
+  roleSync?: boolean;
+  /** Claim holding roles or groups; a dotted path reads nested claims (`realm_access.roles`) */
+  roleClaim?: string;
+  /** Values of `roleClaim` that make a user an admin; everyone else is a user */
+  adminRoleValues?: string[];
+  /** When not empty, only people with one of these values (or an admin value) in `roleClaim` may sign in, e.g. OASM.User. Works with or without role sync */
+  allowedRoleValues?: string[];
+};
+
+export type UpdateSsoProviderDto = {
+  /** Label of the sign-in button */
+  name?: string;
+  type?: SsoProviderType;
+  /**
+   * Entra ID directory (tenant) id or primary domain. Required for type entra
+   * @nullable
+   */
+  tenantId?: string | null;
+  /**
+   * Issuer URL of the OpenID Connect provider (its discovery document is read from `<issuer>/.well-known/openid-configuration`). Required for every type but entra
+   * @nullable
+   */
+  issuerUrl?: string | null;
+  /** OAuth client (application) id */
+  clientId?: string;
+  /** Requested scopes; `openid` is always added */
+  scopes?: string[];
+  /** Show the provider on the sign-in page */
+  enabled?: boolean;
+  /** Use PKCE */
+  pkce?: boolean;
+  /** Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this */
+  allowSignUp?: boolean;
+  /** Attach a sign-in to an existing account with the same email address. Only turn on when the provider guarantees the address belongs to the person */
+  allowAccountLinking?: boolean;
+  /** Set the platform role (admin or user) from `roleClaim` at every sign-in */
+  roleSync?: boolean;
+  /** Claim holding roles or groups; a dotted path reads nested claims (`realm_access.roles`) */
+  roleClaim?: string;
+  /** Values of `roleClaim` that make a user an admin; everyone else is a user */
+  adminRoleValues?: string[];
+  /** When not empty, only people with one of these values (or an admin value) in `roleClaim` may sign in, e.g. OASM.User. Works with or without role sync */
+  allowedRoleValues?: string[];
+  /** New client secret; leave out or empty to keep the stored one */
+  clientSecret?: string;
 };
 
 export type SearchData = {
@@ -4185,14 +4314,14 @@ export type ApiKeyPresetScopesDto = {
 };
 
 /**
- * One description for every key in scopes, in the language of the request (Accept-Language header or lang query), English when there is no translation.
+ * One description for every key in scopes, in the language of the request (lang query, then x-custom-lang header, then Accept-Language), English when there is no translation.
  */
 export type GrantableScopesDtoDescriptions = { [key: string]: string };
 
 export type GrantableScopesDto = {
   /** Permission keys you may put on a key: the catalog limited to what you hold, without the keys an API key may never carry. */
   scopes: string[];
-  /** One description for every key in scopes, in the language of the request (Accept-Language header or lang query), English when there is no translation. */
+  /** One description for every key in scopes, in the language of the request (lang query, then x-custom-lang header, then Accept-Language), English when there is no translation. */
   descriptions: GrantableScopesDtoDescriptions;
   presets: ApiKeyPresetScopesDto;
 };
@@ -35597,6 +35726,437 @@ export const useSystemConfigsControllerConfirmLogoUpload = <
 > => {
   return useMutation(
     getSystemConfigsControllerConfirmLogoUploadMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Single sign-on (OpenID Connect) providers. Client secrets are never returned; `hasClientSecret` tells whether one is stored
+ * @summary List SSO providers
+ */
+export const ssoProvidersControllerList = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<SsoProviderResponseDto[]>(
+    { url: `/api/admin/sso-providers`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerListQueryKey = () => {
+  return [`/api/admin/sso-providers`] as const;
+};
+
+export const getSsoProvidersControllerListQueryOptions = <
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getSsoProvidersControllerListQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerList>>
+  > = ({ signal }) => ssoProvidersControllerList(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type SsoProvidersControllerListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerList>>
+>;
+export type SsoProvidersControllerListQueryError = unknown;
+
+export function useSsoProvidersControllerList<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof ssoProvidersControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useSsoProvidersControllerList<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof ssoProvidersControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useSsoProvidersControllerList<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List SSO providers
+ */
+
+export function useSsoProvidersControllerList<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getSsoProvidersControllerListQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Adds an OpenID Connect provider. It is offered on the sign-in page at once when enabled
+ * @summary Create an SSO provider
+ */
+export const ssoProvidersControllerCreate = (
+  createSsoProviderDto: CreateSsoProviderDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<SsoProviderResponseDto>(
+    {
+      url: `/api/admin/sso-providers`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createSsoProviderDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerCreateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerCreate>>,
+    TError,
+    { data: CreateSsoProviderDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof ssoProvidersControllerCreate>>,
+  TError,
+  { data: CreateSsoProviderDto },
+  TContext
+> => {
+  const mutationKey = ['ssoProvidersControllerCreate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerCreate>>,
+    { data: CreateSsoProviderDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return ssoProvidersControllerCreate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SsoProvidersControllerCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerCreate>>
+>;
+export type SsoProvidersControllerCreateMutationBody = CreateSsoProviderDto;
+export type SsoProvidersControllerCreateMutationError = unknown;
+
+/**
+ * @summary Create an SSO provider
+ */
+export const useSsoProvidersControllerCreate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerCreate>>,
+      TError,
+      { data: CreateSsoProviderDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof ssoProvidersControllerCreate>>,
+  TError,
+  { data: CreateSsoProviderDto },
+  TContext
+> => {
+  return useMutation(
+    getSsoProvidersControllerCreateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Fields left out keep their value; an empty client secret keeps the stored one. The provider ID cannot change
+ * @summary Update an SSO provider
+ */
+export const ssoProvidersControllerUpdate = (
+  id: string,
+  updateSsoProviderDto: UpdateSsoProviderDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<SsoProviderResponseDto>(
+    {
+      url: `/api/admin/sso-providers/${id}`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateSsoProviderDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerUpdateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerUpdate>>,
+    TError,
+    { id: string; data: UpdateSsoProviderDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof ssoProvidersControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateSsoProviderDto },
+  TContext
+> => {
+  const mutationKey = ['ssoProvidersControllerUpdate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerUpdate>>,
+    { id: string; data: UpdateSsoProviderDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return ssoProvidersControllerUpdate(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SsoProvidersControllerUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerUpdate>>
+>;
+export type SsoProvidersControllerUpdateMutationBody = UpdateSsoProviderDto;
+export type SsoProvidersControllerUpdateMutationError = unknown;
+
+/**
+ * @summary Update an SSO provider
+ */
+export const useSsoProvidersControllerUpdate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerUpdate>>,
+      TError,
+      { id: string; data: UpdateSsoProviderDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof ssoProvidersControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateSsoProviderDto },
+  TContext
+> => {
+  return useMutation(
+    getSsoProvidersControllerUpdateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Removes the provider. Users who signed in with it keep their account but can no longer sign in through it, and are signed out (except the admin making the change)
+ * @summary Delete an SSO provider
+ */
+export const ssoProvidersControllerRemove = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    { url: `/api/admin/sso-providers/${id}`, method: 'DELETE', signal },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerRemoveMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerRemove>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof ssoProvidersControllerRemove>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['ssoProvidersControllerRemove'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerRemove>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return ssoProvidersControllerRemove(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SsoProvidersControllerRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerRemove>>
+>;
+
+export type SsoProvidersControllerRemoveMutationError = unknown;
+
+/**
+ * @summary Delete an SSO provider
+ */
+export const useSsoProvidersControllerRemove = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerRemove>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof ssoProvidersControllerRemove>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getSsoProvidersControllerRemoveMutationOptions(options),
     queryClient,
   );
 };

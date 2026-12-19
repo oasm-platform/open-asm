@@ -8,7 +8,7 @@ import { PENDING_APPROVAL_REASON } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
 import { databaseConnectionConfig } from '@/database/database-config';
 import { betterAuth, type Auth } from 'better-auth';
-import { admin, openAPI } from 'better-auth/plugins';
+import { admin, genericOAuth, openAPI } from 'better-auth/plugins';
 import { randomUUID } from 'crypto';
 import 'dotenv/config';
 import { readdirSync } from 'fs';
@@ -19,6 +19,13 @@ import { resolveAuthSecret } from './auth-env';
 import { logBetterAuth } from './auth-logger';
 import { createRateLimitStorage } from './rate-limit-storage';
 import { createSessionRedis, createSessionStorage } from './session-storage';
+import {
+  guardSsoAccount,
+  markNewSsoUser,
+  syncSsoRole,
+  type SsoHookContext,
+} from './sso/sso-hooks';
+import { ssoOAuthConfigs } from './sso/sso-registry';
 
 // Redis for the session cache and the rate limiter. The connection is its
 // own: this instance is built at import time, outside Nest DI, before
@@ -50,6 +57,13 @@ export const auth: unknown = betterAuth({
     authRedis,
     () => (auth as Auth).$context,
   ),
+  // Errors before the OAuth state is read (the provider's own `error`, a
+  // missing or mismatched state) go here instead of better-auth's bare error
+  // page. Only the OAuth flows use it. BASE_URL is the console's public URL;
+  // without it the console and /api share the request's origin.
+  onAPIError: {
+    errorURL: `${(process.env.BASE_URL ?? '').trim().replace(/\/+$/, '')}/login?sso=failed`,
+  },
   plugins: [
     admin({
       defaultRole: Role.USER,
@@ -65,6 +79,10 @@ export const auth: unknown = betterAuth({
       // served. /open-api/generate-schema is a separate endpoint and stays.
       disableDefaultReference: !isLocalEnv(),
     }),
+    // Single sign-on (OpenID Connect). The providers are edited in the admin
+    // console and loaded into this array by SsoProvidersService; it starts
+    // empty, so a deployment without providers serves no SSO.
+    genericOAuth({ config: ssoOAuthConfigs }),
   ],
   // A cookie-carrying POST is refused unless its Origin is trusted: BASE_URL,
   // TRUSTED_ORIGINS, or the request's own origin (see trustedRequestOrigins).
@@ -120,14 +138,34 @@ export const auth: unknown = betterAuth({
     expiresIn: 24 * 60 * 60,
   },
   databaseHooks: {
+    account: {
+      create: {
+        // An SSO sign-in whose email matches an existing account would link
+        // to it; see guardSsoAccount
+        before: async (account, ctx) => {
+          await guardSsoAccount(account, ctx as SsoHookContext);
+        },
+      },
+    },
+    session: {
+      create: {
+        before: async (session, ctx) => {
+          await syncSsoRole(session.userId, ctx as SsoHookContext);
+        },
+      },
+    },
     user: {
       create: {
         // Accounts made through public sign-up wait for an admin: they start
         // banned with PENDING_APPROVAL_REASON, and approving is unbanning.
         // Only HTTP calls carry a request, so the first-admin bootstrap
         // (`auth.api.signUpEmail`) and `/admin/create-user` are not affected.
-        before: (user, ctx) =>
-          Promise.resolve(
+        // A user made by an SSO callback gets its id here, so the account
+        // hook can tell it apart from an existing user (guardSsoAccount).
+        before: (user, ctx) => {
+          const id = markNewSsoUser(ctx as SsoHookContext);
+          if (id) return Promise.resolve({ data: { ...user, id } });
+          return Promise.resolve(
             ctx?.path === '/sign-up/email' && ctx.request
               ? {
                   data: {
@@ -137,7 +175,8 @@ export const auth: unknown = betterAuth({
                   },
                 }
               : undefined,
-          ),
+          );
+        },
       },
     },
   },

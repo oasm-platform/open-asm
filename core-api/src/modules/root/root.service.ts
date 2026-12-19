@@ -8,6 +8,7 @@ import { ReleaseVersion } from '@/common/interfaces/app.interface';
 import { RedisService } from '@/services/redis/redis.service';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SsoProvidersService } from '../admin/sso/sso-providers.service';
 import { SystemConfigsService } from '../admin/system-configs/system-configs.service';
 import { StorageService } from '../storage/storage.service';
 import { UsersService } from '../users/users.service';
@@ -19,6 +20,7 @@ export class RootService {
   constructor(
     private readonly usersService: UsersService,
     private readonly systemConfigsService: SystemConfigsService,
+    private readonly ssoProvidersService: SsoProvidersService,
     private readonly storageService: StorageService,
     private configService: ConfigService,
     private redisService: RedisService,
@@ -58,6 +60,8 @@ export class RootService {
     // After getConfig, which creates the config row if it is missing.
     const allowSignUp = await this.systemConfigsService.isSignUpAllowed();
 
+    const ssoProviders = await this.ssoProvidersService.listPublic();
+
     const currentVersion = this.configService.get<string>('APP_VERSION');
 
     return {
@@ -65,6 +69,7 @@ export class RootService {
       name: systemConfig.name,
       logoPath: systemConfig.logoPath,
       allowSignUp,
+      ssoProviders,
       currentVersion: currentVersion || null,
       storagePresignTtlSeconds: this.storageService.getPresignTtlSeconds(),
       gitRepoUrl: GIT_REPO_URL,

@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../auth/entities/user.entity';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
+import { SsoProvidersModule } from './sso/sso-providers.module';
 import { SystemConfigsModule } from './system-configs/system-configs.module';
 import { AdminUsersModule } from './users/admin-users.module';
 import { AdminWorkersModule } from './workers/admin-workers.module';
@@ -16,6 +17,7 @@ import { ToolsModule } from '../tools/tools.module';
   imports: [
     TypeOrmModule.forFeature([User]),
     SystemConfigsModule,
+    SsoProvidersModule,
     AdminUsersModule,
     AdminWorkersModule,
     AdminWorkspacesModule,
