@@ -1433,27 +1433,29 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 	if spec.ConnectorToken != "" {
 		workerToken = spec.ConnectorToken
 	}
-	env := []string{
-		"WORKER_GRPC_ADDR=" + connectorAddr,
-		"WORKER_TOKEN=" + workerToken,
-		"EXECUTION_ID=" + execID,
-		"JOB_ID=" + spec.JobID,
-		"TOOL=" + spec.Tool,
-		"TRACE_ID=" + spec.TraceID,
+	var env []string
+	if !spec.NoConnector {
+		env = append(env,
+			"WORKER_GRPC_ADDR="+connectorAddr,
+			"WORKER_TOKEN="+workerToken,
+			"EXECUTION_ID="+execID,
+		)
+		if host, port, err := net.SplitHostPort(connectorAddr); err == nil {
+			env = append(env, "WORKER_GRPC_HOST="+host, "WORKER_GRPC_PORT="+port)
+		} else {
+			env = append(env, "WORKER_GRPC_HOST="+connectorAddr)
+		}
+	}
+	env = append(env,
+		"JOB_ID="+spec.JobID,
+		"TOOL="+spec.Tool,
+		"TRACE_ID="+spec.TraceID,
 		// Cache dirs: HOME/XDG_CACHE_HOME pinned under /tmp (writable with
 		// ReadonlyRootfs false or not, and ephemeral via the Tmpfs mount) so
 		// tools never scatter dotfiles into the image layer.
 		"HOME=/tmp",
 		"XDG_CACHE_HOME=/tmp/.cache",
-	}
-	if host, port, err := net.SplitHostPort(connectorAddr); err == nil {
-		env = append(env,
-			"WORKER_GRPC_HOST="+host,
-			"WORKER_GRPC_PORT="+port,
-		)
-	} else {
-		env = append(env, "WORKER_GRPC_HOST="+connectorAddr)
-	}
+	)
 
 	// Egress proxy (Phase PR1): route container traffic through the
 	// worker-local listener. Always emit the marker so connectors can tell

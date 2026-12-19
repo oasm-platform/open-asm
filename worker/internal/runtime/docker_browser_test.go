@@ -28,7 +28,7 @@ func browserSessionSpec() JobSpec {
 		Entrypoint: []string{"/obscura", "serve", "--port", "9222"},
 		Env:        []string{"OBSCURA_CDP_TOKEN=cdp-tok"},
 		Labels:     map[string]string{"oasm.browser-session": "b-1", "oasm.worker": "owner-1", "oasm-managed": "false"},
-		ProxyEnv:   "OBSCURA_PROXY",
+		ProxyEnv:   "OBSCURA_PROXY", NoConnector: true,
 	}
 }
 
@@ -74,6 +74,30 @@ func TestCreateProxyEnvIsTheOnlyProxy(t *testing.T) {
 	if got.Labels["oasm.browser-session"] != "b-1" || got.Labels["oasm.worker"] != "owner-1" ||
 		got.Labels["oasm-managed"] != "true" || got.Labels["oasm.worker_id"] != "owner-1" {
 		t.Errorf("labels = %v (extra labels must never replace the worker's own)", got.Labels)
+	}
+}
+
+// A browser session loads arbitrary pages and never speaks the connector
+// protocol: it gets nothing that reaches or authenticates on the connector
+// gateway. Its token stays only in the proxy URL, the egress credential.
+func TestCreateNoConnectorOmitsGatewayEnv(t *testing.T) {
+	engine := newFakeDockerEngine()
+	r := confinedRuntime(t, engine)
+	if _, err := r.Create(context.Background(), browserSessionSpec(), RuntimeOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	var got createBody
+	if err := json.Unmarshal([]byte(engine.createBody), &got); err != nil {
+		t.Fatal(err)
+	}
+	env := envMap(got.Env)
+	for _, k := range []string{"WORKER_GRPC_ADDR", "WORKER_GRPC_HOST", "WORKER_GRPC_PORT", "WORKER_TOKEN", "EXECUTION_ID"} {
+		if v, ok := env[k]; ok {
+			t.Errorf("session container env sets %s=%q", k, v)
+		}
+	}
+	if env["OBSCURA_PROXY"] != "socks5h://oasm:exec-tok@10.0.0.2:26277" {
+		t.Errorf("OBSCURA_PROXY = %q", env["OBSCURA_PROXY"])
 	}
 }
 

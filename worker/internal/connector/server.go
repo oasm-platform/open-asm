@@ -21,7 +21,7 @@ import (
 // When a lookup is wired, a registered execution must present EXACTLY its own
 // token; executions without a registered token fall back to the shared secret.
 type TokenLookup interface {
-	ExecToken(execID string) (string, bool)
+	RegisterToken(execID string) (string, bool)
 }
 
 // Server implements the ConnectorService gRPC server.
@@ -252,7 +252,7 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 	if lookup != nil {
 		// The worker mints a token for every execution it starts, so an
 		// execution without one is accepted only with the shared secret.
-		if tok, ok := lookup.ExecToken(reg.ExecutionId); ok {
+		if tok, ok := lookup.RegisterToken(reg.ExecutionId); ok {
 			tokenOK = tokenEqual(reg.Token, tok)
 		} else if s.token != "" {
 			tokenOK = tokenEqual(reg.Token, s.token)

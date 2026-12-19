@@ -86,18 +86,20 @@ func (o *obscuraBackend) open(ctx context.Context, req browserOpenRequest) (*rod
 	owner := o.ownerID()
 	tag := browserSessionTag(req.SessionID)
 	execID, err := o.exec.Submit(ctx, execution.JobSpec{
-		Tool:       "browser",
-		Image:      req.Image,
-		JobID:      tag,
-		WorkerID:   owner,
-		Lane:       execution.AgentLane,
-		Exclusive:  true,
-		PublicOnly: req.PublicOnly,
-		Limits:     map[string]any{execution.JobCPUKey: obscuraSessionCPU, execution.JobMemoryKey: obscuraSessionMemory},
-		Entrypoint: obscuraServe,
-		Env:        []string{"OBSCURA_CDP_TOKEN=" + cdpToken},
-		ProxyEnv:   obscuraProxyEnv,
-		Labels:     map[string]string{browserSessionLabel: tag, browserWorkerLabel: owner},
+		Tool:      "browser",
+		Image:     req.Image,
+		JobID:     tag,
+		WorkerID:  owner,
+		Lane:      execution.AgentLane,
+		Exclusive: true,
+		// Pages are untrusted: nothing to reach or log in to the gateway.
+		NoConnector: true,
+		PublicOnly:  req.PublicOnly,
+		Limits:      map[string]any{execution.JobCPUKey: obscuraSessionCPU, execution.JobMemoryKey: obscuraSessionMemory},
+		Entrypoint:  obscuraServe,
+		Env:         []string{"OBSCURA_CDP_TOKEN=" + cdpToken},
+		ProxyEnv:    obscuraProxyEnv,
+		Labels:      map[string]string{browserSessionLabel: tag, browserWorkerLabel: owner},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: start obscura: %w", errBrowserUnavailable, err)

@@ -64,10 +64,13 @@ type Manager struct {
 	// tokenMu guards tokens: per-execution single-use connector auth tokens
 	// (one token = one execution). They are minted before container creation
 	// and deleted on Release/Cancel (single-use lifecycle). Notably separate
-	// from mu: ExecToken is read concurrently by the connector server's
+	// from mu: RegisterToken is read concurrently by the connector server's
 	// Register handshake goroutines.
 	tokenMu sync.RWMutex
 	tokens  map[string]string
+	// noConnector marks executions whose container never registers on the
+	// connector gateway (JobSpec.NoConnector). Guarded by tokenMu.
+	noConnector map[string]struct{}
 
 	// pending holds the IDs of Submits holding a reserved maxConcurrency slot
 	// whose execution is not yet in execs: with the lock narrowed (rt.Create/
@@ -107,6 +110,7 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		maxConcurrency: maxConcurrency,
 		execs:          map[string]*Execution{},
 		tokens:         map[string]string{},
+		noConnector:    map[string]struct{}{},
 		pending:        map[string]struct{}{},
 		routes:         map[string]Route{},
 	}
@@ -221,6 +225,10 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	if spec.PublicOnly && spec.DirectEgress {
 		return "", errors.New("execution: public-only egress cannot run with direct egress")
 	}
+	// Back in the warm pool, a connector job would take the container over.
+	if spec.NoConnector && !spec.Exclusive {
+		return "", errors.New("execution: a no-connector container must be exclusive")
+	}
 	m.mu.Lock()
 	// maxConcurrency <= 0 means unlimited — worker semaphore is the sole concurrency gate.
 	// Admission counts Submits holding a reserved slot too (m.pending): with
@@ -251,6 +259,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	token := generateExecToken()
 	m.tokenMu.Lock()
 	m.tokens[id] = token
+	if spec.NoConnector {
+		m.noConnector[id] = struct{}{}
+	}
 	m.tokenMu.Unlock()
 	spec.ConnectorToken = token
 	// The egress route is registered with the token, for the same reason:
@@ -449,6 +460,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			Env:            spec.Env,
 			Labels:         spec.Labels,
 			ProxyEnv:       spec.ProxyEnv,
+			NoConnector:    spec.NoConnector,
 		}
 	}
 	m.mu.Unlock()
@@ -953,18 +965,36 @@ func (m *Manager) gcEgressTokens() {
 			delete(m.tokens, id)
 		}
 	}
+	// Exec ids are never reused, so a stale mark only costs memory.
+	for id := range m.noConnector {
+		if _, ok := m.tokens[id]; !ok {
+			delete(m.noConnector, id)
+		}
+	}
 	m.tokenMu.Unlock()
 }
 
-// ExecToken returns the per-execution single-use connector auth token for an
-// execution, and whether one exists. It structurally implements the
-// connector.TokenLookup contract (the connector server calls it from its
-// Register handshake goroutines). Any concurrently deleted token (Release/
-// Cancel/Submit failure) reads as not-found.
+// ExecToken returns the per-execution token for an execution (the egress
+// proxy credential, and the connector auth token unless the execution is
+// no-connector; see RegisterToken), and whether one exists. Any concurrently
+// deleted token (Release/Cancel/Submit failure) reads as not-found.
 func (m *Manager) ExecToken(execID string) (string, bool) {
 	m.tokenMu.RLock()
 	defer m.tokenMu.RUnlock()
 	tok, ok := m.tokens[execID]
+	return tok, ok
+}
+
+// RegisterToken implements connector.TokenLookup: the token the gateway
+// checks a Register against, read from its handshake goroutines. A no-connector execution reads as known with an empty token, which
+// matches nothing and never falls back to the shared secret.
+func (m *Manager) RegisterToken(execID string) (string, bool) {
+	m.tokenMu.RLock()
+	defer m.tokenMu.RUnlock()
+	tok, ok := m.tokens[execID]
+	if _, no := m.noConnector[execID]; no {
+		return "", ok
+	}
 	return tok, ok
 }
 

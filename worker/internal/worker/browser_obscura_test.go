@@ -142,8 +142,8 @@ func TestObscuraBackend_OpenStartsLabelledContainerWithProxyEnv(t *testing.T) {
 	tokens := map[string]bool{}
 	for i, spec := range rt.CreateSpecs {
 		id := []string{"b-1", "b-2"}[i]
-		if spec.Image != image || spec.Lane != execution.AgentLane || !spec.Exclusive || !spec.PublicOnly || spec.DirectEgress {
-			t.Errorf("%s: spec image=%q lane=%q exclusive=%t publicOnly=%t direct=%t", id, spec.Image, spec.Lane, spec.Exclusive, spec.PublicOnly, spec.DirectEgress)
+		if spec.Image != image || spec.Lane != execution.AgentLane || !spec.Exclusive || !spec.PublicOnly || spec.DirectEgress || !spec.NoConnector {
+			t.Errorf("%s: spec image=%q lane=%q exclusive=%t publicOnly=%t direct=%t noConnector=%t", id, spec.Image, spec.Lane, spec.Exclusive, spec.PublicOnly, spec.DirectEgress, spec.NoConnector)
 		}
 		wantCmd := []string{"/obscura", "serve", "--port", "9222", "--host", "0.0.0.0", "--allow-private-network"}
 		if !slices.Equal(spec.Entrypoint, wantCmd) {

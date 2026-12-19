@@ -651,7 +651,7 @@ type fakeTokenLookup struct {
 	tokens map[string]string
 }
 
-func (f *fakeTokenLookup) ExecToken(execID string) (string, bool) {
+func (f *fakeTokenLookup) RegisterToken(execID string) (string, bool) {
 	tok, ok := f.tokens[execID]
 	return tok, ok
 }
