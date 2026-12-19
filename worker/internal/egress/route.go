@@ -120,6 +120,19 @@ func (s *Server) allowFor(rt Route) []netip.Prefix {
 	return s.allow
 }
 
+// deniedFor is the early name check of a request by id, with the allowlist
+// dialFor would use for its route. Without a route the operator's applies:
+// dialFor then refuses with reason no-route.
+func (s *Server) deniedFor(id identity, host string) bool {
+	allow := s.allow
+	if id.run == nil && s.routes != nil {
+		if rt, ok := s.routes(id.label); ok {
+			allow = s.allowFor(rt)
+		}
+	}
+	return denyTarget(host, s.deny, allow)
+}
+
 // logDialFailure writes the one log line of a failed dialFor: a denial with
 // its reason, or a plain dial error. Upstream failures were already logged
 // by dialUpstream, with the vetted IP and the proxy id.

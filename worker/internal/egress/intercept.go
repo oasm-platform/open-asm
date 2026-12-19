@@ -140,7 +140,7 @@ func (p *httpProxy) intercept(w *connResponseWriter, id identity, ev *eventRec, 
 		ev.deny()
 		return
 	}
-	if hello.ServerName != "" && denyTarget(hello.ServerName, p.srv.deny, p.srv.allow) {
+	if hello.ServerName != "" && p.srv.deniedFor(id, hello.ServerName) {
 		// The CONNECT host passed the policy; the name the client talks to
 		// must pass it too, or a shared front end reaches a denied host.
 		p.srv.logWarning("egress deny exec=%s method=CONNECT target=%s sni=%s reason=policy", id.label, target, hello.ServerName)
@@ -309,7 +309,7 @@ func (p *httpProxy) exchange(id identity, name, port, target string, cl net.Conn
 	rev.captureRequest(req)
 	req.Header.Del("Host")
 	defer rev.finishCapture(req)
-	if reqHost := hostOnly(req.Host); reqHost != "" && denyTarget(reqHost, p.srv.deny, p.srv.allow) {
+	if reqHost := hostOnly(req.Host); reqHost != "" && p.srv.deniedFor(id, reqHost) {
 		p.srv.logWarning("egress deny exec=%s method=%s target=%s sni=%s host=%s reason=policy", id.label, req.Method, target, name, req.Host)
 		rev.deny()
 		_, _ = io.WriteString(cl, "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 24\r\nConnection: close\r\n\r\negress denied by policy\n")

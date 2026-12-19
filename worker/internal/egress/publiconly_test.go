@@ -186,3 +186,23 @@ func wantDeniedHTTP(t *testing.T, env *routedEnv, target string) {
 		t.Fatalf("GET status = %d, want 403", code)
 	}
 }
+
+// The early name checks (plain HTTP, CONNECT, SNI, intercepted Host) apply
+// the identity's own policy, so a public-only token is refused there, before
+// any dial, for an allowlisted private target.
+func TestEgress_PublicOnlyTokenRefusedAtPrecheck(t *testing.T) {
+	env := startRouted(t, Options{})
+	env.srv.allow = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	env.setRoute("exec-pub", Route{WorkspaceID: "ws1", PublicOnly: true})
+	env.setRoute("exec-normal", Route{WorkspaceID: "ws1"})
+
+	if !env.srv.deniedFor(identity{label: "exec-pub"}, "10.0.0.5") {
+		t.Error("public-only token passed the precheck for an allowlisted private target")
+	}
+	if env.srv.deniedFor(identity{label: "exec-normal"}, "10.0.0.5") {
+		t.Error("normal token refused an allowlisted target")
+	}
+	if env.srv.deniedFor(identity{label: "exec-pub"}, "203.0.113.10") {
+		t.Error("public-only token refused a public target")
+	}
+}
