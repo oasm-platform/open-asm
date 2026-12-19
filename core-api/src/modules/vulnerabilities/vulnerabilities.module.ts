@@ -11,6 +11,7 @@ import { Vulnerability } from './entities/vulnerability.entity';
 import { VulnerabilityAnalysisProcessor } from './processors/vulnerability-analysis.processor';
 import { VulnerabilitiesController } from './vulnerabilities.controller';
 import { VulnerabilitiesService } from './vulnerabilities.service';
+import { VulnerabilityIntakeService } from './vulnerability-intake.service';
 import { VulnerabilityLifecycleService } from './vulnerability-lifecycle.service';
 import { VulnerabilityReviewService } from './vulnerability-review.service';
 import { VulnerabilityRiskExpiryCron } from './vulnerability-risk-expiry.cron';
@@ -46,6 +47,7 @@ import { WorkflowsModule } from '../workflows/workflows.module';
     VulnerabilityAnalysisProcessor,
     VulnerabilityLifecycleService,
     VulnerabilityReviewService,
+    VulnerabilityIntakeService,
     VulnerabilityRiskExpiryCron,
     VulnerabilityAnalyzerRegistry,
   ],
@@ -54,6 +56,7 @@ import { WorkflowsModule } from '../workflows/workflows.module';
     VulnerabilityAnalyzerRegistry,
     VulnerabilityLifecycleService,
     VulnerabilityReviewService,
+    VulnerabilityIntakeService,
   ],
 })
 export class VulnerabilitiesModule {}

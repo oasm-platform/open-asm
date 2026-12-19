@@ -18,7 +18,9 @@ import {
   agentFunctionsOf,
   buildAgentFunction,
   isOffered,
+  MCP_WRITE_TOOLS,
   type AgentFunctionEntry,
+  type AgentFunctionOptions,
 } from './tools/agent-function';
 import { ArtifactTools } from './tools/artifact.tools';
 import { AttackSurfaceQueryTools } from './tools/attack-surface-query.tools';
@@ -40,6 +42,7 @@ import { TodoTools } from './tools/todo.tools';
 import type {
   AgentFunctionBuildContext,
   ExplorationRunContext,
+  McpCaller,
   ToolCallOptions,
 } from './tools/types';
 import { VulnerabilityProposalTools } from './tools/vulnerability-proposal.tool';
@@ -88,15 +91,17 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(
 );
 
 /**
- * The only tools on the OASM MCP server (`mcp: true`): workspace data
+ * The read-only tools on the OASM MCP server (`mcp: true`): workspace data
  * lookups. MCP calls skip the approval flow, so the read-only filter here and
- * in `getMcpTools` keeps any other tool off the server. The boot check in
- * `agent-function.ts` already refuses `mcp: true` without `readOnly: true`;
- * the filter is the second line of defence.
+ * in `getMcpTools` keeps any other tool off the server; the only writes are
+ * the allowlisted `MCP_WRITE_TOOLS`. The boot check in `agent-function.ts`
+ * already refuses `mcp: true` without `readOnly` or an allowlisted
+ * `mcpWrite`; the filter is the second line of defence.
  */
 export const MCP_TOOLS: ReadonlySet<string> = new Set(
   BUILTIN_FUNCTIONS.filter((o) => o.mcp && o.readOnly).map((o) => o.name),
 );
+export { MCP_WRITE_TOOLS };
 
 /**
  * The workspace permission keys each built-in tool needs: the key of the
@@ -127,6 +132,25 @@ const mcpRequiredPermissions = (name: string): readonly string[] => [
   ...(TOOL_PERMISSIONS[name] ?? []),
   ...(MCP_EXTRA_PERMISSIONS[name] ?? []),
 ];
+
+/**
+ * Whether the MCP session of `caller` is shown the write tool `options`: it
+ * must be allowlisted and the key's ceiling at session start must hold its keys.
+ */
+function offersMcpWrite(
+  options: AgentFunctionOptions,
+  caller: McpCaller | undefined,
+): boolean {
+  return (
+    options.mcpWrite === true &&
+    MCP_WRITE_TOOLS.has(options.name) &&
+    caller !== undefined &&
+    !firstMissingPermission(
+      caller.permissions,
+      mcpRequiredPermissions(options.name),
+    )
+  );
+}
 
 /** Returned when an MCP call finds its API key revoked or its owner removed. */
 const MCP_KEY_REFUSAL =
@@ -207,23 +231,32 @@ export class AgentTool {
   }
 
   /**
-   * The OASM MCP server's tools: the `mcp: true` ones, never one that is not
-   * read-only. MCP has no approval flow and no user; the caller is an API key,
-   * so every call first asks `permissionCeiling` for what the key may use
-   * right now and needs the tool's keys in it (the chat's rule, read at call
-   * time). The ceiling throws `UnauthenticatedError` / `ForbiddenError` when
-   * the key or its owner's membership is gone: the call is refused.
+   * The OASM MCP server's tools: the read-only `mcp: true` ones, plus the
+   * allowlisted writes (`MCP_WRITE_TOOLS`) when `caller` is given and its
+   * session-start ceiling holds their keys. MCP has no approval flow and no
+   * user; the caller is an API key, so every call first asks
+   * `permissionCeiling` for what the key may use right now and needs the
+   * tool's keys in it (the chat's rule, read at call time). The ceiling throws
+   * `UnauthenticatedError` / `ForbiddenError` when the key or its owner's
+   * membership is gone: the call is refused.
    */
   getMcpTools(
     workspaceId: string,
     permissionCeiling: () => Promise<string[]>,
+    caller?: McpCaller,
   ): Record<string, Tool> {
-    const ctx: AgentFunctionBuildContext = { workspaceId };
+    const ctx: AgentFunctionBuildContext = {
+      workspaceId,
+      ...(caller ? { mcpCaller: caller } : {}),
+    };
     const tools: Record<string, Tool> = {};
     for (const cls of BUILTIN_TOOL_CLASSES) {
       const instance = this.moduleRef.get<object>(cls);
       for (const entry of agentFunctionsOf(cls)) {
-        if (!entry.options.mcp || !entry.options.readOnly) continue;
+        if (!entry.options.mcp) continue;
+        if (!entry.options.readOnly && !offersMcpWrite(entry.options, caller)) {
+          continue;
+        }
         const { name } = entry.options;
         tools[name] = this.withMcpCeiling(
           mcpRequiredPermissions(name),

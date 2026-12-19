@@ -294,6 +294,7 @@
   "toolRequiresConfigurationProfileInlineConfig": "La herramienta \"{name}\" requiere un perfil de configuración o una configuración en línea.",
   "toolRuleNotFound": "Regla de herramienta no encontrada",
   "tooManyFailedApiKeyAttempts": "Demasiados intentos fallidos con claves de API",
+  "tooManyManualVulnerabilities": "Demasiadas vulnerabilidades creadas con esta clave de API, inténtalo más tarde",
   "triggerNotFound": "Disparador \"{triggerId}\" no encontrado",
   "unauthorized": "No autorizado",
   "unknownApiKeyPreset": "Preajuste de clave de API desconocido: {preset}",
