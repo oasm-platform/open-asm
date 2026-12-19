@@ -14,10 +14,16 @@ import { JOB_RESULT_SYNCED_EVENT } from '@/modules/jobs-registry/job.events';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import type { Tool } from '@/modules/tools/entities/tools.entity';
-import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
 
+// No tool is built in; tests that need one swap the module's list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('@/modules/tools/tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
 afterEach(() => {
-  builtInTools.length = 0;
+  mockBuiltInTools = [];
 });
 
 describe('JobResultProcessor', () => {
@@ -332,7 +338,7 @@ describe('JobResultProcessor', () => {
     // failed step whose dependents are then skipped.
     it('should complete a built-in job that produced no output instead of failing it', async () => {
       // No tool is built in any more; a test-only one exercises the path.
-      builtInTools.push({ name: 'host-probe', parser: JSON.parse } as unknown as Tool);
+      mockBuiltInTools = [{ name: 'host-probe', parser: JSON.parse } as unknown as Tool];
       const builtInJob = {
         ...baseJob,
         tool: {

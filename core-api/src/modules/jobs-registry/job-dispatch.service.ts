@@ -92,13 +92,24 @@ export class JobDispatchService {
     }
 
     const isBuiltInTools = worker.type === WorkerType.BUILT_IN;
-    // No tool is built in and connector jobs need a node-mode worker, so a
-    // CLI-mode worker has nothing to claim (and `IN ()` is invalid SQL).
-    if (
-      isBuiltInTools &&
-      worker.runMode !== 'node' &&
-      builtInTools.length === 0
-    ) {
+    // Node-mode workers run Docker connectors (image-based jobs).
+    // CLI/legacy workers may lack Docker, so connector (image) tools are
+    // only eligible for node-mode workers.
+    const allowedToolNames = builtInTools.map((tool) => tool.name);
+    let connectorSlugs: string[] = [];
+    if (isBuiltInTools && worker.runMode === 'node') {
+      // DB tool rows store the connector SLUG as `name` (e.g. 'nuclei'),
+      // while the manifest display name is capitalized ('Nuclei'). The
+      // `tool.name IN (:...names)` filter must use slugs or connector
+      // jobs never match and stay PENDING forever.
+      connectorSlugs = this.connectorRegistry
+        .getAllConnectors()
+        .map((c) => c.slug);
+      allowedToolNames.push(...connectorSlugs);
+    }
+    // No tool is built in, so a CLI-mode worker (or a node one with an empty
+    // connector registry) has nothing to claim, and `IN ()` is invalid SQL.
+    if (isBuiltInTools && allowedToolNames.length === 0) {
       return [];
     }
     const queryRunner = this.dataSource.createQueryRunner();
@@ -131,21 +142,6 @@ export class JobDispatchService {
       }
 
       if (isBuiltInTools) {
-        // Node-mode workers run Docker connectors (image-based jobs).
-        // CLI/legacy workers may lack Docker, so connector (image) tools are
-        // only eligible for node-mode workers.
-        const allowedToolNames = builtInTools.map((tool) => tool.name);
-        let connectorSlugs: string[] = [];
-        if (worker.runMode === 'node') {
-          // DB tool rows store the connector SLUG as `name` (e.g. 'nuclei'),
-          // while the manifest display name is capitalized ('Nuclei'). The
-          // `tool.name IN (:...names)` filter must use slugs or connector
-          // jobs never match and stay PENDING forever.
-          connectorSlugs = this.connectorRegistry
-            .getAllConnectors()
-            .map((c) => c.slug);
-          allowedToolNames.push(...connectorSlugs);
-        }
         queryBuilder.andWhere('tool.name IN (:...names)', {
           names: allowedToolNames,
         });

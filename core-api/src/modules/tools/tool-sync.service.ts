@@ -473,13 +473,17 @@ export class ToolSyncService implements OnModuleInit {
       const staleLogoUrl = existing.logoUrl;
       existing.logoUrl = entry.insert.logoUrl;
       existing.priority = entry.insert.priority;
-      await this.toolsRepository.save(existing);
-      if (wasBuiltIn) {
+      // One transaction: if a job update fails the row stays BUILT_IN, so the
+      // next boot converts it again (`wasBuiltIn` is only true until then).
+      await this.dataSource.transaction(async (manager) => {
+        await manager.save(Tool, existing);
+        if (!wasBuiltIn) return;
         // A built-in screenshot job has no inputs; give it the web URL a new
         // job gets from the planner (step-inputs.ts `webUrl`: scheme of the
-        // service's latest good HTTP response, default port omitted). Runs
-        // first because it selects the jobs that still carry a command.
-        await this.workspaceToolRepository.manager.query(
+        // service's latest good HTTP response, default port omitted; keep the
+        // two in sync). Runs first because it selects the jobs that still
+        // carry a command.
+        await manager.query(
           `UPDATE "jobs" j
               SET "inputs" = jsonb_build_object('target', web.scheme || '://' || a."value" ||
                     CASE WHEN s."port" = CASE web.scheme WHEN 'https' THEN 443 ELSE 80 END
@@ -502,11 +506,11 @@ export class ToolSyncService implements OnModuleInit {
         // `command IS NOT NULL` as a built-in job (upstream-proxy filter).
         // Not only pending ones: in-progress and retryable failed jobs return
         // to PENDING on rejoin or in the stale-worker sweep.
-        await this.workspaceToolRepository.manager.query(
+        await manager.query(
           `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
           [existing.id],
         );
-      }
+      });
       // Logo removed from the manifest: purge the now-orphaned stored object.
       // Best-effort — a storage failure must not abort the sync.
       if (staleLogoUrl && !entry.logoBase64) {

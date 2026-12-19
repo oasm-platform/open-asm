@@ -5,7 +5,6 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
-import { builtInTools } from '../tools/tools-provider/built-in-tools';
 import type { Tool } from '../tools/entities/tools.entity';
 import { WorkersService } from '../workers/workers.service';
 import { ProxyProtocol, WorkspaceProxy } from './entities/workspace-proxy.entity';
@@ -21,6 +20,14 @@ import {
   WorkspaceProxiesService,
 } from './workspace-proxies.service';
 import { PROXY_NAME_MAX } from './workspace-proxy.constants';
+
+// No tool is built in; tests that need one swap the module's list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('../tools/tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
 
 const WS = 'ws-1';
 const OTHER_WS = 'ws-2';
@@ -602,12 +609,12 @@ describe('WorkspaceProxiesService', () => {
     });
 
     it('lists the built-in tools as unsupported', async () => {
-      builtInTools.push({ name: 'host-probe' } as Tool);
+      mockBuiltInTools = [{ name: 'host-probe' } as Tool];
       try {
         const res = await service.support(WS);
         expect(res.unsupportedTools).toContain('host-probe');
       } finally {
-        builtInTools.length = 0;
+        mockBuiltInTools = [];
       }
     });
   });

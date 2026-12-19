@@ -25,7 +25,6 @@ import {
   TargetType,
 } from '@/modules/targets/entities/target.entity';
 import { Tool } from '@/modules/tools/entities/tools.entity';
-import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
 import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
 import { WorkersService } from '@/modules/workers/workers.service';
 import { Workflow } from '@/modules/workflows/entities/workflow.entity';
@@ -38,6 +37,14 @@ import { In, type DataSource } from 'typeorm';
 import { closeTestApp, createTestApp } from './helpers/app';
 import { createUserWithWorkspace } from './helpers/workspace';
 import { removeConnectorWorkers, seedConnectorWorker } from './helpers/workers';
+
+// No tool is built in; the app under test reads this spec's test-only list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('@/modules/tools/tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
 
 /**
  * The job registry's behaviour under load, against the real database: the
@@ -99,7 +106,7 @@ describe('Job registry at scale (e2e)', () => {
       isOfficialSupport: true,
       priority: JobPriority.MEDIUM,
     } as Tool);
-    builtInTools.push(builtInTool);
+    mockBuiltInTools = [builtInTool];
   });
 
   afterEach(async () => {
@@ -109,7 +116,7 @@ describe('Job registry at scale (e2e)', () => {
   });
 
   afterAll(async () => {
-    builtInTools.length = 0;
+    mockBuiltInTools = [];
     if (targetId) {
       // Cascades to assets and their jobs.
       await dataSource.getRepository(Target).delete({ id: targetId });

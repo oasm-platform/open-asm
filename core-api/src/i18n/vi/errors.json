@@ -161,7 +161,7 @@
   "noConnectedNodeModeWorkerWorkspaceCanRun": "Không có worker chế độ node nào đang kết nối với workspace này chạy được connector subdomains hoặc http_probe. Hãy nâng cấp worker.",
   "noLlmProviderConnectedConnectProvider": "Chưa kết nối nhà cung cấp LLM nào. Vui lòng kết nối một nhà cung cấp trước.",
   "noNetworkInterfacesFound": "Không tìm thấy giao diện mạng nào",
-  "noNodeModeWorkerConnectedWorkspace": "Không có worker chế độ node nào được kết nối với workspace này. Các connector, bao gồm subfinder, httpx và naabu, cần một worker được khởi chạy với --mode node và có quyền truy cập Docker.",
+  "noNodeModeWorkerConnectedWorkspace": "Không có worker chế độ node nào được kết nối với workspace này. Các connector, bao gồm subfinder, httpx, naabu và screenshot, cần một worker được khởi chạy với --mode node và có quyền truy cập Docker.",
   "noProjectTriggerScheduledJob": "Không có trigger dự án cho job theo lịch {data}",
   "noTargetsFoundWorkspace": "Không tìm thấy mục tiêu nào trong workspace.",
   "nodeDataTooLarge": "Dữ liệu nút quá lớn",

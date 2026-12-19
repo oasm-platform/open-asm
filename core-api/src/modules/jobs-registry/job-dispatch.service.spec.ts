@@ -6,11 +6,16 @@ import { WorkerInstance } from '../workers/entities/worker.entity';
 import { JobDispatchService } from './job-dispatch.service';
 import type { JobsRegistryService } from './jobs-registry.service';
 import type { Tool } from '../tools/entities/tools.entity';
-import { builtInTools } from '../tools/tools-provider/built-in-tools';
 
-// No tool is built in; tests that need one push a fixture.
+// No tool is built in; tests that need one swap the module's list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('../tools/tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
 afterEach(() => {
-  builtInTools.length = 0;
+  mockBuiltInTools = [];
 });
 
 describe('JobDispatchService', () => {
@@ -97,7 +102,8 @@ describe('JobDispatchService', () => {
     };
 
     beforeEach(() => {
-      mockConnectorRegistryService.getAllConnectors.mockReturnValue([]);
+      // A node worker claims only when some tool is claimable.
+      mockConnectorRegistryService.getAllConnectors.mockReturnValue([{ slug: 'nuclei' }]);
     });
 
     it('claims up to `limit` jobs in one query and one update', async () => {
@@ -192,10 +198,23 @@ describe('JobDispatchService', () => {
       expect(mockDataSource.createQueryRunner).not.toHaveBeenCalled();
     });
 
+    // A node worker whose connector registry is empty (unreadable manifest)
+    // has nothing to claim either; `IN ()` is invalid SQL.
+    it('claims nothing for a node-mode worker when no tool is claimable', async () => {
+      mockConnectorRegistryService.getAllConnectors.mockReturnValue([]);
+      givenWorkerAndQueue(buildWorker({ runMode: 'node' }), []);
+      mockDataSource.createQueryRunner.mockClear();
+
+      const result = await service.getNextJobs('worker-uuid', 2);
+
+      expect(result).toEqual([]);
+      expect(mockDataSource.createQueryRunner).not.toHaveBeenCalled();
+    });
+
     it('does not require the connector clause on a cli-mode worker', async () => {
       // Given: a CLI worker that has no Docker and therefore no connector tools,
       // and a (test-only) built-in tool it can run
-      builtInTools.push({ name: 'host-probe', command: 'host-probe {{value}}' } as Tool);
+      mockBuiltInTools = [{ name: 'host-probe', command: 'host-probe {{value}}' } as Tool];
       const { qb } = givenWorkerAndQueue(buildWorker({ runMode: 'cli' }), []);
 
       // When

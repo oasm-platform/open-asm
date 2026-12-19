@@ -161,7 +161,7 @@
   "noConnectedNodeModeWorkerWorkspaceCanRun": "このワークスペースに接続されている node モードのワーカーには、subdomains または http_probe のコネクタを実行できるものがありません。ワーカーをアップグレードしてください。",
   "noLlmProviderConnectedConnectProvider": "LLM プロバイダーが接続されていません。先にプロバイダーを接続してください。",
   "noNetworkInterfacesFound": "ネットワークインターフェースが見つかりません",
-  "noNodeModeWorkerConnectedWorkspace": "このワークスペースに接続されている node モードのワーカーがありません。subfinder、httpx、naabu を含むコネクタには、--mode node で起動され Docker にアクセスできるワーカーが必要です。",
+  "noNodeModeWorkerConnectedWorkspace": "このワークスペースに接続されている node モードのワーカーがありません。subfinder、httpx、naabu、screenshot を含むコネクタには、--mode node で起動され Docker にアクセスできるワーカーが必要です。",
   "noProjectTriggerScheduledJob": "スケジュールされたジョブ {data} のプロジェクトトリガーがありません",
   "noTargetsFoundWorkspace": "ワークスペースにターゲットが見つかりません。",
   "nodeDataTooLarge": "ノードのデータが大きすぎます",

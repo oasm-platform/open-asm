@@ -65,7 +65,7 @@ const JOB_SORTABLE_COLUMNS: string[] = [
 ];
 
 const NO_CONNECTOR_WORKER_MESSAGE =
-  'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker.';
+  'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node and access to Docker.';
 const NO_STRUCTURED_CONNECTOR_WORKER_MESSAGE =
   'No connected node-mode worker in this workspace can run subdomains or http_probe connectors. Upgrade the worker.';
 

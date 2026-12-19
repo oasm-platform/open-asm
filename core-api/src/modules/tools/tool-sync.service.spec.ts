@@ -6,8 +6,15 @@ import type { StorageService } from '../storage/storage.service';
 import type { Tool } from './entities/tools.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
 import { ToolSyncService } from './tool-sync.service';
-import { builtInTools } from './tools-provider/built-in-tools';
 import { categorySpec } from './tool-categories';
+
+// No tool is built in; tests that need one swap the module's list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('./tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
 
 // NOTE: module-level `jest.mock('fs/promises')` is unreliable here — the SWC
 // transform hoists `require()` above the `jest.mock()` call, so the service
@@ -106,12 +113,15 @@ const createHarness = (): Harness => {
       const nameOp = where.name;
       if (nameOp instanceof FindOperator) {
         const names = (nameOp.value as string[]) ?? [];
-        return Promise.resolve([...db.values()].filter((r) => r.name !== undefined && names.includes(r.name)));
+        return Promise.resolve(
+          [...db.values()].filter((r) => r.name !== undefined && names.includes(r.name)).map((r) => ({ ...r })),
+        );
       }
       let rows = [...db.values()];
       if ('type' in where) rows = rows.filter((r) => r.type === where.type);
       if ('isOfficialSupport' in where) rows = rows.filter((r) => r.isOfficialSupport === where.isOfficialSupport);
-      return Promise.resolve(rows);
+      // Copies, like rows read from a database: changing one is not a write.
+      return Promise.resolve(rows.map((r) => ({ ...r })));
     }),
     save: jest.fn((entity: Row) => {
       const merged: Row = { ...(db.get(entity.id) ?? {}), ...entity };
@@ -135,7 +145,7 @@ const createHarness = (): Harness => {
     }),
   };
 
-  const managerQuery = jest.fn(() => Promise.resolve([]));
+  const managerQuery = jest.fn((_sql: string, _params?: unknown[]): Promise<unknown[]> => Promise.resolve([]));
   const workspaceToolRepository = {
     manager: { query: managerQuery },
     createQueryBuilder: jest.fn(() => makeBuilder()),
@@ -156,7 +166,25 @@ const createHarness = (): Harness => {
   const deleteFile = jest.fn(() => Promise.resolve());
   const storageService = { uploadFile, deleteFile };
 
-  const dataSource = { query: jest.fn(() => Promise.resolve([])) };
+  // A transaction restores every tool row when its callback throws, like a
+  // Postgres rollback (the jobs live outside this fake; their SQL is recorded).
+  const dataSource = {
+    query: jest.fn(() => Promise.resolve([])),
+    transaction: jest.fn(async (fn: (manager: unknown) => Promise<unknown>) => {
+      const snapshot = new Map([...db].map(([id, row]) => [id, { ...row }]));
+      const manager = {
+        save: (_target: unknown, entity: Row) => toolsRepository.save(entity),
+        query: managerQuery,
+      };
+      try {
+        return await fn(manager);
+      } catch (error) {
+        db.clear();
+        for (const [id, row] of snapshot) db.set(id, row);
+        throw error;
+      }
+    }),
+  };
 
   const service = new ToolSyncService(
     toolsRepository as unknown as Repository<Tool>,
@@ -193,11 +221,11 @@ const createHarness = (): Harness => {
 
 /**
  * No tool is built in any more; the built-in sync path is exercised with a
- * test-only entry pushed onto the shared array for the duration of a test.
+ * test-only entry in the mocked list for the duration of a test.
  */
 const withBuiltInFixture = (): void => {
   beforeEach(() => {
-    builtInTools.push({
+    mockBuiltInTools = [{
       name: 'host-probe',
       categories: [
         categorySpec(ToolCategory.SCREENSHOT, [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR], {
@@ -209,10 +237,10 @@ const withBuiltInFixture = (): void => {
       logoUrl: '/static/images/host-probe.png',
       version: '1.0.0',
       command: 'host-probe {{value}}',
-    });
+    }];
   });
   afterEach(() => {
-    builtInTools.length = 0;
+    mockBuiltInTools = [];
   });
 };
 
@@ -583,6 +611,37 @@ describe('ToolSyncService built-in to connector conversion', () => {
 
     expect(h.rowByName('screenshot')).toBeDefined();
     expect(h.deletedToolIds).not.toContain('screenshot-id');
+  });
+
+  // The type change, the inputs and the command clear commit together: a
+  // failure must leave the row BUILT_IN so the next boot converts it again
+  // (`wasBuiltIn` is only true while the row is still BUILT_IN).
+  it('rolls the conversion back when a job update fails, and the next sync converts', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'screenshot {{value}}' });
+    h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
+    let failInputs = true;
+    h.managerQuery.mockImplementation((sql: string) =>
+      failInputs && sql.includes('SET "inputs"') ? Promise.reject(new Error('deadlock detected')) : Promise.resolve([]),
+    );
+
+    await h.service.onModuleInit();
+    failInputs = false;
+
+    expect(h.rowByName('screenshot')).toEqual(
+      expect.objectContaining({ id: 'screenshot-id', type: WorkerType.BUILT_IN, command: 'screenshot {{value}}' }),
+    );
+    const sql = () => h.managerQuery.mock.calls.map(([q]) => String(q));
+    expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(false);
+    expect(h.deletedToolIds).not.toContain('screenshot-id');
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('screenshot')).toEqual(
+      expect.objectContaining({ id: 'screenshot-id', type: WorkerType.CONNECTOR, command: null }),
+    );
+    expect(sql().filter((q) => q.includes('SET "inputs"'))).toHaveLength(2);
+    expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(true);
   });
 
   it('clears the command of every job of the converted tool', async () => {

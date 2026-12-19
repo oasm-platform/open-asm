@@ -102,7 +102,11 @@ export function planStepInputs(
   return planned;
 }
 
-/** `https://host` for the default port, `https://host:8443` otherwise. */
+/**
+ * `https://host` for the default port, `https://host:8443` otherwise. The
+ * tool sync repeats this rule in SQL for jobs of a converted built-in
+ * screenshot (`ToolSyncService.overrideExistingTools`); keep the two in sync.
+ */
 export function webUrl(host: string, scheme: string, port: number): string {
   const defaultPort = scheme === 'https' ? 443 : 80;
   return port === defaultPort

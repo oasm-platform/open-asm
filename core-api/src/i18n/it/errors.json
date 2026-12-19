@@ -161,7 +161,7 @@
   "noConnectedNodeModeWorkerWorkspaceCanRun": "Nessun worker in modalità node connesso a questo workspace può eseguire connettori subdomains o http_probe. Aggiorna il worker.",
   "noLlmProviderConnectedConnectProvider": "Nessun provider LLM connesso. Connetti prima un provider.",
   "noNetworkInterfacesFound": "Nessuna interfaccia di rete trovata",
-  "noNodeModeWorkerConnectedWorkspace": "Nessun worker in modalità node è connesso a questo workspace. I connettori, inclusi subfinder, httpx e naabu, richiedono un worker avviato con --mode node e con accesso a Docker.",
+  "noNodeModeWorkerConnectedWorkspace": "Nessun worker in modalità node è connesso a questo workspace. I connettori, inclusi subfinder, httpx, naabu e screenshot, richiedono un worker avviato con --mode node e con accesso a Docker.",
   "noProjectTriggerScheduledJob": "Nessun trigger di progetto per il job pianificato {data}",
   "noTargetsFoundWorkspace": "Nessun target trovato nel workspace.",
   "nodeDataTooLarge": "I dati del nodo sono troppo grandi",

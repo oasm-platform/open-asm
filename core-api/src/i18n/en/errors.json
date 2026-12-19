@@ -161,7 +161,7 @@
   "noConnectedNodeModeWorkerWorkspaceCanRun": "No connected node-mode worker in this workspace can run subdomains or http_probe connectors. Upgrade the worker.",
   "noLlmProviderConnectedConnectProvider": "No LLM provider connected. Please connect a provider first.",
   "noNetworkInterfacesFound": "No network interfaces found",
-  "noNodeModeWorkerConnectedWorkspace": "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker.",
+  "noNodeModeWorkerConnectedWorkspace": "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node and access to Docker.",
   "noProjectTriggerScheduledJob": "No project trigger for scheduled job {data}",
   "noTargetsFoundWorkspace": "No targets found in the workspace.",
   "nodeDataTooLarge": "Node data is too large",

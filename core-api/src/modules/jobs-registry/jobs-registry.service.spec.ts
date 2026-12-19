@@ -1329,7 +1329,7 @@ describe('JobsRegistryService', () => {
 
     describe('connector with no node-mode worker in the workspace', () => {
       const NO_NODE_WORKER =
-        'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker.';
+        'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node and access to Docker.';
       const naabu = tool('naabu', [{ name: ToolCategory.PORTS_SCANNER, targetTypes: HOST }]);
 
       beforeEach(() => {
