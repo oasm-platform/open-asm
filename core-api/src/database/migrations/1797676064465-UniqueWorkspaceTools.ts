@@ -7,6 +7,8 @@ export class UniqueWorkspaceTools1797676064465 implements MigrationInterface {
         // Install used to be check-then-insert, so duplicates may exist. Keep the
         // oldest row per (toolId, workspaceId), id as tie-break. No table has an
         // FK to workspace_tools.id, so nothing needs re-pointing.
+        // CREATE UNIQUE INDEX (not CONCURRENTLY) blocks writes to workspace_tools
+        // while it builds; the table is one row per installed tool per workspace.
         await queryRunner.query(`
             DELETE FROM "workspace_tools" wt
             USING (

@@ -30,7 +30,7 @@ The tool catalogue (manifest connectors, provider tools; the built-in list is em
 ## Data model
 
 - `tools` (`Tool`, does not extend `BaseEntity`): `@Unique(['name'])`. For a connector, `name` is the lowercased manifest **slug**, never the display name. `categories` is a jsonb array of `ToolCategorySpec` with `CHK_tools_categories_not_empty`; order matters, because the first entry is a step's default category. `type` is `BUILT_IN`, `CONNECTOR` or `PROVIDER`. Deleting a tool cascades to its `jobs`, `vulnerabilities` and `assetTags`. `isInstalled`, `isReady`, `hasConfigProfile`, `availableWorkersCount`, `agentTool` and `parser` are not columns.
-- `workspace_tools` (`WorkspaceTool`) is the install record, with `isEnabled`. The FK to `tools` is NO ACTION, so these rows must be deleted before the tool. Deleting a workspace cascades. `IDX_wt_toolId_workspaceId` is UNIQUE (migration `1797676064465-UniqueWorkspaceTools`, which first deleted duplicates, keeping the oldest row). `installTool` still pre-checks for a friendly error, and on a concurrent insert (23505) returns the winning row.
+- `workspace_tools` (`WorkspaceTool`) is the install record, with `isEnabled`. The FK to `tools` is NO ACTION, so these rows must be deleted before the tool. Deleting a workspace cascades. `IDX_wt_toolId_workspaceId` is UNIQUE (migration `1797676064465-UniqueWorkspaceTools`, which first deleted duplicates, keeping the oldest row). `installTool` pre-checks for a friendly error, and a concurrent insert that loses on the index (`isUniqueViolation`) gets the same 400 `Tool already installed in this workspace.`, so only the winner publishes `tool.installed`.
 - `tool_config_profiles` (`ToolConfigProfile`): unique `(workspace, tool, name)`. Both FKs cascade. `config` is jsonb with sensitive fields encrypted under the workspace DEK. "One default per workspace+tool" is enforced by the service, not the database. There is no FK to `workspace_tools`. `jobs.configProfileId` is `SET NULL`.
 
 ## Invariants
@@ -63,7 +63,7 @@ The tool catalogue (manifest connectors, provider tools; the built-in list is em
 
 - `getToolByNames` by default (`isInstalled = false`) ignores installation. `WorkflowRunnerService` calls it that way, so a workflow step can dispatch a connector the workspace never installed. With `isInstalled: true` it counts built-ins and an enabled `workspace_tools` row of `workspaceId` only; without `workspaceId` no connector counts as installed (never another workspace's row).
 - The profile routes ignore the `:toolId` path param for get/update/delete/set-default. Ownership is checked by workspace only (`findOwned`).
-- `addToolToWorkspace` does not load the tool first, so a bad id is an FK error. `installTool` returns 404 instead.
+- `addToolToWorkspace` does not load the tool first, so a bad id is an FK error. `installTool` returns 404 instead. Its pre-check is not race-safe either: a concurrent duplicate loses on `IDX_wt_toolId_workspaceId` and the uncaught 23505 becomes a 409 (`DomainExceptionFilter`), not its 400.
 - `createTool` checks for duplicates by `name + PROVIDER`, but the database unique constraint is on `name` alone.
 - `getManyTools` sorts by `name ASC` unless a non-default, whitelisted `sortBy`/`sortOrder` is passed.
 

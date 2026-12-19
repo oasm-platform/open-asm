@@ -3,7 +3,7 @@ import { ToolCategory, WorkerType } from '@/common/enums/enum';
 
 import { randomUUID } from 'crypto';
 import type { Repository } from 'typeorm';
-import { And, ILike, In, Not } from 'typeorm';
+import { And, ILike, In, Not, QueryFailedError } from 'typeorm';
 import type { Tool } from './entities/tools.entity';
 import { ToolConfigProfile } from './entities/tool-config-profiles.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
@@ -1316,23 +1316,34 @@ describe('installTool — concurrent installs', () => {
     );
   });
 
-  it('returns the row of the install that won the race instead of failing', async () => {
-    const winner = { id: 'wt-winner', tool: nuclei };
+  // The audit interceptor publishes `tool.installed` only for a resolved
+  // call, so the loser must reject like a sequential second install.
+  it('a concurrent install that loses the race fails like a second install', async () => {
     workspaceToolRepo.findOne
       .mockResolvedValueOnce(null) // pre-check: not installed yet
-      .mockResolvedValueOnce(winner); // after the unique violation
+      .mockResolvedValueOnce({ id: 'wt-winner', tool: nuclei });
     workspaceToolRepo.save.mockRejectedValue(
-      Object.assign(new Error('duplicate key'), { code: '23505' }),
+      new QueryFailedError(
+        'INSERT',
+        [],
+        Object.assign(new Error('duplicate key'), { code: '23505' }),
+      ),
     );
 
     await expect(
       service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
-    ).resolves.toBe(winner);
+    ).rejects.toThrow(
+      new InvalidInputError('Tool already installed in this workspace.'),
+    );
   });
 
   it('still rethrows any other database error', async () => {
     workspaceToolRepo.findOne.mockResolvedValue(null);
-    const boom = Object.assign(new Error('fk'), { code: '23503' });
+    const boom = new QueryFailedError(
+      'INSERT',
+      [],
+      Object.assign(new Error('fk'), { code: '23503' }),
+    );
     workspaceToolRepo.save.mockRejectedValue(boom);
 
     await expect(

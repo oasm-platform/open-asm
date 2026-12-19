@@ -25,6 +25,7 @@ import { ConnectorRegistryService } from '../connectors/connector-registry.servi
 import { categorySpec, STRUCTURED_CONNECTOR_CATEGORIES } from './tool-categories';
 import { DEFAULT_TOOL_TARGET_TYPES } from './tool-target-types';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import { isUniqueViolation } from '@/common/errors/error-checks';
 import { OnEvent } from '@nestjs/event-emitter';
 import {
   WORKSPACE_CREATING_EVENT,
@@ -417,14 +418,12 @@ export class ToolsService {
       return await this.workspaceToolRepository.save(newWorkspaceTool);
     } catch (error) {
       // A concurrent install passed the same pre-check and inserted first
-      // (unique toolId+workspaceId): the tool is installed either way.
-      if ((error as { code?: string })?.code !== '23505') throw error;
-      const winner = await this.workspaceToolRepository.findOne({
-        where: { tool: { id: dto.toolId }, workspace: { id: workspaceId } },
-        relations: { tool: true },
-      });
-      if (!winner) throw error;
-      return winner;
+      // (unique toolId+workspaceId). Fail like the sequential case, so only
+      // the winner's call resolves and publishes `tool.installed`.
+      if (isUniqueViolation(error)) {
+        throw new InvalidInputError('Tool already installed in this workspace.');
+      }
+      throw error;
     }
   }
 
