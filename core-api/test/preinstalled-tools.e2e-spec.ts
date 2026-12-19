@@ -290,6 +290,14 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
     );
     const portHostJob = await serviceJob(443, 'https', [portHost, portAssetId]);
     const portHostNeverProbed = await serviceJob(22, null, [portHost, portAssetId]);
+    // Hex digits, dots and one colon: looks like IPv6 to a loose test, is not.
+    const v4Port = `198.51.100.${Math.floor(Math.random() * 254) + 1}:8080`;
+    const v4PortAssetId = await one(
+      `INSERT INTO assets (value, "targetId") VALUES ($1, $2) RETURNING id`,
+      [v4Port, targetId],
+    );
+    const v4PortJob = await serviceJob(443, 'https', [v4Port, v4PortAssetId]);
+    const v4PortNeverProbed = await serviceJob(22, null, [v4Port, v4PortAssetId]);
 
     try {
       await runToolSync();
@@ -300,7 +308,7 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       expect(row).toEqual({ id: tool.id, type: WorkerType.CONNECTOR, command: null });
       const jobs = await testApp.dataSource.query<
         Array<{ id: string; command: string | null; inputs: Record<string, string> | null }>
-      >(`SELECT id, command, inputs FROM jobs WHERE "assetId" = ANY($1)`, [[assetId, otherAssetId, v6AssetId, portAssetId]]);
+      >(`SELECT id, command, inputs FROM jobs WHERE "assetId" = ANY($1)`, [[assetId, otherAssetId, v6AssetId, portAssetId, v4PortAssetId]]);
       const byId = new Map(jobs.map((job) => [job.id, job]));
       expect(jobs.every((job) => job.command === null)).toBe(true);
       expect(byId.get(https)?.inputs).toEqual({ target: `https://${domain}` });
@@ -316,6 +324,8 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       expect(byId.get(v6NeverProbed)?.inputs).toEqual({ target: `https://[${v6Host}]:22` });
       expect(byId.get(portHostJob)?.inputs).toEqual({ target: `https://${portHost}` });
       expect(byId.get(portHostNeverProbed)?.inputs).toEqual({ target: `https://${portHost}:22` });
+      expect(byId.get(v4PortJob)?.inputs).toEqual({ target: `https://${v4Port}` });
+      expect(byId.get(v4PortNeverProbed)?.inputs).toEqual({ target: `https://${v4Port}:22` });
     } finally {
       // Cascades to the asset, its services and jobs.
       await testApp.dataSource.query('DELETE FROM targets WHERE id = $1', [targetId]);

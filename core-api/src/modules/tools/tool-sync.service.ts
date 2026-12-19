@@ -22,6 +22,22 @@ import { installPreinstalledTools } from './preinstalled-tools';
  */
 const FORMER_BUILT_IN_TOOLS = ['subfinder', 'httpx', 'naabu', 'screenshot'];
 
+/**
+ * SQL stand-in for `isIP(value) === 6` (step-inputs.ts `webUrl`): only hex
+ * digits, colons and dots (an optional `%zone`), and at least two colons, so
+ * a stored `1.2.3.4:8080` or `cafe.de:8443` is not taken for IPv6. Every
+ * pattern must match. Plain POSIX syntax that JS reads the same way, so the
+ * spec checks it against `isIP` directly.
+ */
+export const IPV6_LITERAL_PATTERNS = [
+  '^[0-9A-Fa-f:.]+(%[0-9A-Za-z._~-]+)?$',
+  ':.*:',
+] as const;
+
+/** `a."value"` as a URL host: an IPv6 literal bracketed. */
+const WEB_URL_HOST_SQL = `CASE WHEN ${IPV6_LITERAL_PATTERNS.map((p) => `a."value" ~ '${p}'`).join(' AND ')}
+                         THEN '[' || a."value" || ']' ELSE a."value" END`;
+
 /** The manifest fields an existing tool row is overridden with. */
 type ConnectorOverride = {
   insert: Pick<
@@ -488,15 +504,14 @@ export class ToolSyncService implements OnModuleInit {
         if (!wasBuiltIn) return;
         // A built-in screenshot job has no inputs; give it the web URL a new
         // job gets from the planner (step-inputs.ts `webUrl`: scheme of the
-        // service's latest good HTTP response, an IPv6 literal bracketed (the
-        // regex stands in for `isIP(host) === 6`; a stored `host:port` is not
-        // one), default port omitted; keep the two in sync). Runs before the command clear
+        // service's latest good HTTP response, an IPv6 literal bracketed
+        // (`WEB_URL_HOST_SQL`, standing in for `isIP(host) === 6`; a stored
+        // `host:port` is not one), default port omitted; keep the two in sync). Runs before the command clear
         // because both UPDATEs select the jobs that still carry a command.
         await manager.query(
           `UPDATE "jobs" j
               SET "inputs" = jsonb_build_object('target', web.scheme || '://' ||
-                    CASE WHEN a."value" ~ '^[0-9A-Fa-f:.]+(%[0-9A-Za-z._~-]+)?$' AND a."value" LIKE '%:%'
-                         THEN '[' || a."value" || ']' ELSE a."value" END ||
+                    ${WEB_URL_HOST_SQL} ||
                     CASE WHEN s."port" = CASE web.scheme WHEN 'https' THEN 443 ELSE 80 END
                          THEN '' ELSE ':' || s."port" END)
              FROM "asset_services" s
@@ -517,14 +532,14 @@ export class ToolSyncService implements OnModuleInit {
         // the command cleared below the connector would refuse a NULL target
         // forever, so guess it from the port: 80 → http://host, 443 →
         // https://host, any other port https://host:port; an IPv6 literal is
-        // bracketed with the same test as the UPDATE above. Not the planner's rule: a new job is not
-        // planned on a service without a web response.
+        // bracketed with the same `WEB_URL_HOST_SQL` as the UPDATE above.
+        // Not the planner's rule: a new job is not planned on a service
+        // without a web response.
         await manager.query(
           `UPDATE "jobs" j
               SET "inputs" = jsonb_build_object('target',
                     CASE s."port" WHEN 80 THEN 'http://' ELSE 'https://' END ||
-                    CASE WHEN a."value" ~ '^[0-9A-Fa-f:.]+(%[0-9A-Za-z._~-]+)?$' AND a."value" LIKE '%:%'
-                         THEN '[' || a."value" || ']' ELSE a."value" END ||
+                    ${WEB_URL_HOST_SQL} ||
                     CASE WHEN s."port" IN (80, 443) THEN '' ELSE ':' || s."port" END)
              FROM "asset_services" s
              JOIN "assets" a ON a."id" = s."assetId"

@@ -194,6 +194,8 @@ describe('webUrl', () => {
     expect(webUrl('a.example.com:8443', 'https', 443)).toBe('https://a.example.com:8443');
     expect(webUrl('10.0.0.1', 'http', 8080)).toBe('http://10.0.0.1:8080');
     expect(webUrl('::ffff:10.0.0.1', 'https', 443)).toBe('https://[::ffff:10.0.0.1]');
+    expect(webUrl('1.2.3.4:8080', 'https', 443)).toBe('https://1.2.3.4:8080');
+    expect(webUrl('cafe.de:8443', 'https', 443)).toBe('https://cafe.de:8443');
   });
 });
 

@@ -109,8 +109,8 @@ export function planStepInputs(
  * connector subdomain results are stored unvalidated, so a value may be
  * `host:port`, which stays as it is. The tool sync repeats this rule in SQL
  * for jobs of a converted built-in screenshot
- * (`ToolSyncService.overrideExistingTools`, its first `UPDATE`, a regex in
- * place of `isIP`); keep the two in sync.
+ * (`ToolSyncService.overrideExistingTools`, its first `UPDATE`, with
+ * `IPV6_LITERAL_PATTERNS` in place of `isIP`); keep the two in sync.
  */
 export function webUrl(host: string, scheme: string, port: number): string {
   const urlHost = isIP(host) === 6 ? `[${host}]` : host;

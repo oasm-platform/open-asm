@@ -6,7 +6,8 @@ import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import type { StorageService } from '../storage/storage.service';
 import type { Tool } from './entities/tools.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
-import { ToolSyncService } from './tool-sync.service';
+import { isIP } from 'node:net';
+import { IPV6_LITERAL_PATTERNS, ToolSyncService } from './tool-sync.service';
 import { categorySpec } from './tool-categories';
 
 // No tool is built in; tests that need one swap the module's list.
@@ -639,7 +640,7 @@ describe('ToolSyncService built-in to connector conversion', () => {
     expect(sql[fallback]).toContain(`WHEN 80 THEN 'http://'`);
     expect(sql[fallback]).toContain('IN (80, 443)');
     // Only an IPv6 literal is bracketed, with the same test in both URLs.
-    const ipv6 = `a."value" ~ '^[0-9A-Fa-f:.]+(%[0-9A-Za-z._~-]+)?$' AND a."value" LIKE '%:%'`;
+    const ipv6 = IPV6_LITERAL_PATTERNS.map((p) => `a."value" ~ '${p}'`).join(' AND ');
     for (const statement of [sql[web], sql[fallback]]) {
       expect(statement).toContain(`'[' || a."value" || ']'`);
       expect(statement).toContain(ipv6);
@@ -788,5 +789,24 @@ describe('ToolSyncService preinstalled backfill', () => {
     await runConnectorSync(h.service);
 
     expect(backfills(h)).toHaveLength(0);
+  });
+});
+
+// The SQL test stands in for `isIP(value) === 6` (step-inputs.ts `webUrl`).
+// Its patterns use no syntax that differs between POSIX (`~`) and JS regexes,
+// so JS evaluates them as Postgres does (the e2e checks one case for real).
+describe('IPV6_LITERAL_PATTERNS', () => {
+  it.each([
+    '2001:db8::1',
+    '::ffff:10.0.0.1',
+    'fe80::1%eth0',
+    '1.2.3.4:8080',
+    'cafe.de:8443',
+    'a.example.com:8443',
+    '10.0.0.1',
+    'example.com',
+  ])('agrees with isIP for %s', (value) => {
+    const sqlMatches = IPV6_LITERAL_PATTERNS.every((p) => new RegExp(p).test(value));
+    expect(sqlMatches).toBe(isIP(value) === 6);
   });
 });
