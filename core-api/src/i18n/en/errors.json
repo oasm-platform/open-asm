@@ -345,5 +345,10 @@
   "workspaceIdRequired": "Workspace ID is required",
   "workspaceMemberNotFound": "Workspace member not found",
   "workspaceNotFound": "Workspace not found",
-  "workspaceOwnerCannotModified": "The workspace owner cannot be modified"
+  "workspaceOwnerCannotModified": "The workspace owner cannot be modified",
+  "ssoProviderIdAlreadyInUse": "SSO provider ID \"{providerId}\" is already in use",
+  "ssoProviderNotFound": "SSO provider not found",
+  "tenantIdRequiredEntraId": "A tenant ID is required for Entra ID",
+  "useOwnTenantIdMultiTenant": "Use your own tenant ID: common, organizations and consumers let any Microsoft account sign in",
+  "issuerUrlRequiredProviderType": "An issuer URL is required for this provider type"
 }

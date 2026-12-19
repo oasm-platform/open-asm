@@ -345,5 +345,10 @@
   "workspaceIdRequired": "工作区 ID 为必填项",
   "workspaceMemberNotFound": "未找到工作区成员",
   "workspaceNotFound": "未找到工作区",
-  "workspaceOwnerCannotModified": "不能修改工作区所有者"
+  "workspaceOwnerCannotModified": "不能修改工作区所有者",
+  "ssoProviderIdAlreadyInUse": "SSO 提供商 ID \"{providerId}\" 已被使用",
+  "ssoProviderNotFound": "未找到 SSO 提供商",
+  "tenantIdRequiredEntraId": "Entra ID 需要租户 ID",
+  "useOwnTenantIdMultiTenant": "请使用您自己的租户 ID：common、organizations 和 consumers 允许任何 Microsoft 账户登录",
+  "issuerUrlRequiredProviderType": "此提供商类型需要颁发者 URL"
 }

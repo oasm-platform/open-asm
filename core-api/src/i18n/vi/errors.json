@@ -345,5 +345,10 @@
   "workspaceIdRequired": "Workspace ID là bắt buộc",
   "workspaceMemberNotFound": "Không tìm thấy thành viên workspace",
   "workspaceNotFound": "Không tìm thấy workspace",
-  "workspaceOwnerCannotModified": "Không thể thay đổi chủ sở hữu workspace"
+  "workspaceOwnerCannotModified": "Không thể thay đổi chủ sở hữu workspace",
+  "ssoProviderIdAlreadyInUse": "ID nhà cung cấp SSO \"{providerId}\" đã được sử dụng",
+  "ssoProviderNotFound": "Không tìm thấy nhà cung cấp SSO",
+  "tenantIdRequiredEntraId": "Entra ID cần có tenant ID",
+  "useOwnTenantIdMultiTenant": "Hãy dùng tenant ID của bạn: common, organizations và consumers cho phép mọi tài khoản Microsoft đăng nhập",
+  "issuerUrlRequiredProviderType": "Loại nhà cung cấp này cần có URL issuer"
 }

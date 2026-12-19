@@ -345,5 +345,10 @@
   "workspaceIdRequired": "L'ID del workspace è obbligatorio",
   "workspaceMemberNotFound": "Membro del workspace non trovato",
   "workspaceNotFound": "Workspace non trovato",
-  "workspaceOwnerCannotModified": "Il proprietario del workspace non può essere modificato"
+  "workspaceOwnerCannotModified": "Il proprietario del workspace non può essere modificato",
+  "ssoProviderIdAlreadyInUse": "L'ID del provider SSO \"{providerId}\" è già in uso",
+  "ssoProviderNotFound": "Provider SSO non trovato",
+  "tenantIdRequiredEntraId": "Per Entra ID è necessario un ID tenant",
+  "useOwnTenantIdMultiTenant": "Usa il tuo ID tenant: common, organizations e consumers consentono l'accesso a qualsiasi account Microsoft",
+  "issuerUrlRequiredProviderType": "Per questo tipo di provider è necessario un URL dell'emittente"
 }
