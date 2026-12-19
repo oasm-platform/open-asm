@@ -163,6 +163,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		}
 	}
 
+	browserBackendName, err := config.BrowserBackend(*cfg)
+	if err != nil {
+		log.ErrorE("Invalid WORKER_BROWSER_BACKEND", err)
+		return
+	}
+	agentBrowser.image = strings.TrimSpace(cfg.BrowserImage)
+
 	ready := make(chan bool, 1)
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
@@ -613,6 +620,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	}
 	canRouteUpstream = capable
 	grpcClient.SetUpstreamProxy(capable)
+	// Before Connect: no browser command arrives earlier.
+	if use, reason := obscuraUsable(browserBackendName, mgr != nil, upstreamRT != nil && upstreamRT.CanRouteUpstream()); use {
+		agentBrowser.obscura = newObscuraBackend(mgr, grpcClient.OwnerID)
+		log.Info("agent browser sessions run in Obscura containers (WORKER_BROWSER_BACKEND=obscura)")
+	} else if reason != "" {
+		log.Warning("WORKER_BROWSER_BACKEND=obscura %s, so agent browser sessions use chromium", reason)
+	}
 	if capable {
 		log.Success("upstream proxies supported on this worker")
 	} else {

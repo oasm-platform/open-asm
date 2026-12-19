@@ -244,13 +244,14 @@ type browserResult struct {
 // run executes one browser command line (the text after "browser "). out is
 // what the agent reads; failed sets exit code 1; err is a worker failure.
 func (a *agentBrowsers) run(ctx context.Context, line string) (out string, failed bool, err error) {
-	r, err := a.runWithScreenshot(ctx, line)
+	r, err := a.runWithScreenshot(ctx, line, "")
 	return r.out, r.failed, err
 }
 
 // runWithScreenshot is run, plus a screenshot of the session's page once a
-// command has run in a session that is still open.
-func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line string) (browserResult, error) {
+// command has run in a session that is still open. image is the Obscura
+// image a new session runs (empty: chromium).
+func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image string) (browserResult, error) {
 	toks, err := tokenize(line)
 	if err != nil {
 		return browserResult{out: "error: " + err.Error(), failed: true}, nil
@@ -298,7 +299,7 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line string) (bro
 				return browserResult{out: "error: " + herr.Error(), failed: true}, nil
 			}
 		}
-		s, done, err = a.open(ctx)
+		s, done, err = a.open(ctx, image)
 		if errors.Is(err, errBrowserUnavailable) {
 			return browserResult{}, err
 		}

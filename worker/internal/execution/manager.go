@@ -334,7 +334,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// A registry job that carries config but no workspace (older core-api)
 	// never reuses a warm container: there is no telling whose credentials it
 	// still holds.
-	reusable := spec.Lane == AgentLane || spec.WorkspaceID != "" || len(spec.Config) == 0
+	reusable := !spec.Exclusive && (spec.Lane == AgentLane || spec.WorkspaceID != "" || len(spec.Config) == 0)
 	if p != nil {
 		var acquired runtime.Handle
 		ok := false
@@ -443,6 +443,12 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			ConfigInband:   spec.ConfigInband,
 			UpstreamRouted: upstreamRouted,
 			PublicOnly:     spec.PublicOnly,
+			Lane:           spec.Lane,
+			Exclusive:      spec.Exclusive,
+			Entrypoint:     spec.Entrypoint,
+			Env:            spec.Env,
+			Labels:         spec.Labels,
+			ProxyEnv:       spec.ProxyEnv,
 		}
 	}
 	m.mu.Unlock()
@@ -682,9 +688,17 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 // Release retires an execution's claim on its container. With a pool wired the
 // container is handed back IDLE for reuse (no Cleanup — it stays alive for the
 // next execution of the same image); without a pool the legacy 1:1 teardown
-// (immediate Cleanup) runs. OnConnectorDown is the legacy name for this
-// signal.
+// (immediate Cleanup) runs, as it does for an Exclusive execution.
+// OnConnectorDown is the legacy name for this signal.
 func (m *Manager) Release(ctx context.Context, execID string) error {
+	// An exclusive container never goes back to the pool: it is removed.
+	m.mu.Lock()
+	cur, tracked := m.execs[execID]
+	exclusive := tracked && cur.Spec.Exclusive
+	m.mu.Unlock()
+	if exclusive {
+		return m.Cancel(ctx, execID)
+	}
 	// Unlike its token, the route goes now even when the container is kept,
 	// and before the container turns idle: an idle container's label (its
 	// creator) must never route. No lock is held here (routeMu is a leaf).

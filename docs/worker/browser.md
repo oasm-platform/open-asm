@@ -1,16 +1,29 @@
 # Agent Browser
 
-Agents drive a headless Chromium on a worker by calling `execute_remote_command` with a command that starts with `browser `. The agent-facing guide is the builtin skill `core-api/src/modules/agents/skills/browser/SKILL.md`.
+Agents drive a headless browser on a worker by calling `execute_remote_command` with a command that starts with `browser `. The agent-facing guide is the builtin skill `core-api/src/modules/agents/skills/browser/SKILL.md`.
 
 ## How it runs
 
 - The remote execute handler (`worker/internal/worker/remote_execute.go`) checks for the `browser ` prefix first, before any shell wrapping or sandbox session. Lines with that prefix are parsed and run in Go against go-rod, so they never reach `sh -c` or a sandbox container. This is the same pattern as the `screenshot <url>` job.
 - The output comes back on the usual stdout/exit channel: exit 0 on success and exit 1 when the action fails. A worker-side failure, such as Chromium failing to start, is reported as an ERROR result. Results are sent under the command's own id, so a slow browser command cannot be attributed to a later one. Core is unchanged: approvals still apply to the raw command, and long output still pages through `read_tool_output`.
-- The agent browser is a separate Chromium process from the one screenshot jobs use. It is launched lazily on the first `browser` command and relaunched if it dies or stops answering a 5-second health check.
+- The agent browser is a separate Chromium process from the one screenshot jobs use. It is launched lazily on the first `browser` command and relaunched if it dies or stops answering a 5-second health check. With the `obscura` backend each session gets its own container instead (see Backends).
+
+## Backends
+
+`WORKER_BROWSER_BACKEND` picks where sessions run (`browser_backend.go`, `browser_obscura.go`). An invalid value stops the worker at startup.
+
+- `chromium` (default): one incognito context per session in the worker's agent Chromium.
+- `obscura`: one `obscura serve` container per session, started by `browser open`. The command and its viewport images are the same as on Chromium.
+  - Image: the screenshot connector's image (`ghcr.io/oasm-platform/connector-obscura`). Core is meant to send it with the command; `WORKER_BROWSER_IMAGE` (dev only) overrides it. With no image, the session runs on Chromium and the worker logs that once.
+  - The container runs `/obscura serve --port 9222 --host 0.0.0.0 --allow-private-network` on `WORKER_CONNECTOR_NETWORK` with the agent-lane limits (1 CPU, 512 MiB). The worker waits up to 10 s for `/json/version`, then connects to `ws://<container IP>:9222/devtools/browser` with a random per-session bearer token (`OBSCURA_CDP_TOKEN`, 32 bytes). The session never sends `Browser.close`: closing the websocket and removing the container end it.
+  - Each session is an agent-lane execution of `execution.Manager` with its own egress token. It is `Exclusive`: it never takes over a warm container, and releasing it removes the container instead of pooling it.
+  - Labels: `oasm.browser-session=<id>` and `oasm.worker=<owner id>`, plus the runtime's `oasm-managed` and `oasm.worker_id`. `browser close`, the idle TTL and worker shutdown remove the container. After a worker is killed, the startup orphan reconcile removes its leftover session containers.
+  - It is used only in node mode with Docker, the egress proxy on, and an internal connector network: the same condition as upstream proxies (`CanRouteUpstream`). Otherwise the worker logs why at startup and uses Chromium. The runtime also refuses a session container that could reach anything but the proxy.
+  - Some commands still fail on Obscura (no `Runtime.compileScript` for `eval`, `find`, `drag`, iframes, `set offline`, dialogs, popups); per-command workarounds are tracked separately.
 
 ## Where it is allowed
 
-Browser commands run on every worker, including a sandboxed one (`WORKER_AGENT_SANDBOX=true`) that core lets serve every workspace. The browser runs inside the worker process, not in the per-session container. There is no host scope: a session may load any site and follow redirects, iframes and popups anywhere. On a sandboxed worker the worker's own network is the platform's, so sessions there reach only public addresses (see Network access).
+Browser commands run on every worker, including a sandboxed one (`WORKER_AGENT_SANDBOX=true`) that core lets serve every workspace. On the `chromium` backend the browser runs inside the worker process, not in the per-session container. There is no host scope: a session may load any site and follow redirects, iframes and popups anywhere. On a sandboxed worker the worker's own network is the platform's, so sessions there reach only public addresses (see Network access).
 
 The agent Chromium is hardened because it loads pages from arbitrary sites (`browser_launch.go`, `browser_sessions.go`):
 
@@ -24,18 +37,20 @@ This narrows, but does not remove, the risk of running it next to the worker. A 
 
 - Core creates a new remote-exec session for every command. Browser state is therefore keyed by its own id, `b-<32 hex>`, which `browser open <url>` returns. Every later command passes this id with `-s`.
 - The id is the only credential for a session. `browser sessions` reports only how many sessions are open, never their ids, so that on a shared worker one conversation cannot find another's session.
-- Each session is a separate incognito browser context, so cookies and storage are not shared between sessions.
+- Each session is a separate incognito browser context, or its own Obscura container, so cookies and storage are not shared between sessions.
 - Limits (in `browser_sessions.go` and `browser_cmd.go`):
   - a session is idle-closed after 10 minutes;
   - at most 8 live sessions per worker;
   - each command times out after 30 seconds by default, and `--timeout` allows up to 55 seconds (core stops waiting at 60 seconds);
   - a command still running 3 seconds after its timeout closes its session. rod's mouse and keyboard calls ignore the command's context, so a page that stops answering (an endless script, a stuck dialog) would otherwise hold the session and a remote-exec slot forever. Each session's pages run on a session context, and cancelling it aborts every CDP call pending in the session;
   - each session keeps the last 200 lines of its console, error and request logs.
-- Sessions live in memory only and are lost when the worker restarts.
+- Sessions live in memory only and are lost when the worker restarts (their Obscura containers are removed at the next start).
 
 ## Network access
 
-On a workspace's own worker, sessions use no proxy and reach whatever the worker can reach, including its localhost and private network.
+On the `obscura` backend, a session reaches the network only through the worker egress proxy. The container gets the proxy only as `OBSCURA_PROXY` (`socks5h://oasm:<execution token>@<worker>:<egress port>`, so names resolve at the proxy). It gets no `HTTP(S)_PROXY`, `ALL_PROXY` or `NO_PROXY`: Obscura honours `NO_PROXY`, and the connector bypass list names the worker's own address. The proxy credential is never in argv. The egress policy applies to every request, including redirects, subresources and iframes: private targets are denied unless in `WORKER_EGRESS_ALLOW`, and the worker's own addresses are always denied. On a sandboxed worker the session's execution is public-only (`JobSpec.PublicOnly`), so `WORKER_EGRESS_ALLOW` does not apply to it. Refused requests are logged by the egress proxy; they are not listed in the command output yet.
+
+The rest of this section is the `chromium` backend. On a workspace's own worker, sessions use no proxy and reach whatever the worker can reach, including its localhost and private network.
 
 On a sandboxed worker, each session's browser context sends all of its traffic through a small forward proxy dedicated to that session (`browser_proxy.go`, set via `Target.createBrowserContext` `proxyServer`, with `<-loopback>` so localhost is proxied too). The proxy forwards any host but checks the address each connection actually dials, after DNS. Only public addresses pass. Loopback, private, link-local (including cloud metadata), carrier-grade NAT and other special-purpose ranges are refused, so a public name that resolves to a local address is refused too. Because the check happens in the proxy rather than per page, it also covers redirects, iframes, popups, workers and WebSockets. `open` refuses `localhost` and non-public IPs up front, and refused requests from pages are listed in the command output.
 

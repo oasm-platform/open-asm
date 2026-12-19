@@ -719,6 +719,10 @@ var ErrUpstreamUnroutable = errors.New("upstream route requires the egress proxy
 // hold: like a route, PublicOnly is enforced only by the egress proxy.
 var ErrPublicOnlyUnroutable = errors.New("public-only egress requires the egress proxy and an internal connector network")
 
+// ErrProxyOnlyUnconfined is Create's refusal of a ProxyEnv container that
+// could reach anything but the egress proxy.
+var ErrProxyOnlyUnconfined = errors.New("a proxy-only container requires the egress proxy and an internal connector network")
+
 func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error) {
 	if spec.Image == "" {
 		return Handle{}, fmt.Errorf("image required")
@@ -734,6 +738,9 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	}
 	if spec.PublicOnly && (spec.DirectEgress || !d.CanRouteUpstream()) {
 		return Handle{}, ErrPublicOnlyUnroutable
+	}
+	if spec.ProxyEnv != "" && (spec.DirectEgress || !d.CanRouteUpstream()) {
+		return Handle{}, ErrProxyOnlyUnconfined
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")
@@ -755,11 +762,17 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// sweeper identify them; oasm-managed scopes the startup orphan
 	// reconcile; oasm.last_used is informational only — the in-memory pool
 	// owns sweep timing.
-	labels := map[string]string{
+	labels := make(map[string]string, len(spec.Labels)+8)
+	for k, v := range spec.Labels {
+		labels[k] = v
+	}
+	for k, v := range map[string]string{
 		"trace_id":     opts.TraceID,
 		"tool":         spec.Tool,
 		"exec_id":      execID,
 		"oasm-managed": "true",
+	} {
+		labels[k] = v
 	}
 	poolRef := spec.PoolKey
 	if poolRef == "" {
@@ -780,6 +793,10 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		Env:   env,
 	}
 	config.Labels = labels
+	if len(spec.Entrypoint) > 0 {
+		// Replaces the image's command too: an empty Cmd keeps none of it.
+		config.Entrypoint, config.Cmd = spec.Entrypoint, []string{}
+	}
 
 	inspect, inspectErr := d.cli.ImageInspect(ctx, spec.Image)
 	if !imageIsCached(inspectErr) {
@@ -945,6 +962,18 @@ func (d *DockerRuntime) Inspect(ctx context.Context, h Handle) (InspectResult, e
 	}
 	if j.State.Health != nil {
 		res.Health = j.State.Health.Status
+	}
+	if j.NetworkSettings != nil {
+		nets := j.NetworkSettings.Networks
+		if n, ok := nets[d.connectorNetwork]; ok && n != nil {
+			res.Addr = n.IPAddress
+		} else if len(nets) == 1 {
+			for _, n := range nets {
+				if n != nil {
+					res.Addr = n.IPAddress
+				}
+			}
+		}
 	}
 	return res, nil
 }
@@ -1400,6 +1429,11 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 		proxyUser := url.UserPassword("oasm", workerToken)
 		httpProxy := (&url.URL{Scheme: "http", User: proxyUser, Host: proxyHost}).String()
 		socksProxy := (&url.URL{Scheme: "socks5h", User: proxyUser, Host: proxyHost}).String()
+		if spec.ProxyEnv != "" {
+			// The one variable the image reads, and no NO_PROXY bypass list.
+			env = append(env, spec.ProxyEnv+"="+socksProxy, "WORKER_EGRESS_PROXY=on")
+			return append(env, spec.Env...)
+		}
 		env = append(env,
 			"HTTP_PROXY="+httpProxy,
 			"HTTPS_PROXY="+httpProxy,
@@ -1433,5 +1467,5 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 		}
 	}
 
-	return env
+	return append(env, spec.Env...)
 }

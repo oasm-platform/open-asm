@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -92,6 +93,34 @@ type Config struct {
 	// path inside the sandbox (volume name or absolute host path). Empty =
 	// auto-detect from the worker's own tool-path mount.
 	AgentSandboxToolsSource string `mapstructure:"agent_sandbox_tools_source"`
+
+	// BrowserBackend (WORKER_BROWSER_BACKEND) runs agent browser sessions in
+	// the worker's Chromium ("chromium", default) or one Obscura container per
+	// session ("obscura"); read it through BrowserBackend.
+	BrowserBackend string `mapstructure:"browser_backend"`
+	// BrowserImage (WORKER_BROWSER_IMAGE, dev-only) overrides the Obscura
+	// image core sends with "browser open".
+	BrowserImage string `mapstructure:"browser_image"`
+}
+
+// WORKER_BROWSER_BACKEND values.
+const (
+	BrowserBackendChromium = "chromium"
+	BrowserBackendObscura  = "obscura"
+)
+
+// BrowserBackend returns the normalised WORKER_BROWSER_BACKEND, empty meaning
+// chromium. Any other value is an error: the worker refuses to start rather
+// than guess which browser an operator meant.
+func BrowserBackend(c Config) (string, error) {
+	switch v := strings.ToLower(strings.TrimSpace(c.BrowserBackend)); v {
+	case "", BrowserBackendChromium:
+		return BrowserBackendChromium, nil
+	case BrowserBackendObscura:
+		return v, nil
+	default:
+		return "", fmt.Errorf("WORKER_BROWSER_BACKEND=%q: want %q or %q", c.BrowserBackend, BrowserBackendChromium, BrowserBackendObscura)
+	}
 }
 
 // EgressEnabled reports whether connector containers should route egress
@@ -146,6 +175,8 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("agent_sandbox", false)
 	viper.SetDefault("agent_sandbox_image", "")
 	viper.SetDefault("agent_sandbox_tools_source", "")
+	viper.SetDefault("browser_backend", BrowserBackendChromium)
+	viper.SetDefault("browser_image", "")
 
 	var cfg Config
 	if err := viper.Unmarshal(&cfg); err != nil {

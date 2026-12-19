@@ -680,6 +680,7 @@ type fakeDockerEngine struct {
 	listCalls      int                 // ContainerList requests served
 	listFilters    string              // filters query param of the last list request
 	removeIDs      []string            // container IDs from DELETE requests, in order
+	networks       map[string]string   // NetworkSettings.Networks: name -> IPAddress
 }
 
 func newFakeDockerEngine() *fakeDockerEngine {
@@ -776,7 +777,13 @@ func (f *fakeDockerEngine) handler() http.HandlerFunc {
 			startedAt := f.startedAt
 			finishedAt := f.finishedAt
 			labels := f.labels
+			networks := f.networks
 			f.mu.Unlock()
+			nets := map[string]map[string]string{}
+			for name, ip := range networks {
+				nets[name] = map[string]string{"IPAddress": ip}
+			}
+			netsJSON, _ := json.Marshal(nets)
 			healthJSON := ""
 			if health != "" {
 				healthJSON = fmt.Sprintf(`,"Health":{"Status":%q}`, health)
@@ -787,7 +794,7 @@ func (f *fakeDockerEngine) handler() http.HandlerFunc {
 				labelsJSON = string(b)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"Id":%q,"State":{"Running":%t,"Status":%q,"ExitCode":%d,"OOMKilled":%t,"StartedAt":%q,"FinishedAt":%q%s},"Config":{"Labels":%s}}`, id, running, status, exitCode, oomKilled, startedAt, finishedAt, healthJSON, labelsJSON)
+			fmt.Fprintf(w, `{"Id":%q,"State":{"Running":%t,"Status":%q,"ExitCode":%d,"OOMKilled":%t,"StartedAt":%q,"FinishedAt":%q%s},"Config":{"Labels":%s},"NetworkSettings":{"Networks":%s}}`, id, running, status, exitCode, oomKilled, startedAt, finishedAt, healthJSON, labelsJSON, netsJSON)
 		case r.Method == http.MethodGet && strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/logs"):
 			// ContainerLogs with ShowStdout+ShowStderr returns a multiplexed
 			// stream (8-byte header: stream byte + uint32 BE length, then

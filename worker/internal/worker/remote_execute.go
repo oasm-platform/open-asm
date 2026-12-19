@@ -514,17 +514,19 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 	_ = handler.SendExit(ctx, exitCode)
 }
 
-// executeBrowserCommand runs a "browser ..." command in the worker's agent
-// Chromium and reports it like a shell command: stdout, then EXIT 0 or 1.
-// On a sandboxed (shared) worker the browser still runs in this process; its
-// sessions then reach only public addresses (agentBrowsers.publicOnly).
+// executeBrowserCommand runs a "browser ..." command in the session's browser
+// (the worker's agent Chromium, or the session's Obscura container) and
+// reports it like a shell command: stdout, then EXIT 0 or 1. On a sandboxed
+// (shared) worker sessions reach only public addresses
+// (agentBrowsers.publicOnly).
 func executeBrowserCommand(ctx context.Context, handler browserResultSender, sessionID, line string, browsers *agentBrowsers, events chan<- TuiEvent) {
 	log := NewTuiLogger(events, "RemoteExec")
 	if browsers == nil {
 		_ = handler.SendError(ctx, "browser is not available on this worker")
 		return
 	}
-	r, err := browsers.runWithScreenshot(ctx, line)
+	// Core does not send the browser image yet; WORKER_BROWSER_IMAGE sets it.
+	r, err := browsers.runWithScreenshot(ctx, line, "")
 	if err != nil {
 		log.ErrorE("Browser unavailable", err)
 		_ = handler.SendError(ctx, err.Error())
