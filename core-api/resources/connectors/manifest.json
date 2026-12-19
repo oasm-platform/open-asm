@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T12:45:48.651148138Z",
+  "generatedAt": "2026-12-19T13:00:15.632504272Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1965,7 +1965,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Full-viewport screenshot of a web service",
-      "description": "Renders one web URL in the Obscura headless browser through the worker egress proxy and returns a 1920x1080 JPEG of the loaded page. A page that does not load within 30 seconds yields an empty screenshot; an egress proxy failure is retried.",
+      "description": "Renders one web URL in the Obscura headless browser through the worker egress proxy and returns a 1920x1080 JPEG of the loaded page. A page that does not load within 30 seconds yields an empty screenshot; an egress proxy failure is retried. The 1Gi memory default covers most sites; very heavy pages can need more, and a browser that runs out of memory fails the job with an error saying so.",
       "capabilities": [
         {
           "name": "screenshot",
@@ -2001,8 +2001,8 @@
       ],
       "resourceDefaults": {
         "cpu": "500m",
-        "memory": "512Mi",
-        "timeoutSeconds": 60
+        "memory": "1Gi",
+        "timeoutSeconds": 600
       },
       "preinstalled": true
     },
