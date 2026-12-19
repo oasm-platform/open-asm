@@ -2,7 +2,8 @@ import { WORKER_TIMEOUT } from '@/common/constants/app.constants';
 import { SortOrder } from '@/common/dtos/get-many-base.dto';
 import { ToolCategory, WorkerScope, WorkerType } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
   FindOperator,
@@ -36,6 +37,7 @@ import {
   type WorkspaceCreatingEvent,
 } from '../workspaces/workspace.events';
 import { installPreinstalledTools } from './preinstalled-tools';
+import { Lock } from '@/services/redis/lock.decorator';
 
 /** `workers` column a worker's Join sets when it can run some connector categories. */
 type ConnectorWorkerCapability =
@@ -86,6 +88,8 @@ type SearchWhere = {
 
 @Injectable()
 export class ToolsService {
+  private readonly logger = new Logger(ToolsService.name);
+
   constructor(
     @InjectRepository(Tool)
     private readonly toolsRepository: Repository<Tool>,
@@ -282,11 +286,34 @@ export class ToolsService {
   /** Installs the preinstalled connectors in a workspace being created, in its transaction. */
   @OnEvent(WORKSPACE_CREATING_EVENT, { promisify: true, suppressErrors: false })
   async onWorkspaceCreating({ workspaceId, manager }: WorkspaceCreatingEvent): Promise<void> {
-    const slugs = this.connectorRegistry
+    await installPreinstalledTools(manager, this.preinstalledSlugs(), workspaceId);
+  }
+
+  /**
+   * The boot backfill, repeated: a workspace created by an older core replica
+   * during a rolling deploy has no preinstalled rows (that replica has no
+   * WORKSPACE_CREATING_EVENT handler). Idempotent, one replica at a time.
+   */
+  @Cron('*/10 * * * *')
+  @Lock('cron:preinstalled-tools-backfill', { ttl: 10 * 60 * 1000 })
+  async backfillPreinstalledTools(): Promise<void> {
+    try {
+      await installPreinstalledTools(
+        this.workspaceToolRepository.manager,
+        this.preinstalledSlugs(),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Preinstalled connector backfill failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  private preinstalledSlugs(): string[] {
+    return this.connectorRegistry
       .getAllConnectors()
       .filter((entry) => entry.preinstalled === true)
       .map((entry) => entry.slug);
-    await installPreinstalledTools(manager, slugs, workspaceId);
   }
 
   /**

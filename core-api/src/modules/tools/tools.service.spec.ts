@@ -1,4 +1,6 @@
 import { WORKER_TIMEOUT } from '@/common/constants/app.constants';
+import { Logger } from '@nestjs/common';
+import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import { ToolCategory, WorkerType } from '@/common/enums/enum';
 
 import { randomUUID } from 'crypto';
@@ -1412,5 +1414,74 @@ describe('installTool — concurrent installs', () => {
     await expect(
       service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
     ).rejects.toThrow('Tool already installed in this workspace.');
+  });
+});
+
+// A workspace created by an older core replica (no WORKSPACE_CREATING_EVENT
+// handler) misses its preinstalled rows; the boot backfill alone would leave it
+// so until the next deploy.
+describe('ToolsService — periodic preinstalled backfill', () => {
+  let service: ToolsService;
+  let workspaceToolRepo: ReturnType<typeof mockRepo>;
+  let held: boolean;
+
+  beforeEach(() => {
+    held = false;
+    jest.spyOn(RedisLockService, 'current', 'get').mockReturnValue({
+      withLock: jest.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) =>
+        held ? Promise.resolve(null) : fn(),
+      ),
+    } as unknown as RedisLockService);
+    workspaceToolRepo = mockRepo();
+    service = new ToolsService(
+      mockRepo() as unknown as Repository<Tool>,
+      workspaceToolRepo as unknown as Repository<WorkspaceTool>,
+      mockWorkersService().repo as any,
+      mockRepo() as any,
+      {
+        getAllConnectors: jest.fn().mockReturnValue([
+          { slug: 'subfinder', preinstalled: true },
+          { slug: 'nuclei' },
+        ]),
+      } as any,
+    );
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('runs every 10 minutes', () => {
+    expect(
+      Reflect.getMetadata(
+        'SCHEDULE_CRON_OPTIONS',
+        ToolsService.prototype.backfillPreinstalledTools as object,
+      ),
+    ).toMatchObject({ cronTime: '*/10 * * * *' });
+  });
+
+  it('installs the preinstalled connectors in every workspace, idempotently', async () => {
+    await service.backfillPreinstalledTools();
+
+    const [sql, params] = workspaceToolRepo.manager.query.mock.calls[0];
+    expect(sql).toContain('CROSS JOIN "workspaces"');
+    expect(sql).toContain('ON CONFLICT ("toolId", "workspaceId") DO NOTHING');
+    expect(params).toEqual([WorkerType.CONNECTOR, ['subfinder']]);
+  });
+
+  it('logs a failure instead of throwing', async () => {
+    workspaceToolRepo.manager.query.mockRejectedValue(new Error('deadlock detected'));
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(service.backfillPreinstalledTools()).resolves.toBeUndefined();
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining('deadlock detected'));
+  });
+
+  it('does nothing while another replica holds the lock', async () => {
+    held = true;
+
+    await service.backfillPreinstalledTools();
+
+    expect(workspaceToolRepo.manager.query).not.toHaveBeenCalled();
   });
 });

@@ -105,6 +105,21 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
     expect(await preinstalledRows(id)).toBe(slugs.length);
   });
 
+  // A workspace inserted the way an older core replica does (no creation
+  // event handler) gets its rows from the periodic backfill, no boot needed.
+  it('the periodic backfill installs them in a workspace created without rows', async () => {
+    const [{ id }] = await testApp.dataSource.query<Array<{ id: string }>>(
+      'INSERT INTO workspaces (name) VALUES ($1) RETURNING id',
+      [`e2e-bare-${randomUUID()}`],
+    );
+    bareWorkspaceIds.push(id);
+    expect(await preinstalledRows(id)).toBe(0);
+
+    await testApp.app.get(ToolsService, { strict: false }).backfillPreinstalledTools();
+
+    expect(await preinstalledRows(id)).toBe(slugs.length);
+  });
+
   it('every listing endpoint reports them installed', async () => {
     const ids = await preinstalledToolIds();
 
