@@ -131,3 +131,24 @@ func TestBrowserCommand_ImageFromCoreReachesBackend(t *testing.T) {
 		t.Fatalf("opens = %+v, want WORKER_BROWSER_IMAGE", rec.opens)
 	}
 }
+
+// An open that passed agentBrowsers' stopped check before shutdown must not
+// launch a Chromium nobody will stop.
+func TestChromiumBackend_NoLaunchAfterShutdown(t *testing.T) {
+	launches := 0
+	c := &chromiumBackend{launch: func() (*rod.Browser, func(), error) {
+		launches++
+		return nil, nil, errors.New("no chromium")
+	}}
+	c.shutdown()
+
+	if err := c.ready(context.Background(), false); !errors.Is(err, errBrowserUnavailable) {
+		t.Fatalf("ready after shutdown: err = %v, want errBrowserUnavailable", err)
+	}
+	if _, _, err := c.open(context.Background(), browserOpenRequest{}); !errors.Is(err, errBrowserUnavailable) {
+		t.Fatalf("open after shutdown: err = %v, want errBrowserUnavailable", err)
+	}
+	if launches != 0 {
+		t.Fatalf("Chromium launched %d time(s) after shutdown", launches)
+	}
+}

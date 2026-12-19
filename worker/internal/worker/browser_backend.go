@@ -55,6 +55,9 @@ type chromiumBackend struct {
 	mu      sync.Mutex
 	browser *rod.Browser
 	stop    func()
+	// stopped is set by shutdown: an open already past agentBrowsers'
+	// stopped check must not launch a Chromium nobody will stop.
+	stopped bool
 }
 
 func (c *chromiumBackend) name() string { return config.BrowserBackendChromium }
@@ -114,6 +117,9 @@ func (c *chromiumBackend) ready(ctx context.Context, publicOnly bool) error {
 // ensureBrowser launches Chromium on first use and relaunches it if it died
 // or stopped answering. Caller holds c.mu.
 func (c *chromiumBackend) ensureBrowser(ctx context.Context, publicOnly bool) error {
+	if c.stopped {
+		return fmt.Errorf("%w: the worker is shutting down", errBrowserUnavailable)
+	}
 	if c.browser != nil {
 		hctx, cancel := context.WithTimeout(ctx, browserHealthTimeout)
 		_, err := proto.BrowserGetVersion{}.Call(c.browser.Context(hctx))
@@ -158,5 +164,6 @@ func (c *chromiumBackend) stopBrowser() {
 func (c *chromiumBackend) shutdown() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.stopped = true
 	c.stopBrowser()
 }
