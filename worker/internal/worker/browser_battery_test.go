@@ -259,8 +259,12 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "frame #persp", want: "in frame #persp"},
 		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
 		{cmd: "frame main", want: "in main frame"},
+		// Obscura 0.2.9 computes a transform holding perspective() as none and
+		// lays the iframe out untransformed, so the click maps (the matrix3d
+		// check is for a computed matrix3d; see TestObscuraTransformedJS).
 		{cmd: "frame #p3d", want: "in frame #p3d"},
-		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "click #nb", want: "clicked #nb"},
+		{cmd: "get text #ic", want: "1"},
 		{cmd: "frame main", want: "in main frame"},
 		// translateZ(0) only promotes a layer: clicks still map.
 		{cmd: "frame #tz", want: "in frame #tz"},

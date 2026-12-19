@@ -422,7 +422,9 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 // covers that document. Obscura 0.2.9 reports transform (as matrix()),
 // rotate, scale and perspective, but not zoom or offset-path (""), and its
 // DOMMatrix ignores its argument, so the matrix string is parsed here. A
-// matrix3d also needs identity projective terms (m14, m24, m34, m44).
+// matrix3d also needs identity projective terms (m14, m24, m34, m44). 0.2.9
+// computes a transform holding perspective() as none and ignores it in
+// layout, so such an iframe passes, and clicks in it map.
 const obscuraTransformedJS = `(f) => {
 	const set = (v) => v !== undefined && v !== '' && v !== 'none';
 	for (let e = f; e; e = e.parentElement) {
