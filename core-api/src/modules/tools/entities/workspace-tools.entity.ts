@@ -4,7 +4,8 @@ import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm'
 import { Tool } from './tools.entity';
 
 @Entity('workspace_tools')
-@Index('IDX_wt_toolId_workspaceId', ['tool', 'workspace'])
+// Unique: install and the preinstalled backfill rely on ON CONFLICT DO NOTHING.
+@Index('IDX_wt_toolId_workspaceId', ['tool', 'workspace'], { unique: true })
 @Index('IDX_wt_workspaceId', ['workspace'])
 export class WorkspaceTool extends BaseEntity {
   @ManyToOne(() => Tool, (tool) => tool.workspaceTools)

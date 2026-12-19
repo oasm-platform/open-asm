@@ -1201,3 +1201,56 @@ describe('ToolsService — preinstalled connectors', () => {
     expect(workspaceToolRepo.remove).not.toHaveBeenCalled();
   });
 });
+
+describe('installTool — concurrent installs', () => {
+  let service: ToolsService;
+  let toolsRepo: ReturnType<typeof mockRepo>;
+  let workspaceToolRepo: ReturnType<typeof mockRepo>;
+  const nuclei = makeTool({ id: 'tool-nuclei', name: 'nuclei' });
+
+  beforeEach(() => {
+    toolsRepo = mockRepo();
+    workspaceToolRepo = mockRepo();
+    toolsRepo.findOne.mockResolvedValue(nuclei);
+    workspaceToolRepo.create.mockImplementation((row: unknown) => row);
+    service = new ToolsService(
+      toolsRepo as unknown as Repository<Tool>,
+      workspaceToolRepo as unknown as Repository<WorkspaceTool>,
+      mockWorkersService().repo as any,
+      mockRepo() as any,
+      {} as any,
+    );
+  });
+
+  it('returns the row of the install that won the race instead of failing', async () => {
+    const winner = { id: 'wt-winner', tool: nuclei };
+    workspaceToolRepo.findOne
+      .mockResolvedValueOnce(null) // pre-check: not installed yet
+      .mockResolvedValueOnce(winner); // after the unique violation
+    workspaceToolRepo.save.mockRejectedValue(
+      Object.assign(new Error('duplicate key'), { code: '23505' }),
+    );
+
+    await expect(
+      service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
+    ).resolves.toBe(winner);
+  });
+
+  it('still rethrows any other database error', async () => {
+    workspaceToolRepo.findOne.mockResolvedValue(null);
+    const boom = Object.assign(new Error('fk'), { code: '23503' });
+    workspaceToolRepo.save.mockRejectedValue(boom);
+
+    await expect(
+      service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
+    ).rejects.toBe(boom);
+  });
+
+  it('rejects a second install of an installed tool', async () => {
+    workspaceToolRepo.findOne.mockResolvedValue({ id: 'wt-1' });
+
+    await expect(
+      service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
+    ).rejects.toThrow('Tool already installed in this workspace.');
+  });
+});

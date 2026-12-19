@@ -376,12 +376,23 @@ export class ToolsService {
       throw new NotFoundError(`Tool with ID "${dto.toolId}" not found.`);
     }
 
-    // Create and save the new workspace-tool entry
     const newWorkspaceTool = this.workspaceToolRepository.create({
       tool,
       workspace: { id: workspaceId },
     });
-    return this.workspaceToolRepository.save(newWorkspaceTool);
+    try {
+      return await this.workspaceToolRepository.save(newWorkspaceTool);
+    } catch (error) {
+      // A concurrent install passed the same pre-check and inserted first
+      // (unique toolId+workspaceId): the tool is installed either way.
+      if ((error as { code?: string })?.code !== '23505') throw error;
+      const winner = await this.workspaceToolRepository.findOne({
+        where: { tool: { id: dto.toolId }, workspace: { id: workspaceId } },
+        relations: { tool: true },
+      });
+      if (!winner) throw error;
+      return winner;
+    }
   }
 
   /**
