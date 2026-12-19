@@ -939,6 +939,7 @@ export class WorkersService {
         ? dto.encryptionPublicKey.toString('base64')
         : undefined;
     const upstreamProxyCapable = dto.upstreamProxy === true;
+    const structuredConnectorData = dto.structuredConnectorData === true;
 
     const existingWorker = token
       ? await this.repo.findOne({ where: { token } })
@@ -962,7 +963,12 @@ export class WorkersService {
           ipAddress,
           runMode,
           name,
-          { joinKeyId: joinKey.id, encryptionPublicKey, stillRunning },
+          {
+            joinKeyId: joinKey.id,
+            encryptionPublicKey,
+            structuredConnectorData,
+            stillRunning,
+          },
         );
         this.logger.log(
           `Global worker ${worker.id} rejoined with join key ${joinKey.id} issued by ${joinKey.createdBy}`,
@@ -979,6 +985,8 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
+        undefined,
+        structuredConnectorData,
       );
       this.logger.log(
         `Global worker ${worker.id} joined with join key ${joinKey.id} issued by ${joinKey.createdBy}`,
@@ -999,6 +1007,7 @@ export class WorkersService {
           joinKeyId: joinKey.id,
           encryptionPublicKey,
           upstreamProxyCapable,
+          structuredConnectorData,
           stillRunning,
         });
       }
@@ -1009,6 +1018,7 @@ export class WorkersService {
         runMode,
         encryptionPublicKey,
         upstreamProxyCapable,
+        structuredConnectorData,
       );
       await this.publishWorkerEvent(EVENT_CATALOG.worker.joined, worker, {
         joinKeyId: joinKey.id,
@@ -1021,6 +1031,7 @@ export class WorkersService {
       return this.rejoinWorker(existingWorker, ipAddress, runMode, name, {
         encryptionPublicKey,
         upstreamProxyCapable,
+        structuredConnectorData,
         stillRunning,
       });
     }
@@ -1033,6 +1044,7 @@ export class WorkersService {
         runMode,
         encryptionPublicKey,
         upstreamProxyCapable,
+        structuredConnectorData,
       );
     }
 
@@ -1052,6 +1064,7 @@ export class WorkersService {
       joinKeyId?: string;
       encryptionPublicKey?: string;
       upstreamProxyCapable?: boolean;
+      structuredConnectorData?: boolean;
       stillRunning?: string[];
     },
   ): Promise<WorkerInstance> {
@@ -1080,6 +1093,12 @@ export class WorkersService {
     }
     const lostUpstream =
       existingWorker.upstreamProxyCapable === true && !upstreamProxyCapable;
+    // Same rule: a downgraded build must stop getting subdomains/http_probe
+    // connector jobs, whose results it would send in the old format.
+    const structuredConnectorData = extra?.structuredConnectorData === true;
+    if (structuredConnectorData !== existingWorker.structuredConnectorData) {
+      updates.structuredConnectorData = structuredConnectorData;
+    }
     // The worker reports WORKER_NAME (or its hostname) on every join, so a
     // renamed worker keeps its identity and only its name changes.
     if (name && name !== existingWorker.name) {
@@ -1119,6 +1138,7 @@ export class WorkersService {
     runMode?: string | null,
     encryptionPublicKey?: string,
     upstreamProxyCapable = false,
+    structuredConnectorData = false,
   ): Promise<WorkerInstance> {
     const workerId = randomUUID();
     const TOKEN_LENGTH = 48;
@@ -1134,6 +1154,7 @@ export class WorkersService {
       runMode: runMode ?? null,
       encryptionPublicKey: encryptionPublicKey ?? null,
       upstreamProxyCapable,
+      structuredConnectorData,
     };
 
     await this.repo.save(data);
@@ -1164,6 +1185,7 @@ export class WorkersService {
     runMode?: string | null,
     encryptionPublicKey?: string,
     upstreamProxyCapable = false,
+    structuredConnectorData = false,
   ): Promise<WorkerInstance> {
     const workerId = randomUUID();
     const TOKEN_LENGTH = 48;
@@ -1180,6 +1202,7 @@ export class WorkersService {
       runMode: runMode ?? null,
       encryptionPublicKey: encryptionPublicKey ?? null,
       upstreamProxyCapable,
+      structuredConnectorData,
     };
 
     await this.repo.save(data);

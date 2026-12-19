@@ -105,7 +105,7 @@ This command will:
 
 It does **not** create `worker/.env` — copy `worker/.example.env` to `worker/.env` manually and set `WORKER_API_KEY` to the key core-api expects.
 
-Worker scanning tools (nuclei, subfinder, httpx, naabu, dnsx) are **not** installed by any task. The worker downloads them at runtime from the core-api `BuiltinToolRegistry` gRPC into `WORKER_TOOL_PATH` (default `oasm-tools`), caching versions in `.tool_versions.json` there. In Docker, that directory is the shared `worker-tools-cache` volume.
+Scanning tools are not installed by any task. Every tool except `screenshot` (built into the worker) is a connector: the worker runs it as a container. `subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors, so they are available in every workspace. Connector tools need the Docker socket, so CLI mode (no Docker) runs only `screenshot` for now. The worker no longer downloads tool binaries; `WORKER_TOOL_PATH` is only the directory the agent sandbox mounts.
 
 After running `task init`, you can start all services using `task dev` or run them individually as described below.
 
@@ -183,9 +183,11 @@ To run workers in app mode (env-driven, the variant used by the Docker image):
 task worker:dev-app
 ```
 
-On first run the worker downloads its scanning tools from core-api into
-`WORKER_TOOL_PATH` (default `oasm-tools`), so core-api and its object storage
-must be reachable.
+The worker downloads no scanning tools. It pulls connector images, including
+the preinstalled `subfinder`, `httpx` and `naabu`, from ghcr
+(`ghcr.io/oasm-platform/connector-*`) on first use, so the Docker daemon must
+reach ghcr or a mirror of it. Upgrading an existing install: see
+[docs/upgrading.md](docs/upgrading.md).
 
 ## Database Setup
 
@@ -403,6 +405,11 @@ This writes `core-api/resources/connectors/manifest.json`, which core-api reads
 to resolve connector images and input schemas. Set
 `MANIFEST_PATH=<path>/manifest.json` to sync from a local `oasm-connectors`
 checkout instead of the `main` branch.
+
+`task check-connector-images` checks that every image in that manifest can be
+pulled anonymously, as workers pull it. CI runs it on pull requests that change
+the manifest and before `build-release` builds images, so publish a connector's
+image in `oasm-connectors` before syncing a manifest that points at it.
 
 ## Presigned Direct Storage Access
 

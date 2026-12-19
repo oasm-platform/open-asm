@@ -36,6 +36,24 @@ func TestJoinSendsThePersistedEncryptionPublicKey(t *testing.T) {
 	}
 }
 
+// This build sends subdomains/http_probe items as structured connector data;
+// core gives those jobs only to workers that say so on Join.
+func TestJoinAdvertisesStructuredConnectorData(t *testing.T) {
+	srv := newTestServerWithLogger(t, &recordingLogger{})
+	var sent *bool
+	srv.workersSrv.joinFn = func(_ context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error) {
+		sent = req.StructuredConnectorData
+		return &workers.JoinResponse{WorkerId: "w-1", WorkerToken: "tok-1"}, nil
+	}
+
+	if err := srv.client.Join(context.Background()); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	if sent == nil || !*sent {
+		t.Fatalf("JoinRequest.StructuredConnectorData = %v, want true", sent)
+	}
+}
+
 // Core overwrites the worker's upstream capability on every Join, so the
 // flag is always sent, false included.
 func TestJoinSendsUpstreamCapability(t *testing.T) {

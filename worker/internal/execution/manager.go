@@ -943,6 +943,21 @@ func (m *Manager) ExecToken(execID string) (string, bool) {
 	return tok, ok
 }
 
+// ContainerToken returns the token baked into the proxy env of the container
+// backing execID. A reused warm container keeps its creator's env, so that is
+// the creator's token, not execID's own; otherwise it is ExecToken(execID).
+func (m *Manager) ContainerToken(execID string) (string, bool) {
+	m.mu.Lock()
+	pool := m.pool
+	m.mu.Unlock()
+	if pool != nil {
+		if creator := pool.CreatingExec(execID); creator != "" {
+			return m.ExecToken(creator)
+		}
+	}
+	return m.ExecToken(execID)
+}
+
 // Inspect returns the runtime inspect result for an execution by ID
 // (health monitor). Errors when the execution is unknown or the runtime
 // inspect fails.

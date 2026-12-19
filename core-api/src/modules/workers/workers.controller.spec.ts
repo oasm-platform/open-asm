@@ -468,13 +468,13 @@ describe('WorkersController.grpcJoin', () => {
     );
 
     await controller.grpcJoin(
-      { apiKey: 'key', upstreamProxy: true },
+      { apiKey: 'key', upstreamProxy: true, structuredConnectorData: true },
       new Metadata(),
       { getPeer: () => '203.0.113.7:1' },
     );
 
     expect(workersService.join).toHaveBeenCalledWith(
-      expect.objectContaining({ upstreamProxy: true }),
+      expect.objectContaining({ upstreamProxy: true, structuredConnectorData: true }),
       expect.anything(),
     );
   });
@@ -498,6 +498,26 @@ describe('WorkersController.join (HTTP)', () => {
 
     const [dto] = workersService.join.mock.calls[0] as [{ upstreamProxy?: boolean }];
     expect(dto.upstreamProxy).toBeUndefined();
+  });
+
+  // The capability is a promise about the gRPC worker's result format.
+  it('never takes the structured connector data capability from an HTTP join', async () => {
+    const workersService = {
+      join: jest.fn().mockResolvedValue({ id: 'w-1', token: 't-1' }),
+    };
+    const controller = new WorkersController(
+      workersService as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await controller.join({ apiKey: 'key', structuredConnectorData: true });
+
+    const [dto] = workersService.join.mock.calls[0] as [{ structuredConnectorData?: boolean }];
+    expect(dto.structuredConnectorData).toBeUndefined();
   });
 });
 

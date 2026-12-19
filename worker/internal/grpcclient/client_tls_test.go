@@ -26,7 +26,7 @@ func callPlaintextServer(t *testing.T, opts ...grpc.DialOption) codes.Code {
 	opts = append([]grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 		return lis.DialContext(ctx)
 	})}, opts...)
-	c, err := NewClient("key", "passthrough:///bufnet", "tools", &noOpLogger{}, opts...)
+	c, err := NewClient("key", "passthrough:///bufnet", &noOpLogger{}, opts...)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

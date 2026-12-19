@@ -1,0 +1,31 @@
+name: Check Connector Images
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+    paths:
+      - 'core-api/resources/connectors/manifest.json'
+      - 'scripts/check-connector-images.sh'
+      - '.github/workflows/check-connector-images.yml'
+  # build-release.yml calls this before it builds images, so a release cannot
+  # ship a core-api that points at connector images not published yet.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Connector images published
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Deliberately anonymous: workers pull without credentials, so an image
+      # only a logged-in user can see counts as missing.
+      - name: Check every manifest image exists in its registry
+        run: bash scripts/check-connector-images.sh

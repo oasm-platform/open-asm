@@ -1,6 +1,6 @@
 # tools module
 
-The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-workspace installation, and per-workspace connector config profiles with encrypted secrets.
+The tool catalogue (the built-in `screenshot`, manifest connectors, provider tools), per-workspace installation, and per-workspace connector config profiles with encrypted secrets.
 
 ## Layout
 
@@ -9,7 +9,7 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 - `tool-config-profiles.service.ts`: profile CRUD, the single-default rule, `resolveConfigForJob` / `resolveConfigForDispatch` / `assertProfileOwnership`.
 - `tool-sync.service.ts`: `ToolSyncService.onModuleInit` syncs built-ins and manifest connectors into `tools`. Not exported.
 - `tool-categories.ts`, `tool-io.ts`, `tool-target-types.ts`: pure helpers (`resolveToolCategory`, `resolveStepInputs`, `resolveToolTargetTypes`, manifest parsing) shared with workflows, projects and jobs-registry.
-- `tools-provider/built-in-tools.ts`: `builtInTools` (command templates and result parsers).
+- `tools-provider/built-in-tools.ts`: `builtInTools` (command templates and result parsers); only `screenshot` is left, subfinder/httpx/naabu are `preinstalled` connectors in the manifest.
 - `validators/tool-config-profiles.crypto.ts`: sensitive-field detection, encrypt/decrypt/mask. `validators/tool-config-profiles.validator.ts`: cached AJV validation against the connector `configSchema` (`validateProfileOrThrow`; `validatePartialConfigOrThrow` ignores top-level `required`, used by the agent's project pipeline steps).
 
 ## Public surface
@@ -22,6 +22,7 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 | `GET/POST tools/:toolId/config-profiles`, `GET :id` | `workspace.read` / `workspace.write` |
 | `PATCH/DELETE tools/:toolId/config-profiles/:id`, `POST :id/set-default` | `workspace.write` |
 
+- `GET tools?type=built_in` (without `agentTool`) also returns the preinstalled connectors (`buildToolsWhere`), because the console lists them under "Built-in". Their own `type` stays `connector`, and so does what `display_available_tools` reports: agents see only `screenshot` as `built_in`.
 - `POST /admin/tools` (admin module) calls `ToolsService.createTool`, which creates a `PROVIDER` tool.
 - Exports `ToolsService` and `ToolConfigProfilesService`. Not global: imported by `WorkersModule`, `JobsRegistryModule`, `AdminModule`, `AgentsModule`, `ProjectsModule`, `TemplatesModule` and `VulnerabilitiesModule`.
 
@@ -34,7 +35,8 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 ## Invariants
 
 - Connector lookup everywhere is `ConnectorRegistryService.getConnector(tool.name)`.
-- **Readiness.** A built-in tool is always installed and ready. A connector is installed when its `workspace_tools` row has `isEnabled`. It is ready when it is installed and either its manifest has no `configSchema` or the workspace has a profile for it. `agentTool` means built-in, or manifest `agentTool: true`. The AI agent ignores `isReady` (`getAgentTools` still computes it): it sets non-secret config inline per run.
+- **Readiness.** A built-in tool, and a connector whose manifest entry has `preinstalled: true` (the former built-ins subfinder/httpx/naabu), is always installed, ready and an agent tool, with no `workspace_tools` row (`isAlwaysInstalled` in `tools.service.ts`; `getInstalledTools`, `getAgentTools`, `getToolByNames` and `getToolById` add them by slug). `uninstallTool` rejects a preinstalled connector. Any other connector is installed when its `workspace_tools` row has `isEnabled`. It is ready when it is installed and either its manifest has no `configSchema` or the workspace has a profile for it. `agentTool` means built-in, or manifest `agentTool: true`; `preinstalled` does not imply it (the three preinstalled manifests set `agentTool: true` themselves). `hasConnectorWorker(ws, { structuredData })` tells whether the workspace (or cloud) has a registered BUILT_IN node-mode worker (with `structuredConnectorData` when asked), online or not: it is `countBuiltInWorkers(..., { live: false })`, the same query as the live counts without the `WORKER_TIMEOUT` window, because an offline worker keeps its row and a rebooting worker's queue should wait for it; jobs-registry uses it to fail connector jobs at creation instead of leaving them pending. The AI agent ignores `isReady` (`getAgentTools` still computes it): it sets non-secret config inline per run.
+- **Worker count.** `getManyTools` reports `availableWorkersCount` for a built-in from the live BUILT_IN workers, and for a preinstalled connector from the live node-mode ones only (`countBuiltInWorkers(workspaceId, true)`): job-dispatch lets only node-mode workers claim connector jobs. A preinstalled connector whose every category is in `STRUCTURED_CONNECTOR_CATEGORIES` (subfinder, httpx; `needsStructuredData`) counts only node-mode workers with `structuredConnectorData`, because dispatch gives those jobs to no other worker.
 - **Sensitive fields** are the schema properties with `ui:widget: password`, or whose name matches `/(password|passwd|secret|token|api_?key|access_?key)/i`. They are encrypted at rest and masked (`****…`) in every response.
 - **Profile update.** An incoming masked value (`isMaskedValue`) keeps the stored ciphertext. A rename-only update saves without re-encrypting, because re-encrypting would double-encrypt the stored values.
 - The first profile for a workspace+tool becomes the default. Deleting the default promotes the oldest remaining profile. `setDefault` runs in a transaction.
@@ -45,7 +47,7 @@ The tool catalogue (built-in CLIs, manifest connectors, provider tools), per-wor
 ## Tool sync (`ToolSyncService`, every boot)
 
 - Errors are swallowed so a failed sync does not block boot. Each step runs under a Redis `@Lock` (`connector-sync`, `connector-override`, `connector-override-dedup`, `connector-tools-sync`, `provider-tools-sync`, `built-in-tools-sync`).
-- Built-ins from `builtInTools` are upserted. A same-named row of another type is never overwritten. Built-ins no longer declared are deleted.
+- Built-ins from `builtInTools` are upserted. A same-named row of another type is never overwritten. `syncConnectorTools` runs BEFORE the built-in orphan cleanup, so a built-in whose slug moved to the manifest is converted in place (same id, so its jobs and pipeline steps survive); only the built-ins still left afterwards and no longer declared are deleted. The cleanup runs only when the connector sync actually read a manifest (it is skipped when another replica holds `connector-sync` or the manifest is unreadable) and never deletes a name that is a manifest slug, because the delete cascades to the tool's jobs. Converting a BUILT_IN row also clears `command` on all its jobs that still have one, whatever their status (in-progress and retryable failed jobs return to PENDING on rejoin or in the stale-worker sweep), so they dispatch as connector jobs and the upstream-proxy filter does not take them for built-ins.
 - Connectors are read from `<cwd>/resources/connectors/manifest.json`, which is generated by `task sync-connectors`; never hand-edit it. A connector overrides any row with its slug, whatever that row's type. Legacy duplicate rows are merged by rewriting `toolId` in `workspace_tools`, `workers`, `tool_config_profiles`, `jobs`, `vulnerabilities`, `asset_services_tags` and `asset_tags`.
 - **A connector that disappears from the manifest is deleted, and the delete cascades to its jobs, vulnerabilities and profiles.** A manifest entry with no supported capability is skipped but still counts as present, so it is not deleted.
 - Connectors get `isOfficialSupport` when `author === 'oasm'` and priority `MEDIUM`. Logos are uploaded to storage bucket `system` as `connectors/<slug>.png`.

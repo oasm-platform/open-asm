@@ -294,6 +294,7 @@ Notes:
 - The socket mount is root-equivalent — only run trusted connector images.
 - Pre-built images: `oasm/oasm-console`, `oasm/oasm-api`, `oasm/oasm-worker` on Docker Hub.
 - Production deploy: [oasm-docker](https://github.com/oasm-platform/oasm-docker) — see [docs.oasm.io/deployment](https://docs.oasm.io/deployment).
+- Upgrading an existing install: read [docs/upgrading.md](docs/upgrading.md) first.
 
 ## Development
 

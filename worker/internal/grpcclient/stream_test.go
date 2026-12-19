@@ -51,7 +51,7 @@ func newStreamTestClient(
 	workers.RegisterWorkersServiceServer(grpcSrv, svc)
 	go func() { _ = grpcSrv.Serve(lis) }()
 
-	client, err := NewClient("test-api-key", "passthrough:///bufnet", "test-tools", &noOpLogger{},
+	client, err := NewClient("test-api-key", "passthrough:///bufnet", &noOpLogger{},
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return lis.DialContext(ctx)
 		}),

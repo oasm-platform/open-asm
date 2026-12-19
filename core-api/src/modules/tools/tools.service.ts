@@ -22,7 +22,7 @@ import { Tool } from './entities/tools.entity';
 import { ToolConfigProfile } from './entities/tool-config-profiles.entity';
 import { WorkspaceTool } from './entities/workspace-tools.entity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
-import { categorySpec } from './tool-categories';
+import { categorySpec, STRUCTURED_CONNECTOR_CATEGORIES } from './tool-categories';
 import { DEFAULT_TOOL_TARGET_TYPES } from './tool-target-types';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
@@ -95,18 +95,54 @@ export class ToolsService {
    * All built-in tools share the same worker pool, so the count is computed
    * once per page instead of once per tool.
    * @param workspaceId The workspace ID to filter workspace-scoped workers.
-   * @returns The number of available BUILT_IN workers.
+   * @param nodeModeOnly Only node-mode workers: they alone run Docker
+   * connectors (job-dispatch), so that is who can claim a preinstalled one.
+   * @param structuredData Only workers advertising structured connector data,
+   * the only ones job-dispatch gives subdomains/http_probe connector jobs.
+   * @param live Only workers seen within WORKER_TIMEOUT; false counts every
+   * registered worker, offline ones included.
+   * @returns The number of BUILT_IN workers.
    */
-  private async countBuiltInWorkers(workspaceId: string): Promise<number> {
-    return this.workerRepository
+  private async countBuiltInWorkers(
+    workspaceId: string,
+    nodeModeOnly = false,
+    structuredData = false,
+    { live = true }: { live?: boolean } = {},
+  ): Promise<number> {
+    const query = this.workerRepository
       .createQueryBuilder('w')
       .where('(w."workspaceId" = :workspaceId OR w."scope" = :cloudScope)', {
         workspaceId,
         cloudScope: WorkerScope.CLOUD,
       })
-      .andWhere('w.type = :type', { type: WorkerType.BUILT_IN })
-      .andWhere('w."lastSeenAt" >= :liveSince', liveWorkersSince())
-      .getCount();
+      .andWhere('w.type = :type', { type: WorkerType.BUILT_IN });
+    if (live) {
+      query.andWhere('w."lastSeenAt" >= :liveSince', liveWorkersSince());
+    }
+    if (nodeModeOnly) {
+      query.andWhere('w."runMode" = :nodeMode', { nodeMode: 'node' });
+    }
+    if (structuredData) {
+      query.andWhere('w."structuredConnectorData" = true');
+    }
+    return query.getCount();
+  }
+
+  /**
+   * Whether the workspace has a node-mode worker (its own or a cloud one) that
+   * can claim connector jobs; job-dispatch gives connectors to no other worker.
+   * Offline workers count: they keep their row, and a rebooting worker's
+   * queue waits for it rather than failing.
+   */
+  async hasConnectorWorker(
+    workspaceId: string,
+    { structuredData = false }: { structuredData?: boolean } = {},
+  ): Promise<boolean> {
+    return (
+      (await this.countBuiltInWorkers(workspaceId, true, structuredData, {
+        live: false,
+      })) > 0
+    );
   }
 
   /**
@@ -147,13 +183,47 @@ export class ToolsService {
 
   /**
    * Whether the tool counts as an AI agent tool. Built-in tools always do;
-   * any other tool needs the `agentTool` flag on its connector manifest entry.
+   * any other tool, preinstalled ones included, needs the `agentTool` flag on
+   * its connector manifest entry.
    */
   private isAgentTool(tool: Pick<Tool, 'name' | 'type'>): boolean {
     return (
       tool.type === WorkerType.BUILT_IN ||
       this.connectorRegistry.getConnector(tool.name)?.agentTool === true
     );
+  }
+
+  /** A connector the manifest marks `preinstalled`: installed in every workspace. */
+  private isPreinstalled(tool: Pick<Tool, 'name' | 'type'>): boolean {
+    return (
+      tool.type === WorkerType.CONNECTOR &&
+      this.connectorRegistry.getConnector(tool.name)?.preinstalled === true
+    );
+  }
+
+  /**
+   * Every mode of the tool is a structured-data category, so only capable
+   * workers can claim any of its jobs. A tool with another mode as well can
+   * still run on the rest.
+   */
+  private needsStructuredData(tool: Pick<Tool, 'categories'>): boolean {
+    const categories = tool.categories ?? [];
+    return (
+      categories.length > 0 &&
+      categories.every((c) => STRUCTURED_CONNECTOR_CATEGORIES.includes(c.name))
+    );
+  }
+
+  /** Built-ins and preinstalled connectors need no `workspace_tools` row and no profile. */
+  private isAlwaysInstalled(tool: Pick<Tool, 'name' | 'type'>): boolean {
+    return tool.type === WorkerType.BUILT_IN || this.isPreinstalled(tool);
+  }
+
+  private preinstalledSlugs(): string[] {
+    return this.connectorRegistry
+      .getAllConnectors()
+      .filter((entry) => entry.preinstalled === true)
+      .map((entry) => entry.slug);
   }
 
   /**
@@ -331,6 +401,14 @@ export class ToolsService {
       relations: { tool: true },
     });
 
+    // A preinstalled connector has no workspace_tools row to remove, so it is
+    // checked by tool, not by row.
+    const tool =
+      existingEntry?.tool ??
+      (await this.toolsRepository.findOne({ where: { id: dto.toolId } }));
+    if (tool && this.isPreinstalled(tool)) {
+      throw new InvalidInputError('Preinstalled tools cannot be uninstalled.');
+    }
     if (!existingEntry) {
       throw new InvalidInputError('Tool is not installed in this workspace.');
     }
@@ -396,7 +474,11 @@ export class ToolsService {
     query: ToolsQueryDto,
   ): FindOptionsWhere<Tool>[] | FindOptionsWhere<Tool> | undefined {
     const base: FindOptionsWhere<Tool> = {};
-    if (query.type) base.type = query.type;
+    // The "built-in" listing also holds the preinstalled connectors: they were
+    // built-ins and the console still presents them as such.
+    const withPreinstalled =
+      query.type === WorkerType.BUILT_IN && query.agentTool === undefined;
+    if (query.type && !withPreinstalled) base.type = query.type;
     if (query.category) base.categories = hasCategory(query.category);
     if (query.providerId) base.provider = { id: query.providerId };
 
@@ -406,14 +488,27 @@ export class ToolsService {
         ? [{}]
         : this.buildAgentToolWhere(query.agentTool, query.type);
 
+    const typeBranches: FindOptionsWhere<Tool>[] = withPreinstalled
+      ? [
+          { type: WorkerType.BUILT_IN },
+          { type: WorkerType.CONNECTOR, name: In(this.preinstalledSlugs()) },
+        ]
+      : [{}];
+
     const branches: FindOptionsWhere<Tool>[] = agentBranches.flatMap((agent) =>
-      searchBranches.map((search) => ({
-        ...base,
-        ...agent,
-        ...search,
-        // Both constrain the name (agent slugs vs. search pattern) → need both.
-        ...(agent.name && search.name && { name: And(agent.name, search.name) }),
-      })),
+      searchBranches.flatMap((search) =>
+        typeBranches.map((typed) => ({
+          ...base,
+          ...typed,
+          ...agent,
+          ...search,
+          // Both constrain the name (slugs vs. search pattern) → need both.
+          ...((agent.name ?? typed.name) &&
+            search.name && {
+              name: And((agent.name ?? typed.name) as never, search.name),
+            }),
+        })),
+      ),
     );
     if (branches.length > 1) return branches;
     return Object.keys(branches[0]).length ? branches[0] : undefined;
@@ -476,9 +571,17 @@ export class ToolsService {
       )
         ? await this.countBuiltInWorkers(workspaceId)
         : 0;
+      const preinstalledWorkersCount = data.some((t) => this.isPreinstalled(t))
+        ? await this.countBuiltInWorkers(workspaceId, true)
+        : 0;
+      const structuredWorkersCount = data.some(
+        (t) => this.isPreinstalled(t) && this.needsStructuredData(t),
+      )
+        ? await this.countBuiltInWorkers(workspaceId, true, true)
+        : 0;
 
       const nonBuiltInIds = data
-        .filter((t) => t.type !== WorkerType.BUILT_IN && t.id)
+        .filter((t) => !this.isAlwaysInstalled(t) && t.id)
         .map((t) => t.id!);
       const workersCounts = await this.countAvailableWorkersBatch(
         workspaceId,
@@ -496,12 +599,17 @@ export class ToolsService {
           };
         }
 
-        // Built-in tools are always considered installed
-        if (tool.type === WorkerType.BUILT_IN) {
+        // Built-in and preinstalled tools are always considered installed
+        if (this.isAlwaysInstalled(tool)) {
           return {
             ...tool,
             isInstalled: true,
-            availableWorkersCount: builtInWorkersCount,
+            preinstalled: this.isPreinstalled(tool),
+            availableWorkersCount: !this.isPreinstalled(tool)
+              ? builtInWorkersCount
+              : this.needsStructuredData(tool)
+                ? structuredWorkersCount
+                : preinstalledWorkersCount,
             isReady: true,
           };
         }
@@ -522,7 +630,7 @@ export class ToolsService {
       const installedConnectorIds = toolsWithInstalledFlag
         .filter(
           (tool) =>
-            tool.type !== WorkerType.BUILT_IN && tool.isInstalled,
+            !this.isAlwaysInstalled(tool) && tool.isInstalled,
         )
         .map((tool) => tool.id)
         .filter((id): id is string => Boolean(id));
@@ -532,7 +640,7 @@ export class ToolsService {
       );
 
       const toolsWithProfiles = toolsWithInstalledFlag.map((tool) => {
-        if (tool.type === WorkerType.BUILT_IN || !tool.isInstalled) {
+        if (this.isAlwaysInstalled(tool) || !tool.isInstalled) {
           return tool;
         }
         const hasConfigProfile = profileToolIds.has(tool.id!);
@@ -588,10 +696,24 @@ export class ToolsService {
     const installedIds = workspaceTools
       .map((wt) => wt.tool)
       .filter(
-        (tool) => tool.type !== WorkerType.BUILT_IN && this.isAgentTool(tool),
+        (tool) => !this.isAlwaysInstalled(tool) && this.isAgentTool(tool),
       )
       .map((tool) => tool.id!)
       .filter(Boolean);
+
+    // Preinstalled connectors have no workspace_tools row: add them by id, so
+    // the `name` filter of a search cannot override their slug match.
+    const preinstalledSlugs = this.connectorRegistry
+      .getAllConnectors()
+      .filter((entry) => entry.preinstalled === true && entry.agentTool === true)
+      .map((entry) => entry.slug);
+    if (preinstalledSlugs.length > 0) {
+      const preinstalled = await this.toolsRepository.find({
+        where: { type: WorkerType.CONNECTOR, name: In(preinstalledSlugs) },
+        select: { id: true },
+      });
+      installedIds.push(...preinstalled.map((tool) => tool.id!));
+    }
 
     // Built-ins are always installed; In([]) renders 0=1 when none are.
     const agentBranches: AgentToolWhere[] = [
@@ -609,13 +731,19 @@ export class ToolsService {
     const profileToolIds = await this.getProfileToolIds(
       workspaceId,
       tools
-        .filter((tool) => tool.type !== WorkerType.BUILT_IN)
+        .filter((tool) => !this.isAlwaysInstalled(tool))
         .map((tool) => tool.id!),
     );
 
     return tools.map((tool) => {
-      if (tool.type === WorkerType.BUILT_IN) {
-        return { ...tool, isInstalled: true, isReady: true, agentTool: true };
+      if (this.isAlwaysInstalled(tool)) {
+        return {
+          ...tool,
+          isInstalled: true,
+          isReady: true,
+          agentTool: true,
+          preinstalled: this.isPreinstalled(tool),
+        };
       }
       const hasConfigProfile = profileToolIds.has(tool.id!);
       // Connector without a config schema needs no config → installed means ready.
@@ -632,11 +760,18 @@ export class ToolsService {
   }
 
   async getInstalledTools(dto: GetInstalledToolsDto, workspaceId?: string) {
+    const categoryWhere = dto.category
+      ? { categories: hasCategory(dto.category) }
+      : {};
     const builtInTools = await this.toolsRepository.find({
-      where: {
-        type: WorkerType.BUILT_IN,
-        ...(dto.category && { categories: hasCategory(dto.category) }),
-      },
+      where: [
+        { type: WorkerType.BUILT_IN, ...categoryWhere },
+        {
+          type: WorkerType.CONNECTOR,
+          name: In(this.preinstalledSlugs()),
+          ...categoryWhere,
+        },
+      ],
     });
 
     const workspaceTools = await this.workspaceToolRepository.find({
@@ -662,7 +797,7 @@ export class ToolsService {
       ? await this.getProfileToolIds(
           workspaceId,
           combinedTools
-            .filter((tool) => tool.type !== WorkerType.BUILT_IN)
+            .filter((tool) => !this.isAlwaysInstalled(tool))
             .map((tool) => tool.id!)
             .filter(Boolean),
         )
@@ -670,8 +805,14 @@ export class ToolsService {
 
     const enrichedTools = combinedTools.map((tool) => {
       const agentTool = this.isAgentTool(tool);
-      if (tool.type === WorkerType.BUILT_IN) {
-        return { ...tool, isInstalled: true, isReady: true, agentTool };
+      if (this.isAlwaysInstalled(tool)) {
+        return {
+          ...tool,
+          isInstalled: true,
+          isReady: true,
+          agentTool,
+          preinstalled: this.isPreinstalled(tool),
+        };
       }
       const hasConfigProfile = workspaceId
         ? profileToolIds.has(tool.id!)
@@ -712,10 +853,11 @@ export class ToolsService {
 
     tool.agentTool = this.isAgentTool(tool);
 
-    // If tool is built-in, it's always considered installed and ready
-    if (tool.type === WorkerType.BUILT_IN) {
+    // Built-in and preinstalled tools are always installed and ready
+    if (this.isAlwaysInstalled(tool)) {
       tool.isInstalled = true;
       tool.isReady = true;
+      tool.preinstalled = this.isPreinstalled(tool);
       return tool;
     }
 
@@ -801,11 +943,16 @@ export class ToolsService {
       });
     }
 
+    const preinstalledSlugs = this.preinstalledSlugs();
     return await this.toolsRepository.find({
       where: [
         {
           name: In(names),
           type: WorkerType.BUILT_IN,
+        },
+        {
+          name: In(names.filter((n) => preinstalledSlugs.includes(n))),
+          type: WorkerType.CONNECTOR,
         },
         {
           workspaceTools: {

@@ -19,6 +19,11 @@ export interface ConnectorManifestEntry {
   capabilities: ManifestCapability[];
   /** When true the AI agent exposes this connector as its own callable tool. */
   agentTool?: boolean;
+  /**
+   * True for the connectors that replace former built-in tools: every workspace
+   * has them installed (no `workspace_tools` row) and they cannot be uninstalled.
+   */
+  preinstalled?: boolean;
   configSchema?: Record<string, unknown>;
   /** "direct" skips the worker egress proxy (raw port scanners); omitted = proxy. */
   egress?: 'proxy' | 'direct';
@@ -176,6 +181,16 @@ export class ConnectorRegistryService implements OnModuleInit {
     const entry = this.getConnector(slug);
     if (!entry) return null;
     return entry.configSchema ?? null;
+  }
+
+  /**
+   * Whether a connector cannot run without a profile or inline config: only
+   * when its configSchema lists required fields. No schema, or one whose
+   * fields are all optional, runs on the connector's own defaults.
+   */
+  requiresConfig(slug: string): boolean {
+    const required = this.getConnectorSchema(slug)?.required;
+    return Array.isArray(required) && required.length > 0;
   }
 
   /**

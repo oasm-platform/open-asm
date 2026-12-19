@@ -270,6 +270,7 @@
   "connectWorker.rotated": "API-ключ успешно перевыпущен",
   "connectWorker.descriptionTabs": "Выберите окружение и скопируйте команду для подключения воркера:",
   "connectWorker.description": "Скопируйте команду для подключения воркера:",
+  "connectWorker.cliModeNote": "Эта команда запускает воркер в режиме CLI, который выполняет только screenshot. Чтобы запускать коннекторы, включая subfinder, httpx и naabu, запустите воркер с --mode node на хосте с Docker.",
   "connectWorker.globalTitle": "Подключить глобальный воркер",
   "connectWorker.globalDescription": "Глобальный воркер выполняет задачи всех рабочих пространств этой платформы.",
   "connectWorker.expired": "Срок действия API-ключа истёк, создаётся новый…",

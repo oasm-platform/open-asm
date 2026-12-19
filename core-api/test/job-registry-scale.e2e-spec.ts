@@ -33,6 +33,7 @@ import { randomUUID } from 'crypto';
 import { In, type DataSource } from 'typeorm';
 import { closeTestApp, createTestApp } from './helpers/app';
 import { createUserWithWorkspace } from './helpers/workspace';
+import { removeConnectorWorkers, seedConnectorWorker } from './helpers/workers';
 
 /**
  * The job registry's behaviour under load, against the real database: the
@@ -48,7 +49,9 @@ describe('Job registry at scale (e2e)', () => {
   let workspaceId: string;
   let targetId: string;
   let asset: Asset;
-  let subfinder: Tool;
+  // subfinder/httpx/naabu run as connectors now; screenshot is the built-in
+  // that still carries a command, which the CLI claim path needs.
+  let screenshot: Tool;
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -73,9 +76,9 @@ describe('Job registry at scale (e2e)', () => {
       isPrimary: true,
       isEnabled: true,
     });
-    subfinder = await dataSource
+    screenshot = await dataSource
       .getRepository(Tool)
-      .findOneByOrFail({ name: 'subfinder' });
+      .findOneByOrFail({ name: 'screenshot' });
   });
 
   afterEach(async () => {
@@ -116,13 +119,13 @@ describe('Job registry at scale (e2e)', () => {
     const base = Date.now();
     const rows = Array.from({ length: count }, (_, i) => ({
       id: randomUUID(),
-      jobName: subfinder.name,
+      jobName: screenshot.name,
       status: JobStatus.PENDING,
-      category: 'subdomains',
-      command: 'subfinder -d {{value}}',
+      category: 'screenshot',
+      command: 'screenshot {{value}}',
       priority: 4,
       asset: { id: asset.id },
-      tool: { id: subfinder.id },
+      tool: { id: screenshot.id },
       jobHistory: { id: history.id },
       // Distinct timestamps give the queue a deterministic order.
       createdAt: new Date(base + i),
@@ -135,10 +138,16 @@ describe('Job registry at scale (e2e)', () => {
     const HOSTS = 50_000;
     const createdTargets: string[] = [];
 
+    // naabu is a connector: its jobs need a node-mode worker in the workspace.
+    beforeAll(async () => {
+      await seedConnectorWorker(dataSource, workspaceId);
+    });
+
     afterAll(async () => {
       for (const id of createdTargets) {
         await dataSource.getRepository(Target).delete({ id });
       }
+      await removeConnectorWorkers(dataSource, workspaceId);
     });
 
     /** A domain target with `hosts` enabled assets, inserted in bulk. */
@@ -165,7 +174,9 @@ describe('Job registry at scale (e2e)', () => {
       return target;
     }
 
-    function naabu(): Promise<Tool> {
+    // naabu is a preinstalled connector with host input and no required config,
+    // so a step over hosts creates one job per host.
+    function hostTool(): Promise<Tool> {
       return dataSource.getRepository(Tool).findOneByOrFail({ name: 'naabu' });
     }
 
@@ -176,7 +187,7 @@ describe('Job registry at scale (e2e)', () => {
       // When
       const started = Date.now();
       const jobs = await app.app.get(JobsRegistryService).createNewJob({
-        tool: await naabu(),
+        tool: await hostTool(),
         targetIds: [target.id],
         workspaceId,
         jobName: 'e2e-big-step',
@@ -196,7 +207,7 @@ describe('Job registry at scale (e2e)', () => {
     it('writes the same job row the previous save() did', async () => {
       // Given
       const target = await createTargetWithHosts(1);
-      const tool = await naabu();
+      const tool = await hostTool();
 
       // When
       const [job] = await app.app.get(JobsRegistryService).createNewJob({
@@ -225,11 +236,12 @@ describe('Job registry at scale (e2e)', () => {
         retryCount: 0,
         workerId: null,
         pickJobAt: null,
-        inputs: null,
+        // A connector job carries its host as an input, not as a command line.
+        inputs: { target: `h0.${target.value}` },
         config: null,
         configProfileId: null,
       });
-      expect(row.command).toContain(`h0.${target.value}`);
+      expect(row.command).toBeNull();
       expect(row.asset.targetId).toBe(target.id);
       expect(row.tool.id).toBe(tool.id);
       expect(row.jobHistory.id).toBeTruthy();
@@ -238,7 +250,7 @@ describe('Job registry at scale (e2e)', () => {
     it("leaves no job behind when the caller's transaction rolls back", async () => {
       // Given: a step created on a transaction that is then rolled back
       const target = await createTargetWithHosts(3);
-      const tool = await naabu();
+      const tool = await hostTool();
       const history = await dataSource
         .getRepository(JobHistory)
         .save({ jobHistoryName: 'e2e-rollback' });
@@ -278,7 +290,13 @@ describe('Job registry at scale (e2e)', () => {
     let burstWorkflowId: string | undefined;
     let burstTargetId: string | undefined;
 
+    // The steps run connectors, whose jobs need a node-mode worker.
+    beforeAll(async () => {
+      await seedConnectorWorker(dataSource, workspaceId);
+    });
+
     afterAll(async () => {
+      await removeConnectorWorkers(dataSource, workspaceId);
       if (workflowId) {
         // Cascades to its runs and their jobs.
         await dataSource.getRepository(Workflow).delete({ id: workflowId });
@@ -824,8 +842,8 @@ describe('Job registry at scale (e2e)', () => {
       const worker = await incapableWorker(proxyWorkspaceId);
       const builtIn = await pendingJob(
         proxyAsset,
-        subfinder,
-        'subfinder -d {{value}}',
+        screenshot,
+        'screenshot {{value}}',
       );
 
       expect(await claim(worker.id)).toEqual([builtIn]);
@@ -844,7 +862,7 @@ describe('Job registry at scale (e2e)', () => {
 
     it('an incapable worker still claims jobs of a workspace without proxies', async () => {
       const worker = await incapableWorker(workspaceId);
-      const builtIn = await pendingJob(asset, subfinder, 'subfinder -d {{value}}');
+      const builtIn = await pendingJob(asset, screenshot, 'screenshot {{value}}');
       const connectorJob = await pendingJob(asset, connectorTool, null);
 
       expect(await claim(worker.id)).toEqual([builtIn, connectorJob].sort());
@@ -852,7 +870,7 @@ describe('Job registry at scale (e2e)', () => {
 
     it('allowUpstream: false claims nothing of the proxy workspace', async () => {
       const worker = await incapableWorker(proxyWorkspaceId);
-      await pendingJob(proxyAsset, subfinder, 'subfinder -d {{value}}');
+      await pendingJob(proxyAsset, screenshot, 'screenshot {{value}}');
       await pendingJob(proxyAsset, connectorTool, null);
 
       expect(await claim(worker.id, false)).toEqual([]);

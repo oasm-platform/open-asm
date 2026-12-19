@@ -163,6 +163,12 @@ tasks:
     cmds:
       - node scripts/sync-tool-manifest.mjs
 
+  # Check that every connector image in the manifest is published (anonymous
+  # pull, as workers do). CI runs the same script before a release builds images.
+  check-connector-images:
+    cmds:
+      - bash scripts/check-connector-images.sh
+
   # Cut a release: validate, run the checks, stamp + commit, tag, push — CI does the rest
   #
   #   task release -- v0.9.0            # the `--` is required, see below

@@ -155,6 +155,12 @@ export default function ToolDetail() {
     }
   };
 
+  const openConfigurationTab = () =>
+    navigate({
+      search: (prev) => ({ ...prev, tab: 'configuration' }),
+      replace: true,
+    });
+
   if (isLoading) {
     return <ToolDetailSkeleton />;
   }
@@ -190,6 +196,11 @@ export default function ToolDetail() {
     // Future tabs (Reviews, Pricing, Support, ...) get appended here with
     // their own visibility condition — they render nothing until data exists.
   ].filter((tab) => tab.visible);
+
+  // A preinstalled connector is presented as a built-in tool.
+  const displayType = tool.preinstalled
+    ? ToolsControllerGetManyToolsType.built_in
+    : tool.type;
 
   // Format type for display
   const formatType = (type: string) => {
@@ -255,7 +266,7 @@ export default function ToolDetail() {
                     {tool.type && (
                       <Badge variant="secondary" className="gap-1">
                         <Box />
-                        {formatType(tool.type)}
+                        {formatType(displayType)}
                       </Badge>
                     )}
                   </div>
@@ -265,6 +276,11 @@ export default function ToolDetail() {
                 tool={tool}
                 workspaceId={selectedWorkspaceId || ''}
                 onInstallChange={handleInstallChange}
+                // Preinstalled connectors have no install step: Config opens
+                // the Configuration tab (shown only with a config schema).
+                onConfigure={
+                  tool.preinstalled ? openConfigurationTab : undefined
+                }
               />
             </div>
           </CardContent>

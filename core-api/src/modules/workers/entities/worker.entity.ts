@@ -105,6 +105,15 @@ export class WorkerInstance extends BaseEntity {
   @Column({ default: false })
   upstreamProxyCapable: boolean;
 
+  /**
+   * The worker reports subdomains/http_probe connector items as structured
+   * data (JoinRequest.structured_connector_data). Overwritten on every Join;
+   * job dispatch keeps those jobs away from workers without it.
+   */
+  @ApiProperty({ required: false })
+  @Column({ default: false })
+  structuredConnectorData: boolean;
+
   @ApiProperty({ required: false })
   isOnline?: boolean;
 }

@@ -111,7 +111,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  check-connector-images:
+    uses: ./.github/workflows/check-connector-images.yml
+
   build:
+    needs: check-connector-images
     #    runs-on: self-hosted
     runs-on: ubuntu-latest
     # Fail fast instead of hanging for GitHub's default 6h when a buildx/QEMU

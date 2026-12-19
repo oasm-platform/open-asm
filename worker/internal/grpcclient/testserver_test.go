@@ -27,10 +27,7 @@ type fakeWorkersService struct {
 	joinFn         func(ctx context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error)
 	aliveFn        func(req *workers.AliveRequest, srv workers.WorkersService_AliveServer) error
 	telemetryFn    func(ctx context.Context, req *workers.WorkerTelemetryRequest) (*workers.WorkerTelemetryResponse, error)
-	storageFn      func(req *workers.StorageRequest, srv workers.WorkersService_StorageServer) error
-	manifestFn     func(ctx context.Context, req *workers.GetManifestRequest) (*workers.GetManifestResponse, error)
 	connectNetFn   func(ctx context.Context, req *workers.ConnectInternalNetworkRequest) (*workers.ConnectInternalNetworkResponse, error)
-	registryFn     func(ctx context.Context, req *workers.BuiltinToolRegistryRequest) (*workers.BuiltinToolRegistryResponse, error)
 	subscribeFn    func(req *workers.RemoteExecuteSubscribeRequest, srv workers.WorkersService_RemoteExecuteSubscribeServer) error
 	resultStreamFn func(ctx context.Context, req *workers.RemoteExecuteResultStream) (*workers.RemoteExecuteResultAck, error)
 	egressLogsFn   func(ctx context.Context, req *workers.EgressHttpLogBatch) (*workers.EgressHttpLogAck, error)
@@ -80,16 +77,10 @@ func (f *fakeWorkersService) WorkerTelemetry(ctx context.Context, req *workers.W
 }
 
 func (f *fakeWorkersService) Storage(req *workers.StorageRequest, srv workers.WorkersService_StorageServer) error {
-	if f.storageFn != nil {
-		return f.storageFn(req, srv)
-	}
 	return status.Error(codes.Unimplemented, "storage not configured")
 }
 
 func (f *fakeWorkersService) GetManifest(ctx context.Context, req *workers.GetManifestRequest) (*workers.GetManifestResponse, error) {
-	if f.manifestFn != nil {
-		return f.manifestFn(ctx, req)
-	}
 	return nil, status.Error(codes.Unimplemented, "manifest not configured")
 }
 
@@ -101,9 +92,6 @@ func (f *fakeWorkersService) ConnectInternalNetwork(ctx context.Context, req *wo
 }
 
 func (f *fakeWorkersService) BuiltinToolRegistry(ctx context.Context, req *workers.BuiltinToolRegistryRequest) (*workers.BuiltinToolRegistryResponse, error) {
-	if f.registryFn != nil {
-		return f.registryFn(ctx, req)
-	}
 	return nil, status.Error(codes.Unimplemented, "builtin tool registry not configured")
 }
 
@@ -264,7 +252,7 @@ func newTestServerWithLogger(t *testing.T, logger Logger) *testServer {
 
 	// Create Client with bufconn dialer. The passthrough:/// scheme makes
 	// grpc.NewClient invoke the custom dialer instead of resolving via DNS.
-	client, err := NewClient("test-api-key", "passthrough:///bufnet", "test-tools", logger,
+	client, err := NewClient("test-api-key", "passthrough:///bufnet", logger,
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return lis.DialContext(ctx)
 		}))

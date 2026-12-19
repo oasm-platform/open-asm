@@ -191,6 +191,50 @@ describe('JobDispatchService', () => {
       );
     });
 
+    describe('structured connector data', () => {
+      const structuredPredicates = (qb: { andWhere: jest.Mock }): unknown[][] =>
+        (qb.andWhere.mock.calls as unknown[][]).filter(([sql]) =>
+          String(sql).includes('structuredCategories'),
+        );
+
+      beforeEach(() => {
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([
+          { slug: 'subfinder' },
+          { slug: 'nuclei' },
+        ]);
+      });
+
+      // An older worker would send their results in the old format, which
+      // core rejects; such jobs wait for an upgraded worker instead.
+      it('keeps subdomains and http_probe connector jobs from a worker without it', async () => {
+        const { qb } = givenWorkerAndQueue(buildWorker({ structuredConnectorData: false }), []);
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        const [[sql, params]] = structuredPredicates(qb) as [[string, Record<string, unknown>]];
+        expect(sql).toContain('NOT');
+        expect(sql).toContain('tool.name IN (:...connectorSlugs)');
+        expect(sql).toContain('jobs.category IN (:...structuredCategories)');
+        expect(params).toEqual({ structuredCategories: ['subdomains', 'http_probe'] });
+      });
+
+      it('adds no restriction for a worker that has it', async () => {
+        const { qb } = givenWorkerAndQueue(buildWorker({ structuredConnectorData: true }), []);
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        expect(structuredPredicates(qb)).toHaveLength(0);
+      });
+
+      it('applies on the HTTP claim too', async () => {
+        const { qb } = givenWorkerAndQueue(buildWorker({ structuredConnectorData: false }), []);
+
+        await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
+
+        expect(structuredPredicates(qb)).toHaveLength(1);
+      });
+    });
+
     it('never claims a job of a banned workspace', async () => {
       // Given: any worker
       const { qb } = givenWorkerAndQueue(buildWorker(), []);
@@ -335,6 +379,42 @@ describe('JobDispatchService', () => {
         expect(sql).toContain('NOT EXISTS');
         expect(sql).not.toContain('command');
         expect(sql).not.toContain('directSlugs');
+      });
+
+      // A job created when httpx was a built-in has no inputs; probing the
+      // bare host would scan 80/443 and file the result on the 8080 service.
+      it('gives a pre-upgrade service job its service as the connector target', async () => {
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([{ slug: 'httpx' }]);
+        givenWorkerAndQueue(buildWorker(), [
+          {
+            id: 'job-1',
+            command: null,
+            inputs: null,
+            asset: { id: 'a1', value: 'example.com', target: { workspaceId: 'ws-7' } },
+            assetService: { id: 's1', value: 'example.com:8080' },
+            tool: { id: 'tool-httpx', name: 'httpx' },
+          },
+        ]);
+
+        const [job] = await service.getNextJobs('worker-uuid', 1);
+
+        expect(job.inputs).toEqual({ target: 'example.com:8080' });
+      });
+
+      it('keeps the planned inputs of a service job', async () => {
+        givenWorkerAndQueue(buildWorker(), [
+          {
+            id: 'job-1',
+            inputs: { target: 'https://example.com:8443' },
+            asset: { id: 'a1', value: 'example.com', target: { workspaceId: 'ws-7' } },
+            assetService: { id: 's1', value: 'example.com:8443' },
+            tool: { id: 'tool-httpx', name: 'httpx' },
+          },
+        ]);
+
+        const [job] = await service.getNextJobs('worker-uuid', 1);
+
+        expect(job.inputs).toEqual({ target: 'https://example.com:8443' });
       });
 
       it('carries the run id so a denied job can advance its run', async () => {

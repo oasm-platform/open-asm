@@ -1,4 +1,5 @@
-import { JobRunType } from '@/common/enums/enum';
+import { DataKind, JobRunType, TargetType, ToolCategory, WorkerType } from '@/common/enums/enum';
+import { categorySpec } from '../tools/tool-categories';
 
 import { Workflow } from '../workflows/entities/workflow.entity';
 import { Project } from './entities/project.entity';
@@ -9,7 +10,7 @@ import { InvalidInputError } from '@/common/errors/domain.errors';
 const PROJECT_ID = 'p-1';
 const WORKSPACE_ID = 'ws-1';
 
-function setup() {
+function setup(connectorRegistry: object = { getConnector: jest.fn() }) {
   const projectRepo = {
     findOne: jest.fn().mockResolvedValue({ id: PROJECT_ID, name: 'Acme' }),
   };
@@ -56,7 +57,7 @@ function setup() {
     dataSource as never,
     toolsService as never,
     runner as never,
-    { getConnector: jest.fn() } as never,
+    connectorRegistry as never,
     { getDEK: jest.fn().mockResolvedValue(null) } as never,
     workflowsService as never,
   );
@@ -66,6 +67,7 @@ function setup() {
     bindingRepo,
     workflowRepo,
     dataSource,
+    manager,
     runner,
     workflowsService,
   };
@@ -146,6 +148,48 @@ describe('ProjectWorkflowsService', () => {
       await expect(
         ctx.service.startBindingRun(binding, { jobRunType: JobRunType.MANUAL }),
       ).rejects.toThrow('Tool "nuclei" is not installed');
+    });
+  });
+
+  describe('buildToolJobs — connector config requirement', () => {
+    const httpx = {
+      id: 't-1',
+      name: 'httpx',
+      type: WorkerType.CONNECTOR,
+      categories: [
+        categorySpec(ToolCategory.HTTP_PROBE, [TargetType.DOMAIN], {
+          inputs: [DataKind.SERVICE],
+          produces: [DataKind.WEB],
+        }),
+      ],
+    };
+    const build = (schema: Record<string, unknown> | null) => {
+      const ctx = setup({
+        getConnector: jest.fn(),
+        getConnectorSchema: jest.fn().mockReturnValue(schema),
+        // The rule itself is tested in connector-registry.service.spec.ts.
+        requiresConfig: jest.fn().mockReturnValue(
+          Array.isArray(schema?.required) && schema.required.length > 0,
+        ),
+      });
+      ctx.manager.find.mockResolvedValue([httpx]);
+      return ctx.service.buildToolJobs(WORKSPACE_ID, [{ toolId: 't-1' }]);
+    };
+
+    it('accepts a connector without a configSchema and no profile', async () => {
+      await expect(build(null)).resolves.toEqual({ httpx: { run: 'httpx' } });
+    });
+
+    it('accepts a schema whose fields are all optional', async () => {
+      await expect(
+        build({ type: 'object', properties: { threads: { type: 'number' } } }),
+      ).resolves.toBeDefined();
+    });
+
+    it('still requires a profile or inline config for required fields', async () => {
+      await expect(
+        build({ type: 'object', required: ['apiKey'] }),
+      ).rejects.toThrow('requires a configuration profile or inline config');
     });
   });
 

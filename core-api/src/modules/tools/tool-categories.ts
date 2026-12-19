@@ -10,6 +10,16 @@ import {
 import { parseManifestTargetTypes, sameTargetTypes } from './tool-target-types';
 
 /**
+ * Categories whose connector results arrive as structured data in `raw`
+ * (Finding.data). Only workers that advertise `structured_connector_data` on
+ * Join may run them.
+ */
+export const STRUCTURED_CONNECTOR_CATEGORIES: readonly ToolCategory[] = [
+  ToolCategory.SUBDOMAINS,
+  ToolCategory.HTTP_PROBE,
+];
+
+/**
  * One mode a tool can run in: the target types it may scan, the data it
  * takes and the data it finds. `tools.categories` holds these in order; the
  * first one is the default a workflow step gets when it names no category.
