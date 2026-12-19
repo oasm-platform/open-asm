@@ -259,6 +259,9 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "frame #persp", want: "in frame #persp"},
 		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
 		{cmd: "frame main", want: "in main frame"},
+		{cmd: "frame #p3d", want: "in frame #p3d"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
 		// translateZ(0) only promotes a layer: clicks still map.
 		{cmd: "frame #tz", want: "in frame #tz"},
 		{cmd: "click #nb", want: "clicked #nb"},

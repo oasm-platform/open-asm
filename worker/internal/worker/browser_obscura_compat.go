@@ -421,7 +421,8 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 // document, is transformed beyond a translation; each document's own owner
 // covers that document. Obscura 0.2.9 reports transform (as matrix()),
 // rotate, scale and perspective, but not zoom or offset-path (""), and its
-// DOMMatrix ignores its argument, so the matrix string is parsed here.
+// DOMMatrix ignores its argument, so the matrix string is parsed here. A
+// matrix3d also needs identity projective terms (m14, m24, m34, m44).
 const obscuraTransformedJS = `(f) => {
 	const set = (v) => v !== undefined && v !== '' && v !== 'none';
 	for (let e = f; e; e = e.parentElement) {
@@ -433,9 +434,11 @@ const obscuraTransformedJS = `(f) => {
 			const [a, b, c, d] = m[1] ? [v[0], v[1], v[4], v[5]] : v;
 			const off = (x, want) => !(Math.abs(x - want) < 1e-6);
 			if (off(a, 1) || off(b, 0) || off(c, 0) || off(d, 1)) return true;
+			// perspective() in the transform itself scales by depth.
+			if (m[1] && (off(v[3], 0) || off(v[7], 0) || off(v[11], 0) || off(v[15], 1))) return true;
 		}
 		if (set(cs.rotate) || set(cs.scale) || set(cs.offsetPath)) return true;
-		if (cs.zoom !== undefined && cs.zoom !== '' && cs.zoom !== '1') return true;
+		if (cs.zoom !== undefined && cs.zoom !== '' && cs.zoom !== '1' && cs.zoom !== 'normal') return true;
 		if (e !== f && set(cs.perspective)) return true;
 	}
 	return false;
