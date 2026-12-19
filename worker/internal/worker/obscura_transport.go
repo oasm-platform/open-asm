@@ -149,35 +149,70 @@ func (w *obscuraWS) Read() ([]byte, error) {
 	if typ != websocket.MessageText {
 		return nil, w.reject(fmt.Errorf("obscura cdp sent a %s message", typ))
 	}
-	data = w.rewrite(data)
-	if err := decodableByRod(data); err != nil {
+	data = rewriteForRod(data)
+	id, err := rodMessageID(data)
+	if err != nil {
 		return nil, w.reject(fmt.Errorf("obscura cdp sent a message rod cannot decode: %w", err))
+	}
+	if w.takeLayoutMetrics(id) {
+		// Small reply, re-encoded: check it again rather than trust the rewrite.
+		data = integralLayoutMetrics(data)
+		if _, err := rodMessageID(data); err != nil {
+			return nil, w.reject(fmt.Errorf("obscura cdp layout metrics rewrite: %w", err))
+		}
 	}
 	return data, nil
 }
 
+// reject ends the stream without the close handshake: the peer just sent
+// something it should not have, and pending calls must see EOF now, not after
+// the handshake times out.
 func (w *obscuraWS) reject(cause error) error {
-	_ = w.conn.Close(websocket.StatusUnsupportedData, "")
+	_ = w.conn.CloseNow()
 	w.ended()
 	return fmt.Errorf("%w: %w", cause, io.EOF)
 }
 
-// decodableByRod decodes msg the way rod's consumeMessages does, which panics
-// on any decode error: an object with an int id, then a Response (id != 0)
-// or an Event.
-func decodableByRod(msg []byte) error {
+// rodMessageID checks msg the way rod's consumeMessages, which panics on any
+// decode error, decodes it (an object
+// with an int id, then a Response if id != 0, else an Event) in one pass, and
+// returns the id. result and params are skipped, not copied: a screenshot
+// reply is tens of MiB and rod copies it once more itself.
+func rodMessageID(msg []byte) (int, error) {
 	if b := bytes.TrimLeft(msg, " \t\r\n"); len(b) == 0 || b[0] != '{' {
-		return errors.New("not a JSON object")
+		return 0, errors.New("not a JSON object")
 	}
-	var id cdpID
-	if err := json.Unmarshal(msg, &id); err != nil {
-		return err
+	var m struct {
+		ID        int             `json:"id"`
+		Result    skipJSON        `json:"result"`
+		Params    skipJSON        `json:"params"`
+		Error     json.RawMessage `json:"error"`
+		Method    json.RawMessage `json:"method"`
+		SessionID json.RawMessage `json:"sessionId"`
 	}
-	if id.ID != 0 {
-		return json.Unmarshal(msg, &cdp.Response{})
+	if err := json.Unmarshal(msg, &m); err != nil {
+		return 0, err
 	}
-	return json.Unmarshal(msg, &cdp.Event{})
+	if m.ID != 0 {
+		var e *cdp.Error
+		return m.ID, unmarshalIfSet(m.Error, &e)
+	}
+	var method, session string
+	return 0, errors.Join(unmarshalIfSet(m.Method, &method), unmarshalIfSet(m.SessionID, &session))
 }
+
+func unmarshalIfSet(raw json.RawMessage, v any) error {
+	if raw == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, v)
+}
+
+// skipJSON accepts any JSON value without keeping it; the decoder has already
+// checked its syntax.
+type skipJSON struct{}
+
+func (*skipJSON) UnmarshalJSON([]byte) error { return nil }
 
 var (
 	// Obscura answers a stale object id (the page navigated without rod) with
@@ -195,13 +230,10 @@ var (
 	layoutMetricsMethod = []byte(`"method":"Page.getLayoutMetrics"`)
 )
 
-func (w *obscuraWS) rewrite(data []byte) []byte {
+func rewriteForRod(data []byte) []byte {
 	data = replaceIfPresent(data, obscuraStaleObject, chromeCtxNotFound)
 	for _, c := range obscuraCollections {
 		data = replaceIfPresent(data, c[0], c[1])
-	}
-	if w.takeLayoutMetrics(data) {
-		data = integralLayoutMetrics(data)
 	}
 	return data
 }
@@ -232,22 +264,18 @@ func (w *obscuraWS) trackLayoutMetrics(req []byte) {
 	w.mu.Unlock()
 }
 
-// takeLayoutMetrics reports whether msg is the reply to a tracked
-// Page.getLayoutMetrics call and stops tracking it.
-func (w *obscuraWS) takeLayoutMetrics(msg []byte) bool {
+// takeLayoutMetrics reports whether id is a tracked Page.getLayoutMetrics
+// call and stops tracking it.
+func (w *obscuraWS) takeLayoutMetrics(id int) bool {
+	if id == 0 {
+		return false
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.layoutIDs) == 0 {
+	if _, ok := w.layoutIDs[id]; !ok {
 		return false
 	}
-	var r cdpID
-	if json.Unmarshal(msg, &r) != nil {
-		return false
-	}
-	if _, ok := w.layoutIDs[r.ID]; !ok {
-		return false
-	}
-	delete(w.layoutIDs, r.ID)
+	delete(w.layoutIDs, id)
 	return true
 }
 

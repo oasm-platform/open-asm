@@ -469,3 +469,94 @@ func containerIP(t *testing.T, name string) string {
 	t.Helper()
 	return docker(t, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name)
 }
+
+// A frame the transport rejects must end the session at once. A polite
+// close waits for the peer's close frame, so a peer that stopped reading
+// held every pending call for the whole close-handshake timeout.
+func TestObscuraTransport_RejectEndsAtOnceWhenPeerStopsReading(t *testing.T) {
+	release := make(chan struct{})
+	f := newFakeObscura(t, func(ctx context.Context, c *websocket.Conn, _ fakeReq) string {
+		_ = c.Write(ctx, websocket.MessageText, []byte("not json"))
+		<-release
+		return ""
+	})
+	t.Cleanup(func() { close(release) })
+	b := dialFake(t, f)
+
+	start := time.Now()
+	_, err := b.Call(callCtx(t), "", "Browser.getVersion", nil)
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("err = %v, want io.EOF", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("rejected frame took %v to end the call", d)
+	}
+}
+
+// rodDecodes runs rod v0.116.2's consumeMessages decoding (cdp/client.go),
+// which panics on any error.
+func rodDecodes(msg []byte) error {
+	var id struct {
+		ID int `json:"id"`
+	}
+	if err := json.Unmarshal(msg, &id); err != nil {
+		return err
+	}
+	if id.ID == 0 {
+		return json.Unmarshal(msg, &cdp.Event{})
+	}
+	return json.Unmarshal(msg, &cdp.Response{})
+}
+
+// rodMessageID must accept exactly the objects rod decodes: rejecting more
+// ends a working session, accepting more lets rod panic the worker. Anything
+// but an object (rod takes a top-level null) is always refused; see
+// TestObscuraTransport_NonJSONIsEOF.
+func TestRodMessageIDMatchesRod(t *testing.T) {
+	for _, msg := range []string{
+		`{"id":1,"result":{}}`,
+		`{"id":1,"result":5}`,
+		`{"id":1,"result":null,"error":null}`,
+		`{"id":1,"error":{"code":-32000,"message":"m","data":"d"}}`,
+		`{"id":1,"error":{"code":1,"message":"m","data":{}}}`,
+		`{"id":1,"error":"boom"}`,
+		`{"id":1,"method":5,"sessionId":7,"params":"x"}`,
+		`{"method":"Page.loadEventFired","params":{"timestamp":1}}`,
+		`{"method":"m","sessionId":"s","params":5}`,
+		`{"method":"m","error":"ignored for events"}`,
+		`{"method":5}`,
+		`{"method":"m","sessionId":5}`,
+		`{"method":null,"sessionId":null}`,
+		`{"id":null,"method":"m"}`,
+		`{"id":"7"}`,
+		`{"id":1.5,"result":{}}`,
+		`{"id":1,"result":{}`,
+		`{"ID":2,"Result":{}}`,
+		` {"id":0}`,
+		`{}`,
+		`[1]`,
+		`"x"`,
+	} {
+		want := rodDecodes([]byte(msg)) == nil
+		if _, err := rodMessageID([]byte(msg)); (err == nil) != want {
+			t.Errorf("rodMessageID(%s) ok = %t, rod ok = %t", msg, err == nil, want)
+		}
+	}
+}
+
+// A full-page screenshot reply is tens of MiB: checking it must not copy the
+// payload (rod copies it once more when it decodes the reply).
+func TestRodMessageIDDoesNotCopyLargeResult(t *testing.T) {
+	msg := []byte(`{"id":9,"result":{"data":"` + strings.Repeat("A", 8<<20) + `"}}`)
+	allocs := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := rodMessageID(msg); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}).AllocedBytesPerOp()
+	if allocs > 1<<20 {
+		t.Fatalf("rodMessageID allocated %d bytes for an %d-byte reply", allocs, len(msg))
+	}
+}
