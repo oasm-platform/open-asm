@@ -195,16 +195,31 @@ describe('reachesGoal', () => {
     expect(reachesGoal(cyclic, 'a', 'goal')).toBe(false);
   });
 
+  // Counts edge reads instead of timing the call: a wall-clock bound was flaky
+  // under the parallel suite. Rescanning the edges per visited node would read
+  // them once per node (billions of reads here); a linear walk reads each edge
+  // a constant number of times.
   it('stays linear in the edges: a node with tens of thousands of parents and a long chain', () => {
-    const hub = Array.from({ length: 60_000 }, (_, i) => ({ fromId: 'leaf' + i, toId: 'hub', kind: 'derived_from' as const }));
-    const chain = Array.from({ length: 60_000 }, (_, i) => ({
-      fromId: i === 0 ? 'goal' : 'n' + (i - 1),
-      toId: 'n' + i,
-      kind: 'derived_from' as const,
-    }));
-    const started = performance.now();
+    const SIZE = 60_000;
+    const READS_PER_EDGE = 3;
+    let reads = 0;
+    const counted = (fromId: string, toId: string) => ({
+      get fromId() {
+        reads += 1;
+        return fromId;
+      },
+      get toId() {
+        reads += 1;
+        return toId;
+      },
+    });
+    const hub = Array.from({ length: SIZE }, (_, i) => counted('leaf' + i, 'hub'));
+    const chain = Array.from({ length: SIZE }, (_, i) => counted(i === 0 ? 'goal' : 'n' + (i - 1), 'n' + i));
+
     expect(reachesGoal(hub, 'hub', 'goal')).toBe(false);
-    expect(reachesGoal(chain, 'n59999', 'goal')).toBe(true);
-    expect(performance.now() - started).toBeLessThan(750);
+    expect(reads).toBeLessThanOrEqual(READS_PER_EDGE * SIZE);
+    reads = 0;
+    expect(reachesGoal(chain, 'n' + (SIZE - 1), 'goal')).toBe(true);
+    expect(reads).toBeLessThanOrEqual(READS_PER_EDGE * SIZE);
   });
 });
