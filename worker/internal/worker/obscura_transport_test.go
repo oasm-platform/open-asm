@@ -90,7 +90,7 @@ func dialFake(t *testing.T, f *fakeObscura) *rod.Browser {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	b, err := dialObscura(ctx, f.wsURL(), "tok-123")
+	b, _, err := dialObscura(ctx, f.wsURL(), "tok-123", nil)
 	if err != nil {
 		t.Fatalf("dialObscura: %v", err)
 	}
@@ -256,7 +256,7 @@ func TestObscuraTransport_SendsBearer(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	if _, err := dialObscuraVia(ctx, "ws://obscura.test/devtools/browser", "tok-123", dial); err != nil {
+	if _, _, err := dialObscura(ctx, "ws://obscura.test/devtools/browser", "tok-123", dial); err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 
@@ -277,7 +277,7 @@ func TestObscuraTransport_RejectedTokenFailsDial(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := dialObscura(callCtx(t), "ws"+strings.TrimPrefix(srv.URL, "http"), "secret-token-value")
+	_, _, err := dialObscura(callCtx(t), "ws"+strings.TrimPrefix(srv.URL, "http"), "secret-token-value", nil)
 	if err == nil {
 		t.Fatal("dial with a rejected token succeeded")
 	}
@@ -291,7 +291,7 @@ func TestObscuraTransport_CancelClosesSocket(t *testing.T) {
 		return `{"id":` + itoa(req.ID) + `,"result":{}}`
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	b, err := dialObscura(ctx, f.wsURL(), "tok")
+	b, _, err := dialObscura(ctx, f.wsURL(), "tok", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestObscuraTransport_Integration(t *testing.T) {
 	start := time.Now()
 	for {
 		var err error
-		if b, err = dialObscura(sessCtx, wsURL, token); err == nil {
+		if b, _, err = dialObscura(sessCtx, wsURL, token, nil); err == nil {
 			break
 		}
 		if time.Since(start) > 15*time.Second {

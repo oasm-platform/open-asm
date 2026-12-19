@@ -397,3 +397,39 @@ func TestObscuraSessions_CrashFreesSessionPromptly(t *testing.T) {
 		t.Fatal("a dead session must be gone")
 	}
 }
+
+// A dead session dropped twice (the watcher and open's own check both see
+// it) keeps its slot until the command holding it ends: the second drop
+// finds no session and must not free the slot under the first.
+func TestObscuraSessions_DoubleDropKeepsSlotWhileHeld(t *testing.T) {
+	srv := newFakeObscuraServe(t)
+	o, _, _ := newTestObscura(t, srv)
+	a := newAgentBrowsers(nil, nil)
+	a.obscura = o
+	t.Cleanup(a.shutdown)
+	s, done, err := a.open(context.Background(), "img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan struct{})
+	go func() { a.drop(s.id); close(first) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for a.count() != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.drop(s.id) // finds nothing: the first drop took it and waits for s.mu
+	a.life.mu.Lock()
+	_, held := a.life.live[s.id]
+	a.life.mu.Unlock()
+	if !held {
+		t.Fatal("the second drop freed the slot while the open command still holds the session")
+	}
+	done()
+	<-first
+	a.life.mu.Lock()
+	_, held = a.life.live[s.id]
+	a.life.mu.Unlock()
+	if held {
+		t.Fatal("the slot must be free once the first drop finished")
+	}
+}

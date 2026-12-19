@@ -510,10 +510,12 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 }
 
 // drop ends a session whose browser died and frees its slot now. Safe to
-// call more than once.
+// call more than once: only the call that took the session frees the slot,
+// once the command holding the session has ended.
 func (a *agentBrowsers) drop(id string) {
-	a.release(id)
-	a.life.remove(id)
+	if a.take(id) {
+		a.life.remove(id)
+	}
 }
 
 // watchTargets adopts popups the session's pages open and forgets closed
@@ -580,13 +582,17 @@ func (a *agentBrowsers) doneFunc(s *browserSession) func() {
 
 // release is the idle-TTL and worker-shutdown callback; also safe for
 // already closed sessions.
-func (a *agentBrowsers) release(id string) {
+func (a *agentBrowsers) release(id string) { a.take(id) }
+
+// take unlists a session and shuts it down once its running command ends. It
+// reports whether the session was still listed.
+func (a *agentBrowsers) take(id string) bool {
 	a.mu.Lock()
 	s := a.sessions[id]
 	delete(a.sessions, id)
 	a.mu.Unlock()
 	if s == nil {
-		return
+		return false
 	}
 	// At worker shutdown a command may still run: abort it rather than wait
 	// for its lock.
@@ -596,6 +602,7 @@ func (a *agentBrowsers) release(id string) {
 	if !s.closed.Load() {
 		s.shutdown()
 	}
+	return true
 }
 
 // count returns how many sessions are live.

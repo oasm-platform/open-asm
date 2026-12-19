@@ -116,7 +116,7 @@ func (o *obscuraBackend) open(ctx context.Context, req browserOpenRequest) (*rod
 	// The websocket lives as long as the session; cancelling sessCtx closes
 	// it. Browser.close is never sent: removing the container ends it.
 	sessCtx, closeWS := context.WithCancel(context.Background())
-	b, gone, err := dialObscuraWatch(sessCtx, "ws://"+addr+"/devtools/browser", cdpToken)
+	b, gone, err := dialObscura(sessCtx, "ws://"+addr+"/devtools/browser", cdpToken, nil)
 	if err != nil {
 		closeWS()
 		return nil, nil, fail(err)

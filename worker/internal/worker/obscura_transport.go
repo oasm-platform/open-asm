@@ -29,35 +29,16 @@ const (
 	obscuraReadLimit = 64 << 20
 )
 
-// dialObscura connects rod to an Obscura CDP endpoint.
+// dialObscura connects rod to an Obscura CDP endpoint. The returned channel
+// is closed once the connection has ended, whoever ended it. dial replaces
+// the TCP dialer (nil = default).
 //
 // ctx bounds the dial and the session: cancelling it closes the websocket,
 // which is how callers end an Obscura session (Browser.close is never sent).
 // When Obscura closes the socket or sends anything that is not a JSON text
 // message, pending and later rod calls fail with an error wrapping io.EOF; the
 // worker process keeps running.
-func dialObscura(ctx context.Context, wsURL, token string) (*rod.Browser, error) {
-	b, _, err := dialObscuraConn(ctx, wsURL, token, nil)
-	return b, err
-}
-
-// dialObscuraWatch is dialObscura plus a channel closed once the connection
-// has ended, whoever ended it.
-func dialObscuraWatch(ctx context.Context, wsURL, token string) (*rod.Browser, <-chan struct{}, error) {
-	b, ws, err := dialObscuraConn(ctx, wsURL, token, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	return b, ws.done, nil
-}
-
-// dialObscuraVia is dialObscura with the TCP dialer replaceable (nil = default).
-func dialObscuraVia(ctx context.Context, wsURL, token string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*rod.Browser, error) {
-	b, _, err := dialObscuraConn(ctx, wsURL, token, dial)
-	return b, err
-}
-
-func dialObscuraConn(ctx context.Context, wsURL, token string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*rod.Browser, *obscuraWS, error) {
+func dialObscura(ctx context.Context, wsURL, token string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*rod.Browser, <-chan struct{}, error) {
 	host, err := obscuraHostPort(wsURL)
 	if err != nil {
 		return nil, nil, err
@@ -96,7 +77,7 @@ func dialObscuraConn(ctx context.Context, wsURL, token string, dial func(ctx con
 		ws.closeNow()
 		return nil, nil, fmt.Errorf("connect obscura cdp %s: %w", host, err)
 	}
-	return b, ws, nil
+	return b, ws.done, nil
 }
 
 // obscuraHostPort returns the host:port Obscura expects in the Host header.
