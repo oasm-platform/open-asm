@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -198,4 +199,39 @@ func TestImagePresent(t *testing.T) {
 	if ok, err := r.ImagePresent(context.Background(), "obscura:1"); !ok || err != nil {
 		t.Fatalf("present image: present=%t err=%v", ok, err)
 	}
+}
+
+// A browser session runs "obscura serve" alone as PID 1 (it does not fork),
+// so it never wants the daemon's init. Connector containers keep the daemon
+// default (Init unset): on a daemon with "init": true, docker-init reaps the
+// orphans a cancelled clone leaves in a warm-pool container.
+func TestCreateInitOnlyDisabledForBrowserSessions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec JobSpec
+		want *bool
+	}{
+		{"browser session", browserSessionSpec(), new(bool)},
+		{"connector", JobSpec{Tool: "gitleaks", Image: "ghcr.io/oasm-platform/connector-gitleaks:1", ConnectorToken: "exec-tok", WorkerID: "owner-1"}, nil},
+	} {
+		engine := newFakeDockerEngine()
+		r := confinedRuntime(t, engine)
+		if _, err := r.Create(context.Background(), tc.spec, RuntimeOpts{}); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var got struct{ HostConfig struct{ Init *bool } }
+		if err := json.Unmarshal([]byte(engine.createBody), &got); err != nil {
+			t.Fatal(err)
+		}
+		if (got.HostConfig.Init == nil) != (tc.want == nil) || (got.HostConfig.Init != nil && *got.HostConfig.Init != *tc.want) {
+			t.Errorf("%s: Init = %v, want %v", tc.name, fmtBoolPtr(got.HostConfig.Init), fmtBoolPtr(tc.want))
+		}
+	}
+}
+
+func fmtBoolPtr(b *bool) string {
+	if b == nil {
+		return "unset"
+	}
+	return strconv.FormatBool(*b)
 }

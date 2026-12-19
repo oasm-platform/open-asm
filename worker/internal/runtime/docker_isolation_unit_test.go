@@ -46,15 +46,3 @@ func TestApplyDefaultIsolationKeepsExistingOpts(t *testing.T) {
 		t.Fatalf("Tmpfs must survive isolation, got %v", hc.Tmpfs)
 	}
 }
-
-// A daemon with "init": true would make docker-init PID 1 of every container
-// left at Init=nil, and the screenshot connector's PID-1 sweep (kill(-1)
-// after each run) would silently stop running. Connector and browser session
-// containers both go through this pass.
-func TestApplyDefaultIsolationDisablesDaemonInit(t *testing.T) {
-	hc := &container.HostConfig{}
-	applyDefaultIsolation(hc)
-	if hc.Init == nil || *hc.Init {
-		t.Fatalf("Init = %v, want explicitly false", hc.Init)
-	}
-}

@@ -763,12 +763,6 @@ func applyDefaultIsolation(hc *container.HostConfig) {
 		limit := iso.PidsLimit
 		hc.Resources.PidsLimit = &limit
 	}
-	// Explicit: nil means the daemon's "init" default, and docker-init as
-	// PID 1 would break the screenshot connector's PID-1 sweep (kill(-1)
-	// after each run). Nothing here needs an init to reap: connector
-	// adapters and "obscura serve" run as PID 1 without forking workers.
-	noInit := false
-	hc.Init = &noInit
 }
 
 // ErrUpstreamUnroutable is Create's refusal of a routed spec it cannot hold
@@ -916,6 +910,14 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		},
 	}
 	applyDefaultIsolation(hostConfig)
+	// Connector containers keep the daemon's "init" default: docker-init
+	// reaps what a cancelled child leaves (a timed-out clone's git helpers)
+	// in a warm-pool container. A browser session runs "obscura serve" alone
+	// as PID 1, which forks nothing, so it needs no init.
+	if spec.NoConnector {
+		noInit := false
+		hostConfig.Init = &noInit
+	}
 	if d.connectorNetwork != "" {
 		hostConfig.NetworkMode = container.NetworkMode(d.connectorNetwork)
 	}
