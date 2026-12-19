@@ -635,6 +635,9 @@ describe('ToolSyncService built-in to connector conversion', () => {
     expect(fallback).toBeGreaterThan(web);
     expect(fallback).toBeLessThan(command);
     expect(sql[fallback]).toContain(`'https://'`);
+    // 80 → http://host, 443 → https://host, any other port kept on https.
+    expect(sql[fallback]).toContain(`WHEN 80 THEN 'http://'`);
+    expect(sql[fallback]).toContain('IN (80, 443)');
     expect(sql[fallback]).toContain('"inputs" IS NULL');
     expect(h.txQuery.mock.calls[fallback][1]).toEqual(['screenshot-id', 'screenshot']);
     expectNoJobUpdateOutsideTx(h);

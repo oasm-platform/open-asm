@@ -512,12 +512,14 @@ export class ToolSyncService implements OnModuleInit {
         );
         // A service never probed (no good HTTP response) has no scheme. With
         // the command cleared below the connector would refuse a NULL target
-        // forever, so guess https, port omitted when 443. Not the planner's
+        // forever, so guess it from the port: 80 → http://host, 443 →
+        // https://host, any other port https://host:port. Not the planner's
         // rule: a new job is not planned on a service without a web response.
         await manager.query(
           `UPDATE "jobs" j
-              SET "inputs" = jsonb_build_object('target', 'https://' || a."value" ||
-                    CASE WHEN s."port" = 443 THEN '' ELSE ':' || s."port" END)
+              SET "inputs" = jsonb_build_object('target',
+                    CASE s."port" WHEN 80 THEN 'http://' ELSE 'https://' END || a."value" ||
+                    CASE WHEN s."port" IN (80, 443) THEN '' ELSE ':' || s."port" END)
              FROM "asset_services" s
              JOIN "assets" a ON a."id" = s."assetId"
             WHERE j."toolId" = $1 AND j."category" = $2

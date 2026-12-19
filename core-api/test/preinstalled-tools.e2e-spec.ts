@@ -272,6 +272,7 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
     const http = await serviceJob(8080, 'http');
     const neverProbed = await serviceJob(22, null);
     const neverProbedTls = await serviceJob(443, null, [otherHost, otherAssetId]);
+    const neverProbedPlain = await serviceJob(80, null, [otherHost, otherAssetId]);
 
     try {
       await runToolSync();
@@ -290,6 +291,9 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       // No good HTTP response: the https fallback, so the connector can run it.
       expect(byId.get(neverProbed)?.inputs).toEqual({ target: `https://${domain}:22` });
       expect(byId.get(neverProbedTls)?.inputs).toEqual({ target: `https://${otherHost}` });
+      // Port 80 speaks plain HTTP: https://host:80 would be a TLS handshake
+      // against it and an empty screenshot.
+      expect(byId.get(neverProbedPlain)?.inputs).toEqual({ target: `http://${otherHost}` });
     } finally {
       // Cascades to the asset, its services and jobs.
       await testApp.dataSource.query('DELETE FROM targets WHERE id = $1', [targetId]);
