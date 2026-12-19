@@ -48,6 +48,8 @@ interface Harness {
   setRawManifest: (raw: string) => void;
   lockHeldElsewhere: (key: string) => void;
   managerQuery: jest.Mock;
+  /** `query` of the manager inside `dataSource.transaction`, its own mock. */
+  txQuery: jest.Mock;
 }
 
 /**
@@ -169,13 +171,16 @@ const createHarness = (): Harness => {
 
   // A transaction restores every tool row when its callback throws, like a
   // Postgres rollback (the jobs live outside this fake; their SQL is recorded).
+  // Its manager has its own `query` mock, so SQL sent outside the transaction
+  // (through `managerQuery`) is told apart.
+  const txQuery = jest.fn((_sql: string, _params?: unknown[]): Promise<unknown[]> => Promise.resolve([]));
   const dataSource = {
     query: jest.fn(() => Promise.resolve([])),
     transaction: jest.fn(async (fn: (manager: unknown) => Promise<unknown>) => {
       const snapshot = new Map([...db].map(([id, row]) => [id, { ...row }]));
       const manager = {
         save: (_target: unknown, entity: Row) => toolsRepository.save(entity),
-        query: managerQuery,
+        query: txQuery,
       };
       try {
         return await fn(manager);
@@ -217,6 +222,7 @@ const createHarness = (): Harness => {
       heldLocks.add(key);
     },
     managerQuery,
+    txQuery,
   };
 };
 
@@ -247,6 +253,14 @@ const withBuiltInFixture = (): void => {
 
 const runConnectorSync = (service: ToolSyncService): Promise<string[] | undefined> =>
   (service as unknown as { syncConnectorTools: () => Promise<string[] | undefined> }).syncConnectorTools();
+
+/** The conversion's job updates must not run outside its transaction. */
+const expectNoJobUpdateOutsideTx = (h: Harness): void => {
+  const outside = h.managerQuery.mock.calls
+    .map(([q]) => String(q))
+    .filter((q) => q.includes('SET "inputs"') || q.includes('SET "command" = NULL'));
+  expect(outside).toEqual([]);
+};
 
 describe('ToolSyncService connector logo synchronization', () => {
   withBuiltInFixture();
@@ -576,8 +590,9 @@ describe('ToolSyncService built-in to connector conversion', () => {
       expect.objectContaining({ id: 'screenshot-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
     );
     expect(h.deletedToolIds).not.toContain('screenshot-id');
-    const sql = h.managerQuery.mock.calls.map(([q]) => String(q));
+    const sql = h.txQuery.mock.calls.map(([q]) => String(q));
     expect(sql.some((q) => q.includes('SET "command" = NULL'))).toBe(true);
+    expectNoJobUpdateOutsideTx(h);
     const backfill = (h.managerQuery.mock.calls as unknown as Array<[string, unknown[]]>).find(([q]) =>
       q.includes('INSERT INTO "workspace_tools"'),
     );
@@ -593,12 +608,13 @@ describe('ToolSyncService built-in to connector conversion', () => {
 
     await h.service.onModuleInit();
 
-    const sql = h.managerQuery.mock.calls.map(([q]) => String(q));
+    const sql = h.txQuery.mock.calls.map(([q]) => String(q));
     const inputs = sql.findIndex((q) => q.includes('SET "inputs"'));
     const command = sql.findIndex((q) => q.includes('SET "command" = NULL'));
     expect(inputs).toBeGreaterThanOrEqual(0);
     expect(inputs).toBeLessThan(command);
-    expect(h.managerQuery.mock.calls[inputs]).toEqual([expect.any(String), ['screenshot-id', 'screenshot']]);
+    expect(h.txQuery.mock.calls[inputs]).toEqual([expect.any(String), ['screenshot-id', 'screenshot']]);
+    expectNoJobUpdateOutsideTx(h);
   });
 
   // A manifest that lost the entry (an older bundled manifest) must not delete
@@ -622,7 +638,7 @@ describe('ToolSyncService built-in to connector conversion', () => {
     h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'screenshot {{value}}' });
     h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
     let failInputs = true;
-    h.managerQuery.mockImplementation((sql: string) =>
+    h.txQuery.mockImplementation((sql: string) =>
       failInputs && sql.includes('SET "inputs"') ? Promise.reject(new Error('deadlock detected')) : Promise.resolve([]),
     );
 
@@ -632,7 +648,7 @@ describe('ToolSyncService built-in to connector conversion', () => {
     expect(h.rowByName('screenshot')).toEqual(
       expect.objectContaining({ id: 'screenshot-id', type: WorkerType.BUILT_IN, command: 'screenshot {{value}}' }),
     );
-    const sql = () => h.managerQuery.mock.calls.map(([q]) => String(q));
+    const sql = () => h.txQuery.mock.calls.map(([q]) => String(q));
     expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(false);
     expect(h.deletedToolIds).not.toContain('screenshot-id');
 
@@ -643,6 +659,7 @@ describe('ToolSyncService built-in to connector conversion', () => {
     );
     expect(sql().filter((q) => q.includes('SET "inputs"'))).toHaveLength(2);
     expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(true);
+    expectNoJobUpdateOutsideTx(h);
   });
 
   it('clears the command of every job of the converted tool', async () => {
@@ -652,10 +669,11 @@ describe('ToolSyncService built-in to connector conversion', () => {
 
     await h.service.onModuleInit();
 
-    expect(h.managerQuery).toHaveBeenCalledWith(
+    expect(h.txQuery).toHaveBeenCalledWith(
       `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
       ['naabu-id'],
     );
+    expectNoJobUpdateOutsideTx(h);
   });
 });
 
