@@ -360,12 +360,13 @@ type agentBrowsers struct {
 	mu       sync.Mutex
 	stopped  bool
 	sessions map[string]*browserSession
-	// failedImages are Obscura images already reported as failing to start.
-	failedImages map[string]bool
+	// failedImages holds when each failing Obscura image was last reported.
+	failedImages map[string]time.Time
+	now          func() time.Time
 }
 
 func newAgentBrowsers(log *TuiLogger, launch func() (*rod.Browser, func(), error)) *agentBrowsers {
-	a := &agentBrowsers{log: log, sessions: make(map[string]*browserSession)}
+	a := &agentBrowsers{log: log, sessions: make(map[string]*browserSession), now: time.Now}
 	a.chromium = &chromiumBackend{launch: launch, onRelaunch: func() { a.dropSessions(config.BrowserBackendChromium) }}
 	a.life = newSandboxSessions(browserIdleTTL, maxBrowserSessions, a.release)
 	return a
@@ -536,13 +537,13 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 	var err error
 	if coldImage {
 		s.note = obscuraPullingNote
-		b, release, err = a.openFallback(ctx, req, "its image is still downloading")
+		b, release, err = a.openFallback(ctx, req, "its image is still downloading", nil)
 	} else {
 		b, release, err = backend.open(ctx, req)
 		if err != nil && backend == a.obscura && obscuraFallbackOK(ctx, err) {
 			a.warnObscuraFailed(image, err)
 			s.backend, s.note = a.chromium.name(), obscuraFailedNote
-			b, release, err = a.openFallback(ctx, req, "it could not start")
+			b, release, err = a.openFallback(ctx, req, "it could not start", err)
 		}
 	}
 	if err != nil {
@@ -709,7 +710,8 @@ const obscuraFailedNote = "note: obscura could not start on this worker; this se
 // It gets the policy the Obscura container would have: its traffic goes
 // through the egress proxy under a lease that ends with the session. Without
 // an egress proxy there is no such policy, so the open fails instead.
-func (a *agentBrowsers) openFallback(ctx context.Context, req browserOpenRequest, reason string) (*rod.Browser, func(context.Context) error, error) {
+// obscuraErr, the failed start if any, is kept in a Chromium failure.
+func (a *agentBrowsers) openFallback(ctx context.Context, req browserOpenRequest, reason string, obscuraErr error) (*rod.Browser, func(context.Context) error, error) {
 	if a.egressLease == nil {
 		return nil, nil, fmt.Errorf("%w: obscura is unavailable (%s); retry shortly", errBrowserUnavailable, reason)
 	}
@@ -725,6 +727,9 @@ func (a *agentBrowsers) openFallback(ctx context.Context, req browserOpenRequest
 	}
 	if err != nil {
 		endLease()
+		if obscuraErr != nil {
+			err = fmt.Errorf("%w (obscura: %v)", err, obscuraErr)
+		}
 		return nil, nil, err
 	}
 	return b, func(ctx context.Context) error {
@@ -749,16 +754,25 @@ func obscuraFallbackOK(ctx context.Context, err error) bool {
 	return true
 }
 
-// warnObscuraFailed logs an image that failed to start, once per image.
+// obscuraWarnEvery spaces out the warnings about one failing image: often
+// enough that a fix or a new failure is seen, rarely enough not to flood.
+const obscuraWarnEvery = 10 * time.Minute
+
+// warnObscuraFailed logs an image that failed to start, at most once per
+// obscuraWarnEvery per image.
 func (a *agentBrowsers) warnObscuraFailed(image string, err error) {
+	now := a.now()
 	a.mu.Lock()
-	seen := a.failedImages[image]
-	if a.failedImages == nil {
-		a.failedImages = map[string]bool{}
+	last, seen := a.failedImages[image]
+	warn := !seen || now.Sub(last) >= obscuraWarnEvery
+	if warn {
+		if a.failedImages == nil {
+			a.failedImages = map[string]time.Time{}
+		}
+		a.failedImages[image] = now
 	}
-	a.failedImages[image] = true
 	a.mu.Unlock()
-	if !seen && a.log != nil {
+	if warn && a.log != nil {
 		a.log.Warning("obscura image %s failed to start a browser session, so sessions fall back to chromium: %v", image, err)
 	}
 }

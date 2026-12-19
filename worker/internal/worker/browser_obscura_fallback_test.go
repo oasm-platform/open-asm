@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"oasm-worker/internal/execution"
 	"oasm-worker/internal/runtime"
@@ -170,5 +171,57 @@ func TestObscuraFallbackOnlyForStartFailures(t *testing.T) {
 		if got := obscuraFallbackOK(tc.ctx, tc.err); got != tc.want {
 			t.Errorf("%s: fallback = %t, want %t", tc.name, got, tc.want)
 		}
+	}
+}
+
+// When the Chromium fallback fails too, the error keeps why Obscura did not
+// start, and the fallback's egress lease is released.
+func TestObscuraFallbackChromiumFailureKeepsObscuraCause(t *testing.T) {
+	a := newAgentBrowsers(nil, noChromium)
+	a.obscura = &recordingBackend{}
+	leased, released := 0, 0
+	a.egressLease = func(bool) (egressVia, func()) {
+		leased++
+		return egressVia{}, func() { released++ }
+	}
+	_, _, err := a.open(context.Background(), "img:1")
+	if err == nil || !strings.Contains(err.Error(), "no chromium") || !strings.HasSuffix(err.Error(), "(obscura: recorded)") || !errors.Is(err, errBrowserUnavailable) {
+		t.Fatalf("err = %v, want the chromium failure with the obscura cause", err)
+	}
+	if leased != 1 || released != 1 {
+		t.Fatalf("leased %d released %d", leased, released)
+	}
+}
+
+// A broken image is reported again after 10 minutes, not once per process:
+// a fix or a regression in between must not go unseen.
+func TestWarnObscuraFailedRateLimitedPerImage(t *testing.T) {
+	events := make(chan TuiEvent, 16)
+	a := newAgentBrowsers(NewTuiLogger(events, "test"), noChromium)
+	now := time.Unix(1000, 0)
+	a.now = func() time.Time { return now }
+	warned := func() (n int) {
+		for len(events) > 0 {
+			if strings.Contains((<-events).Message, "failed to start") {
+				n++
+			}
+		}
+		return n
+	}
+	a.warnObscuraFailed("img:1", errors.New("boom"))
+	a.warnObscuraFailed("img:1", errors.New("boom"))
+	a.warnObscuraFailed("img:2", errors.New("boom"))
+	if n := warned(); n != 2 {
+		t.Fatalf("warned %d times, want once per image", n)
+	}
+	now = now.Add(9 * time.Minute)
+	a.warnObscuraFailed("img:1", errors.New("boom"))
+	if n := warned(); n != 0 {
+		t.Fatalf("warned %d times within 10 minutes", n)
+	}
+	now = now.Add(time.Minute)
+	a.warnObscuraFailed("img:1", errors.New("boom"))
+	if n := warned(); n != 1 {
+		t.Fatalf("warned %d times after 10 minutes, want 1", n)
 	}
 }
