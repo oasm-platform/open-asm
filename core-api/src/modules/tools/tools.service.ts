@@ -880,16 +880,19 @@ export class ToolsService {
   }
 
   /**
-   * Get tools by names.
-   * @param {string[]} names - The names of the tools.
-   * @returns {Promise<Tool[]>} The tools with the specified names.
+   * The tools with these names. With `isInstalled`, only the ones installed
+   * (built-in, or an enabled `workspace_tools` row) in `workspaceId`; without
+   * a workspace no connector counts as installed, so a missing id can never
+   * borrow another workspace's install.
    */
   public async getToolByNames({
     names,
     isInstalled = false,
+    workspaceId,
   }: {
     names: string[];
     isInstalled?: boolean;
+    workspaceId?: string;
   }): Promise<Tool[]> {
     if (!isInstalled) {
       return await this.toolsRepository.find({
@@ -899,20 +902,15 @@ export class ToolsService {
       });
     }
 
-    return await this.toolsRepository.find({
-      where: [
-        {
-          name: In(names),
-          type: WorkerType.BUILT_IN,
-        },
-        {
-          workspaceTools: {
-            tool: {
-              name: In(names),
-            },
-          },
-        },
-      ],
-    });
+    const where: FindOptionsWhere<Tool>[] = [
+      { name: In(names), type: WorkerType.BUILT_IN },
+    ];
+    if (workspaceId) {
+      where.push({
+        name: In(names),
+        workspaceTools: { workspace: { id: workspaceId }, isEnabled: true },
+      });
+    }
+    return await this.toolsRepository.find({ where });
   }
 }

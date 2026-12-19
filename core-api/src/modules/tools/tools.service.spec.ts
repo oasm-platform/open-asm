@@ -1197,6 +1197,32 @@ describe('ToolsService — preinstalled connectors', () => {
     );
   });
 
+  it('getToolByNames(isInstalled) counts only enabled rows of the given workspace', async () => {
+    toolsRepo.find.mockResolvedValue([]);
+
+    await service.getToolByNames({
+      names: ['nuclei'],
+      isInstalled: true,
+      workspaceId: 'ws-001',
+    });
+
+    const where = toolsRepo.find.mock.calls[0][0].where;
+    expect(where).toContainEqual({
+      name: In(['nuclei']),
+      workspaceTools: { workspace: { id: 'ws-001' }, isEnabled: true },
+    });
+  });
+
+  it('getToolByNames(isInstalled) without a workspace returns built-ins only', async () => {
+    toolsRepo.find.mockResolvedValue([]);
+
+    await service.getToolByNames({ names: ['nuclei'], isInstalled: true });
+
+    expect(toolsRepo.find.mock.calls[0][0].where).toEqual([
+      { name: In(['nuclei']), type: WorkerType.BUILT_IN },
+    ]);
+  });
+
   // `agentTool` comes from the manifest alone; preinstalled only means installed.
   describe('without the manifest agentTool flag', () => {
     beforeEach(() => {

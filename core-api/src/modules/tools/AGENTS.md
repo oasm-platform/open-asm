@@ -61,7 +61,7 @@ The tool catalogue (manifest connectors, provider tools; the built-in list is em
 
 ## Gotchas
 
-- `getToolByNames` by default (`isInstalled = false`) ignores installation. `WorkflowRunnerService` calls it that way, so a workflow step can dispatch a connector the workspace never installed.
+- `getToolByNames` by default (`isInstalled = false`) ignores installation. `WorkflowRunnerService` calls it that way, so a workflow step can dispatch a connector the workspace never installed. With `isInstalled: true` it counts built-ins and an enabled `workspace_tools` row of `workspaceId` only; without `workspaceId` no connector counts as installed (never another workspace's row).
 - The profile routes ignore the `:toolId` path param for get/update/delete/set-default. Ownership is checked by workspace only (`findOwned`).
 - `addToolToWorkspace` does not load the tool first, so a bad id is an FK error. `installTool` returns 404 instead.
 - `createTool` checks for duplicates by `name + PROVIDER`, but the database unique constraint is on `name` alone.

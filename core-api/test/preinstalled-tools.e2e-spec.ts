@@ -3,6 +3,7 @@ import * as request from 'supertest';
 import { WorkerType } from '@/common/enums/enum';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { ToolSyncService } from '@/modules/tools/tool-sync.service';
+import { ToolsService } from '@/modules/tools/tools.service';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
 import {
   cleanupE2eData,
@@ -165,6 +166,43 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       'Preinstalled tools cannot be uninstalled.',
     );
     expect(await preinstalledRows(workspace.id)).toBe(slugs.length);
+  });
+
+  it('getToolByNames(isInstalled) does not count another workspace’s install', async () => {
+    const [connector] = await testApp.dataSource.query<Array<{ id: string; name: string }>>(
+      `SELECT id, name FROM tools WHERE type = $1 AND NOT (name = ANY($2)) LIMIT 1`,
+      [WorkerType.CONNECTOR, slugs],
+    );
+    expect(connector).toBeDefined();
+    const newWorkspace = async (): Promise<string> => {
+      const [{ id }] = await testApp.dataSource.query<Array<{ id: string }>>(
+        'INSERT INTO workspaces (name) VALUES ($1) RETURNING id',
+        [`e2e-bare-${randomUUID()}`],
+      );
+      bareWorkspaceIds.push(id);
+      return id;
+    };
+    const installedIn = await newWorkspace();
+    const other = await newWorkspace();
+    await testApp.dataSource.query(
+      'INSERT INTO workspace_tools ("toolId", "workspaceId") VALUES ($1, $2)',
+      [connector.id, installedIn],
+    );
+    const tools = testApp.app.get(ToolsService, { strict: false });
+    const lookup = (workspaceId?: string) =>
+      tools
+        .getToolByNames({ names: [connector.name], isInstalled: true, workspaceId })
+        .then((rows) => rows.map((row) => row.name));
+
+    expect(await lookup(installedIn)).toEqual([connector.name]);
+    expect(await lookup(other)).toEqual([]);
+    expect(await lookup(undefined)).toEqual([]);
+
+    await testApp.dataSource.query(
+      'UPDATE workspace_tools SET "isEnabled" = false WHERE "workspaceId" = $1',
+      [installedIn],
+    );
+    expect(await lookup(installedIn)).toEqual([]);
   });
 
   // #974 phase 2, decision 1: an upgraded install still has the built-in
