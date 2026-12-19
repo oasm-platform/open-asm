@@ -1023,6 +1023,30 @@ func TestConnectorScreenshotForwardedOnce(t *testing.T) {
 	}
 }
 
+// A short job secret (a 4-character upstream proxy username) occurs in base64
+// by chance: masking the screenshot field would put "***" into the image,
+// which core decodes without complaint into a corrupt JPEG. Only the other
+// string fields are masked.
+func TestConnectorScreenshotMaskSparesBase64(t *testing.T) {
+	mask := security.NewSecretMasker(nil, nil, "AAAB")
+	data := `{"screenshot":"/9j/AAAB4QAAAAB","url":"https://AAAB.example.com/"}`
+	results := runRawChunks(t, "screenshot", []string{data}, mask, true)
+	want := `{"screenshot":"/9j/AAAB4QAAAAB","url":"https://***.example.com/"}`
+	if len(results) != 1 || results[0].isError || results[0].raw != want {
+		t.Fatalf("want one submission of %s, got %+v", want, results)
+	}
+}
+
+// A payload that is not a JSON object has no field to spare: it is masked
+// whole, as before.
+func TestConnectorScreenshotMaskNonObjectWhole(t *testing.T) {
+	mask := security.NewSecretMasker(nil, nil, "AAAB")
+	results := runRawChunks(t, "screenshot", []string{`"xAAABx"`}, mask, true)
+	if len(results) != 1 || results[0].raw != `"x***x"` {
+		t.Fatalf("got %+v", results)
+	}
+}
+
 // No data at all on a clean Done keeps today's single empty submission.
 func TestConnectorScreenshotNoDataSubmitsEmptyOnce(t *testing.T) {
 	results := runRawChunks(t, "screenshot", []string{"", ""}, nil, true)

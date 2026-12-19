@@ -1,9 +1,11 @@
 package worker
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"oasm-worker/internal/connector"
+	"oasm-worker/internal/security"
 )
 
 // resultMode is how handleConnectorResult turns a category's connector
@@ -59,4 +61,45 @@ func singleDataPayload(msg connector.ResultMsg) (payload string, dropped int) {
 		}
 	}
 	return "", len(msg.Findings)
+}
+
+// maskSingleData masks a single-data payload. A JSON object keeps its
+// "screenshot" string as is: a short job secret (a 4-character proxy
+// username) occurs in base64 by chance, and "***" there corrupts the image
+// without any decode error in core. Every other field is masked. Anything
+// else is masked whole.
+func maskSingleData(mask *security.SecretMasker, data string) string {
+	if mask == nil || data == "" {
+		return mask.Mask(data)
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal([]byte(data), &obj) != nil || obj == nil {
+		return mask.Mask(data)
+	}
+	for k, v := range obj {
+		var str string
+		isString := json.Unmarshal(v, &str) == nil && bytes.HasPrefix(bytes.TrimSpace(v), []byte(`"`))
+		switch {
+		case k == "screenshot" && isString:
+		case isString:
+			obj[k] = encodeJSON(mask.Mask(str))
+		default:
+			if m := json.RawMessage(mask.Mask(string(v))); json.Valid(m) {
+				obj[k] = m
+			} else {
+				obj[k] = encodeJSON("***")
+			}
+		}
+	}
+	return string(encodeJSON(obj))
+}
+
+// encodeJSON is json.Marshal without HTML escaping: the payload is data, not
+// markup, and core reads it back with JSON.parse.
+func encodeJSON(v any) json.RawMessage {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	return bytes.TrimRight(b.Bytes(), "\n")
 }

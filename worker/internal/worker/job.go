@@ -1342,7 +1342,7 @@ drain:
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
 			}
 		} else if mode == resultSingleData {
-			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(singleData)); err != nil {
+			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s result", entry.jobID, entry.category), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted the %s result received so far", entry.jobID, reason, entry.category)
@@ -1407,7 +1407,7 @@ drain:
 	case mode == resultSingleData:
 		// Clean Done: submit the last non-empty payload exactly once; "" when
 		// none, as a connector that sent nothing has always been submitted.
-		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(singleData)); err != nil {
+		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s result", entry.jobID, entry.category), err)
 		} else {
 			log.Info("[%s] connector %s result submitted: exec=%s bytes=%d", entry.jobID, entry.category, execID, len(singleData))
