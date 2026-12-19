@@ -1,3 +1,4 @@
+import { PublicSsoProviderDto } from '@/modules/admin/sso/dto/sso-provider.dto';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class GetMetadataDto {
@@ -19,6 +20,13 @@ export class GetMetadataDto {
       'Whether public sign-up is open, so the console shows the sign-up button',
   })
   allowSignUp: boolean;
+
+  @ApiProperty({
+    description:
+      'Enabled single sign-on providers, so the console shows a button for each',
+    type: [PublicSsoProviderDto],
+  })
+  ssoProviders: PublicSsoProviderDto[];
 
   @ApiProperty({ description: 'Current system version' })
   currentVersion: string | null;
