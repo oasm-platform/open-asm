@@ -212,6 +212,12 @@ describe('remoteExecuteTool browser image', () => {
     });
   });
 
+  it('sends the image with a bare browser command', async () => {
+    const getConnector = jest.fn().mockReturnValue({ image: 'img:1' });
+    const { opts } = await run('browser', getConnector);
+    expect(opts).toEqual({ interceptTls: false, browserImage: 'img:1' });
+  });
+
   it('sends no image with any other command', async () => {
     const getConnector = jest.fn().mockReturnValue({ image: 'img:1' });
     const { opts } = await run('browserx --help', getConnector);
