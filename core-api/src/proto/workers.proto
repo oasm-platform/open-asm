@@ -28,6 +28,12 @@ message JoinRequest {
   // structured data (Finding.data in connector.proto). Core gives jobs in
   // those categories only to workers that send it; stored on every Join.
   optional bool structured_connector_data = 8;
+  // The worker takes a single-data connector result (screenshot) from the
+  // last finding's Data when the connector sets no Result.data, as the
+  // connector SDK does. Older workers read only Result.data and lose the
+  // image, so core gives screenshot connector jobs only to workers that send
+  // it; stored on every Join.
+  optional bool single_data_from_findings = 9;
 }
 
 enum WorkerRunMode {

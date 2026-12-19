@@ -60,6 +60,10 @@ func (c *Client) Join(ctx context.Context) error {
 	// data; without it core keeps those jobs away from this worker.
 	structured := true
 	req.StructuredConnectorData = &structured
+	// This build takes a screenshot connector's image from its finding Data
+	// (result_categories.go); without it core keeps those jobs away.
+	singleDataFromFindings := true
+	req.SingleDataFromFindings = &singleDataFromFindings
 
 	// Core requeues this worker's IN_PROGRESS jobs that the list leaves out.
 	// No claim may land between the snapshot and core applying it: see claimMu.

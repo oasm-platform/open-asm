@@ -491,8 +491,14 @@ type JoinRequest struct {
 	// structured data (Finding.data in connector.proto). Core gives jobs in
 	// those categories only to workers that send it; stored on every Join.
 	StructuredConnectorData *bool `protobuf:"varint,8,opt,name=structured_connector_data,json=structuredConnectorData,proto3,oneof" json:"structured_connector_data,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// The worker takes a single-data connector result (screenshot) from the
+	// last finding's Data when the connector sets no Result.data, as the
+	// connector SDK does. Older workers read only Result.data and lose the
+	// image, so core gives screenshot connector jobs only to workers that send
+	// it; stored on every Join.
+	SingleDataFromFindings *bool `protobuf:"varint,9,opt,name=single_data_from_findings,json=singleDataFromFindings,proto3,oneof" json:"single_data_from_findings,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *JoinRequest) Reset() {
@@ -570,6 +576,13 @@ func (x *JoinRequest) GetUpstreamProxy() bool {
 func (x *JoinRequest) GetStructuredConnectorData() bool {
 	if x != nil && x.StructuredConnectorData != nil {
 		return *x.StructuredConnectorData
+	}
+	return false
+}
+
+func (x *JoinRequest) GetSingleDataFromFindings() bool {
+	if x != nil && x.SingleDataFromFindings != nil {
+		return *x.SingleDataFromFindings
 	}
 	return false
 }
@@ -3215,7 +3228,7 @@ var File_workers_proto protoreflect.FileDescriptor
 
 const file_workers_proto_rawDesc = "" +
 	"\n" +
-	"\rworkers.proto\x12\aworkers\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbc\x03\n" +
+	"\rworkers.proto\x12\aworkers\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x04\n" +
 	"\vJoinRequest\x12\x17\n" +
 	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\x12\x19\n" +
 	"\x05token\x18\x03 \x01(\tH\x00R\x05token\x88\x01\x01\x128\n" +
@@ -3223,12 +3236,14 @@ const file_workers_proto_rawDesc = "" +
 	"\x15encryption_public_key\x18\x05 \x01(\fH\x02R\x13encryptionPublicKey\x88\x01\x01\x12&\n" +
 	"\x0frunning_job_ids\x18\x06 \x03(\tR\rrunningJobIds\x12*\n" +
 	"\x0eupstream_proxy\x18\a \x01(\bH\x03R\rupstreamProxy\x88\x01\x01\x12?\n" +
-	"\x19structured_connector_data\x18\b \x01(\bH\x04R\x17structuredConnectorData\x88\x01\x01B\b\n" +
+	"\x19structured_connector_data\x18\b \x01(\bH\x04R\x17structuredConnectorData\x88\x01\x01\x12>\n" +
+	"\x19single_data_from_findings\x18\t \x01(\bH\x05R\x16singleDataFromFindings\x88\x01\x01B\b\n" +
 	"\x06_tokenB\v\n" +
 	"\t_metadataB\x18\n" +
 	"\x16_encryption_public_keyB\x11\n" +
 	"\x0f_upstream_proxyB\x1c\n" +
-	"\x1a_structured_connector_dataJ\x04\b\x02\x10\x03R\tsignature\"\x88\x01\n" +
+	"\x1a_structured_connector_dataB\x1c\n" +
+	"\x1a_single_data_from_findingsJ\x04\b\x02\x10\x03R\tsignature\"\x88\x01\n" +
 	"\x0eWorkerMetadata\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x13\n" +
 	"\x02os\x18\x02 \x01(\tH\x01R\x02os\x88\x01\x01\x12/\n" +
