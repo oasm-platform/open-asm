@@ -153,6 +153,46 @@ func TestCreateUpstreamWithoutEgressRefused(t *testing.T) {
 	}
 }
 
+// PublicOnly is enforced by the egress proxy alone, so like an upstream route
+// it needs a container that cannot go around it; otherwise Create refuses.
+func TestCreatePublicOnlyWithoutEgressRefused(t *testing.T) {
+	spec := JobSpec{Image: "obscura", Tool: "obscura", PublicOnly: true}
+	direct := spec
+	direct.DirectEgress = true
+
+	proxyOn := func(network string) *DockerRuntime {
+		d := &DockerRuntime{connectorNetwork: network, connectorNetworkInternal: network != ""}
+		d.ConfigureEgress("10.0.0.2:26277", "core", true)
+		return d
+	}
+	notInternal := &DockerRuntime{connectorNetwork: "oasm-connectors"}
+	notInternal.ConfigureEgress("10.0.0.2:26277", "core", true)
+	proxyOff := &DockerRuntime{connectorNetwork: "oasm-connectors", connectorNetworkInternal: true}
+	proxyOff.ConfigureEgress("", "", false)
+
+	for name, tc := range map[string]struct {
+		d    *DockerRuntime
+		spec JobSpec
+	}{
+		"egress off":           {proxyOff, spec},
+		"direct egress":        {proxyOn("oasm-connectors"), direct},
+		"no connector netwk":   {proxyOn(""), spec},
+		"network not internal": {notInternal, spec},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := tc.d.Create(context.Background(), tc.spec, RuntimeOpts{})
+			if !errors.Is(err, ErrPublicOnlyUnroutable) {
+				t.Fatalf("Create error = %v, want ErrPublicOnlyUnroutable", err)
+			}
+		})
+	}
+
+	// Proxied on an internal network: past the check (stops at the missing client).
+	if _, err := proxyOn("oasm-connectors").Create(context.Background(), spec, RuntimeOpts{}); err == nil || errors.Is(err, ErrPublicOnlyUnroutable) {
+		t.Fatalf("routable public-only spec refused: %v", err)
+	}
+}
+
 // The container env is built without the proxies: no host, user or password
 // of an upstream proxy may reach the container.
 func TestUpstreamCredsNeverInContainerEnv(t *testing.T) {

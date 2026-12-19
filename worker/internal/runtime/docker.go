@@ -715,6 +715,10 @@ func applyDefaultIsolation(hc *container.HostConfig) {
 // to its route. It is the worker's setup, not the image, that is at fault.
 var ErrUpstreamUnroutable = errors.New("upstream route requires the egress proxy and an internal connector network")
 
+// ErrPublicOnlyUnroutable is Create's refusal of a public-only spec it cannot
+// hold: like a route, PublicOnly is enforced only by the egress proxy.
+var ErrPublicOnlyUnroutable = errors.New("public-only egress requires the egress proxy and an internal connector network")
+
 func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error) {
 	if spec.Image == "" {
 		return Handle{}, fmt.Errorf("image required")
@@ -727,6 +731,9 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// Checked before the engine is touched, so a refused job pulls nothing.
 	if (len(spec.Upstream) > 0 || spec.UpstreamRouted) && (spec.DirectEgress || !d.CanRouteUpstream()) {
 		return Handle{}, ErrUpstreamUnroutable
+	}
+	if spec.PublicOnly && (spec.DirectEgress || !d.CanRouteUpstream()) {
+		return Handle{}, ErrPublicOnlyUnroutable
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")

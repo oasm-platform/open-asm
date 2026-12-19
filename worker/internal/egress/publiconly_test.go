@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 
 	"oasm-worker/internal/egress/upstream"
@@ -76,10 +77,10 @@ func TestEgress_PublicOnlyTokenDeniesReboundName(t *testing.T) {
 		if host == "rebound.example" {
 			return []string{"127.0.0.1"}, nil
 		}
-		return net.DefaultResolver.LookupHost(context.Background(), host)
+		return fakeLookup(host)
 	}
 	env.setRoute("exec-test", Route{WorkspaceID: "ws1", PublicOnly: true})
-	wantDenied(t, env, net.JoinHostPort("rebound.example", port))
+	wantDeniedHTTP(t, env, net.JoinHostPort("rebound.example", port))
 	if backend.conns.Load() != 0 {
 		t.Fatalf("backend conns = %d, want 0", backend.conns.Load())
 	}
@@ -135,5 +136,53 @@ func TestEgress_PublicOnlyTokenUpstreamRouteDeniesAllowlistedPrivate(t *testing.
 	wantDenied(t, env, backend.addr)
 	if fp.conns.Load() != 0 || backend.conns.Load() != 0 {
 		t.Fatalf("proxy conns = %d, backend conns = %d, want 0", fp.conns.Load(), backend.conns.Load())
+	}
+}
+
+// On an upstream route the name is resolved and vetted here before any proxy
+// is contacted: a rebound name never reaches the upstream.
+func TestEgress_PublicOnlyTokenUpstreamRouteDeniesReboundName(t *testing.T) {
+	env := startRouted(t, Options{})
+	backend := startEchoBackend(t)
+	_, port, _ := net.SplitHostPort(backend.addr)
+	fp := startFakeUpstream(t, "")
+	var looked atomic.Bool
+	env.srv.lookup = func(_ context.Context, host string) ([]string, error) {
+		if host == "rebound.example" {
+			looked.Store(true)
+			return []string{"127.0.0.1"}, nil
+		}
+		return fakeLookup(host)
+	}
+	env.setRoute("exec-test", Route{WorkspaceID: "ws1", PublicOnly: true,
+		Upstream: []upstream.Proxy{env.proxyAt("p1", "192.0.2.1", fp.ln.Addr().String())}})
+	wantDeniedHTTP(t, env, net.JoinHostPort("rebound.example", port))
+	if !looked.Load() {
+		t.Fatal("rebound.example was never resolved by the egress proxy")
+	}
+	if fp.conns.Load() != 0 || backend.conns.Load() != 0 {
+		t.Fatalf("proxy conns = %d, backend conns = %d, want 0", fp.conns.Load(), backend.conns.Load())
+	}
+}
+
+// fakeLookup answers IP literals as LookupHost does and fails every name, so
+// the rebound tests never touch real DNS.
+func fakeLookup(host string) ([]string, error) {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return []string{host}, nil
+	}
+	return nil, errors.New("no such host")
+}
+
+// wantDeniedHTTP is wantDenied without SOCKS5: go-socks5 resolves a name with
+// its own resolver and hands the proxy the IP, so a rebound name reaches
+// dialFor over SOCKS5 only as a literal (covered by the literal tests).
+func wantDeniedHTTP(t *testing.T, env *routedEnv, target string) {
+	t.Helper()
+	if code, _ := connectStatus(t, env.srv, routeTok, target); code != http.StatusForbidden {
+		t.Fatalf("CONNECT status = %d, want 403", code)
+	}
+	if code, _ := getStatus(t, env.srv, routeTok, "http://"+target+"/"); code != http.StatusForbidden {
+		t.Fatalf("GET status = %d, want 403", code)
 	}
 }

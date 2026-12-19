@@ -452,6 +452,58 @@ func TestPoolReuseKeepsPublicOnlyApart(t *testing.T) {
 	if label, _ := m.ProxyAuth(tok); label == idB {
 		t.Fatal("public-only job reused a container created for a normal route")
 	}
+
+	// And the other way: a normal job never takes over a public-only container.
+	tokB, _ := m.ExecToken(idB)
+	if err := m.Release(ctx, idB); err != nil {
+		t.Fatal(err)
+	}
+	idC, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws"})
+	if err != nil {
+		t.Fatalf("submit C: %v", err)
+	}
+	if label, _ := m.ProxyAuth(tokB); label == idC {
+		t.Fatal("normal job reused a container created for a public-only route")
+	}
+}
+
+// A Direct container sits outside the egress proxy: a public-only job must
+// never take it over (Create refuses PublicOnly with direct egress, and reuse
+// skips Create).
+func TestPoolReusePublicOnlySkipsDirectContainer(t *testing.T) {
+	m := newEgressManager()
+	ctx := context.Background()
+	idA, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", DirectEgress: true})
+	if err != nil {
+		t.Fatalf("submit A: %v", err)
+	}
+	tok, _ := m.ExecToken(idA)
+	if err := m.Release(ctx, idA); err != nil {
+		t.Fatal(err)
+	}
+	idB, err := m.Submit(ctx, JobSpec{Tool: "nuclei", Image: "img:x", WorkspaceID: "ws", PublicOnly: true})
+	if err != nil {
+		t.Fatalf("submit B: %v", err)
+	}
+	if label, _ := m.ProxyAuth(tok); label == idB {
+		t.Fatal("public-only job reused a direct-egress container")
+	}
+}
+
+// Create sees PublicOnly, so the runtime can refuse a container that would
+// go around the egress proxy.
+func TestCreateGetsPublicOnly(t *testing.T) {
+	var got bool
+	m := NewManager(&fakeEgressRT{createFn: func(_ context.Context, spec runtime.JobSpec, _ runtime.RuntimeOpts) (runtime.Handle, error) {
+		got = spec.PublicOnly
+		return runtime.Handle{ID: "c-1", Name: "c-1"}, nil
+	}}, 0)
+	if _, err := m.Submit(context.Background(), JobSpec{Tool: "obscura", Image: "img:x", PublicOnly: true}); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if !got {
+		t.Fatal("runtime Create did not receive PublicOnly")
+	}
 }
 
 // Direct egress skips the egress proxy, so it cannot honour PublicOnly:

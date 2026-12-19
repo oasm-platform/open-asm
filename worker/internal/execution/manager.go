@@ -261,6 +261,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// the flag the runtime refuses an unroutable container on.
 	upstreamRouted := len(spec.Upstream) > 0
 	route := routeFingerprint(spec.Upstream)
+	// Reuse skips rt.Create and its refusal of a public-only container that
+	// could go around the egress proxy; the suffix keeps public-only jobs on
+	// containers whose creator was public-only and so passed that check.
 	if spec.PublicOnly {
 		route += "+public-only"
 	}
@@ -439,6 +442,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			WorkspaceID:    spec.WorkspaceID,
 			ConfigInband:   spec.ConfigInband,
 			UpstreamRouted: upstreamRouted,
+			PublicOnly:     spec.PublicOnly,
 		}
 	}
 	m.mu.Unlock()
