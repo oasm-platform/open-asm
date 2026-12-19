@@ -334,7 +334,13 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image strin
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			msg = fmt.Sprintf("timed out after %s (%s)", c.timeout, msg)
 		}
-		r.out, r.failed = strings.TrimLeft(out+"\nerror: "+msg, "\n"), true
+		var unsupported errObscuraUnsupported
+		if errors.As(err, &unsupported) {
+			msg = obscuraUnsupportedPrefix + c.name + " " + string(unsupported)
+		} else {
+			msg = "error: " + msg
+		}
+		r.out, r.failed = strings.TrimLeft(out+"\n"+msg, "\n"), true
 	}
 	return r, nil
 }

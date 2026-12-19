@@ -9,7 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/input"
@@ -130,7 +133,7 @@ func (s *browserSession) click(ctx context.Context, el *rod.Element, button prot
 		return el.Click(button, count)
 	}
 	pt, err := s.obscuraPoint(ctx, el, true)
-	if errors.Is(err, errNoBox) && s.inFrame() && button == proto.InputMouseButtonLeft && count == 1 {
+	if errors.Is(err, errNoLayout) && button == proto.InputMouseButtonLeft && count == 1 {
 		return jsClick(ctx, el)
 	}
 	if err != nil {
@@ -150,8 +153,7 @@ func (s *browserSession) click(ctx context.Context, el *rod.Element, button prot
 
 // jsClick clicks el from JS. Inside an iframe Obscura lays out no box for
 // inline elements (links), so a mouse cannot reach them; an element that is
-// disabled, detached or not rendered (display: none on it or an ancestor) is
-// refused as it would be with a box.
+// disabled, detached or not visible is refused as it would be with a box.
 func jsClick(ctx context.Context, el *rod.Element) error {
 	el = el.Context(ctx)
 	if disabled, err := el.Disabled(); err == nil && disabled {
@@ -167,15 +169,23 @@ func jsClick(ctx context.Context, el *rod.Element) error {
 	return nil
 }
 
-// jsClickJS checks rendering by walking display up the ancestors.
-// getClientRects is empty for every inline element in an Obscura iframe, so
-// it cannot tell; checkVisibility does work on Obscura 0.2.9, but the walk
-// does not depend on it.
+// jsClickJS uses checkVisibility (Obscura 0.2.9 has it); without it, a walk
+// of display and opacity up the ancestors plus the element's visibility.
+// getClientRects cannot tell: it is empty for every inline element in an
+// Obscura iframe.
 const jsClickJS = `function () {
 	if (!this.isConnected) return false;
-	for (let e = this; e; e = e.parentElement) {
-		if (getComputedStyle(e).display === 'none') return false;
+	let visible;
+	if (typeof this.checkVisibility === 'function') {
+		visible = this.checkVisibility({visibilityProperty: true, opacityProperty: true});
+	} else {
+		visible = getComputedStyle(this).visibility === 'visible';
+		for (let e = this; e && visible; e = e.parentElement) {
+			const cs = getComputedStyle(e);
+			visible = cs.display !== 'none' && cs.opacity !== '0';
+		}
 	}
+	if (!visible) return false;
 	this.click();
 	return true;
 }`
@@ -330,12 +340,18 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 			const r = this.getBoundingClientRect(), cs = getComputedStyle(this);
 			const pl = parseFloat(cs.paddingLeft) || 0, pt = parseFloat(cs.paddingTop) || 0;
 			const pr = parseFloat(cs.paddingRight) || 0, pb = parseFloat(cs.paddingBottom) || 0;
-			return [r.left + this.clientLeft + pl, r.top + this.clientTop + pt, this.clientWidth - pl - pr, this.clientHeight - pt - pb];
+			const transformed = Math.abs(r.width - this.offsetWidth) > 1 || Math.abs(r.height - this.offsetHeight) > 1;
+			return [r.left + this.clientLeft + pl, r.top + this.clientTop + pt, this.clientWidth - pl - pr, this.clientHeight - pt - pb, transformed];
 		}`)
 		if err != nil {
 			return proto.Point{}, err
 		}
 		v := res.Value
+		if v.Get("4").Bool() {
+			// A scaled or rotated iframe maps its content non-linearly to
+			// the tab. A 180° turn or a flip keeps the size and is missed.
+			return proto.Point{}, errObscuraUnsupported("inside a transformed iframe")
+		}
 		boxes = append(boxes, box{X: v.Get("0").Num(), Y: v.Get("1").Num(), W: v.Get("2").Num(), H: v.Get("3").Num()})
 	}
 	var quads []proto.DOMQuad
@@ -350,12 +366,16 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 		// the element's own client rects do. An inline element (a link) has
 		// none there, so its bounding rect stands in.
 		res, err := el.Eval(`function () {
-			const rs = [...this.getClientRects()];
-			if (!rs.length) rs.push(this.getBoundingClientRect());
+			const rs = [...this.getClientRects()], b = this.getBoundingClientRect();
+			if (!rs.length && !b.width && !b.height) return null;
+			if (!rs.length) rs.push(b);
 			return rs.map(r => [r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom]);
 		}`)
 		if err != nil {
 			return proto.Point{}, err
+		}
+		if res.Value.Nil() {
+			return proto.Point{}, errNoLayout
 		}
 		for _, q := range res.Value.Arr() {
 			var quad proto.DOMQuad
@@ -398,7 +418,17 @@ func (s *browserSession) obscuraPoint(ctx context.Context, el *rod.Element, scro
 	return pt, nil
 }
 
-var errNoBox = errors.New("element has no visible box in the viewport (hidden or scrolled away?)")
+var (
+	errNoBox = errors.New("element has no visible box in the viewport (hidden or scrolled away?)")
+	// errNoLayout: Obscura laid out no box at all (inside an iframe).
+	errNoLayout = fmt.Errorf("%w", errNoBox)
+)
+
+// errObscuraUnsupported is a command Obscura cannot run in this state; the
+// output names the command (runWithScreenshot).
+type errObscuraUnsupported string
+
+func (e errObscuraUnsupported) Error() string { return string(e) }
 
 // obscuraHitJS names the element at (x, y) of el's document when it is
 // neither el nor inside it.
@@ -460,20 +490,25 @@ type obscuraFrameRef struct {
 	page *rod.Page // what browserSession.frame was set to
 	// owners are the iframe elements from the tab down to this frame, each
 	// in its parent's document.
-	owners []*rod.Element
-	target string // how the last "frame <t>" named it
-	world  proto.RuntimeExecutionContextID
+	owners  []*rod.Element
+	targets []string // how each "frame <t>" named them
+	world   proto.RuntimeExecutionContextID
 }
 
 // obscuraFrameOwners returns a copy of the iframe chain while the session is
 // inside the frame it entered, else nil.
 func (s *browserSession) obscuraFrameOwners() []*rod.Element {
+	owners, _ := s.obscuraFrameChain()
+	return owners
+}
+
+func (s *browserSession) obscuraFrameChain() ([]*rod.Element, []string) {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	if s.frame == nil || s.frame != s.obscuraFrame.page {
-		return nil
+		return nil, nil
 	}
-	return append([]*rod.Element(nil), s.obscuraFrame.owners...)
+	return slices.Clone(s.obscuraFrame.owners), slices.Clone(s.obscuraFrame.targets)
 }
 
 // enterFrame scopes later commands to the iframe el, named target. The frame
@@ -492,8 +527,8 @@ func (s *browserSession) enterFrame(ctx context.Context, el *rod.Element, target
 		return nil
 	}
 	// Entering an iframe from inside a frame nests: keep the chain.
-	owners := append(s.obscuraFrameOwners(), el.Context(s.sessCtx))
-	return s.enterObscuraFrame(ctx, owners, target)
+	owners, targets := s.obscuraFrameChain()
+	return s.enterObscuraFrame(ctx, append(owners, el.Context(s.sessCtx)), append(targets, target))
 }
 
 // enterObscuraFrame scopes the session to the iframe owners ends with. rod's
@@ -501,7 +536,7 @@ func (s *browserSession) enterFrame(ctx context.Context, el *rod.Element, target
 // Obscura leaves out. The frame is found in the frame tree and reached
 // through Page.createIsolatedWorld, which on Obscura is the frame's own JS
 // context (it sees the frame's globals).
-func (s *browserSession) enterObscuraFrame(ctx context.Context, owners []*rod.Element, target string) error {
+func (s *browserSession) enterObscuraFrame(ctx context.Context, owners []*rod.Element, targets []string) error {
 	el := owners[len(owners)-1]
 	tab, err := s.activeTab()
 	if err != nil {
@@ -542,7 +577,7 @@ func (s *browserSession) enterObscuraFrame(ctx context.Context, owners []*rod.El
 	f := root.Page()
 	s.stateMu.Lock()
 	s.frame = f
-	s.obscuraFrame = obscuraFrameRef{page: f, owners: owners, target: target, world: world.ExecutionContextID}
+	s.obscuraFrame = obscuraFrameRef{page: f, owners: owners, targets: targets, world: world.ExecutionContextID}
 	s.stateMu.Unlock()
 	return nil
 }
@@ -574,8 +609,9 @@ func frameFree(name string, args []string) bool {
 // rod then falls back to the tab's main world for good (a frame page made by
 // ElementFromObject has no iframe element to re-resolve through), so later
 // commands would silently act on the tab. Before each command that acts in
-// the frame, a dead context is re-resolved through the iframe element; if
-// that element is gone too, the command fails.
+// the frame, a dead context is re-resolved through the iframe elements; if
+// one is gone, the session goes back to the main page and the command fails
+// with how to enter the frame again from there.
 func (s *browserSession) refreshFrame(ctx context.Context, name string, args []string) error {
 	if !s.onObscura() || frameFree(name, args) {
 		return nil
@@ -595,18 +631,57 @@ func (s *browserSession) refreshFrame(ctx context.Context, name string, args []s
 	if r, err := (proto.RuntimeEvaluate{Expression: "1", ContextID: ref.world, ReturnByValue: true}).Call(tab.Context(ctx)); err == nil && r.ExceptionDetails == nil {
 		return nil
 	}
-	gone := fmt.Errorf("the frame navigated or was removed; run \"frame %s\" again", ref.target)
-	// A plain CDP call again: the iframe element dies with its document
-	// when an outer frame navigates.
-	owner := ref.owners[len(ref.owners)-1]
-	conn, err := proto.RuntimeCallFunctionOn{ObjectID: owner.Object.ObjectID, FunctionDeclaration: `function () { return this.isConnected }`, ReturnByValue: true}.Call(tab.Context(ctx))
-	if err != nil || conn.ExceptionDetails != nil || !conn.Result.Value.Bool() {
-		return gone
+	for _, owner := range ref.owners {
+		// A plain CDP call again: an inner iframe element dies with its
+		// document when an outer frame navigates.
+		conn, err := proto.RuntimeCallFunctionOn{ObjectID: owner.Object.ObjectID, FunctionDeclaration: `function () { return this.isConnected }`, ReturnByValue: true}.Call(tab.Context(ctx))
+		if err != nil || conn.ExceptionDetails != nil || !conn.Result.Value.Bool() {
+			s.leaveObscuraFrame(ref.page)
+			return frameGone(ref.targets)
+		}
 	}
-	if err := s.enterObscuraFrame(ctx, ref.owners, ref.target); err != nil {
-		return fmt.Errorf("%w (%w)", gone, err)
+	// The iframe is still there; a navigation it started may not have
+	// reached the frame tree yet, so re-entering is retried for a while.
+	deadline := time.Now().Add(frameReentryWindow)
+	for {
+		err := s.enterObscuraFrame(ctx, ref.owners, ref.targets)
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			s.leaveObscuraFrame(ref.page)
+			return fmt.Errorf("%w (%w)", frameGone(ref.targets), err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
-	return nil
+}
+
+const frameReentryWindow = 3 * time.Second
+
+// leaveObscuraFrame puts the session back on the main page, unless it has
+// left frame f already.
+func (s *browserSession) leaveObscuraFrame(f *rod.Page) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if s.frame == f {
+		s.frame = nil
+	}
+	if s.obscuraFrame.page == f {
+		s.obscuraFrame = obscuraFrameRef{}
+	}
+}
+
+// frameGone tells the agent how to get back into the frame it was in, from
+// the main page.
+func frameGone(targets []string) error {
+	steps := make([]string, len(targets))
+	for i, t := range targets {
+		steps[i] = strconv.Quote("frame " + t)
+	}
+	return fmt.Errorf("the frame navigated or was removed; back on the main page — enter it again with %s", strings.Join(steps, " then "))
 }
 
 // frameHint follows "in frame <t>": how to target the frame's elements.

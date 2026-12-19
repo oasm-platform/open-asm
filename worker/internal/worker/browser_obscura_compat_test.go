@@ -252,3 +252,18 @@ func TestFrameChain(t *testing.T) {
 		t.Errorf("tab: %v %v", off, clip)
 	}
 }
+
+// The advice must work from the main page, so it names the whole chain.
+func TestFrameGone(t *testing.T) {
+	for _, tc := range []struct {
+		targets []string
+		want    string
+	}{
+		{[]string{"#fr"}, `back on the main page — enter it again with "frame #fr"`},
+		{[]string{"#outer", "@e3"}, `enter it again with "frame #outer" then "frame @e3"`},
+	} {
+		if got := frameGone(tc.targets).Error(); !strings.Contains(got, tc.want) {
+			t.Errorf("%v: %q", tc.targets, got)
+		}
+	}
+}

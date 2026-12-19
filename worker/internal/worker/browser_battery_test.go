@@ -134,10 +134,12 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "mouse move 1900 15", want: "mouse moved"},
 		{cmd: "mouse down", want: "mouse down"},
 		{cmd: "mouse up", want: "mouse up"},
-		{cmd: "get text #ip", want: `the frame navigated or was removed; run "frame #fr" again`, fail: true},
-		{cmd: "frame main", want: "in main frame"},
+		{cmd: "get text #ip", want: `the frame navigated or was removed; back on the main page — enter it again with "frame #fr"`, fail: true},
+		// Back on the main page: following the advice works as is.
 		{cmd: "get text #out", want: "dropped"},
-		{cmd: "is visible #fr", want: "no element matches", fail: true},
+		{cmd: "frame #fr", want: "in frame #fr"},
+		{cmd: "get text #ip", want: "inner text"},
+		{cmd: "frame main", want: "in main frame"},
 
 		unsupportedOnObscura("dialog status"),
 		unsupportedOnObscura("dialog accept"),
@@ -208,17 +210,36 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "click #nl", want: "clicked #nl"},
 		{cmd: "get text #ic", want: "link"},
 		{cmd: "click #hl", want: "no visible box", fail: true},
+		{cmd: "click #vl", want: "no visible box", fail: true},
+		{cmd: "click #ol", want: "no visible box", fail: true},
+		// Laid out, but left of the iframe: an error, not a JS click.
+		{cmd: "click #off", want: "no visible box", fail: true},
 		{cmd: "get text #ic", want: "link"},
 		{cmd: "frame main", want: "in main frame"},
 		{cmd: "frame #outer", want: "in frame #outer"},
 		{cmd: "get text #oc", want: "0"},
 		{cmd: "frame main", want: "in main frame"},
 		{cmd: "get text #tc", want: "0"},
+		// The clicks above scrolled the tab down to the outer iframe.
+		{cmd: "eval 'scrollY > 1000'", want: "true"},
+		// A scaled iframe: offsets in it cannot be mapped to the tab.
+		{cmd: "frame #tf", want: "in frame #tf"},
+		{cmd: "click #nb", want: obscuraUnsupportedPrefix + "click inside a transformed iframe", fail: true},
+		{cmd: "hover #nb", want: obscuraUnsupportedPrefix + "hover inside a transformed iframe", fail: true},
+		{cmd: "frame main", want: "in main frame"},
 		// An overlay over the outer iframe covers the inner button.
 		{cmd: "click #showovl", want: "clicked #showovl"},
 		{cmd: "frame #outer", want: "in frame #outer"},
 		{cmd: "frame #inner", want: "in frame #inner"},
 		{cmd: "click #nb", want: "element is covered by <div#ovl>", fail: true},
+		// The tab replaces the outer iframe: the whole chain is re-entered.
+		{cmd: "mouse move 1900 15", want: "mouse moved"},
+		{cmd: "mouse down", want: "mouse down"},
+		{cmd: "mouse up", want: "mouse up"},
+		{cmd: "get text #ic", want: `the frame navigated or was removed; back on the main page — enter it again with "frame #outer" then "frame #inner"`, fail: true},
+		{cmd: "frame #outer", want: "in frame #outer"},
+		{cmd: "frame #inner", want: "in frame #inner"},
+		{cmd: "get text #ic", want: "0"},
 		{cmd: "frame main", want: "in main frame"},
 
 		// Obscura does not enforce CSP; eval must work on such a page either way.
