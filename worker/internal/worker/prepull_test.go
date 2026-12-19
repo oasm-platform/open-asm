@@ -147,18 +147,57 @@ func TestPrePuller_LogsFailureAndRetriesItOnRejoin(t *testing.T) {
 		t.Fatalf("pull failure not logged as a warning naming the image and reason:\n%s", got)
 	}
 
-	// Rejoin: the pulled image is not asked for again, the failed one is.
+	// Rejoin: the failed one is retried.
 	puller.mu.Lock()
 	puller.fail = nil
 	puller.mu.Unlock()
 	p.Pull([]string{"a:1", "b:1"})
 	p.wait()
-	if n := puller.callsOf("a:1"); n != 1 {
-		t.Fatalf("a:1 pulled %d times, want 1 (done on the first join)", n)
-	}
 	if n := puller.callsOf("b:1"); n != 2 {
 		t.Fatalf("b:1 pulled %d times, want 2 (retried after its failure)", n)
 	}
+}
+
+// An image pulled on one join can be pruned before the next (docker image
+// prune, disk pressure): every join asks EnsureImage again, whose inspect
+// decides, so the image is pulled back instead of being taken as present for
+// the worker's lifetime.
+func TestPrePuller_PrunedImagePulledAgainOnRejoin(t *testing.T) {
+	puller := &presenceImagePuller{present: map[string]bool{}}
+	log := &capturePrePullLog{}
+	p := newPrePuller(context.Background(), puller, log)
+
+	p.Pull([]string{"a:1"})
+	p.wait()
+	puller.prune("a:1")
+	p.Pull([]string{"a:1"})
+	p.wait()
+	if n := strings.Count(log.all(), "pre-pulled connector image a:1"); n != 2 {
+		t.Fatalf("a:1 pulled %d times, want 2 (pulled back after the prune):\n%s", n, log.all())
+	}
+}
+
+// presenceImagePuller pulls an image only when it is absent, like the Docker
+// runtime's EnsureImage (inspect, then pull).
+type presenceImagePuller struct {
+	mu      sync.Mutex
+	present map[string]bool
+}
+
+func (f *presenceImagePuller) EnsureImage(_ context.Context, ref string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.present[ref] {
+		return false, nil
+	}
+	f.present[ref] = true
+	return true, nil
+}
+
+func (f *presenceImagePuller) prune(ref string) {
+	f.mu.Lock()
+	delete(f.present, ref)
+	f.mu.Unlock()
 }
 
 func TestPrePuller_RejoinDuringAPullDoesNotStartItTwice(t *testing.T) {
