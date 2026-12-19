@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,7 +29,17 @@ type fakeObscuraServe struct {
 
 	mu     sync.Mutex
 	bearer []string // Authorization of each websocket dial
+	conns  []*websocket.Conn
 	closed chan struct{}
+}
+
+// crash drops every CDP connection, as a killed or OOM'd container does.
+func (f *fakeObscuraServe) crash() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.conns {
+		_ = c.CloseNow()
+	}
 }
 
 func newFakeObscuraServe(t *testing.T) *fakeObscuraServe {
@@ -50,6 +61,9 @@ func newFakeObscuraServe(t *testing.T) *fakeObscuraServe {
 		if err != nil {
 			return
 		}
+		f.mu.Lock()
+		f.conns = append(f.conns, c)
+		f.mu.Unlock()
 		defer func() { f.closed <- struct{}{} }()
 		defer c.CloseNow()
 		for {
@@ -155,7 +169,8 @@ func TestObscuraBackend_OpenStartsLabelledContainerWithProxyEnv(t *testing.T) {
 			t.Errorf("%s: OBSCURA_CDP_TOKEN = %q, want 32 random bytes as hex", id, tok)
 		}
 		tokens[tok] = true
-		if spec.Labels["oasm.browser-session"] != id || spec.Labels["oasm.worker"] != "owner-1" || spec.WorkerID != "owner-1" {
+		if spec.Labels["oasm.browser-session"] != browserSessionTag(id) || spec.JobID != browserSessionTag(id) ||
+			spec.Labels["oasm.worker"] != "owner-1" || spec.WorkerID != "owner-1" {
 			t.Errorf("%s: labels = %v worker id = %q", id, spec.Labels, spec.WorkerID)
 		}
 		if spec.Limits[execution.JobCPUKey] == "" || spec.Limits[execution.JobMemoryKey] == "" {
@@ -294,5 +309,91 @@ func TestObscuraSessions_ShutdownRemovesContainers(t *testing.T) {
 	}
 	if rt.CancelCallCount() != 2 || rt.CreateCallCount() != 2 {
 		t.Fatal("open after shutdown must not start a container")
+	}
+}
+
+// recordingLog captures the manager's log lines.
+type recordingLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (r *recordingLog) add(msg string, args ...any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lines = append(r.lines, fmt.Sprintf(msg, args...))
+}
+func (r *recordingLog) Info(msg string, args ...any)  { r.add(msg, args...) }
+func (r *recordingLog) Error(msg string, args ...any) { r.add(msg, args...) }
+func (r *recordingLog) ErrorE(msg string, err error)  { r.add("%s: %v", msg, err) }
+
+// The session id is the session's only credential: it must not reach a log
+// line, nor the container's labels, env or argv (docker inspect, docker ps).
+func TestObscuraBackend_SessionIDNeverLeaks(t *testing.T) {
+	srv := newFakeObscuraServe(t)
+	o, rt, mgr := newTestObscura(t, srv)
+	mlog := &recordingLog{}
+	mgr.SetLogger(mlog)
+	events := make(chan TuiEvent, 64)
+	a := newAgentBrowsers(NewTuiLogger(events, "test"), nil)
+	a.obscura = o
+	s, done, err := a.open(context.Background(), "img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	a.shutdown()
+	close(events)
+
+	if tag := browserSessionTag(s.id); !regexp.MustCompile(`^browser-[0-9a-f]{12}$`).MatchString(tag) || strings.Contains(tag, strings.TrimPrefix(s.id, "b-")[:12]) {
+		t.Fatalf("tag %q must be a short hash, not a prefix of the id", tag)
+	}
+	spec := rt.CreateSpecs[0]
+	var exposed []string
+	exposed = append(exposed, spec.JobID, spec.Tool, spec.TraceID, spec.ExecID)
+	exposed = append(exposed, spec.Env...)
+	exposed = append(exposed, spec.Entrypoint...)
+	for k, v := range spec.Labels {
+		exposed = append(exposed, k, v)
+	}
+	exposed = append(exposed, mlog.lines...)
+	for e := range events {
+		exposed = append(exposed, e.Message, e.JobID, e.Command)
+	}
+	for _, v := range exposed {
+		if strings.Contains(v, strings.TrimPrefix(s.id, "b-")) {
+			t.Errorf("session id exposed in %q", v)
+		}
+	}
+}
+
+// A container that dies (crash, OOM, docker kill) frees its session at once,
+// not after the idle TTL: slot, execution and container.
+func TestObscuraSessions_CrashFreesSessionPromptly(t *testing.T) {
+	srv := newFakeObscuraServe(t)
+	o, rt, mgr := newTestObscura(t, srv)
+	a := newAgentBrowsers(nil, nil)
+	a.obscura = o
+	s, done, err := a.open(context.Background(), "img")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	srv.crash()
+	deadline := time.Now().Add(5 * time.Second)
+	freed := func() bool {
+		a.life.mu.Lock()
+		live := len(a.life.live)
+		a.life.mu.Unlock()
+		return live == 0 && a.count() == 0 && rt.CancelCallCount() == 1 && mgr.ActiveCount() == 0
+	}
+	for !freed() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !freed() {
+		t.Fatalf("after the container died: sessions=%d removed=%d execs=%d", a.count(), rt.CancelCallCount(), mgr.ActiveCount())
+	}
+	if _, _, err := a.acquire(s.id); err == nil {
+		t.Fatal("a dead session must be gone")
 	}
 }

@@ -94,3 +94,22 @@ func TestBrowserImageOverride(t *testing.T) {
 		t.Fatalf("opens = %+v, want WORKER_BROWSER_IMAGE every time", rec.opens)
 	}
 }
+
+func TestObscuraBackend_NoImageWarnsOnce(t *testing.T) {
+	events := make(chan TuiEvent, 16)
+	a := newAgentBrowsers(NewTuiLogger(events, "test"), noChromium)
+	a.obscura = &recordingBackend{}
+	for range 3 {
+		_, _, _ = a.open(context.Background(), "")
+	}
+	close(events)
+	n := 0
+	for e := range events {
+		if strings.Contains(e.Message, "no browser image") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("no-image warning logged %d times, want once", n)
+	}
+}

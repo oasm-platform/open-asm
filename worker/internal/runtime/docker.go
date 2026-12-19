@@ -723,6 +723,22 @@ var ErrPublicOnlyUnroutable = errors.New("public-only egress requires the egress
 // could reach anything but the egress proxy.
 var ErrProxyOnlyUnconfined = errors.New("a proxy-only container requires the egress proxy and an internal connector network")
 
+// checkProxyOnlyEnv refuses extra env that would give a proxy-only
+// container a second proxy or a bypass list.
+func checkProxyOnlyEnv(spec JobSpec) error {
+	if spec.ProxyEnv == "" {
+		return nil
+	}
+	for _, kv := range spec.Env {
+		k, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(k) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "OBSCURA_PROXY", strings.ToUpper(spec.ProxyEnv):
+			return fmt.Errorf("proxy-only container: env %s is set by the runtime only", k)
+		}
+	}
+	return nil
+}
+
 func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error) {
 	if spec.Image == "" {
 		return Handle{}, fmt.Errorf("image required")
@@ -741,6 +757,9 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	}
 	if spec.ProxyEnv != "" && (spec.DirectEgress || !d.CanRouteUpstream()) {
 		return Handle{}, ErrProxyOnlyUnconfined
+	}
+	if err := checkProxyOnlyEnv(spec); err != nil {
+		return Handle{}, err
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")

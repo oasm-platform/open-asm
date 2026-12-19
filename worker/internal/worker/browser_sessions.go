@@ -474,7 +474,17 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 		return nil, nil, fmt.Errorf("too many browser sessions on this worker (%d); close one with \"browser -s <id> close\"", maxBrowserSessions)
 	}
 	s := &browserSession{id: id, backend: backend.name(), publicOnly: a.publicOnly}
-	b, release, err := backend.open(ctx, browserOpenRequest{SessionID: id, Image: image, PublicOnly: a.publicOnly, OnBlocked: s.recordBlocked})
+	var gone atomic.Bool
+	onGone := func() {
+		gone.Store(true)
+		a.mu.Lock()
+		live := a.sessions[id] == s
+		a.mu.Unlock()
+		if live {
+			a.drop(id)
+		}
+	}
+	b, release, err := backend.open(ctx, browserOpenRequest{SessionID: id, Image: image, PublicOnly: a.publicOnly, OnBlocked: s.recordBlocked, OnGone: onGone})
 	if err != nil {
 		a.life.remove(id) // never existed: no idle timer holding its slot
 		return nil, nil, err
@@ -492,8 +502,18 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 	}
 	a.sessions[id] = s
 	a.mu.Unlock()
+	if gone.Load() { // died before it was listed: onGone found nothing
+		go a.drop(id)
+	}
 	s.mu.Lock()
 	return s, a.doneFunc(s), nil
+}
+
+// drop ends a session whose browser died and frees its slot now. Safe to
+// call more than once.
+func (a *agentBrowsers) drop(id string) {
+	a.release(id)
+	a.life.remove(id)
 }
 
 // watchTargets adopts popups the session's pages open and forgets closed

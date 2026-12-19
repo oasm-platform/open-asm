@@ -37,14 +37,30 @@ const (
 // message, pending and later rod calls fail with an error wrapping io.EOF; the
 // worker process keeps running.
 func dialObscura(ctx context.Context, wsURL, token string) (*rod.Browser, error) {
-	return dialObscuraVia(ctx, wsURL, token, nil)
+	b, _, err := dialObscuraConn(ctx, wsURL, token, nil)
+	return b, err
+}
+
+// dialObscuraWatch is dialObscura plus a channel closed once the connection
+// has ended, whoever ended it.
+func dialObscuraWatch(ctx context.Context, wsURL, token string) (*rod.Browser, <-chan struct{}, error) {
+	b, ws, err := dialObscuraConn(ctx, wsURL, token, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b, ws.done, nil
 }
 
 // dialObscuraVia is dialObscura with the TCP dialer replaceable (nil = default).
 func dialObscuraVia(ctx context.Context, wsURL, token string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*rod.Browser, error) {
+	b, _, err := dialObscuraConn(ctx, wsURL, token, dial)
+	return b, err
+}
+
+func dialObscuraConn(ctx context.Context, wsURL, token string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*rod.Browser, *obscuraWS, error) {
 	host, err := obscuraHostPort(wsURL)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, obscuraDialTimeout)
 	defer cancel()
@@ -61,11 +77,11 @@ func dialObscuraVia(ctx context.Context, wsURL, token string, dial func(ctx cont
 		_ = resp.Body.Close()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("dial obscura cdp %s: %w", host, err)
+		return nil, nil, fmt.Errorf("dial obscura cdp %s: %w", host, err)
 	}
 	conn.SetReadLimit(obscuraReadLimit)
 
-	ws := &obscuraWS{conn: conn, layoutIDs: map[int]struct{}{}}
+	ws := &obscuraWS{conn: conn, layoutIDs: map[int]struct{}{}, done: make(chan struct{})}
 	stopSession := context.AfterFunc(ctx, ws.close)
 
 	b := rod.New().Client(cdp.New().Start(ws))
@@ -78,9 +94,9 @@ func dialObscuraVia(ctx context.Context, wsURL, token string, dial func(ctx cont
 	if err != nil {
 		stopSession()
 		ws.closeNow()
-		return nil, fmt.Errorf("connect obscura cdp %s: %w", host, err)
+		return nil, nil, fmt.Errorf("connect obscura cdp %s: %w", host, err)
 	}
-	return b, nil
+	return b, ws, nil
 }
 
 // obscuraHostPort returns the host:port Obscura expects in the Host header.
@@ -118,7 +134,12 @@ type obscuraWS struct {
 
 	mu        sync.Mutex
 	layoutIDs map[int]struct{} // ids of in-flight Page.getLayoutMetrics calls
+
+	done     chan struct{} // closed when the stream ends
+	doneOnce sync.Once
 }
+
+func (w *obscuraWS) ended() { w.doneOnce.Do(func() { close(w.done) }) }
 
 var _ cdp.WebSocketable = (*obscuraWS)(nil)
 
@@ -141,6 +162,7 @@ func (w *obscuraWS) Read() ([]byte, error) {
 	typ, data, err := w.conn.Read(context.Background())
 	if err != nil {
 		_ = w.conn.CloseNow()
+		w.ended()
 		return nil, fmt.Errorf("obscura cdp closed (%w): %w", err, io.EOF)
 	}
 	if typ != websocket.MessageText {
@@ -155,6 +177,7 @@ func (w *obscuraWS) Read() ([]byte, error) {
 
 func (w *obscuraWS) reject(cause error) error {
 	_ = w.conn.Close(websocket.StatusUnsupportedData, "")
+	w.ended()
 	return fmt.Errorf("%w: %w", cause, io.EOF)
 }
 

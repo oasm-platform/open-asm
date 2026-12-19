@@ -120,7 +120,7 @@ func TestObscuraSessions_Integration(t *testing.T) {
 		return r
 	}
 	sessionContainers := func(id string) []string {
-		return strings.Fields(docker(t, "ps", "-aq", "--filter", "label=oasm.browser-session="+id))
+		return strings.Fields(docker(t, "ps", "-aq", "--filter", "label=oasm.browser-session="+browserSessionTag(id)))
 	}
 
 	// open → snapshot → Browser-tab JPEG → close.
@@ -201,6 +201,26 @@ func TestObscuraSessions_Integration(t *testing.T) {
 		t.Fatalf("after idle expiry: containers=%d sessions=%d", n, a.count())
 	}
 	t.Logf("idle expiry removed session %s", id2)
+
+	// A container killed mid-session frees the session promptly.
+	r = run("open http://" + allowed + "/")
+	idk := regexp.MustCompile(`session: (b-[0-9a-f]{32})`).FindStringSubmatch(r.out)[1]
+	kc := sessionContainers(idk)
+	if len(kc) != 1 {
+		t.Fatal("crash session has no container")
+	}
+	if insp := docker(t, "inspect", kc[0]); strings.Contains(insp, strings.TrimPrefix(idk, "b-")) {
+		t.Fatal("session id exposed in docker inspect")
+	}
+	docker(t, "kill", kc[0])
+	deadline = time.Now().Add(10 * time.Second)
+	for (len(sessionContainers(idk)) != 0 || a.count() != 0 || mgr.ActiveCount() != 0) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if n := len(sessionContainers(idk)); n != 0 || a.count() != 0 || mgr.ActiveCount() != 0 {
+		t.Fatalf("after kill: containers=%d sessions=%d execs=%d", n, a.count(), mgr.ActiveCount())
+	}
+	t.Logf("killed container freed session %s", idk)
 
 	// Worker "killed" with a live session: the next start's sweep removes it.
 	r = run("open http://" + allowed + "/")

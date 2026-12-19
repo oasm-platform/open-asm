@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -42,6 +43,14 @@ const (
 // policy, WORKER_EGRESS_ALLOW, and public-only on a shared worker).
 var obscuraServe = []string{"/obscura", "serve", "--port", strconv.Itoa(obscuraCDPPort), "--host", "0.0.0.0", "--allow-private-network"}
 
+// browserSessionTag names a session in container labels, JobID and logs. The
+// session id is the session's only credential, so only a short hash of it
+// leaves this process.
+func browserSessionTag(sessionID string) string {
+	sum := sha256.Sum256([]byte(sessionID))
+	return "browser-" + hex.EncodeToString(sum[:6])
+}
+
 // sessionExecutor is the part of execution.Manager an Obscura session uses.
 type sessionExecutor interface {
 	Submit(ctx context.Context, spec execution.JobSpec) (string, error)
@@ -75,10 +84,11 @@ func (o *obscuraBackend) open(ctx context.Context, req browserOpenRequest) (*rod
 	}
 	cdpToken := hex.EncodeToString(token)
 	owner := o.ownerID()
+	tag := browserSessionTag(req.SessionID)
 	execID, err := o.exec.Submit(ctx, execution.JobSpec{
 		Tool:       "browser",
 		Image:      req.Image,
-		JobID:      req.SessionID,
+		JobID:      tag,
 		WorkerID:   owner,
 		Lane:       execution.AgentLane,
 		Exclusive:  true,
@@ -87,7 +97,7 @@ func (o *obscuraBackend) open(ctx context.Context, req browserOpenRequest) (*rod
 		Entrypoint: obscuraServe,
 		Env:        []string{"OBSCURA_CDP_TOKEN=" + cdpToken},
 		ProxyEnv:   obscuraProxyEnv,
-		Labels:     map[string]string{browserSessionLabel: req.SessionID, browserWorkerLabel: owner},
+		Labels:     map[string]string{browserSessionLabel: tag, browserWorkerLabel: owner},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: start obscura: %w", errBrowserUnavailable, err)
@@ -106,10 +116,23 @@ func (o *obscuraBackend) open(ctx context.Context, req browserOpenRequest) (*rod
 	// The websocket lives as long as the session; cancelling sessCtx closes
 	// it. Browser.close is never sent: removing the container ends it.
 	sessCtx, closeWS := context.WithCancel(context.Background())
-	b, err := dialObscura(sessCtx, "ws://"+addr+"/devtools/browser", cdpToken)
+	b, gone, err := dialObscuraWatch(sessCtx, "ws://"+addr+"/devtools/browser", cdpToken)
 	if err != nil {
 		closeWS()
 		return nil, nil, fail(err)
+	}
+	if req.OnGone != nil {
+		// The container died (crash, OOM, kill): free the session now
+		// instead of at the idle TTL. A close of our own is not news.
+		go func() {
+			select {
+			case <-gone:
+				if sessCtx.Err() == nil {
+					req.OnGone()
+				}
+			case <-sessCtx.Done():
+			}
+		}()
 	}
 	return b, func(ctx context.Context) error {
 		closeWS()

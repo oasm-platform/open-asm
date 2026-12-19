@@ -142,3 +142,20 @@ func TestObscuraSessions_StartupSweepRemovesLabelled(t *testing.T) {
 		t.Fatalf("report = %+v removed = %v, want only this worker's session container", rep, engine.removeIDs)
 	}
 }
+
+// Extra env must not smuggle a second proxy or a bypass list into a
+// proxy-only container.
+func TestCreateProxyEnvRejectsProxyKeysInEnv(t *testing.T) {
+	for _, kv := range []string{"NO_PROXY=10.0.0.2", "no_proxy=*", "HTTP_PROXY=http://x", "https_proxy=http://x", "All_Proxy=socks5://x", "OBSCURA_PROXY=socks5h://x"} {
+		engine := newFakeDockerEngine()
+		r := confinedRuntime(t, engine)
+		spec := browserSessionSpec()
+		spec.Env = append(spec.Env, kv)
+		if _, err := r.Create(context.Background(), spec, RuntimeOpts{}); err == nil {
+			t.Errorf("%s: accepted", kv)
+		}
+		if engine.created != 0 {
+			t.Errorf("%s: container created", kv)
+		}
+	}
+}

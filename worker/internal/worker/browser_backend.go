@@ -25,6 +25,8 @@ type browserOpenRequest struct {
 	// OnBlocked receives the requests the chromium backend's per-session
 	// proxy refused.
 	OnBlocked func(line string)
+	// OnGone is called once if the session's browser dies on its own.
+	OnGone func()
 }
 
 // obscuraUsable decides at startup whether WORKER_BROWSER_BACKEND=obscura can
@@ -60,8 +62,12 @@ func (c *chromiumBackend) name() string { return config.BrowserBackendChromium }
 func (c *chromiumBackend) open(ctx context.Context, req browserOpenRequest) (*rod.Browser, func(context.Context) error, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.ensureBrowser(ctx, req.PublicOnly); err != nil {
-		return nil, nil, err
+	// agentBrowsers.open ran ready() just before: only a browser stopped
+	// since then needs a launch, not another health check.
+	if c.browser == nil {
+		if err := c.ensureBrowser(ctx, req.PublicOnly); err != nil {
+			return nil, nil, err
+		}
 	}
 	var proxy *publicProxy
 	create := proto.TargetCreateBrowserContext{}
