@@ -352,5 +352,6 @@
   "useOwnTenantIdMultiTenant": "Укажите ID своего клиента (tenant): common, organizations и consumers пускают любую учётную запись Microsoft",
   "googleSignUpNeedsRequiredValues": "Для регистрации через Google нужны обязательные значения, например ваш домен Workspace в claim hd",
   "ssoIdentitySourceLocked": "Через этого провайдера уже входили пользователи: его тип, клиент (tenant) и издателя больше нельзя менять. Добавьте нового провайдера",
+  "ssoProviderIdHasLinkedAccounts": "Идентификатор SSO-провайдера \"{providerId}\" использовался удалённым провайдером, и к нему всё ещё привязаны аккаунты. Выберите другой ID",
   "issuerUrlRequiredProviderType": "Для этого типа провайдера требуется URL издателя"
 }

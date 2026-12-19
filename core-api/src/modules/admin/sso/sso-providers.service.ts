@@ -129,6 +129,18 @@ export class SsoProvidersService implements OnModuleInit {
         `SSO provider ID "${dto.providerId}" is already in use`,
       );
     }
+    // Deleting a provider keeps its accounts, matched on providerId. A new
+    // provider under the same id would inherit them, possibly from another
+    // identity source (see assertSameIdentitySource), so refuse the id.
+    if (
+      await this.repository.manager.exists(Account, {
+        where: { providerId: dto.providerId },
+      })
+    ) {
+      throw new ConflictError(
+        `SSO provider ID "${dto.providerId}" was used by a removed provider and still has linked accounts. Choose another ID`,
+      );
+    }
     const row = this.repository.create({
       providerId: dto.providerId,
       name: dto.name.trim(),

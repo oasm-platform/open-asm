@@ -231,6 +231,22 @@ describe('SsoProvidersService', () => {
     ).rejects.toBeInstanceOf(InvalidInputError);
   });
 
+  it('refuses an ID whose removed provider still has linked accounts', async () => {
+    const { id } = await service.create(entra);
+    await service.remove(id);
+    accountProviderIds = ['entra'];
+
+    await expect(
+      service.create({
+        ...entra,
+        type: SsoProviderType.OIDC,
+        tenantId: undefined,
+        issuerUrl: 'https://idp.example.com',
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(rows).toHaveLength(0);
+  });
+
   it('keeps the identity source once people have signed in', async () => {
     const { id } = await service.create(entra);
     accountProviderIds = ['entra'];

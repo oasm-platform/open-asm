@@ -352,5 +352,6 @@
   "useOwnTenantIdMultiTenant": "Usa tu propio ID de inquilino: common, organizations y consumers permiten iniciar sesión a cualquier cuenta de Microsoft",
   "googleSignUpNeedsRequiredValues": "El registro con Google necesita valores obligatorios, p. ej. tu dominio de Workspace en el claim hd",
   "ssoIdentitySourceLocked": "Ya han iniciado sesión personas con este proveedor: su tipo, inquilino y emisor ya no pueden cambiar. Añade un proveedor nuevo",
+  "ssoProviderIdHasLinkedAccounts": "El ID de proveedor SSO \"{providerId}\" lo usó un proveedor eliminado y aún tiene cuentas vinculadas. Elige otro ID",
   "issuerUrlRequiredProviderType": "Se requiere una URL del emisor para este tipo de proveedor"
 }
