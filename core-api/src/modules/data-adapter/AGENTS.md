@@ -26,7 +26,7 @@ Ingest layer for scan results: turns a finished job's tool output into rows in t
 - `http_responses` plus facet tables `tls_certificates` (upsert on `httpResponseId`), `http_response_technologies`, `ip_observations` (`httpx_a` / `resolver`), `http_status_codes`. The facet keys (`HTTP_RESPONSE_FACET_KEYS`) are stripped from the `http_responses` row. A `failed` probe sets `asset_services.isErrorPage`.
 - `discovered_urls` (unique `(assetServiceId, url)`, `.orIgnore()`, URLs over 2048 chars dropped).
 - `vulnerabilities`, `vulnerability_sources`, `vulnerability_events`, and `project_vulnerabilities` (raw SQL upsert when the run has a `projectId`).
-- `asset_services.screenshotPath` after uploading the PNG to the `screenshot` bucket.
+- `asset_services.screenshotPath` after uploading the image to the `screenshot` bucket (JPEG from the connector; Content-Type from the magic bytes, `image/jpeg` or `image/png`, though the key ends in `.png`).
 - Tenant columns (see `assets/AGENTS.md`): writes `workspaceId` itself where it has it (assets and DNS facets from `getWorkspaceIdByTargetId`, services from `job.asset`, HTTP facets from `job.assetService`, vulnerabilities from the resolved workspace); the `asq_fill_scope` triggers fill the rest. `portsScanner` overwrites `value` and `lastSeenAt` on conflict; `upsertAssetsByTargetId` bumps `assets.lastSeenAt` for the whole batch; `httpResponses` points `asset_services.latestHttpResponseId` at the new response unless a later probe already landed, and bumps `lastSeenAt`.
 
 ## Invariants
@@ -51,7 +51,7 @@ Ingest layer for scan results: turns a finished job's tool output into rows in t
 
 ## Gotchas
 
-- Screenshot object keys are `md5(asset.value).png`, so the same host in two workspaces shares one object. `StorageController` authorizes a screenshot read for a member of any owning workspace.
+- Screenshot object keys are `md5(asset.value).png` (kept for existing `screenshotPath` values even though the bytes are JPEG), so the same host in two workspaces shares one object. `StorageController` authorizes a screenshot read for a member of any owning workspace.
 - `urlDiscovery` on a job without `assetServiceId` attaches each URL through `serviceForUrl` (own port, else 443, 80, lowest port). With no services on the host it logs and writes nothing.
 - `portsScanner` adds a new `ports` row on every run; it is history, not a deduped set.
 

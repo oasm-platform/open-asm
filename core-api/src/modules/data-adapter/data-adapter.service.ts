@@ -397,6 +397,21 @@ const HTTP_RESPONSE_FACET_KEYS = [
   'chain_status_codes',
 ] as const;
 
+/** JPEG or PNG by magic bytes; undefined lets the key's extension decide. */
+function imageContentType(bytes: Buffer): string | undefined {
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  ) {
+    return 'image/png';
+  }
+  return undefined;
+}
+
 @Injectable()
 export class DataAdapterService {
   private readonly logger = new Logger(DataAdapterService.name);
@@ -1399,10 +1414,13 @@ export class DataAdapterService {
     }
 
     const buffer = Buffer.from(data.screenshot, 'base64');
+    // The key stays `<md5>.png` (stored screenshotPath values point at it),
+    // but the bytes are JPEG from the screenshot connector.
     const { path } = await this.storageService.uploadFile(
       `${crypto.createHash('md5').update(job.asset.value).digest('hex')}.png`,
       buffer,
       'screenshot',
+      imageContentType(buffer),
     );
     if (path) {
       await this.dataSource

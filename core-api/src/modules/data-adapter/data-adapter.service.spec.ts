@@ -173,6 +173,48 @@ describe('DataAdapterService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('screenshot', () => {
+    const job = {
+      asset: { value: 'a.example.com' },
+      assetServiceId: 'svc-1',
+    } as unknown as Job;
+    const md5 = crypto.createHash('md5').update('a.example.com').digest('hex');
+    const upload = () =>
+      (service as unknown as { storageService: { uploadFile: jest.Mock } })
+        .storageService.uploadFile;
+
+    // The key keeps its `.png` name (stored paths reference it); the content
+    // type follows the bytes.
+    it.each([
+      ['JPEG', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), 'image/jpeg'],
+      [
+        'PNG',
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]),
+        'image/png',
+      ],
+    ])('stores %s bytes with their content type', async (_label, bytes, type) => {
+      await service.screenshot({
+        data: { screenshot: bytes.toString('base64'), url: 'https://a.example.com' },
+        job,
+      });
+
+      expect(upload()).toHaveBeenCalledWith(`${md5}.png`, bytes, 'screenshot', type);
+      expect(mockDataSource.set).toHaveBeenCalledWith({
+        screenshotPath: 'mock/path/file.png',
+      });
+    });
+
+    it('leaves unknown bytes to the key-derived type', async () => {
+      const bytes = Buffer.from('not an image');
+      await service.screenshot({
+        data: { screenshot: bytes.toString('base64'), url: 'https://a.example.com' },
+        job,
+      });
+
+      expect(upload()).toHaveBeenCalledWith(`${md5}.png`, bytes, 'screenshot', undefined);
+    });
+  });
+
   describe('validateData', () => {
     it('should validate single object successfully', async () => {
       class TestDto {
