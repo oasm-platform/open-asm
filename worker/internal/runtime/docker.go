@@ -763,6 +763,12 @@ func applyDefaultIsolation(hc *container.HostConfig) {
 		limit := iso.PidsLimit
 		hc.Resources.PidsLimit = &limit
 	}
+	// Explicit: nil means the daemon's "init" default, and docker-init as
+	// PID 1 would break the screenshot connector's PID-1 sweep (kill(-1)
+	// after each run). Nothing here needs an init to reap: connector
+	// adapters and "obscura serve" run as PID 1 without forking workers.
+	noInit := false
+	hc.Init = &noInit
 }
 
 // ErrUpstreamUnroutable is Create's refusal of a routed spec it cannot hold
