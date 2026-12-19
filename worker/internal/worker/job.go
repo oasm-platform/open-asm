@@ -1102,6 +1102,9 @@ drain:
 				if len(msg.Data) > 0 {
 					singleData = string(msg.Data)
 				}
+				if len(msg.Findings) > 0 {
+					log.Warning("[%s] connector result chunk: dropped %d %s finding(s); this category keeps only the data exec=%s", entry.jobID, len(msg.Findings), entry.category, execID)
+				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d", entry.jobID, execID, len(msg.Data))
 			} else if mode == resultDataArray {
 				empty, invalid := 0, 0

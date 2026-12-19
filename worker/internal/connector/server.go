@@ -105,10 +105,10 @@ func (s *Server) logWarning(msg string, args ...any) {
 	}
 }
 
-// maxConnectorMsgBytes is the largest message a connector may send: a
-// screenshot arrives as one Result of several MiB, over gRPC's 4 MiB default.
-// The connector SDK uses the same limit.
-const maxConnectorMsgBytes = 16 << 20
+// MaxMessageBytes is the largest message a connector may send: a screenshot
+// arrives as one Result of several MiB, over gRPC's 4 MiB default. The
+// connector SDK uses the same limit.
+const MaxMessageBytes = 16 << 20
 
 // NewServer creates a ConnectorService server.
 // addr: listen address (e.g. ":26276" or "0.0.0.0:26276").
@@ -137,7 +137,7 @@ func NewServer(addr string, proxy *Proxy, token string) (*Server, error) {
 		tlsEnabled: creds != nil,
 		lis:        lis,
 	}
-	opts := []grpc.ServerOption{grpc.MaxRecvMsgSize(maxConnectorMsgBytes)}
+	opts := []grpc.ServerOption{grpc.MaxRecvMsgSize(MaxMessageBytes)}
 	if creds != nil {
 		opts = append(opts, grpc.Creds(creds))
 	}

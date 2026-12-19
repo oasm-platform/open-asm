@@ -1,5 +1,7 @@
 package worker
 
+import "oasm-worker/internal/connector"
+
 // resultMode is how handleConnectorResult turns a category's connector
 // results into the submission Core receives.
 type resultMode int
@@ -35,6 +37,6 @@ func resultModeFor(category string) resultMode {
 var maxDataRawBytes = 63 << 20
 
 // maxSingleDataBytes caps a single-data result: the connector gateway refuses
-// messages over 16 MiB (connector.maxConnectorMsgBytes), so a larger payload cannot be
-// whole. A var so tests can shrink it.
-var maxSingleDataBytes = 16 << 20
+// larger messages, so a larger payload cannot be whole. A var so tests can
+// shrink it.
+var maxSingleDataBytes = connector.MaxMessageBytes

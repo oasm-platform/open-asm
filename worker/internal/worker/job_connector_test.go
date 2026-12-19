@@ -951,6 +951,22 @@ func TestJobMaskerHidesReusedContainerCreatorToken(t *testing.T) {
 // true. It returns what Core received.
 func runRawChunks(t *testing.T, category string, chunks []string, mask *security.SecretMasker, done bool) []capturedResult {
 	t.Helper()
+	raw := make([]rawChunk, len(chunks))
+	for i, c := range chunks {
+		raw[i] = rawChunk{data: c}
+	}
+	return runChunks(t, category, raw, mask, done, make(chan TuiEvent, 64))
+}
+
+type rawChunk struct {
+	data     string
+	findings []*connectorpb.Finding
+}
+
+// runChunks is runRawChunks with findings per chunk and the caller's event
+// channel, so a test can read what was logged.
+func runChunks(t *testing.T, category string, chunks []rawChunk, mask *security.SecretMasker, done bool, events chan TuiEvent) []capturedResult {
+	t.Helper()
 	resetWorkerGlobals()
 
 	client, jobsSrv, _ := newWorkerTestSetup(t)
@@ -965,11 +981,11 @@ func runRawChunks(t *testing.T, category string, chunks []string, mask *security
 
 	finished := make(chan struct{})
 	go func() {
-		handleConnectorResult(context.Background(), execID, client, make(chan TuiEvent, 64), proxy, resultCh, time.Now(), time.Minute, nil, nil)
+		handleConnectorResult(context.Background(), execID, client, events, proxy, resultCh, time.Now(), time.Minute, nil, nil)
 		close(finished)
 	}()
 	for _, c := range chunks {
-		proxy.ForwardResult(execID, []byte(c), nil)
+		proxy.ForwardResult(execID, []byte(c.data), c.findings)
 	}
 	if done {
 		proxy.MarkDone(execID)
@@ -1022,6 +1038,34 @@ func TestConnectorScreenshotPartialDrainKeepsData(t *testing.T) {
 	results := runRawChunks(t, "screenshot", []string{data}, nil, false)
 	if len(results) != 1 || results[0].isError || results[0].raw != data {
 		t.Fatalf("want one non-error submission of %s, got %+v", data, results)
+	}
+}
+
+// A single-data category keeps only Result.data: findings sent alongside are
+// dropped, and the worker says how many (never their content) so the loss is
+// visible in the logs.
+func TestConnectorScreenshotLogsDroppedFindings(t *testing.T) {
+	events := make(chan TuiEvent, 64)
+	data := `{"screenshot":"AAAA","url":"https://a.example.com"}`
+	results := runChunks(t, "screenshot", []rawChunk{{
+		data:     data,
+		findings: []*connectorpb.Finding{{Data: `{"secret":"do-not-log"}`}, {Data: `{}`}},
+	}}, nil, true, events)
+	if len(results) != 1 || results[0].isError || results[0].raw != data {
+		t.Fatalf("want one non-error submission of %s, got %+v", data, results)
+	}
+	var warned bool
+	for len(events) > 0 {
+		e := <-events
+		if strings.Contains(e.Message, "do-not-log") {
+			t.Fatalf("finding content logged: %q", e.Message)
+		}
+		if strings.Contains(e.Message, "dropped 2 screenshot finding(s)") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatal("dropped findings were not logged")
 	}
 }
 
