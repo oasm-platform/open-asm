@@ -1,4 +1,4 @@
-import { BullMQName, JobStatus, WorkerType } from '@/common/enums/enum';
+import { BullMQName, JobStatus, ToolCategory, WorkerType } from '@/common/enums/enum';
 import { JOB_RESULT_CONCURRENCY } from '@/common/constants/app.constants';
 import { JobDataResultType } from '@/common/types/app.types';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
@@ -204,31 +204,47 @@ export class JobResultProcessor extends WorkerHost {
           // at least `[]`. An older node-mode worker ignores the structured
           // field and sends none, or the CLI's plain output: a lost result,
           // not an empty one.
-          const lostResult = new UnrecoverableError(
-            `${job.tool.name} result arrived without structured data; upgrade the worker`,
-          );
           const preinstalled =
             this.connectorRegistry.getConnector(job.tool.name)?.preinstalled ===
             true;
-          if (!raw && preinstalled && rawParser.requiresRaw) throw lostResult;
+          if (!raw && preinstalled && rawParser.requiresRaw) {
+            throw new UnrecoverableError(
+              `${job.tool.name} result arrived without structured data; upgrade the worker`,
+            );
+          }
           // Empty result is the parser's own empty value, or no output at all.
           try {
             dataForSync = raw
               ? rawParser.parse(raw, { jobId: job.id, logger: this.logger })
               : undefined;
           } catch (error) {
-            if (preinstalled) throw lostResult;
+            const reason =
+              error instanceof Error ? error.message : String(error);
+            if (preinstalled) {
+              // Only a `requiresRaw` category had plain output from an
+              // older worker; a screenshot parse failure is the connector's.
+              const hint = rawParser.requiresRaw
+                ? '; an older worker sends plain output, upgrade the worker'
+                : '';
+              throw new UnrecoverableError(
+                `${job.tool.name} sent an unparseable ${job.category} result: ${reason}${hint}`,
+              );
+            }
             // A third-party connector may put a log line in `raw`; that is
             // no result, not a failed job (same as an external tool without
             // a payload).
             this.logger.warn(
-              `Connector ${job.tool.name} sent unparseable ${job.category} output for job ${job.id} (${error instanceof Error ? error.message : String(error)}). Skipping data sync.`,
+              `Connector ${job.tool.name} sent unparseable ${job.category} output for job ${job.id} (${reason}). Skipping data sync.`,
             );
             dataForSync = undefined;
           }
           if (!dataForSync) {
+            const nothing =
+              job.category === ToolCategory.SCREENSHOT
+                ? 'no screenshot'
+                : `no ${job.category} items`;
             this.logger.log(
-              `Connector ${job.tool.name} returned no ${job.category} items for job ${job.id}; completing with an empty result`,
+              `Connector ${job.tool.name} returned ${nothing} for job ${job.id}; completing with an empty result`,
             );
           }
         } else if (!dataForSync) {

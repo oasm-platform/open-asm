@@ -80,7 +80,8 @@ function parseScreenshot(
   raw: string,
   { jobId }: ConnectorResultContext,
 ): ScreenshotPayload | undefined {
-  // Checked before JSON.parse so an oversized raw is never materialised twice.
+  // Checked before JSON.parse, so an oversized raw is refused without
+  // building its parsed copy.
   if (Buffer.byteLength(raw) > CONNECTOR_SCREENSHOT_MAX_RAW_BYTES) {
     throw new Error(
       `Connector screenshot result for job ${jobId} exceeds ${CONNECTOR_SCREENSHOT_MAX_RAW_BYTES >> 20} MiB`,

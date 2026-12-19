@@ -607,8 +607,9 @@ describe('JobResultProcessor', () => {
           .catch((e: unknown) => e);
 
         expect(error).toBeInstanceOf(UnrecoverableError);
-        expect((error as Error).message).toBe(
-          'subfinder result arrived without structured data; upgrade the worker',
+        // The parser's reason, plus the likely cause for these categories.
+        expect((error as Error).message).toMatch(
+          /^subfinder sent an unparseable subdomains result: .+; an older worker sends plain output, upgrade the worker$/,
         );
         expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
         expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
@@ -726,7 +727,7 @@ describe('JobResultProcessor', () => {
         screenshotJob(),
       );
       preinstalled();
-      result('{"screenshot":7}');
+      result('{"screenshot":7,"url":"https://a.example.com"}');
 
       const error = await processor
         .process(baseBullJob)
@@ -734,10 +735,50 @@ describe('JobResultProcessor', () => {
 
       expect(error).toBeInstanceOf(UnrecoverableError);
       expect((error as Error).message).toBe(
-        'obscura result arrived without structured data; upgrade the worker',
+        'obscura sent an unparseable screenshot result: Connector screenshot result for job job-1 is invalid: screenshot',
       );
       expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
       expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
+    });
+
+    it('fails a preinstalled connector job whose raw is not JSON with the parse error', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        screenshotJob(),
+      );
+      preinstalled();
+      result('rendering https://a.example.com');
+
+      const error = await processor
+        .process(baseBullJob)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(UnrecoverableError);
+      expect((error as Error).message).toMatch(
+        /^obscura sent an unparseable screenshot result: .*JSON/,
+      );
+      expect((error as Error).message).not.toContain('upgrade the worker');
+      expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+      expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
+    });
+
+    it('logs a page that did not render as no screenshot', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        screenshotJob(),
+      );
+      preinstalled();
+      const log = jest
+        .spyOn(
+          (processor as unknown as { logger: { log: () => void } }).logger,
+          'log',
+        )
+        .mockImplementation(() => undefined);
+      result('{"screenshot":"","url":"https://a.example.com"}');
+
+      await processor.process(baseBullJob);
+
+      expect(log).toHaveBeenCalledWith(
+        'Connector obscura returned no screenshot for job job-1; completing with an empty result',
+      );
     });
 
     it('skips the sync of a third-party connector whose raw is not JSON', async () => {
