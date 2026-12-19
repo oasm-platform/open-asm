@@ -68,7 +68,7 @@ Service methods other modules call: `getMembershipWithPermissions` (guard, event
 
 ## Invariants
 
-- Create runs the workspace, the owner membership and `seedOwnerPermissionGroup` in one transaction. Default workflows are created afterwards, outside it.
+- Create runs the workspace, the owner membership, `seedOwnerPermissionGroup` and `WORKSPACE_CREATING_EVENT` (listeners write through the event's `manager`) in one transaction. Default workflows are created afterwards, outside it.
 - `*` is reserved for the system group: create/update of a group rejects it, and system groups cannot be edited or deleted.
 - Group keys must exist in `permission-catalog.json`. `template.read/write` and `workspace.apikey` (`RETIRED_PERMISSION_KEYS`) are dropped silently on group create/update, and `assertCanGrantGroups` ignores them in stored groups, so a group that still holds one stays editable. A retired key stored in a group is never checked by any route, so it grants nothing. `workspace.apikey` is replaced by the `apikey` resource: `apikey.write` (create, view, edit, disable, enable and delete your own keys) and `apikey.manage` (view, disable, enable and delete every member's keys; editing stays with the owner). `worker.write` now guards the worker join-key routes.
 - No privilege escalation: you may only grant keys or groups whose keys you already hold (`assertCanGrantPermissionKeys`, `assertCanGrantGroups`). Holding `*` bypasses this.
@@ -79,11 +79,12 @@ Service methods other modules call: `getMembershipWithPermissions` (guard, event
 
 ## Coupling
 
+- No dependency on the tools module: inside the creation transaction `createWorkspace` emits `WORKSPACE_CREATING_EVENT` (`workspace.events.ts`, payload `{ workspaceId, manager }`) with `emitAsync` and awaits it; `ToolsService.onWorkspaceCreating` (`suppressErrors: false`) inserts the preinstalled connectors' `workspace_tools` rows with that manager, so a failure rolls the creation back.
 - No dependency on the workflows module: `createWorkspace` emits `WORKSPACE_INITIALIZING_EVENT` (`workspace.events.ts`) with `emitAsync` after the transaction commits and awaits it. `WorkflowTemplateService` creates the default workflows on it; its failure fails the creation (`suppressErrors: false`).
 - Imports `NotificationsModule` for `NotificationsService` (used by `WorkspaceInvitationsService` only); uses the global `AuditService` and `WorkspaceEncryptionService`.
 - The controller calls each service directly. Only `WorkspacesService` is exported; other modules reach membership through its `getMembershipWithPermissions`.
 - These write the `workspaces` table directly: `admin/workspaces` (name, description, configs, `archivedAt`, the ban columns), `WorkspaceEncryptionService` (`dek`), plus reads in reports, statistic, artifact quota and workflow-template. `admin/users` and `artifacts` read `workspace_members`.
-- Writes no other module's table. `deleteWorkspace` emits `WORKSPACE_DELETING_EVENT` (`workspace.events.ts`) with `emitAsync` before the workspace row goes; `TargetsService.onWorkspaceDeleting` (`suppressErrors: false`) removes the targets, and a failure there keeps the workspace. It still reads `targets` (`getWorkspaceIdByTargetId`) and `jobs` (`getMemberOfWorkspaceByJobId`).
+- Writes no other module's table (the tools rows above are written by the tools module's listener). `deleteWorkspace` emits `WORKSPACE_DELETING_EVENT` (`workspace.events.ts`) with `emitAsync` before the workspace row goes; `TargetsService.onWorkspaceDeleting` (`suppressErrors: false`) removes the targets, and a failure there keeps the workspace. It still reads `targets` (`getWorkspaceIdByTargetId`) and `jobs` (`getMemberOfWorkspaceByJobId`).
 
 ## Testing
 

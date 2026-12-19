@@ -13,6 +13,7 @@ import { StorageService } from '../storage/storage.service';
 import { DataSource } from 'typeorm';
 import { parseManifestCategories, sameCategories } from './tool-categories';
 import { builtInTools } from './tools-provider/built-in-tools';
+import { installPreinstalledTools } from './preinstalled-tools';
 
 /** The manifest fields an existing tool row is overridden with. */
 type ConnectorOverride = {
@@ -216,6 +217,7 @@ export class ToolSyncService implements OnModuleInit {
     // connector this platform cannot read is not removed, and orphan cleanup
     // must not delete it (that cascades to its config profiles and jobs).
     const manifestSlugs: string[] = [];
+    const preinstalledSlugs: string[] = [];
 
     for (const rawEntry of connectors) {
       const slug = String((rawEntry['slug'] as string) ?? (rawEntry['name'] as string) ?? '').toLowerCase();
@@ -247,6 +249,7 @@ export class ToolSyncService implements OnModuleInit {
         this.logger.warn(`Connector "${slug}" skipped: no supported capability`);
         continue;
       }
+      if (rawEntry['preinstalled'] === true) preinstalledSlugs.push(slug);
       const author = String((rawEntry['author'] as string) ?? '').trim().toLowerCase();
       const isOfficialSupport = author === 'oasm';
 
@@ -311,13 +314,30 @@ export class ToolSyncService implements OnModuleInit {
       toUpsert.push(insert);
     }
 
-    if (toUpsert.length === 0) {
-      // Still cleanup orphans (use original manifest names to avoid false orphans after takeover splice)
-      await this.removeOrphanConnectorTools(manifestSlugs);
-      await this.removeOrphanProviderTools(manifestSlugs);
-      return manifestSlugs;
+    if (toUpsert.length > 0) {
+      await this.upsertConnectorTools(toUpsert, logoMap);
     }
 
+    // Cleanup connector orphans after successful sync (use original manifest names)
+    await this.removeOrphanConnectorTools(manifestSlugs);
+
+    // Cleanup legacy PROVIDER official-support tools no longer in manifest
+    await this.removeOrphanProviderTools(manifestSlugs);
+
+    // Backfill: existing workspaces get the rows a new workspace gets at
+    // creation, including for a connector newly marked preinstalled. A
+    // connector that stops being preinstalled keeps its rows and becomes an
+    // ordinary installed connector the workspace can uninstall.
+    await installPreinstalledTools(this.workspaceToolRepository.manager, preinstalledSlugs);
+
+    return manifestSlugs;
+  }
+
+  /** Inserts the new connector rows, then uploads their logos. */
+  private async upsertConnectorTools(
+    toUpsert: Array<Pick<Tool, 'name'>>,
+    logoMap: Map<string, string>,
+  ): Promise<void> {
     // Commit to DB — unique is now (name) only, connector overrides any existing name
     await this.toolsRepository
       .createQueryBuilder()
@@ -347,14 +367,6 @@ export class ToolSyncService implements OnModuleInit {
     if (uploads.length > 0) {
       await Promise.allSettled(uploads);
     }
-
-    // Cleanup connector orphans after successful sync (use original manifest names)
-    await this.removeOrphanConnectorTools(manifestSlugs);
-
-    // Cleanup legacy PROVIDER official-support tools no longer in manifest
-    await this.removeOrphanProviderTools(manifestSlugs);
-
-    return manifestSlugs;
   }
 
   /**

@@ -21,7 +21,8 @@ export interface ConnectorManifestEntry {
   agentTool?: boolean;
   /**
    * True for the connectors that replace former built-in tools: every workspace
-   * has them installed (no `workspace_tools` row) and they cannot be uninstalled.
+   * gets a `workspace_tools` row for them (at creation and at tool sync), and
+   * they cannot be uninstalled.
    */
   preinstalled?: boolean;
   configSchema?: Record<string, unknown>;

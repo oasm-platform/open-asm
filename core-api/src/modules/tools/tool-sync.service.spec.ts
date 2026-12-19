@@ -494,3 +494,62 @@ describe('ToolSyncService built-in to connector conversion', () => {
     );
   });
 });
+
+describe('ToolSyncService preinstalled backfill', () => {
+  beforeEach(() => readFileSpy.mockReset());
+
+  const backfills = (h: Harness) =>
+    h.managerQuery.mock.calls.filter(([sql]) =>
+      String(sql).includes('INSERT INTO "workspace_tools"'),
+    ) as unknown as Array<[string, unknown[]]>;
+
+  // One set-based statement for every workspace; the unique index makes a
+  // second run (next boot, another replica) a no-op.
+  it('installs the preinstalled connectors in every workspace with one idempotent statement', async () => {
+    const h = createHarness();
+    h.setManifest([
+      connector({ slug: 'naabu', preinstalled: true }),
+      connector({ slug: 'subfinder', preinstalled: true }),
+      connector({ slug: 'nuclei' }),
+    ]);
+
+    await runConnectorSync(h.service);
+
+    const calls = backfills(h);
+    expect(calls).toHaveLength(1);
+    const [sql, params] = calls[0];
+    expect(sql).toContain('CROSS JOIN "workspaces"');
+    expect(sql).toContain('ON CONFLICT ("toolId", "workspaceId") DO NOTHING');
+    expect(params).toEqual([WorkerType.CONNECTOR, ['naabu', 'subfinder']]);
+  });
+
+  it('backfills even when every connector row is already up to date', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    await runConnectorSync(h.service);
+    h.managerQuery.mockClear();
+
+    await runConnectorSync(h.service);
+
+    expect(backfills(h)).toHaveLength(1);
+  });
+
+  it('writes nothing when no connector is preinstalled', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'nuclei' })]);
+
+    await runConnectorSync(h.service);
+
+    expect(backfills(h)).toHaveLength(0);
+  });
+
+  it('writes nothing while another replica holds the connector-sync lock', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    h.lockHeldElsewhere('connector-sync');
+
+    await runConnectorSync(h.service);
+
+    expect(backfills(h)).toHaveLength(0);
+  });
+});
