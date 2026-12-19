@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T10:26:10.391185677Z",
+  "generatedAt": "2026-12-19T12:45:48.651148138Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1971,7 +1971,8 @@
           "name": "screenshot",
           "targetTypes": [
             "domain",
-            "ip"
+            "ip",
+            "cidr"
           ],
           "inputs": [
             "web"
