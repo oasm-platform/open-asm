@@ -26,7 +26,8 @@ One finding, `{"screenshot": "<base64 JPEG>", "url": "<target>"}`. core stores t
 | Outcome | Result |
 |---|---|
 | Page rendered (any HTTP status) | JPEG stored |
-| Page did not load in 30 s, script never yields, browser crashed or ran out of memory | Empty screenshot; the job succeeds with no data |
+| Page did not load in 30 s, script never yields, browser crashed while loading the page | Empty screenshot; the job succeeds with no data |
+| Browser failed to start, or did not accept the CDP connection before navigation | Retryable error; after the retries the job fails |
 | Egress proxy failure (proxy unreachable, request denied, name not resolved, target refused) | Retryable error; after the retries the job fails |
 | Invalid target (not an absolute http/https URL) | Job fails, not retried |
 

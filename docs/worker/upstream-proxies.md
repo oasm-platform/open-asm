@@ -76,7 +76,6 @@ Backup,socks5,socks.example.com,1080,,
 General upgrade steps for the move of subfinder, httpx, naabu and screenshot to connectors are in [Upgrading](../upgrading.md). For proxied workspaces:
 
 - **Screenshots go through the upstream proxies.** `screenshot` used to be a built-in tool, so its jobs failed in a proxied workspace. As a connector it is routed like the others: every request of the page leaves through the workspace's proxies. See [Screenshot connector](screenshot.md).
-
 - **DNS goes through the upstream proxy.** Connector DNS used to come from the host `resolv.conf`. It now goes to the `WORKER_DNS_RESOLVERS` addresses (default 1.1.1.1 and 8.8.8.8) over TCP/53, through the egress proxy and, for a routed job, through the workspace's upstream proxy. A proxy that only allows port 443 breaks DNS for these tools (see Known limitations).
 
 ## Configuration

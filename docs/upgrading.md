@@ -14,7 +14,6 @@ Notes for operators moving an existing install to a new release. Read the sectio
 **Upgrade**
 
 - **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job.
-
 - **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors.
 - **Allow internal targets.** Every request of the page goes through the worker egress proxy, so screenshots of RFC1918 targets are denied unless the ranges are in `WORKER_EGRESS_ALLOW`. A denied target is retried and then fails; it does not give an empty screenshot.
 - **Upstream proxies apply.** In a workspace with enabled upstream proxies, screenshots load through them. Before, a screenshot job in such a workspace was failed because built-in tools cannot be routed.
