@@ -8,6 +8,7 @@ import {
   getSsoProvider,
   SsoProviderType,
 } from '@/modules/auth/sso/sso-registry';
+import { AUTH_INSTANCE_KEY } from '@/common/constants/app.constants';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test } from '@nestjs/testing';
 import { SsoProvider } from './entities/sso-provider.entity';
@@ -48,6 +49,24 @@ describe('SsoProvidersService', () => {
         (_entity: unknown, { where: { providerId } }: { where: { providerId: string } }) =>
           Promise.resolve(accountProviderIds.includes(providerId)),
       ),
+      // Users with an account at a provider (revokeSessions)
+      createQueryBuilder: jest.fn(() => {
+        let providerId = '';
+        const builder = {
+          select: () => builder,
+          where: (_sql: string, params: { providerId: string }) => {
+            providerId = params.providerId;
+            return builder;
+          },
+          getRawMany: () =>
+            Promise.resolve(
+              accountProviderIds.includes(providerId)
+                ? [{ userId: `user-of-${providerId}` }]
+                : [],
+            ),
+        };
+        return builder;
+      }),
     },
     createQueryBuilder: jest.fn(() => {
       const builder = {
@@ -70,6 +89,9 @@ describe('SsoProvidersService', () => {
     }),
   };
 
+  const internalAdapter = { deleteUserSessions: jest.fn(() => Promise.resolve()) };
+  const auth = { $context: Promise.resolve({ internalAdapter }) };
+
   const entra = {
     providerId: 'entra',
     name: 'Microsoft',
@@ -88,6 +110,7 @@ describe('SsoProvidersService', () => {
       providers: [
         SsoProvidersService,
         { provide: getRepositoryToken(SsoProvider), useValue: repository },
+        { provide: AUTH_INSTANCE_KEY, useValue: auth },
       ],
     }).compile();
     service = module.get(SsoProvidersService);
@@ -266,5 +289,59 @@ describe('SsoProvidersService', () => {
       name: 'Contoso',
     });
     expect(rows[0].name).toBe('Contoso');
+  });
+
+  it('trims the client secret before storing it', async () => {
+    const { id } = await service.create({ ...entra, clientSecret: ' secret\n' });
+    expect(decrypt(rows[0].clientSecret)).toBe('secret');
+    await service.update(id, { clientSecret: '  new  ' });
+    expect(decrypt(rows[0].clientSecret)).toBe('new');
+    // Whitespace only keeps the stored one
+    await service.update(id, { clientSecret: '   ' });
+    expect(decrypt(rows[0].clientSecret)).toBe('new');
+  });
+
+  it('refuses an issuer URL with a query or fragment', async () => {
+    const oidc = {
+      ...entra,
+      providerId: 'sso',
+      type: SsoProviderType.OIDC,
+      tenantId: undefined,
+    };
+    for (const issuerUrl of ['https://idp.example.com/?x=1', 'https://idp.example.com/#a']) {
+      await expect(service.create({ ...oidc, issuerUrl })).rejects.toBeInstanceOf(
+        InvalidInputError,
+      );
+    }
+  });
+
+  it('signs out the users of a provider that is disabled or deleted', async () => {
+    const { id } = await service.create(entra);
+    accountProviderIds = ['entra'];
+
+    await service.update(id, { name: 'Contoso' });
+    expect(internalAdapter.deleteUserSessions).not.toHaveBeenCalled();
+
+    await service.update(id, { enabled: false });
+    expect(internalAdapter.deleteUserSessions).toHaveBeenCalledWith('user-of-entra');
+
+    // Already off: deleting signs nobody out again
+    internalAdapter.deleteUserSessions.mockClear();
+    await service.remove(id);
+    expect(internalAdapter.deleteUserSessions).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sessions of the admin making the change', async () => {
+    const { id } = await service.create(entra);
+    accountProviderIds = ['entra'];
+    await service.update(id, { enabled: false }, 'user-of-entra');
+    expect(internalAdapter.deleteUserSessions).not.toHaveBeenCalled();
+  });
+
+  it('signs out the users of an enabled provider that is deleted', async () => {
+    const { id } = await service.create(entra);
+    accountProviderIds = ['entra'];
+    await service.remove(id);
+    expect(internalAdapter.deleteUserSessions).toHaveBeenCalledWith('user-of-entra');
   });
 });

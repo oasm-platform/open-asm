@@ -11,6 +11,7 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 - `session-storage.ts`: better-auth `secondaryStorage` backed by Redis (`createSessionStorage`, `createSessionRedis`).
 - `user-presence.service.ts`: last-request time per user in Redis (`presence:<userId>`, 30-day TTL).
 - `auth-env.ts`: `resolveAuthSecret()`, and `resolveSigningSecret()` (the same secret, or better-auth's public fallback in local/test runs) for other signatures derived from it: attack-surface-query cursors use it. `auth-logger.ts`: routes better-auth logs into Nest's logger.
+- `sso/sso-hooks.ts`: the SSO database hooks `auth.ts` wires in (`markNewSsoUser`, `guardSsoAccount`, `syncSsoRole`), apart from the auth instance so `sso-hooks.spec.ts` tests them.
 - `sso/sso-registry.ts`: the single sign-on providers better-auth runs (`ssoOAuthConfigs`, handed to the `genericOAuth` plugin), filled by `SsoProvidersService` (admin module) through `applySsoProviders`. Builds each provider's genericOAuth config (discovery URL from the Entra tenant or the issuer, `getUserInfo` from the ID token, plus the userinfo endpoint for non-Entra types) and keeps the role read at sign-in for the session hook (`takePendingRole`).
 - `entities/`: `User`, `Session`, `Account`, `Verification` (tables `users`, `sessions`, `accounts`, `verifications`).
 
@@ -44,6 +45,7 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 - Account linking: `databaseHooks.account.create.before` (`guardSsoAccount`) allows a non-credential account only for a user created by the same callback (`user.create.before` gives such users their id and records it per request in `newSsoUsers`) or, when the provider's `allowAccountLinking` is on, for an existing user that is not the bot user. A provider that is not loaded is refused. better-auth itself only links when `emailVerified` is true: `isEmailVerified` takes an explicit `email_verified: true` only (Entra sends none, so it is treated as verified unless the optional `xms_edov` claim says otherwise). Refused links redirect with `error=unable_to_link_account`.
 - Errors before the state is read (the provider's `?error=access_denied`, state mismatch) use `onAPIError.errorURL`, `${BASE_URL}/login?sso=failed`; without it better-auth shows its own `/api/auth/error` page.
 - Required role: with `allowedRoleValues` set, `getUserInfo` returns null unless `roleClaim` holds one of them or an admin value (`hasRequiredRole`). Nothing is written then, and better-auth redirects with `error=user_info_is_missing` (the console shows it as "no access"). It guards against an IdP that lets unassigned users through (Entra with "Assignment required" off).
+- `/get-access-token`, `/refresh-token` and `/account-info` don't know SSO providers: genericOAuth copies its config into `socialProviders` once at init, while `ssoOAuthConfigs` is empty. Nothing in OASM uses them for SSO accounts.
 - SSO sign-ups do not pass `/sign-up/email`, so they skip the public sign-up setting and approval and are created active; `disableSignUp` follows the provider's `allowSignUp`, off by default. Google needs required values (`hd`) for sign-up (service check). New SSO users get no verification email (`MailService`). Banned users are still refused by the admin plugin at session creation.
 
 ## Session cache invariants (`session-storage.ts`)
@@ -69,4 +71,4 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 
 ## Testing
 
-Specs: `sso/sso-registry.spec.ts`, `auth-env.spec.ts`, `auth-logger.spec.ts`, `rate-limit-storage.spec.ts`, `session-storage.spec.ts`, `user-presence.service.spec.ts`. Trusted-origin resolution is in `src/common/config/allowed-origins.spec.ts`. Guard behaviour is in `src/common/guards/auth.guard.spec.ts`. End-to-end sign-up and tenancy are in `test/auth-tenancy.e2e-spec.ts`.
+Specs: `sso/sso-registry.spec.ts`, `sso/sso-hooks.spec.ts`, `auth-env.spec.ts`, `auth-logger.spec.ts`, `rate-limit-storage.spec.ts`, `session-storage.spec.ts`, `user-presence.service.spec.ts`. Trusted-origin resolution is in `src/common/config/allowed-origins.spec.ts`. Guard behaviour is in `src/common/guards/auth.guard.spec.ts`. End-to-end sign-up and tenancy are in `test/auth-tenancy.e2e-spec.ts`.

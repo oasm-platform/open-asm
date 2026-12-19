@@ -36074,7 +36074,7 @@ export const useSsoProvidersControllerUpdate = <
 };
 
 /**
- * Removes the provider. Users who signed in with it keep their account but can no longer sign in through it
+ * Removes the provider. Users who signed in with it keep their account but can no longer sign in through it, and are signed out (except the admin making the change)
  * @summary Delete an SSO provider
  */
 export const ssoProvidersControllerRemove = (

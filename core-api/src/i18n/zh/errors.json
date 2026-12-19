@@ -353,5 +353,6 @@
   "googleSignUpNeedsRequiredValues": "通过 Google 注册需要设置必需值，例如 hd 声明中的 Workspace 域名",
   "ssoIdentitySourceLocked": "已有人通过此提供商登录：其类型、租户和颁发者不能再更改。请改为添加新的提供商",
   "ssoProviderIdHasLinkedAccounts": "SSO 提供方 ID \"{providerId}\" 曾被已删除的提供方使用，且仍有关联账户。请选择其他 ID",
+  "issuerUrlNoQueryOrFragment": "颁发者 URL 不能包含查询或片段",
   "issuerUrlRequiredProviderType": "此提供商类型需要颁发者 URL"
 }

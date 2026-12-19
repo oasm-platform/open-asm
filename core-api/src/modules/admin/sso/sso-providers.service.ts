@@ -1,3 +1,4 @@
+import { AUTH_INSTANCE_KEY } from '@/common/constants/app.constants';
 import {
   ConflictError,
   InvalidInputError,
@@ -10,7 +11,8 @@ import {
   SsoProviderType,
   type SsoRuntimeProvider,
 } from '@/modules/auth/sso/sso-registry';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import type { Auth } from 'better-auth';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -44,6 +46,8 @@ export class SsoProvidersService implements OnModuleInit {
   constructor(
     @InjectRepository(SsoProvider)
     private readonly repository: Repository<SsoProvider>,
+    @Inject(AUTH_INSTANCE_KEY)
+    private readonly auth: Auth,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -146,7 +150,7 @@ export class SsoProvidersService implements OnModuleInit {
       name: dto.name.trim(),
       type: dto.type,
       clientId: dto.clientId.trim(),
-      clientSecret: encrypt(dto.clientSecret),
+      clientSecret: encrypt(dto.clientSecret.trim()),
       enabled: dto.enabled ?? true,
       pkce: dto.pkce ?? true,
       allowSignUp: dto.allowSignUp ?? false,
@@ -168,8 +172,10 @@ export class SsoProvidersService implements OnModuleInit {
   async update(
     id: string,
     dto: UpdateSsoProviderDto,
+    actorId?: string,
   ): Promise<SsoProviderResponseDto> {
     const row = await this.findOrFail(id);
+    const wasEnabled = row.enabled;
     const type = dto.type ?? row.type;
     const endpoint = this.endpointFields(
       type,
@@ -180,7 +186,9 @@ export class SsoProvidersService implements OnModuleInit {
     Object.assign(row, {
       ...(dto.name !== undefined && { name: dto.name.trim() }),
       ...(dto.clientId !== undefined && { clientId: dto.clientId.trim() }),
-      ...(dto.clientSecret && { clientSecret: encrypt(dto.clientSecret) }),
+      ...(dto.clientSecret?.trim() && {
+        clientSecret: encrypt(dto.clientSecret.trim()),
+      }),
       ...(dto.enabled !== undefined && { enabled: dto.enabled }),
       ...(dto.pkce !== undefined && { pkce: dto.pkce }),
       ...(dto.allowSignUp !== undefined && { allowSignUp: dto.allowSignUp }),
@@ -205,14 +213,45 @@ export class SsoProvidersService implements OnModuleInit {
     const saved = await this.repository.save(row);
     this.logger.log(`SSO provider ${saved.providerId} updated`);
     await this.reload(true);
+    if (wasEnabled && !saved.enabled) {
+      await this.revokeSessions(saved.providerId, actorId);
+    }
     return this.toResponse(saved);
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, actorId?: string): Promise<void> {
     const row = await this.findOrFail(id);
     await this.repository.delete({ id: row.id });
     this.logger.log(`SSO provider ${row.providerId} deleted`);
     await this.reload(true);
+    if (row.enabled) await this.revokeSessions(row.providerId, actorId);
+  }
+
+  /**
+   * Signs out everyone with an account at a provider that was just disabled
+   * or deleted, so turning a provider off also ends the sessions it handed
+   * out. Sessions don't record how they were made, so a user who also has a
+   * password signs in again with it. The admin making the change keeps their
+   * own sessions, so they are not locked out mid-edit.
+   */
+  private async revokeSessions(
+    providerId: string,
+    actorId?: string,
+  ): Promise<void> {
+    const rows = await this.repository.manager
+      .createQueryBuilder(Account, 'a')
+      .select('DISTINCT a."userId"', 'userId')
+      .where('a."providerId" = :providerId', { providerId })
+      .getRawMany<{ userId: string }>()
+      .then((found) => found.filter(({ userId }) => userId !== actorId));
+    if (!rows.length) return;
+    const { internalAdapter } = await this.auth.$context;
+    for (const { userId } of rows) {
+      await internalAdapter.deleteUserSessions(userId);
+    }
+    this.logger.log(
+      `SSO provider ${providerId} turned off: signed out ${rows.length} user(s)`,
+    );
   }
 
   private async findOrFail(id: string): Promise<SsoProvider> {
@@ -289,6 +328,13 @@ export class SsoProvidersService implements OnModuleInit {
     if (!issuer) {
       throw new InvalidInputError(
         'An issuer URL is required for this provider type',
+      );
+    }
+    // The discovery path is appended to the issuer, so a query or fragment
+    // would end up in the middle of it
+    if (/[?#]/.test(issuer)) {
+      throw new InvalidInputError(
+        'The issuer URL must not contain a query or fragment',
       );
     }
     return { tenantId: null, issuerUrl: issuer.replace(/\/+$/, '') };

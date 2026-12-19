@@ -2415,6 +2415,8 @@ export type I18nTranslations = {
         "useOwnTenantIdMultiTenant": string;
         "googleSignUpNeedsRequiredValues": string;
         "ssoIdentitySourceLocked": string;
+        "ssoProviderIdHasLinkedAccounts": string;
+        "issuerUrlNoQueryOrFragment": string;
         "issuerUrlRequiredProviderType": string;
     };
     "files": {

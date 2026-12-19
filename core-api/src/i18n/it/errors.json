@@ -353,5 +353,6 @@
   "googleSignUpNeedsRequiredValues": "La registrazione con Google richiede valori obbligatori, ad es. il tuo dominio Workspace nel claim hd",
   "ssoIdentitySourceLocked": "Alcune persone hanno già effettuato l'accesso con questo provider: tipo, tenant e issuer non possono più cambiare. Aggiungi invece un nuovo provider",
   "ssoProviderIdHasLinkedAccounts": "L'ID del provider SSO \"{providerId}\" è stato usato da un provider rimosso e ha ancora account collegati. Scegli un altro ID",
+  "issuerUrlNoQueryOrFragment": "L'URL dell'issuer non deve contenere una query o un frammento",
   "issuerUrlRequiredProviderType": "Per questo tipo di provider è necessario un URL dell'emittente"
 }

@@ -8,7 +8,6 @@ import { PENDING_APPROVAL_REASON } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
 import { databaseConnectionConfig } from '@/database/database-config';
 import { betterAuth, type Auth } from 'better-auth';
-import { APIError } from 'better-auth/api';
 import { admin, genericOAuth, openAPI } from 'better-auth/plugins';
 import { randomUUID } from 'crypto';
 import 'dotenv/config';
@@ -21,10 +20,12 @@ import { logBetterAuth } from './auth-logger';
 import { createRateLimitStorage } from './rate-limit-storage';
 import { createSessionRedis, createSessionStorage } from './session-storage';
 import {
-  getSsoProvider,
-  ssoOAuthConfigs,
-  takePendingRole,
-} from './sso/sso-registry';
+  guardSsoAccount,
+  markNewSsoUser,
+  syncSsoRole,
+  type SsoHookContext,
+} from './sso/sso-hooks';
+import { ssoOAuthConfigs } from './sso/sso-registry';
 
 // Redis for the session cache and the rate limiter. The connection is its
 // own: this instance is built at import time, outside Nest DI, before
@@ -40,90 +41,6 @@ const SUPPORTED_LANGUAGES = readdirSync(join(__dirname, '../../i18n'), {
 })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
-
-type HookContext = {
-  path?: string;
-  params?: Record<string, unknown>;
-  context: Pick<Awaited<Auth['$context']>, 'internalAdapter' | 'logger'>;
-} | null;
-
-const isSsoCallback = (ctx: HookContext): ctx is NonNullable<HookContext> =>
-  !!ctx?.path?.startsWith('/oauth2/callback/');
-
-/**
- * Users created by the SSO callback that is running, per request: their own
- * first account is not a link. The id is set in user.create.before (better-
- * auth keeps a given id) because the account hook runs before the user's
- * create.after.
- */
-const newSsoUsers = new WeakMap<object, Set<string>>();
-
-const refuseLink = (): never => {
-  // APIError is an Error at runtime; its better-call typing hides that
-  // eslint-disable-next-line @typescript-eslint/only-throw-error
-  throw new APIError('FORBIDDEN', { message: 'account not linked' });
-};
-
-/**
- * An SSO account may only be added to an existing user when the admin turned
- * on linking for its provider: better-auth links by email, which hands the
- * local account, possibly an admin, to whoever controls that address at the
- * provider. A provider that is not loaded refuses, and the bot user never
- * gets an SSO account.
- */
-async function guardSsoAccount(
-  account: { providerId: string; userId: string },
-  ctx: HookContext,
-): Promise<void> {
-  if (account.providerId === 'credential') return;
-  const provider = getSsoProvider(account.providerId);
-  if (!provider) return refuseLink();
-  if (ctx && newSsoUsers.get(ctx)?.has(account.userId)) return;
-  if (!provider.allowAccountLinking || !ctx) return refuseLink();
-  const user = (await ctx.context.internalAdapter.findUserById(
-    account.userId,
-  )) as { role?: string } | null;
-  if (!user || user.role === Role.BOT) return refuseLink();
-}
-
-/**
- * Sets the user's platform role from the role claim read at this SSO sign-in
- * (sso-registry.ts), when the provider has role sync on. Runs in
- * session.create.before: after the admin plugin's own hook refused banned and
- * pending users, and before the session is written, so the session carries
- * the new role. A failure refuses the sign-in (redirect to the error URL)
- * instead of keeping a role the provider no longer grants.
- */
-async function syncSsoRole(userId: string, ctx: HookContext): Promise<void> {
-  if (!isSsoCallback(ctx)) return;
-  const providerId = ctx.params?.providerId;
-  if (typeof providerId !== 'string' || !getSsoProvider(providerId)?.roleSync) {
-    return;
-  }
-  try {
-    const { internalAdapter } = ctx.context;
-    const accounts = await internalAdapter.findAccounts(userId);
-    const account = accounts.find((a) => a.providerId === providerId);
-    if (!account) return;
-    const role = takePendingRole(providerId, account.accountId);
-    if (!role) return;
-    const user = (await internalAdapter.findUserById(userId)) as {
-      role?: string;
-      banned?: boolean | null;
-    } | null;
-    if (!user || user.banned || user.role === role || user.role === Role.BOT) {
-      return;
-    }
-    await internalAdapter.updateUser(userId, { role });
-  } catch (error) {
-    ctx.context.logger.error('SSO role sync failed', error);
-    // eslint-disable-next-line @typescript-eslint/only-throw-error
-    throw new APIError('FORBIDDEN', {
-      message: 'Could not set the role from the provider',
-      code: 'ROLE_SYNC_FAILED',
-    });
-  }
-}
 
 export const auth: unknown = betterAuth({
   // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call
@@ -226,14 +143,14 @@ export const auth: unknown = betterAuth({
         // An SSO sign-in whose email matches an existing account would link
         // to it; see guardSsoAccount
         before: async (account, ctx) => {
-          await guardSsoAccount(account, ctx as HookContext);
+          await guardSsoAccount(account, ctx as SsoHookContext);
         },
       },
     },
     session: {
       create: {
         before: async (session, ctx) => {
-          await syncSsoRole(session.userId, ctx as HookContext);
+          await syncSsoRole(session.userId, ctx as SsoHookContext);
         },
       },
     },
@@ -246,13 +163,8 @@ export const auth: unknown = betterAuth({
         // A user made by an SSO callback gets its id here, so the account
         // hook can tell it apart from an existing user (guardSsoAccount).
         before: (user, ctx) => {
-          if (isSsoCallback(ctx as HookContext) && ctx) {
-            const id = randomUUID();
-            const ids = newSsoUsers.get(ctx) ?? new Set<string>();
-            ids.add(id);
-            newSsoUsers.set(ctx, ids);
-            return Promise.resolve({ data: { ...user, id } });
-          }
+          const id = markNewSsoUser(ctx as SsoHookContext);
+          if (id) return Promise.resolve({ data: { ...user, id } });
           return Promise.resolve(
             ctx?.path === '/sign-up/email' && ctx.request
               ? {

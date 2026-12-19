@@ -10,6 +10,13 @@ import type { GenericOAuthConfig } from 'better-auth/plugins';
  * on every `/sign-in/oauth2` and `/oauth2/callback/:providerId` request, so
  * `auth.ts` hands it `ssoOAuthConfigs` and `applySsoProviders` swaps the
  * contents of that same array in place. Never reassign it.
+ *
+ * Known limit: genericOAuth hands its providers to better-auth's
+ * `socialProviders` once, at init, while this array is still empty. The
+ * endpoints that read that list (`/get-access-token`, `/refresh-token`,
+ * `/account-info`) therefore don't know SSO accounts. OASM doesn't use the
+ * provider's tokens after sign-in (access is checked at every sign-in), and
+ * the console calls none of them.
  */
 
 export enum SsoProviderType {

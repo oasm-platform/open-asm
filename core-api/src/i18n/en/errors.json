@@ -353,5 +353,6 @@
   "googleSignUpNeedsRequiredValues": "Google sign-up needs required values, e.g. your Workspace domain in the hd claim",
   "ssoIdentitySourceLocked": "People have signed in with this provider: its type, tenant and issuer can no longer change. Add a new provider instead",
   "ssoProviderIdHasLinkedAccounts": "SSO provider ID \"{providerId}\" was used by a removed provider and still has linked accounts. Choose another ID",
+  "issuerUrlNoQueryOrFragment": "The issuer URL must not contain a query or fragment",
   "issuerUrlRequiredProviderType": "An issuer URL is required for this provider type"
 }

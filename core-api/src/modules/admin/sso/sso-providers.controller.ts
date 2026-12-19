@@ -1,3 +1,4 @@
+import { UserId } from '@/common/decorators/app.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import {
@@ -57,21 +58,23 @@ export class SsoProvidersController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateSsoProviderDto,
+    @UserId() actorId: string,
   ): Promise<SsoProviderResponseDto> {
-    return this.ssoProvidersService.update(id, dto);
+    return this.ssoProvidersService.update(id, dto, actorId);
   }
 
   @Delete(':id')
   @Doc<DefaultMessageResponseDto>({
     summary: 'Delete an SSO provider',
     description:
-      'Removes the provider. Users who signed in with it keep their account but can no longer sign in through it',
+      'Removes the provider. Users who signed in with it keep their account but can no longer sign in through it, and are signed out (except the admin making the change)',
     response: { serialization: DefaultMessageResponseDto },
   })
   async remove(
     @Param('id', ParseUUIDPipe) id: string,
+    @UserId() actorId: string,
   ): Promise<DefaultMessageResponseDto> {
-    await this.ssoProvidersService.remove(id);
+    await this.ssoProvidersService.remove(id, actorId);
     return { message: 'SSO provider deleted' };
   }
 }
