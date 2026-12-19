@@ -638,6 +638,9 @@ describe('ToolSyncService built-in to connector conversion', () => {
     // 80 → http://host, 443 → https://host, any other port kept on https.
     expect(sql[fallback]).toContain(`WHEN 80 THEN 'http://'`);
     expect(sql[fallback]).toContain('IN (80, 443)');
+    // An IPv6 asset value is bracketed in both target URLs.
+    expect(sql[web]).toContain(`'[' || a."value" || ']'`);
+    expect(sql[fallback]).toContain(`'[' || a."value" || ']'`);
     expect(sql[fallback]).toContain('"inputs" IS NULL');
     expect(h.txQuery.mock.calls[fallback][1]).toEqual(['screenshot-id', 'screenshot']);
     expectNoJobUpdateOutsideTx(h);

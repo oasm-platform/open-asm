@@ -488,12 +488,14 @@ export class ToolSyncService implements OnModuleInit {
         if (!wasBuiltIn) return;
         // A built-in screenshot job has no inputs; give it the web URL a new
         // job gets from the planner (step-inputs.ts `webUrl`: scheme of the
-        // service's latest good HTTP response, default port omitted; keep the
-        // two in sync). Runs before the command clear because both UPDATEs
-        // select the jobs that still carry a command.
+        // service's latest good HTTP response, an IPv6 host bracketed, default
+        // port omitted; keep the two in sync). Runs before the command clear
+        // because both UPDATEs select the jobs that still carry a command.
         await manager.query(
           `UPDATE "jobs" j
-              SET "inputs" = jsonb_build_object('target', web.scheme || '://' || a."value" ||
+              SET "inputs" = jsonb_build_object('target', web.scheme || '://' ||
+                    CASE WHEN a."value" LIKE '%:%' AND a."value" NOT LIKE '[%'
+                         THEN '[' || a."value" || ']' ELSE a."value" END ||
                     CASE WHEN s."port" = CASE web.scheme WHEN 'https' THEN 443 ELSE 80 END
                          THEN '' ELSE ':' || s."port" END)
              FROM "asset_services" s
@@ -513,12 +515,15 @@ export class ToolSyncService implements OnModuleInit {
         // A service never probed (no good HTTP response) has no scheme. With
         // the command cleared below the connector would refuse a NULL target
         // forever, so guess it from the port: 80 → http://host, 443 →
-        // https://host, any other port https://host:port. Not the planner's
-        // rule: a new job is not planned on a service without a web response.
+        // https://host, any other port https://host:port; an IPv6 host is
+        // bracketed as in `webUrl`. Not the planner's rule: a new job is not
+        // planned on a service without a web response.
         await manager.query(
           `UPDATE "jobs" j
               SET "inputs" = jsonb_build_object('target',
-                    CASE s."port" WHEN 80 THEN 'http://' ELSE 'https://' END || a."value" ||
+                    CASE s."port" WHEN 80 THEN 'http://' ELSE 'https://' END ||
+                    CASE WHEN a."value" LIKE '%:%' AND a."value" NOT LIKE '[%'
+                         THEN '[' || a."value" || ']' ELSE a."value" END ||
                     CASE WHEN s."port" IN (80, 443) THEN '' ELSE ':' || s."port" END)
              FROM "asset_services" s
              JOIN "assets" a ON a."id" = s."assetId"

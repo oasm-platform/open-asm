@@ -180,6 +180,13 @@ describe('webUrl', () => {
     expect(webUrl('h', 'http', 80)).toBe('http://h');
     expect(webUrl('h', 'http', 443)).toBe('http://h:443');
   });
+
+  // An IPv6 literal needs brackets in a URL, with or without a port.
+  it('brackets an IPv6 host', () => {
+    expect(webUrl('2001:db8::1', 'https', 443)).toBe('https://[2001:db8::1]');
+    expect(webUrl('2001:db8::1', 'https', 8443)).toBe('https://[2001:db8::1]:8443');
+    expect(webUrl('[2001:db8::1]', 'http', 8080)).toBe('http://[2001:db8::1]:8080');
+  });
 });
 
 describe('kindsToLoad', () => {
