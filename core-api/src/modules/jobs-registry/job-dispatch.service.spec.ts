@@ -5,6 +5,13 @@ import type { StorageService } from '../storage/storage.service';
 import { WorkerInstance } from '../workers/entities/worker.entity';
 import { JobDispatchService } from './job-dispatch.service';
 import type { JobsRegistryService } from './jobs-registry.service';
+import type { Tool } from '../tools/entities/tools.entity';
+import { builtInTools } from '../tools/tools-provider/built-in-tools';
+
+// No tool is built in; tests that need one push a fixture.
+afterEach(() => {
+  builtInTools.length = 0;
+});
 
 describe('JobDispatchService', () => {
   let service: JobDispatchService;
@@ -174,8 +181,21 @@ describe('JobDispatchService', () => {
       );
     });
 
+    // No tool is built in, and a CLI worker has no Docker for connectors.
+    it('claims nothing for a cli-mode worker without opening a transaction', async () => {
+      givenWorkerAndQueue(buildWorker({ runMode: 'cli' }), []);
+      mockDataSource.createQueryRunner.mockClear();
+
+      const result = await service.getNextJobs('worker-uuid', 2);
+
+      expect(result).toEqual([]);
+      expect(mockDataSource.createQueryRunner).not.toHaveBeenCalled();
+    });
+
     it('does not require the connector clause on a cli-mode worker', async () => {
-      // Given: a CLI worker that has no Docker and therefore no connector tools
+      // Given: a CLI worker that has no Docker and therefore no connector tools,
+      // and a (test-only) built-in tool it can run
+      builtInTools.push({ name: 'host-probe', command: 'host-probe {{value}}' } as Tool);
       const { qb } = givenWorkerAndQueue(buildWorker({ runMode: 'cli' }), []);
 
       // When

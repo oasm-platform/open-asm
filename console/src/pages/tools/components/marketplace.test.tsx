@@ -58,7 +58,9 @@ describe('Marketplace built-in tab', () => {
     getManyToolsMock.mockReturnValue({
       data: {
         data: [
-          tool('screenshot', 'built_in'),
+          // No tool is built in today; a fixture keeps the BUILT_IN case covered.
+          tool('host-probe', 'built_in'),
+          tool('screenshot', 'connector', true),
           tool('subfinder', 'connector', true),
           tool('nuclei', 'connector'),
         ],
@@ -72,7 +74,8 @@ describe('Marketplace built-in tab', () => {
   it('lists built-in tools and preinstalled connectors only', async () => {
     renderWithProviders(<Marketplace builtInOnly />);
 
-    expect(await screen.findByText('screenshot')).toBeInTheDocument();
+    expect(await screen.findByText('host-probe')).toBeInTheDocument();
+    expect(screen.getByText('screenshot')).toBeInTheDocument();
     expect(screen.getByText('subfinder')).toBeInTheDocument();
     expect(screen.queryByText('nuclei')).not.toBeInTheDocument();
     expect(getManyToolsMock).toHaveBeenCalledWith(

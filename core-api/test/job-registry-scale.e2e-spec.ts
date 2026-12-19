@@ -3,8 +3,11 @@ import {
   WORKER_TIMEOUT,
 } from '@/common/constants/app.constants';
 import {
+  DataKind,
+  JobPriority,
   JobRunType,
   JobStatus,
+  ToolCategory,
   WorkerScope,
   WorkerType,
 } from '@/common/enums/enum';
@@ -22,6 +25,7 @@ import {
   TargetType,
 } from '@/modules/targets/entities/target.entity';
 import { Tool } from '@/modules/tools/entities/tools.entity';
+import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
 import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
 import { WorkersService } from '@/modules/workers/workers.service';
 import { Workflow } from '@/modules/workflows/entities/workflow.entity';
@@ -49,9 +53,10 @@ describe('Job registry at scale (e2e)', () => {
   let workspaceId: string;
   let targetId: string;
   let asset: Asset;
-  // subfinder/httpx/naabu run as connectors now; screenshot is the built-in
-  // that still carries a command, which the CLI claim path needs.
-  let screenshot: Tool;
+  // No tool is built in any more (subfinder/httpx/naabu/screenshot are
+  // connectors), but the CLI claim path still needs one that carries a
+  // command: a test-only built-in, registered for this spec only.
+  let builtInTool: Tool;
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -76,9 +81,25 @@ describe('Job registry at scale (e2e)', () => {
       isPrimary: true,
       isEnabled: true,
     });
-    screenshot = await dataSource
-      .getRepository(Tool)
-      .findOneByOrFail({ name: 'screenshot' });
+    builtInTool = await dataSource.getRepository(Tool).save({
+      name: `e2e-host-probe-${randomUUID()}`,
+      categories: [
+        {
+          name: ToolCategory.SCREENSHOT,
+          targetTypes: [TargetType.DOMAIN],
+          inputs: [DataKind.WEB],
+          produces: [],
+        },
+      ],
+      description: 'e2e built-in fixture',
+      version: '1.0.0',
+      command: 'host-probe {{value}}',
+      type: WorkerType.BUILT_IN,
+      isBuiltIn: true,
+      isOfficialSupport: true,
+      priority: JobPriority.MEDIUM,
+    } as Tool);
+    builtInTools.push(builtInTool);
   });
 
   afterEach(async () => {
@@ -88,9 +109,13 @@ describe('Job registry at scale (e2e)', () => {
   });
 
   afterAll(async () => {
+    builtInTools.length = 0;
     if (targetId) {
       // Cascades to assets and their jobs.
       await dataSource.getRepository(Target).delete({ id: targetId });
+    }
+    if (builtInTool) {
+      await dataSource.getRepository(Tool).delete({ id: builtInTool.id });
     }
     await dataSource
       .getRepository(WorkerInstance)
@@ -119,13 +144,13 @@ describe('Job registry at scale (e2e)', () => {
     const base = Date.now();
     const rows = Array.from({ length: count }, (_, i) => ({
       id: randomUUID(),
-      jobName: screenshot.name,
+      jobName: builtInTool.name,
       status: JobStatus.PENDING,
       category: 'screenshot',
-      command: 'screenshot {{value}}',
+      command: 'host-probe {{value}}',
       priority: 4,
       asset: { id: asset.id },
-      tool: { id: screenshot.id },
+      tool: { id: builtInTool.id },
       jobHistory: { id: history.id },
       // Distinct timestamps give the queue a deterministic order.
       createdAt: new Date(base + i),
@@ -842,8 +867,8 @@ describe('Job registry at scale (e2e)', () => {
       const worker = await incapableWorker(proxyWorkspaceId);
       const builtIn = await pendingJob(
         proxyAsset,
-        screenshot,
-        'screenshot {{value}}',
+        builtInTool,
+        'host-probe {{value}}',
       );
 
       expect(await claim(worker.id)).toEqual([builtIn]);
@@ -862,7 +887,7 @@ describe('Job registry at scale (e2e)', () => {
 
     it('an incapable worker still claims jobs of a workspace without proxies', async () => {
       const worker = await incapableWorker(workspaceId);
-      const builtIn = await pendingJob(asset, screenshot, 'screenshot {{value}}');
+      const builtIn = await pendingJob(asset, builtInTool, 'host-probe {{value}}');
       const connectorJob = await pendingJob(asset, connectorTool, null);
 
       expect(await claim(worker.id)).toEqual([builtIn, connectorJob].sort());
@@ -870,7 +895,7 @@ describe('Job registry at scale (e2e)', () => {
 
     it('allowUpstream: false claims nothing of the proxy workspace', async () => {
       const worker = await incapableWorker(proxyWorkspaceId);
-      await pendingJob(proxyAsset, screenshot, 'screenshot {{value}}');
+      await pendingJob(proxyAsset, builtInTool, 'host-probe {{value}}');
       await pendingJob(proxyAsset, connectorTool, null);
 
       expect(await claim(worker.id, false)).toEqual([]);

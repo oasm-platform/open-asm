@@ -5,7 +5,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { In, Repository } from 'typeorm';
 import { Lock } from '@/services/redis/lock.decorator';
-import { WorkerType } from '@/common/enums/enum';
+import { ToolCategory, WorkerType } from '@/common/enums/enum';
 import { JobPriority } from '@/common/enums/enum';
 import { Tool } from './entities/tools.entity';
 import { WorkspaceTool } from './entities/workspace-tools.entity';
@@ -14,6 +14,13 @@ import { DataSource } from 'typeorm';
 import { parseManifestCategories, sameCategories } from './tool-categories';
 import { builtInTools } from './tools-provider/built-in-tools';
 import { installPreinstalledTools } from './preinstalled-tools';
+
+/**
+ * Built-ins that now ship as preinstalled connectors under the same slug.
+ * Their rows are converted by the connector sync; until a manifest provides
+ * the entry, the orphan cleanup must not delete them (cascades to their jobs).
+ */
+const FORMER_BUILT_IN_TOOLS = ['subfinder', 'httpx', 'naabu', 'screenshot'];
 
 /** The manifest fields an existing tool row is overridden with. */
 type ConnectorOverride = {
@@ -92,9 +99,12 @@ export class ToolSyncService implements OnModuleInit {
     // Insert built-in tools — unique is now (name) only, so we handle
     // upsert manually to avoid overwriting an existing CONNECTOR with same name.
     // Connector data has priority, so we only create/update BUILT_IN rows.
-    const existingForBuiltIn = await this.toolsRepository.find({
-      where: { name: In(builtInTools.map((t) => t.name)) },
-    });
+    const existingForBuiltIn =
+      builtInTools.length > 0
+        ? await this.toolsRepository.find({
+            where: { name: In(builtInTools.map((t) => t.name)) },
+          })
+        : [];
     const existingBuiltInMap = new Map<string, Tool>();
     for (const t of existingForBuiltIn) {
       if (t.name) existingBuiltInMap.set(t.name, t);
@@ -465,6 +475,29 @@ export class ToolSyncService implements OnModuleInit {
       existing.priority = entry.insert.priority;
       await this.toolsRepository.save(existing);
       if (wasBuiltIn) {
+        // A built-in screenshot job has no inputs; give it the web URL a new
+        // job gets from the planner (step-inputs.ts `webUrl`: scheme of the
+        // service's latest good HTTP response, default port omitted). Runs
+        // first because it selects the jobs that still carry a command.
+        await this.workspaceToolRepository.manager.query(
+          `UPDATE "jobs" j
+              SET "inputs" = jsonb_build_object('target', web.scheme || '://' || a."value" ||
+                    CASE WHEN s."port" = CASE web.scheme WHEN 'https' THEN 443 ELSE 80 END
+                         THEN '' ELSE ':' || s."port" END)
+             FROM "asset_services" s
+             JOIN "assets" a ON a."id" = s."assetId"
+             CROSS JOIN LATERAL (
+               SELECT CASE WHEN lower(hr."scheme") = 'http' THEN 'http' ELSE 'https' END AS scheme
+                 FROM "http_responses" hr
+                WHERE hr."assetServiceId" = s."id" AND hr."failed" = false
+                ORDER BY hr."createdAt" DESC
+                LIMIT 1
+             ) web
+            WHERE j."toolId" = $1 AND j."category" = $2
+              AND j."command" IS NOT NULL AND j."inputs" IS NULL
+              AND j."assetServiceId" = s."id"`,
+          [existing.id, ToolCategory.SCREENSHOT],
+        );
         // Its jobs still carry the CLI command, and job dispatch treats
         // `command IS NOT NULL` as a built-in job (upstream-proxy filter).
         // Not only pending ones: in-progress and retryable failed jobs return
@@ -569,11 +602,16 @@ export class ToolSyncService implements OnModuleInit {
    * to avoid FK violations.
    *
    * A row named after a manifest slug is kept: it is a former built-in the
-   * connector sync did not convert (e.g. its capabilities were skipped).
+   * connector sync did not convert (e.g. its capabilities were skipped). So
+   * is a former built-in missing from the manifest (an older bundled one).
    */
   @Lock('built-in-tools-sync', { ttl: 10_000 })
   private async removeOrphanBuiltInTools(manifestSlugs: string[]): Promise<void> {
-    const keptNames = new Set([...builtInTools.map((tool) => tool.name), ...manifestSlugs]);
+    const keptNames = new Set([
+      ...builtInTools.map((tool) => tool.name),
+      ...manifestSlugs,
+      ...FORMER_BUILT_IN_TOOLS,
+    ]);
     const dbBuiltInTools = await this.toolsRepository.find({
       where: { type: WorkerType.BUILT_IN },
     });

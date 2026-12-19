@@ -4,7 +4,7 @@ Notes for operators moving an existing install to a new release. Read the sectio
 
 ## subfinder, httpx and naabu become connectors
 
-`subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors now: every workspace has them, and a worker runs them as containers. They used to be built-in CLIs that the worker downloaded and ran on its host. `screenshot` is the only built-in tool left.
+`subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors now: every workspace has them, and a worker runs them as containers. They used to be built-in CLIs that the worker downloaded and ran on its host. (`screenshot` was the only built-in tool left after this release; a later release made it a connector too.)
 
 **Before you upgrade**
 
@@ -14,7 +14,7 @@ Notes for operators moving an existing install to a new release. Read the sectio
 **Upgrade**
 
 - **Upgrade core and workers together.** core dispatches `subdomains` and `http_probe` connector jobs only to workers that advertise structured connector data on Join, so an older worker gets none of them. If a job still reaches an old worker, core fails it with "<tool> result arrived without structured data; upgrade the worker" instead of recording an empty scan.
-- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) runs only `screenshot`. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker."
+- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) ran only `screenshot` in this release. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker."
 - **Allow internal targets.** naabu and httpx obey the worker egress policy now, so an RFC1918 target that is not allowed shows its ports as closed. Add the ranges you scan to `WORKER_EGRESS_ALLOW`.
 - **Check DNS.** Connector DNS used to come from the host `resolv.conf`. It now goes to 1.1.1.1 and 8.8.8.8 over TCP/53 through the egress proxy. Where public DNS is blocked or names are split-horizon, set `WORKER_DNS_RESOLVERS`; a private resolver IP must also be in `WORKER_EGRESS_ALLOW`. With workspace upstream proxies, see [DNS through upstream proxies](worker/upstream-proxies.md#known-limitations).
 

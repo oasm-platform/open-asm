@@ -13,6 +13,12 @@ import { WorkflowRunnerService } from '@/modules/jobs-registry/workflow-runner.s
 import { JOB_RESULT_SYNCED_EVENT } from '@/modules/jobs-registry/job.events';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
+import type { Tool } from '@/modules/tools/entities/tools.entity';
+import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
+
+afterEach(() => {
+  builtInTools.length = 0;
+});
 
 describe('JobResultProcessor', () => {
   let processor: JobResultProcessor;
@@ -325,16 +331,18 @@ describe('JobResultProcessor', () => {
     // nothing. Failing the job there turns a normal "nothing here" into a
     // failed step whose dependents are then skipped.
     it('should complete a built-in job that produced no output instead of failing it', async () => {
-      const screenshotJob = {
+      // No tool is built in any more; a test-only one exercises the path.
+      builtInTools.push({ name: 'host-probe', parser: JSON.parse } as unknown as Tool);
+      const builtInJob = {
         ...baseJob,
         tool: {
-          name: 'screenshot',
+          name: 'host-probe',
           type: WorkerType.BUILT_IN,
           categories: [{ name: ToolCategory.SCREENSHOT, targetTypes: [] }],
         },
         category: ToolCategory.SCREENSHOT,
       } as unknown as Job;
-      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(screenshotJob);
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(builtInJob);
       mockStorageService.readJsonFile.mockResolvedValue({
         jobId: 'job-1',
         error: false,

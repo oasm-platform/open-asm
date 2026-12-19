@@ -166,4 +166,68 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
     );
     expect(await preinstalledRows(workspace.id)).toBe(slugs.length);
   });
+
+  // #974 phase 2, decision 1: an upgraded install still has the built-in
+  // screenshot row and its jobs. The sync converts the row in place and gives
+  // the jobs the web URL the planner would give a new one (step-inputs.ts).
+  it('converts a built-in screenshot row and gives its jobs web URL inputs', async () => {
+    const one = async (sql: string, params: unknown[]): Promise<string> =>
+      (await testApp.dataSource.query<Array<{ id: string }>>(sql, params))[0].id;
+    const domain = `e2e-shot-${randomUUID()}.example.com`;
+    const [tool] = await testApp.dataSource.query<Array<{ id: string }>>(
+      `SELECT id FROM tools WHERE name = 'screenshot'`,
+    );
+    await testApp.dataSource.query(
+      `UPDATE tools SET type = $1, "isBuiltIn" = true, command = 'screenshot {{value}}' WHERE id = $2`,
+      [WorkerType.BUILT_IN, tool.id],
+    );
+    const targetId = await one(
+      `INSERT INTO targets (value, "workspaceId", type) VALUES ($1, $2, 'DOMAIN') RETURNING id`,
+      [domain, workspace.id],
+    );
+    const assetId = await one(
+      `INSERT INTO assets (value, "targetId") VALUES ($1, $2) RETURNING id`,
+      [domain, targetId],
+    );
+    const serviceJob = async (port: number, scheme: string | null): Promise<string> => {
+      const serviceId = await one(
+        `INSERT INTO asset_services (value, port, "assetId") VALUES ($1, $2, $3) RETURNING id`,
+        [`${domain}:${port}`, port, assetId],
+      );
+      if (scheme) {
+        await testApp.dataSource.query(
+          `INSERT INTO http_responses ("assetServiceId", failed, status_code, scheme) VALUES ($1, false, 200, $2)`,
+          [serviceId, scheme],
+        );
+      }
+      return one(
+        `INSERT INTO jobs (status, category, command, priority, "assetId", "toolId", "assetServiceId")
+         VALUES ('pending', 'screenshot', $1, 4, $2, $3, $4) RETURNING id`,
+        [`screenshot ${domain}:${port}`, assetId, tool.id, serviceId],
+      );
+    };
+    const https = await serviceJob(443, 'https');
+    const http = await serviceJob(8080, 'http');
+    const neverProbed = await serviceJob(22, null);
+
+    try {
+      await runToolSync();
+
+      const [row] = await testApp.dataSource.query<Array<{ id: string; type: string; command: string | null }>>(
+        `SELECT id, type, command FROM tools WHERE name = 'screenshot'`,
+      );
+      expect(row).toEqual({ id: tool.id, type: WorkerType.CONNECTOR, command: null });
+      const jobs = await testApp.dataSource.query<
+        Array<{ id: string; command: string | null; inputs: Record<string, string> | null }>
+      >(`SELECT id, command, inputs FROM jobs WHERE "assetId" = $1`, [assetId]);
+      const byId = new Map(jobs.map((job) => [job.id, job]));
+      expect(jobs.every((job) => job.command === null)).toBe(true);
+      expect(byId.get(https)?.inputs).toEqual({ target: `https://${domain}` });
+      expect(byId.get(http)?.inputs).toEqual({ target: `http://${domain}:8080` });
+      expect(byId.get(neverProbed)?.inputs).toBeNull();
+    } finally {
+      // Cascades to the asset, its services and jobs.
+      await testApp.dataSource.query('DELETE FROM targets WHERE id = $1', [targetId]);
+    }
+  });
 });

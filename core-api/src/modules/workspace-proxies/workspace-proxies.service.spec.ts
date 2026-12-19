@@ -6,6 +6,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { builtInTools } from '../tools/tools-provider/built-in-tools';
+import type { Tool } from '../tools/entities/tools.entity';
 import { WorkersService } from '../workers/workers.service';
 import { ProxyProtocol, WorkspaceProxy } from './entities/workspace-proxy.entity';
 import {
@@ -596,8 +597,17 @@ describe('WorkspaceProxiesService', () => {
       expect(res.unsupportedTools).toContain('nmap');
       expect(res.unsupportedTools).not.toContain('nuclei');
       expect(res.unsupportedTools).not.toContain('katana');
-      for (const tool of builtInTools) {
-        expect(res.unsupportedTools).toContain(tool.name);
+      // The Obscura screenshot connector runs behind the egress proxy.
+      expect(res.unsupportedTools).not.toContain('screenshot');
+    });
+
+    it('lists the built-in tools as unsupported', async () => {
+      builtInTools.push({ name: 'host-probe' } as Tool);
+      try {
+        const res = await service.support(WS);
+        expect(res.unsupportedTools).toContain('host-probe');
+      } finally {
+        builtInTools.length = 0;
       }
     });
   });

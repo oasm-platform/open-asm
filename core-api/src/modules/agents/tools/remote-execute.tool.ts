@@ -90,7 +90,7 @@ export class RemoteExecuteTools {
     name: 'execute_remote_command',
     description: [
       "Run a shell command on this conversation's worker: OS utilities such as dig, curl, ping, whois, and browser commands (command starting with 'browser ').",
-      'The built-in screenshot tool (display_available_tools type=built_in) runs only in scan jobs and cannot be called here; to show the user a page, run browser open <url>.',
+      'The screenshot connector runs only in scan jobs and cannot be called here; to show the user a page, run browser open <url>.',
       'Connector tools (type=connector, such as subfinder, httpx and naabu) do not run here: use run_tool_connector for them.',
       'Params: command (required shell command string).',
       'Output: stdout (first 8KB), stderr, exitCode, error, timedOut, truncated, totalLines.',

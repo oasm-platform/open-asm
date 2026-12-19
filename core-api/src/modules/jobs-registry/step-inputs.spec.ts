@@ -1,4 +1,6 @@
 import { DataKind, TargetType } from '@/common/enums/enum';
+import { parseManifestCategories } from '../tools/tool-categories';
+import { resolveStepInputs } from '../tools/tool-io';
 import {
   kindsToLoad,
   planStepInputs,
@@ -112,6 +114,22 @@ describe('planStepInputs', () => {
 
   it('never takes vulnerabilities as input', () => {
     expect(planStepInputs([DataKind.VULNERABILITY], scope)).toEqual([]);
+  });
+});
+
+describe('screenshot connector step', () => {
+  // The Obscura connector validates `target` as one absolute http(s) URL.
+  it('gets each web service URL as its connector input', () => {
+    const { categories } = parseManifestCategories([
+      { name: 'screenshot', targetTypes: ['domain', 'ip'], inputs: ['web'], produces: [] },
+    ]);
+
+    const inputs = resolveStepInputs('screenshot', categories[0]);
+
+    expect(planStepInputs(inputs, scope).map((p) => p.connectorInputs)).toEqual([
+      { target: 'https://app.example.com:8443' },
+      { target: 'http://app.example.com' },
+    ]);
   });
 });
 

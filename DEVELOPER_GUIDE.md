@@ -105,7 +105,7 @@ This command will:
 
 It does **not** create `worker/.env` — copy `worker/.example.env` to `worker/.env` manually and set `WORKER_API_KEY` to the key core-api expects.
 
-Scanning tools are not installed by any task. Every tool except `screenshot` (built into the worker) is a connector: the worker runs it as a container. `subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors, so they are available in every workspace. Connector tools need the Docker socket, so CLI mode (no Docker) runs only `screenshot` for now. The worker no longer downloads tool binaries; `WORKER_TOOL_PATH` is only the directory the agent sandbox mounts.
+Scanning tools are not installed by any task. Every tool is a connector: the worker runs it as a container. `subfinder` (with `dnsx`), `httpx`, `naabu` and `screenshot` (Obscura) are preinstalled connectors, so they are available in every workspace. Connector tools need the Docker socket, so a CLI-mode worker (no Docker) runs no scan tool. The worker no longer downloads tool binaries; `WORKER_TOOL_PATH` is only the directory the agent sandbox mounts.
 
 After running `task init`, you can start all services using `task dev` or run them individually as described below.
 

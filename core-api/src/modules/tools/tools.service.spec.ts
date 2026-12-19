@@ -111,7 +111,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('should include isReady=true for built-in tool (always ready)', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.findAndCount.mockResolvedValue([[builtInTool], 1]);
       workspaceToolRepo.find.mockResolvedValue([]);
@@ -140,7 +140,7 @@ describe('ToolsService — readiness flags', () => {
       const now = new Date('2026-11-27T10:00:00.000Z').getTime();
       jest.spyOn(Date, 'now').mockReturnValue(now);
       const builtIn = makeTool({
-        id: 'tool-builtin', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-builtin', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       const connector = makeTool({ id: 'tool-connector', name: 'nuclei' });
       toolsRepo.findAndCount.mockResolvedValue([[builtIn, connector], 2]);
@@ -238,7 +238,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('counts only node-mode workers, the ones that can claim a connector', async () => {
       const builtIn = makeTool({
-        id: 'tool-builtin', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-builtin', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       const preinstalled = makeTool({ id: 'tool-subfinder', name: 'subfinder' });
       connectorRegistry.getConnector.mockImplementation((name: string) =>
@@ -265,7 +265,7 @@ describe('ToolsService — readiness flags', () => {
       const result = await service.getManyTools({ page: 1, limit: 10 } as any, 'ws-001');
 
       const byName = new Map(result.data.map((t: any) => [t.name, t]));
-      expect((byName.get('screenshot')).availableWorkersCount).toBe(5);
+      expect((byName.get('host-probe')).availableWorkersCount).toBe(5);
       expect((byName.get('subfinder')).availableWorkersCount).toBe(2);
       expect(allBuiltIn.andWhere).not.toHaveBeenCalledWith(
         'w."runMode" = :nodeMode',
@@ -654,7 +654,7 @@ describe('ToolsService — readiness flags', () => {
     it('flags built-in tools as agentTool=true in the response', async () => {
       toolsRepo.findAndCount.mockResolvedValue([
         [
-          makeTool({ id: 't1', name: 'screenshot', type: WorkerType.BUILT_IN }),
+          makeTool({ id: 't1', name: 'host-probe', type: WorkerType.BUILT_IN }),
           makeTool({ id: 't2', name: 'wpscan' }),
         ],
         2,
@@ -691,7 +691,7 @@ describe('ToolsService — readiness flags', () => {
       workspaceToolRepo.find.mockResolvedValue([
         { tool: makeTool({ id: 'c1', name: 'acunetix' }) },
         { tool: makeTool({ id: 'c2', name: 'wpscan' }) }, // not an agent tool
-        { tool: makeTool({ id: 'b1', name: 'screenshot', type: WorkerType.BUILT_IN }) },
+        { tool: makeTool({ id: 'b1', name: 'host-probe', type: WorkerType.BUILT_IN }) },
       ]);
 
       expect(await whereFor()).toEqual([
@@ -736,7 +736,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('returns a plain array flagged installed and agentTool, with config readiness', async () => {
       toolsRepo.find.mockResolvedValue([
-        makeTool({ id: 'b1', name: 'screenshot', type: WorkerType.BUILT_IN }),
+        makeTool({ id: 'b1', name: 'host-probe', type: WorkerType.BUILT_IN }),
         makeTool({ id: 'c1', name: 'acunetix' }),
         makeTool({ id: 'c2', name: 'zap' }),
       ]);
@@ -757,7 +757,7 @@ describe('ToolsService — readiness flags', () => {
           isReady,
         })),
       ).toEqual([
-        { name: 'screenshot', isInstalled: true, agentTool: true, isReady: true },
+        { name: 'host-probe', isInstalled: true, agentTool: true, isReady: true },
         { name: 'acunetix', isInstalled: true, agentTool: true, isReady: false },
         { name: 'zap', isInstalled: true, agentTool: true, isReady: true },
       ]);
@@ -767,7 +767,7 @@ describe('ToolsService — readiness flags', () => {
   describe('getInstalledTools — hasConfigProfile and isReady', () => {
     it('marks every returned tool as installed for the console actions', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       const connectorTool = makeTool({
         id: 'tool-1', name: 'nuclei', type: WorkerType.CONNECTOR,
@@ -783,7 +783,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('should always include isReady=true for built-in tools', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.find
         .mockResolvedValueOnce([builtInTool]);  // builtInTools
@@ -803,7 +803,7 @@ describe('ToolsService — readiness flags', () => {
   describe('getToolById — hasConfigProfile and isReady', () => {
     it('should always include isReady=true for built-in tool', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.findOne.mockResolvedValue(builtInTool);
 
@@ -845,7 +845,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('returns {schema:null, source:null} without throwing for built-in tool', async () => {
       const builtInTool = makeTool({
-        id: 'tool-4', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-4', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.findOne.mockResolvedValue(builtInTool);
       (connectorRegistry.getConnector).mockReturnValue(null);

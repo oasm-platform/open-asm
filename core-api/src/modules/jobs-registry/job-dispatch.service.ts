@@ -92,6 +92,15 @@ export class JobDispatchService {
     }
 
     const isBuiltInTools = worker.type === WorkerType.BUILT_IN;
+    // No tool is built in and connector jobs need a node-mode worker, so a
+    // CLI-mode worker has nothing to claim (and `IN ()` is invalid SQL).
+    if (
+      isBuiltInTools &&
+      worker.runMode !== 'node' &&
+      builtInTools.length === 0
+    ) {
+      return [];
+    }
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();

@@ -6,6 +6,8 @@ import type { StorageService } from '../storage/storage.service';
 import type { Tool } from './entities/tools.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
 import { ToolSyncService } from './tool-sync.service';
+import { builtInTools } from './tools-provider/built-in-tools';
+import { categorySpec } from './tool-categories';
 
 // NOTE: module-level `jest.mock('fs/promises')` is unreliable here — the SWC
 // transform hoists `require()` above the `jest.mock()` call, so the service
@@ -189,10 +191,37 @@ const createHarness = (): Harness => {
   };
 };
 
+/**
+ * No tool is built in any more; the built-in sync path is exercised with a
+ * test-only entry pushed onto the shared array for the duration of a test.
+ */
+const withBuiltInFixture = (): void => {
+  beforeEach(() => {
+    builtInTools.push({
+      name: 'host-probe',
+      categories: [
+        categorySpec(ToolCategory.SCREENSHOT, [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR], {
+          inputs: [DataKind.WEB],
+          produces: [],
+        }),
+      ],
+      description: 'Test-only built-in tool.',
+      logoUrl: '/static/images/host-probe.png',
+      version: '1.0.0',
+      command: 'host-probe {{value}}',
+    });
+  });
+  afterEach(() => {
+    builtInTools.length = 0;
+  });
+};
+
 const runConnectorSync = (service: ToolSyncService): Promise<string[] | undefined> =>
   (service as unknown as { syncConnectorTools: () => Promise<string[] | undefined> }).syncConnectorTools();
 
 describe('ToolSyncService connector logo synchronization', () => {
+  withBuiltInFixture();
+
   beforeEach(() => {
     // Re-arm the module-level fs spy (never restoreAllMocks — that would also
     // restore readFileSpy and make the service read the real manifest).
@@ -259,7 +288,7 @@ describe('ToolSyncService connector logo synchronization', () => {
     // Assert (built-in regression)
     const builtInInsert = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN));
     expect(builtInInsert).toBeDefined();
-    expect(builtInInsert!.values.find((v) => v.name === 'screenshot')!.logoUrl).toBe('/static/images/screenshot.png');
+    expect(builtInInsert!.values.find((v) => v.name === 'host-probe')!.logoUrl).toBe('/static/images/host-probe.png');
     expect(h.rowByName('gau')!.logoUrl).toBeNull();
     expect(h.deleteFile).not.toHaveBeenCalled();
 
@@ -287,6 +316,8 @@ describe('ToolSyncService connector logo synchronization', () => {
 });
 
 describe('ToolSyncService categories synchronization', () => {
+  withBuiltInFixture();
+
   beforeEach(() => {
     readFileSpy.mockReset();
   });
@@ -398,7 +429,7 @@ describe('ToolSyncService categories synchronization', () => {
     const builtIns = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN))!;
     expect(builtIns.overwrite).toContain('categories');
     expect(builtIns.overwrite).not.toContain('category');
-    expect(builtIns.values.find((v) => v.name === 'screenshot')!.categories).toEqual([
+    expect(builtIns.values.find((v) => v.name === 'host-probe')!.categories).toEqual([
       {
         name: ToolCategory.SCREENSHOT,
         targetTypes: [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR],
@@ -426,6 +457,16 @@ describe('ToolSyncService built-in to connector conversion', () => {
       expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
     );
     expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('upserts no built-in row when no tool is built in', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'gau' })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.insertCalls.some((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN))).toBe(false);
+    expect(h.rowByName('gau')).toBeDefined();
   });
 
   it('still deletes a built-in that is neither declared nor in the manifest', async () => {
@@ -481,6 +522,69 @@ describe('ToolSyncService built-in to connector conversion', () => {
   // filter treats `command IS NOT NULL` as built-in. In-progress and retryable
   // failed jobs go back to PENDING later (rejoin, stale-worker sweep), so
   // every such job is cleared, whatever its status.
+  // Decision 1 (#974 phase 2): the built-in screenshot becomes the preinstalled
+  // Obscura connector under the same slug, so its id, jobs and steps stay.
+  it('converts the built-in screenshot row in place to the preinstalled connector', async () => {
+    const h = createHarness();
+    h.seed({
+      id: 'screenshot-id',
+      name: 'screenshot',
+      type: WorkerType.BUILT_IN,
+      isBuiltIn: true,
+      command: 'screenshot {{value}}',
+    });
+    h.setManifest([
+      connector({
+        slug: 'screenshot',
+        preinstalled: true,
+        capabilities: [{ name: 'screenshot', targetTypes: ['domain', 'ip'], inputs: ['web'], produces: [] }],
+      }),
+    ]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('screenshot')).toEqual(
+      expect.objectContaining({ id: 'screenshot-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
+    );
+    expect(h.deletedToolIds).not.toContain('screenshot-id');
+    const sql = h.managerQuery.mock.calls.map(([q]) => String(q));
+    expect(sql.some((q) => q.includes('SET "command" = NULL'))).toBe(true);
+    const backfill = (h.managerQuery.mock.calls as unknown as Array<[string, unknown[]]>).find(([q]) =>
+      q.includes('INSERT INTO "workspace_tools"'),
+    );
+    expect(backfill?.[1]).toEqual([WorkerType.CONNECTOR, ['screenshot']]);
+  });
+
+  // A screenshot job created by the built-in has no inputs; the connector
+  // needs the same web URL a new job gets from the planner (step-inputs.ts).
+  it('gives the converted screenshot jobs the web URL as connector inputs before clearing their command', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    const sql = h.managerQuery.mock.calls.map(([q]) => String(q));
+    const inputs = sql.findIndex((q) => q.includes('SET "inputs"'));
+    const command = sql.findIndex((q) => q.includes('SET "command" = NULL'));
+    expect(inputs).toBeGreaterThanOrEqual(0);
+    expect(inputs).toBeLessThan(command);
+    expect(h.managerQuery.mock.calls[inputs]).toEqual([expect.any(String), ['screenshot-id', 'screenshot']]);
+  });
+
+  // A manifest that lost the entry (an older bundled manifest) must not delete
+  // a former built-in: the delete cascades to its jobs and findings.
+  it('keeps the screenshot row when the manifest has no screenshot entry', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'gau' })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('screenshot')).toBeDefined();
+    expect(h.deletedToolIds).not.toContain('screenshot-id');
+  });
+
   it('clears the command of every job of the converted tool', async () => {
     const h = createHarness();
     h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'naabu -host {{target}}' });
