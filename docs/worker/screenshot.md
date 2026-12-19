@@ -1,28 +1,37 @@
-# Screenshot Tool
+# Screenshot Connector
 
-The worker now includes a native screenshot tool using headless Chrome.
+Scan screenshots come from the preinstalled `screenshot` connector. It renders one web URL in the Obscura headless browser (0.2.9) and returns a JPEG of the page. It used to be a built-in tool that the worker ran with its own Chromium; that code is no longer used for scan jobs.
 
-## Usage
+- Image: `ghcr.io/oasm-platform/connector-obscura:0.2.9` (source: `screenshot/obscura` in `oasm-connectors`). `CONNECTOR_IMAGE_REGISTRY` on core-api rewrites the `ghcr.io/oasm-platform/` prefix for a mirror.
+- Manifest: slug `screenshot`, `preinstalled: true` (every workspace has it, it cannot be uninstalled), `agentTool: false`, `egress: proxy`. Defaults: 500m CPU, 512Mi memory, 60 s timeout.
+- Input: one absolute `http` or `https` URL (`inputs.target`, the `web` kind). The workflow planner builds it from the service's latest good HTTP probe.
 
-To execute a screenshot job, send a job with command format:
-```
-screenshot <url> [--full-page]
-```
+## Requirements
 
-## Examples
+A node-mode worker (`WORKER_MODE=node`) with access to Docker. A CLI-mode worker runs no scan tool, so it never takes screenshot jobs. A node-mode worker pulls the image in the background after it joins core.
 
-```bash
-# Screenshot viewport
-screenshot https://example.com
+## How it runs
 
-# Full page screenshot
-screenshot https://example.com --full-page
-```
+The connector starts `obscura serve` inside its container and drives it over CDP: viewport 1920×1080, navigation timeout 30 s, JPEG quality 80. The whole run is bounded at 45 s.
+
+All of the page's traffic (document, subresources, `fetch`/XHR, iframes, redirects) goes through the worker egress proxy. So:
+
+- private targets are denied unless they are in `WORKER_EGRESS_ALLOW`;
+- in a workspace with enabled upstream proxies, the page loads through those proxies (see [upstream-proxies.md](upstream-proxies.md)).
 
 ## Output
 
-The job will return a base64-encoded PNG image in the `stdout` field, prefixed with `data:image/png;base64,`.
+One finding, `{"screenshot": "<base64 JPEG>", "url": "<target>"}`. core stores the image in the `screenshot` bucket and sets `asset_services.screenshotPath`, as it did for the built-in tool.
 
-## Configuration
+| Outcome | Result |
+|---|---|
+| Page rendered (any HTTP status) | JPEG stored |
+| Page did not load in 30 s, script never yields, browser crashed or ran out of memory | Empty screenshot; the job succeeds with no data |
+| Egress proxy failure (proxy unreachable, request denied, name not resolved, target refused) | Retryable error; after the retries the job fails |
+| Invalid target (not an absolute http/https URL) | Job fails, not retried |
 
-The browser runs in headless mode with GPU disabled by default. Chromium binary is automatically downloaded on first run.
+A denied private target and a dead host look the same from inside the container, so both are retried and then fail instead of producing an empty screenshot.
+
+## Upgrading
+
+Tool sync converts the old built-in `screenshot` row in place: it keeps its id, so pipelines, workflows and screenshot history stay. See [Upgrading](../upgrading.md).

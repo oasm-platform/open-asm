@@ -2,6 +2,28 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## screenshot becomes a connector
+
+`screenshot` is a preinstalled connector now, like subfinder, httpx and naabu. It renders pages in the Obscura headless browser inside a container (image `ghcr.io/oasm-platform/connector-obscura`) instead of the worker's own Chromium. No tool is built in any more. Details: [Screenshot connector](worker/screenshot.md).
+
+**Before you upgrade**
+
+- **Make the image pullable.** Mirror `ghcr.io/oasm-platform/connector-obscura` along with `connector-subfinder`, `connector-httpx` and `connector-naabu` on an air-gapped install, keeping names and tags, and set `CONNECTOR_IMAGE_REGISTRY` as described in the next section. The agent browser's `obscura` backend uses the same image.
+- **Snapshot the database.** A migration makes `workspace_tools` unique per tool and workspace and deletes duplicate rows first. Rolling it back restores the old index, not the deleted rows.
+
+**Upgrade**
+
+- **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job.
+
+- **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors.
+- **Allow internal targets.** Every request of the page goes through the worker egress proxy, so screenshots of RFC1918 targets are denied unless the ranges are in `WORKER_EGRESS_ALLOW`. A denied target is retried and then fails; it does not give an empty screenshot.
+- **Upstream proxies apply.** In a workspace with enabled upstream proxies, screenshots load through them. Before, a screenshot job in such a workspace was failed because built-in tools cannot be routed.
+
+**After you upgrade**
+
+- Tool sync converts the `screenshot` row in place on the first boot of core. It keeps its id, so workflows, pipelines and stored screenshots stay. Pending screenshot jobs are given the web URL as their connector input; a job whose service never had a successful HTTP probe cannot be converted and fails when it runs.
+- **Agent browser.** `WORKER_BROWSER_BACKEND` (`chromium` by default, or `obscura`) picks where agent `browser` sessions run. Nothing changes unless you set it. See [Agent Browser](worker/browser.md#backends).
+
 ## subfinder, httpx and naabu become connectors
 
 `subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors now: every workspace has them, and a worker runs them as containers. They used to be built-in CLIs that the worker downloaded and ran on its host. (`screenshot` was the only built-in tool left after this release; a later release made it a connector too.)
@@ -18,7 +40,7 @@ A node-mode worker pulls the images of the preinstalled connectors (subfinder, h
 **Upgrade**
 
 - **Upgrade core and workers together.** core dispatches `subdomains` and `http_probe` connector jobs only to workers that advertise structured connector data on Join, so an older worker gets none of them. If a job still reaches an old worker, core fails it with "<tool> result arrived without structured data; upgrade the worker" instead of recording an empty scan.
-- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) ran only `screenshot` in this release. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker."
+- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) ran only `screenshot` in this release. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node and access to Docker." (The message named only subfinder, httpx and naabu in this release.)
 - **Allow internal targets.** naabu and httpx obey the worker egress policy now, so an RFC1918 target that is not allowed shows its ports as closed. Add the ranges you scan to `WORKER_EGRESS_ALLOW`.
 - **Check DNS.** Connector DNS used to come from the host `resolv.conf`. It now goes to 1.1.1.1 and 8.8.8.8 over TCP/53 through the egress proxy. Where public DNS is blocked or names are split-horizon, set `WORKER_DNS_RESOLVERS`; a private resolver IP must also be in `WORKER_EGRESS_ALLOW`. With workspace upstream proxies, see [DNS through upstream proxies](worker/upstream-proxies.md#known-limitations).
 

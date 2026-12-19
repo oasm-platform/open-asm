@@ -4,9 +4,9 @@ Agents drive a headless browser on a worker by calling `execute_remote_command` 
 
 ## How it runs
 
-- The remote execute handler (`worker/internal/worker/remote_execute.go`) checks for the `browser ` prefix first, before any shell wrapping or sandbox session. Lines with that prefix are parsed and run in Go against go-rod, so they never reach `sh -c` or a sandbox container. This is the same pattern as the `screenshot <url>` job.
+- The remote execute handler (`worker/internal/worker/remote_execute.go`) checks for the `browser ` prefix first, before any shell wrapping or sandbox session. Lines with that prefix are parsed and run in Go against go-rod, so they never reach `sh -c` or a sandbox container.
 - The output comes back on the usual stdout/exit channel: exit 0 on success and exit 1 when the action fails. A worker-side failure, such as Chromium failing to start, is reported as an ERROR result. Results are sent under the command's own id, so a slow browser command cannot be attributed to a later one. Core is unchanged: approvals still apply to the raw command, and long output still pages through `read_tool_output`.
-- The agent browser is a separate Chromium process from the one screenshot jobs use. It is launched lazily on the first `browser` command and relaunched if it dies or stops answering a 5-second health check. With the `obscura` backend each session gets its own container instead (see Backends).
+- On the `chromium` backend the agent browser is a Chromium process of the worker, launched lazily on the first `browser` command and relaunched if it dies or stops answering a 5-second health check. With the `obscura` backend each session gets its own container instead (see Backends). Scan screenshots use neither: they come from the `screenshot` connector ([screenshot.md](screenshot.md)).
 
 ## Backends
 
@@ -14,10 +14,10 @@ Agents drive a headless browser on a worker by calling `execute_remote_command` 
 
 - `chromium` (default): one incognito context per session in the worker's agent Chromium.
 - `obscura`: one `obscura serve` container per session, started by `browser open`. The command and its viewport images are the same as on Chromium.
-  - Image: the screenshot connector's image (`ghcr.io/oasm-platform/connector-obscura`). Core sends it with every `browser` command (`RemoteExecuteSubscribeResponse.browser_image`, read from the connector manifest at send time); `WORKER_BROWSER_IMAGE` (dev only) wins over it when set, and is ignored when empty. With no image, the session runs on Chromium and the worker logs that once.
+  - Image: the screenshot connector's image (`ghcr.io/oasm-platform/connector-obscura`). Core sends it with every `browser` command (`RemoteExecuteSubscribeResponse.browser_image`, read from the connector manifest at send time, so `CONNECTOR_IMAGE_REGISTRY` applies to it); `WORKER_BROWSER_IMAGE` (dev only) wins over it when set, and is ignored when empty. With no image, the session runs on Chromium and the worker logs that once.
   - The container runs `/obscura serve --port 9222 --host 0.0.0.0 --allow-private-network` on `WORKER_CONNECTOR_NETWORK` with the agent-lane limits (1 CPU, 512 MiB). The worker waits up to 10 s for `/json/version`, then connects to `ws://<container IP>:9222/devtools/browser` with a random per-session bearer token (`OBSCURA_CDP_TOKEN`, 32 bytes). The session never sends `Browser.close`: closing the websocket and removing the container end it.
   - Each session is an agent-lane execution of `execution.Manager` with its own egress token. It is `Exclusive`: it never takes over a warm container, and releasing it removes the container instead of pooling it.
-  - Labels: `oasm.browser-session=<id>` and `oasm.worker=<owner id>`, plus the runtime's `oasm-managed` and `oasm.worker_id`. `browser close`, the idle TTL and worker shutdown remove the container. After a worker is killed, the startup orphan reconcile removes its leftover session containers.
+  - Labels: `oasm.browser-session=browser-<12 hex>` (a SHA-256 prefix of the session id, never the id itself, which is the session's credential) and `oasm.worker=<owner id>`, plus the runtime's `oasm-managed` and `oasm.worker_id`. `browser close`, the idle TTL and worker shutdown remove the container. After a worker is killed, the startup orphan reconcile removes its leftover session containers.
   - It is used only in node mode with Docker, the egress proxy on, and an internal connector network: the same condition as upstream proxies (`CanRouteUpstream`). Otherwise the worker logs why at startup and uses Chromium. The runtime also refuses a session container that could reach anything but the proxy.
   - Commands: see "Commands on Obscura" below.
 
