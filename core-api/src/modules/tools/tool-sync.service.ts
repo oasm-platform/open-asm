@@ -489,8 +489,8 @@ export class ToolSyncService implements OnModuleInit {
         // A built-in screenshot job has no inputs; give it the web URL a new
         // job gets from the planner (step-inputs.ts `webUrl`: scheme of the
         // service's latest good HTTP response, default port omitted; keep the
-        // two in sync). Runs first because it selects the jobs that still
-        // carry a command.
+        // two in sync). Runs before the command clear because both UPDATEs
+        // select the jobs that still carry a command.
         await manager.query(
           `UPDATE "jobs" j
               SET "inputs" = jsonb_build_object('target', web.scheme || '://' || a."value" ||
@@ -505,6 +505,21 @@ export class ToolSyncService implements OnModuleInit {
                 ORDER BY hr."createdAt" DESC
                 LIMIT 1
              ) web
+            WHERE j."toolId" = $1 AND j."category" = $2
+              AND j."command" IS NOT NULL AND j."inputs" IS NULL
+              AND j."assetServiceId" = s."id"`,
+          [existing.id, ToolCategory.SCREENSHOT],
+        );
+        // A service never probed (no good HTTP response) has no scheme. With
+        // the command cleared below the connector would refuse a NULL target
+        // forever, so guess https, port omitted when 443. Not the planner's
+        // rule: a new job is not planned on a service without a web response.
+        await manager.query(
+          `UPDATE "jobs" j
+              SET "inputs" = jsonb_build_object('target', 'https://' || a."value" ||
+                    CASE WHEN s."port" = 443 THEN '' ELSE ':' || s."port" END)
+             FROM "asset_services" s
+             JOIN "assets" a ON a."id" = s."assetId"
             WHERE j."toolId" = $1 AND j."category" = $2
               AND j."command" IS NOT NULL AND j."inputs" IS NULL
               AND j."assetServiceId" = s."id"`,

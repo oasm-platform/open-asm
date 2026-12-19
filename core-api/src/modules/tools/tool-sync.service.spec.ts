@@ -617,6 +617,29 @@ describe('ToolSyncService built-in to connector conversion', () => {
     expectNoJobUpdateOutsideTx(h);
   });
 
+  // Without a good HTTP response the first UPDATE leaves inputs NULL; with the
+  // command cleared the connector would refuse the job forever, so those jobs
+  // get https://<host>[:port] instead, in the same transaction.
+  it('gives converted screenshot jobs never probed an https fallback target', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    const sql = h.txQuery.mock.calls.map(([q]) => String(q));
+    const web = sql.findIndex((q) => q.includes('SET "inputs"') && q.includes('http_responses'));
+    const fallback = sql.findIndex((q) => q.includes('SET "inputs"') && !q.includes('http_responses'));
+    const command = sql.findIndex((q) => q.includes('SET "command" = NULL'));
+    expect(web).toBeGreaterThanOrEqual(0);
+    expect(fallback).toBeGreaterThan(web);
+    expect(fallback).toBeLessThan(command);
+    expect(sql[fallback]).toContain(`'https://'`);
+    expect(sql[fallback]).toContain('"inputs" IS NULL');
+    expect(h.txQuery.mock.calls[fallback][1]).toEqual(['screenshot-id', 'screenshot']);
+    expectNoJobUpdateOutsideTx(h);
+  });
+
   // A manifest that lost the entry (an older bundled manifest) must not delete
   // a former built-in: the delete cascades to its jobs and findings.
   it('keeps the screenshot row when the manifest has no screenshot entry', async () => {
@@ -657,7 +680,8 @@ describe('ToolSyncService built-in to connector conversion', () => {
     expect(h.rowByName('screenshot')).toEqual(
       expect.objectContaining({ id: 'screenshot-id', type: WorkerType.CONNECTOR, command: null }),
     );
-    expect(sql().filter((q) => q.includes('SET "inputs"'))).toHaveLength(2);
+    // The failed web-URL UPDATE, then both inputs UPDATEs of the second run.
+    expect(sql().filter((q) => q.includes('SET "inputs"'))).toHaveLength(3);
     expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(true);
     expectNoJobUpdateOutsideTx(h);
   });

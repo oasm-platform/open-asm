@@ -227,10 +227,19 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       `INSERT INTO assets (value, "targetId") VALUES ($1, $2) RETURNING id`,
       [domain, targetId],
     );
-    const serviceJob = async (port: number, scheme: string | null): Promise<string> => {
+    const otherHost = `other-${domain}`;
+    const otherAssetId = await one(
+      `INSERT INTO assets (value, "targetId") VALUES ($1, $2) RETURNING id`,
+      [otherHost, targetId],
+    );
+    const serviceJob = async (
+      port: number,
+      scheme: string | null,
+      [host, onAsset] = [domain, assetId],
+    ): Promise<string> => {
       const serviceId = await one(
         `INSERT INTO asset_services (value, port, "assetId") VALUES ($1, $2, $3) RETURNING id`,
-        [`${domain}:${port}`, port, assetId],
+        [`${host}:${port}`, port, onAsset],
       );
       if (scheme) {
         await testApp.dataSource.query(
@@ -241,12 +250,13 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       return one(
         `INSERT INTO jobs (status, category, command, priority, "assetId", "toolId", "assetServiceId")
          VALUES ('pending', 'screenshot', $1, 4, $2, $3, $4) RETURNING id`,
-        [`screenshot ${domain}:${port}`, assetId, tool.id, serviceId],
+        [`screenshot ${host}:${port}`, onAsset, tool.id, serviceId],
       );
     };
     const https = await serviceJob(443, 'https');
     const http = await serviceJob(8080, 'http');
     const neverProbed = await serviceJob(22, null);
+    const neverProbedTls = await serviceJob(443, null, [otherHost, otherAssetId]);
 
     try {
       await runToolSync();
@@ -257,12 +267,14 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
       expect(row).toEqual({ id: tool.id, type: WorkerType.CONNECTOR, command: null });
       const jobs = await testApp.dataSource.query<
         Array<{ id: string; command: string | null; inputs: Record<string, string> | null }>
-      >(`SELECT id, command, inputs FROM jobs WHERE "assetId" = $1`, [assetId]);
+      >(`SELECT id, command, inputs FROM jobs WHERE "assetId" = ANY($1)`, [[assetId, otherAssetId]]);
       const byId = new Map(jobs.map((job) => [job.id, job]));
       expect(jobs.every((job) => job.command === null)).toBe(true);
       expect(byId.get(https)?.inputs).toEqual({ target: `https://${domain}` });
       expect(byId.get(http)?.inputs).toEqual({ target: `http://${domain}:8080` });
-      expect(byId.get(neverProbed)?.inputs).toBeNull();
+      // No good HTTP response: the https fallback, so the connector can run it.
+      expect(byId.get(neverProbed)?.inputs).toEqual({ target: `https://${domain}:22` });
+      expect(byId.get(neverProbedTls)?.inputs).toEqual({ target: `https://${otherHost}` });
     } finally {
       // Cascades to the asset, its services and jobs.
       await testApp.dataSource.query('DELETE FROM targets WHERE id = $1', [targetId]);
