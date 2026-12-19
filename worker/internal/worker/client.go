@@ -192,6 +192,9 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// before Connect for the life of the process.
 		upstreamIn = capabilityInputs{Mode: cfg.Mode, ConnectorNetwork: cfg.ConnectorNetwork}
 		upstreamRT *runtime.DockerRuntime
+		// prePull pulls core's preinstalled images after each join, and an
+		// agent's Obscura image on demand (nil without Docker).
+		prePull *prePuller
 	)
 
 	semaphore := make(chan struct{}, cfg.MaxConcurrency)
@@ -597,7 +600,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				// Every join (re)starts the background pull of the images core
 				// lists, so the first job after an install or upgrade does not
 				// wait on it. Never blocks the join loop or job handling.
-				grpcClient.SetJoinedHandler(newPrePuller(workerCtx, dockerRT, log).Pull)
+				prePull = newPrePuller(workerCtx, dockerRT, log)
+				grpcClient.SetJoinedHandler(func(images []string) {
+					prePull.Pull(prePullImages(images, agentBrowser.image))
+				})
 			}
 		}
 		mgr = mgrInit
@@ -627,6 +633,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// Before Connect: no browser command arrives earlier.
 	if use, reason := obscuraUsable(browserBackendName, mgr != nil, upstreamRT != nil && upstreamRT.CanRouteUpstream()); use {
 		agentBrowser.obscura = newObscuraBackend(mgr, grpcClient.OwnerID)
+		agentBrowser.imagePresent = upstreamRT.ImagePresent
+		if prePull != nil {
+			agentBrowser.pullImage = func(ref string) { prePull.Pull([]string{ref}) }
+		}
 		log.Info("agent browser sessions run in Obscura containers (WORKER_BROWSER_BACKEND=obscura)")
 	} else if reason != "" {
 		log.Warning("WORKER_BROWSER_BACKEND=obscura %s, so agent browser sessions use chromium", reason)

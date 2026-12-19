@@ -265,6 +265,21 @@ func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect 
 	return inspect, true, nil
 }
 
+// ImagePresent reports whether the engine holds ref, without pulling it.
+func (d *DockerRuntime) ImagePresent(ctx context.Context, ref string) (bool, error) {
+	if d.cli == nil {
+		return false, fmt.Errorf("docker client not initialized")
+	}
+	_, err := d.cli.ImageInspect(ctx, ref)
+	switch {
+	case err == nil:
+		return true, nil
+	case errdefs.IsNotFound(err):
+		return false, nil
+	}
+	return false, err
+}
+
 // EnsureImage pulls ref unless the engine already holds it (the worker's
 // background pre-pull of the preinstalled connector images). pulled reports
 // whether a pull ran. No job owns it, so it reports no pull progress.

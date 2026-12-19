@@ -78,8 +78,11 @@ func (r *ringLog) clear() {
 type browserSession struct {
 	id      string
 	backend string // browserBackend.name() of the backend that opened it
-	mu      sync.Mutex
-	ctx     *rod.Browser // bound to sessCtx, so its pages are too
+	// note is shown once, under the session line of the open output: why a
+	// session meant for Obscura runs on Chromium.
+	note string
+	mu   sync.Mutex
+	ctx  *rod.Browser // bound to sessCtx, so its pages are too
 	// publicOnly: the session reaches only public addresses (shared worker).
 	publicOnly bool
 	// release frees the session's browser; run once, by end.
@@ -338,7 +341,13 @@ type agentBrowsers struct {
 	// the one core sends.
 	image       string
 	noImageOnce sync.Once
-	life        *sandboxSessions
+	// imagePresent and pullImage (nil = not wired) keep a cold pull of the
+	// Obscura image out of the open's time budget: a missing image is pulled
+	// in the background (the pre-puller dedupes it) and the session runs on
+	// Chromium meanwhile.
+	imagePresent func(ctx context.Context, ref string) (bool, error)
+	pullImage    func(ref string)
+	life         *sandboxSessions
 	// publicOnly limits every session to public addresses. Set on a sandboxed
 	// worker, which may serve other workspaces: its network is the platform's.
 	publicOnly bool
@@ -386,6 +395,28 @@ func (a *agentBrowsers) backendFor(image string) (browserBackend, string) {
 		return a.chromium, ""
 	}
 	return a.obscura, image
+}
+
+const obscuraPullingNote = "note: the obscura image is still downloading; this session runs on chromium"
+
+// obscuraImageReady reports whether the engine holds image. When it does not,
+// a background pull starts. An inspect error counts as ready: the container
+// start then reports the real failure.
+func (a *agentBrowsers) obscuraImageReady(ctx context.Context, image string) bool {
+	if a.imagePresent == nil {
+		return true
+	}
+	present, err := a.imagePresent(ctx, image)
+	if err != nil || present {
+		return true
+	}
+	if a.pullImage != nil {
+		a.pullImage(image)
+	}
+	if a.log != nil {
+		a.log.Info("obscura image %s is not on this worker yet: pulling it in the background; this browser session runs on chromium", image)
+	}
+	return false
 }
 
 // dropSessions forgets the sessions of a backend whose browser died, freeing
@@ -468,6 +499,10 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 		return nil, nil, fmt.Errorf("%w: the worker is shutting down", errBrowserUnavailable)
 	}
 	backend, image := a.backendFor(image)
+	note := ""
+	if backend == a.obscura && !a.obscuraImageReady(ctx, image) {
+		backend, note = a.chromium, obscuraPullingNote
+	}
 	if backend.name() == config.BrowserBackendChromium {
 		// A dead Chromium's sessions still hold slots; relaunching frees them.
 		if err := a.chromium.ready(ctx, a.publicOnly); err != nil {
@@ -478,7 +513,7 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 	if ok, _ := a.life.begin(id); !ok {
 		return nil, nil, fmt.Errorf("too many browser sessions on this worker (%d); close one with \"browser -s <id> close\"", maxBrowserSessions)
 	}
-	s := &browserSession{id: id, backend: backend.name(), publicOnly: a.publicOnly}
+	s := &browserSession{id: id, backend: backend.name(), note: note, publicOnly: a.publicOnly}
 	var gone atomic.Bool
 	onGone := func() {
 		gone.Store(true)

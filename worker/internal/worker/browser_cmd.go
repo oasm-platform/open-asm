@@ -323,6 +323,9 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image strin
 	defer done()
 	if c.session == "" {
 		prefix = "session: " + s.id + "\n"
+		if s.note != "" {
+			prefix += s.note + "\n"
+		}
 	}
 
 	if msg := obscuraUnsupported(s, c.name, c.args); msg != "" {

@@ -183,3 +183,19 @@ func TestCreateProxyEnvRejectsProxyKeysInEnv(t *testing.T) {
 		}
 	}
 }
+
+// ImagePresent tells an absent image (404) from a present one, so a browser
+// open can avoid a cold pull inside its time budget.
+func TestImagePresent(t *testing.T) {
+	engine := newFakeDockerEngine()
+	r := newFakeDockerRuntime(t, engine, &captureLogger{})
+	if ok, err := r.ImagePresent(context.Background(), "obscura:1"); ok || err != nil {
+		t.Fatalf("absent image: present=%t err=%v", ok, err)
+	}
+	engine.mu.Lock()
+	engine.imageLabels = map[string]string{}
+	engine.mu.Unlock()
+	if ok, err := r.ImagePresent(context.Background(), "obscura:1"); !ok || err != nil {
+		t.Fatalf("present image: present=%t err=%v", ok, err)
+	}
+}
