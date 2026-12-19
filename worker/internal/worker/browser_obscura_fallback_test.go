@@ -2,10 +2,15 @@ package worker
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"oasm-worker/internal/execution"
+	"oasm-worker/internal/runtime"
 )
 
 // imageStub stands in for the engine's image store and the background puller.
@@ -91,5 +96,77 @@ func TestPrePullImagesAddsBrowserImage(t *testing.T) {
 	}
 	if got := prePullImages([]string{"a:1"}, "local/obscura:dev"); !slices.Equal(got, []string{"a:1", "local/obscura:dev"}) {
 		t.Fatalf("override: %q", got)
+	}
+}
+
+// An image whose "obscura serve" contract broke (the container exits, never
+// answers, or cannot be created) must not end every browser open: the session
+// runs on Chromium with a note, and the worker warns once per image.
+func TestObscuraFallback_FailedStartRunsOnChromium(t *testing.T) {
+	for name, breakIt := range map[string]func(*runtime.FakeRuntime){
+		"exits": func(rt *runtime.FakeRuntime) {
+			rt.SetInspectFn(func() runtime.InspectResult { return runtime.InspectResult{Status: "exited", ExitCode: 2} })
+		},
+		"create fails": func(rt *runtime.FakeRuntime) { rt.CreateErr = errors.New("no such entrypoint") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newFakeObscuraServe(t)
+			o, rt, mgr := newTestObscura(t, srv)
+			breakIt(rt)
+			a := newTestBrowsers(t)
+			events := make(chan TuiEvent, 64)
+			a.log = NewTuiLogger(events, "test")
+			a.obscura = o
+			page := serveHTML(t, map[string]string{"/": `<title>Page</title>`})
+
+			for i := range 2 {
+				r, err := a.runWithScreenshot(context.Background(), "open "+page.URL, "obscura:broken")
+				if err != nil || r.failed {
+					t.Fatalf("open %d: err=%v failed=%t\n%s", i, err, r.failed, r.out)
+				}
+				if !strings.Contains(r.out, obscuraFailedNote) || !strings.Contains(r.out, "Page") {
+					t.Fatalf("open %d output:\n%s", i, r.out)
+				}
+				if b := sessionBackend(t, a, r.out); b != "chromium" {
+					t.Fatalf("open %d: backend = %q", i, b)
+				}
+			}
+			if mgr.ActiveCount() != 0 {
+				t.Fatal("a failed Obscura start must not leave an execution")
+			}
+			warned := 0
+			for len(events) > 0 {
+				if e := <-events; strings.Contains(e.Message, "obscura:broken") && strings.Contains(e.Message, "chromium") {
+					warned++
+				}
+			}
+			if warned != 1 {
+				t.Fatalf("warned %d times about the image, want once", warned)
+			}
+		})
+	}
+}
+
+// Refusals that are not the image's fault keep failing the open: a shared
+// worker that cannot confine the container, the worker's own capacity, or
+// the command running out of time.
+func TestObscuraFallbackOnlyForStartFailures(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want bool
+	}{
+		{"container exited", context.Background(), fmt.Errorf("%w: obscura container exited (exit code 2)", errBrowserUnavailable), true},
+		{"public-only refusal", context.Background(), fmt.Errorf("%w: start obscura: %w", errBrowserUnavailable, runtime.ErrPublicOnlyUnroutable), false},
+		{"max concurrency", context.Background(), fmt.Errorf("%w: start obscura: %w", errBrowserUnavailable, execution.ErrMaxConcurrency), false},
+		{"pool exhausted", context.Background(), fmt.Errorf("%w: start obscura: %w", errBrowserUnavailable, execution.ErrPoolExhausted), false},
+		{"command timed out", canceled, fmt.Errorf("%w: %w", errBrowserUnavailable, context.Canceled), false},
+	} {
+		if got := obscuraFallbackOK(tc.ctx, tc.err); got != tc.want {
+			t.Errorf("%s: fallback = %t, want %t", tc.name, got, tc.want)
+		}
 	}
 }

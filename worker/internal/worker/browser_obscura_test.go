@@ -246,7 +246,7 @@ func TestObscuraBackend_FailedStartReleasesExec(t *testing.T) {
 func TestObscuraBackend_SubmitRefusalIsSessionError(t *testing.T) {
 	srv := newFakeObscuraServe(t)
 	o, rt, _ := newTestObscura(t, srv)
-	rt.CreateErr = errors.New("public-only egress requires the egress proxy and an internal connector network")
+	rt.CreateErr = runtime.ErrPublicOnlyUnroutable
 	a := newAgentBrowsers(nil, nil)
 	a.obscura = o
 	_, _, err := a.open(context.Background(), "img")

@@ -18,6 +18,8 @@ import (
 	"github.com/go-rod/stealth"
 
 	"oasm-worker/internal/config"
+	"oasm-worker/internal/execution"
+	"oasm-worker/internal/runtime"
 )
 
 const (
@@ -355,6 +357,8 @@ type agentBrowsers struct {
 	mu       sync.Mutex
 	stopped  bool
 	sessions map[string]*browserSession
+	// failedImages are Obscura images already reported as failing to start.
+	failedImages map[string]bool
 }
 
 func newAgentBrowsers(log *TuiLogger, launch func() (*rod.Browser, func(), error)) *agentBrowsers {
@@ -524,7 +528,15 @@ func (a *agentBrowsers) open(ctx context.Context, image string) (*browserSession
 			a.drop(id)
 		}
 	}
-	b, release, err := backend.open(ctx, browserOpenRequest{SessionID: id, Image: image, PublicOnly: a.publicOnly, OnBlocked: s.recordBlocked, OnGone: onGone})
+	req := browserOpenRequest{SessionID: id, Image: image, PublicOnly: a.publicOnly, OnBlocked: s.recordBlocked, OnGone: onGone}
+	b, release, err := backend.open(ctx, req)
+	if err != nil && backend == a.obscura && obscuraFallbackOK(ctx, err) {
+		a.warnObscuraFailed(image, err)
+		if err = a.chromium.ready(ctx, a.publicOnly); err == nil {
+			s.backend, s.note = a.chromium.name(), obscuraFailedNote
+			b, release, err = a.chromium.open(ctx, req)
+		}
+	}
 	if err != nil {
 		a.life.remove(id) // never existed: no idle timer holding its slot
 		return nil, nil, err
@@ -681,4 +693,36 @@ func remoteObjectString(o *proto.RuntimeRemoteObject) string {
 		return o.Description
 	}
 	return string(o.Type)
+}
+
+const obscuraFailedNote = "note: obscura could not start on this worker; this session runs on chromium"
+
+// obscuraFallbackOK reports whether a failed Obscura open should run the
+// session on Chromium: the image did not start (exited, never ready, CDP
+// dial or create failed). Not when the worker refused it (a shared worker
+// that cannot confine the container, its own capacity) or the command ran
+// out of time.
+func obscuraFallbackOK(ctx context.Context, err error) bool {
+	switch {
+	case ctx.Err() != nil,
+		errors.Is(err, runtime.ErrPublicOnlyUnroutable),
+		errors.Is(err, execution.ErrMaxConcurrency),
+		errors.Is(err, execution.ErrPoolExhausted):
+		return false
+	}
+	return true
+}
+
+// warnObscuraFailed logs an image that failed to start, once per image.
+func (a *agentBrowsers) warnObscuraFailed(image string, err error) {
+	a.mu.Lock()
+	seen := a.failedImages[image]
+	if a.failedImages == nil {
+		a.failedImages = map[string]bool{}
+	}
+	a.failedImages[image] = true
+	a.mu.Unlock()
+	if !seen && a.log != nil {
+		a.log.Warning("obscura image %s failed to start a browser session, so sessions fall back to chromium: %v", image, err)
+	}
 }
