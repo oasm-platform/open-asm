@@ -48,7 +48,10 @@ export class DiscoveredUrl extends BaseEntity {
   @ManyToOne(() => AssetService, (assetService) => assetService.discoveredUrls, {
     onDelete: 'CASCADE',
   })
-  @JoinColumn({ name: 'assetServiceId' })
+  @JoinColumn({
+    name: 'assetServiceId',
+    foreignKeyConstraintName: 'FK_discovered_urls_assetService',
+  })
   assetService: Relation<AssetService>;
 
   @Column({ type: 'uuid', nullable: true })
@@ -57,6 +60,9 @@ export class DiscoveredUrl extends BaseEntity {
   @ManyToOne(() => JobHistory, (jobHistory) => jobHistory.discoveredUrls, {
     onDelete: 'CASCADE',
   })
-  @JoinColumn({ name: 'jobHistoryId' })
+  @JoinColumn({
+    name: 'jobHistoryId',
+    foreignKeyConstraintName: 'FK_discovered_urls_jobHistory',
+  })
   jobHistory: Relation<JobHistory>;
 }

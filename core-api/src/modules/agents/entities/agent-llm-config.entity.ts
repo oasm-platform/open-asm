@@ -24,7 +24,7 @@ export class AgentLLMConfig extends BaseEntity {
   userId: string;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'userId' })
+  @JoinColumn({ name: 'userId', foreignKeyConstraintName: 'FK_llm_config_user' })
   user: Relation<User>;
 
   @ApiProperty({ example: 'My OpenAI key', required: false })

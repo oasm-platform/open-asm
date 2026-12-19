@@ -10,6 +10,7 @@ import { WorkspaceMemberUserDto } from '../dto/workspace-access.dto';
 @Entity('workspace_members')
 @Index('IDX_wm_workspace_user', ['workspace', 'user'])
 @Index('IDX_wm_userId', ['user'])
+@Index('IDX_wm_workspace_user_unique', ['workspace', 'user'], { unique: true })
 export class WorkspaceMembers extends BaseEntity {
   @ManyToOne(() => Workspace, (workspace) => workspace.workspaceMembers, {
     cascade: true,

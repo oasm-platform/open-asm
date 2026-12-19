@@ -136,7 +136,10 @@ export class Job extends BaseEntity {
    * The tool config profile relation for this job.
    */
   @ManyToOne(() => ToolConfigProfile, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'configProfileId' })
+  @JoinColumn({
+    name: 'configProfileId',
+    foreignKeyConstraintName: 'FK_jobs_configProfileId',
+  })
   configProfile?: Relation<ToolConfigProfile>;
 
   /**

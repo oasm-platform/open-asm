@@ -32,6 +32,6 @@ export class AgentMCPConfig extends BaseEntity {
   @JoinColumn({ name: 'workspaceId' })
   workspace: Relation<Workspace>;
 
-  @Column({ type: 'jsonb', default: () => `'{"mcpServers":{}}'` })
+  @Column({ type: 'jsonb', default: () => `'{"mcpServers": {}}'` })
   configJson: MCPConfigJson;
 }

@@ -187,6 +187,8 @@ export class WorkflowContent {
 @Entity('workflows')
 @Index(['filePath', 'workspace'], { unique: true })
 @Index('IDX_workflows_workspaceId', ['workspace'])
+// GIN on the jsonb content: TypeORM cannot express the access method.
+@Index('IDX_workflows_content_gin', { synchronize: false })
 export class Workflow extends BaseEntity {
   @ApiProperty()
   @Column()

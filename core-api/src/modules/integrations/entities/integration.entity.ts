@@ -20,6 +20,7 @@ import {
  */
 @Entity('integrations')
 @Index('IDX_integrations_workspace', ['workspace'])
+@Index('IDX_integrations_syncSchedule_syncJobId', ['syncSchedule', 'syncJobId'])
 export class Integration extends BaseEntity {
   @ApiProperty({ example: 'My Jira Integration', description: 'Human-readable name' })
   @IsString()
