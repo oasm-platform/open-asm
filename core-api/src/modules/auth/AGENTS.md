@@ -11,6 +11,7 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 - `session-storage.ts`: better-auth `secondaryStorage` backed by Redis (`createSessionStorage`, `createSessionRedis`).
 - `user-presence.service.ts`: last-request time per user in Redis (`presence:<userId>`, 30-day TTL).
 - `auth-env.ts`: `resolveAuthSecret()`, and `resolveSigningSecret()` (the same secret, or better-auth's public fallback in local/test runs) for other signatures derived from it: attack-surface-query cursors use it. `auth-logger.ts`: routes better-auth logs into Nest's logger.
+- `sso/sso-registry.ts`: the single sign-on providers better-auth runs (`ssoOAuthConfigs`, handed to the `genericOAuth` plugin), filled by `SsoProvidersService` (admin module) through `applySsoProviders`. Builds each provider's genericOAuth config (discovery URL from the Entra tenant or the issuer, `getUserInfo` from the ID token, plus the userinfo endpoint for non-Entra types) and keeps the role read at sign-in for the account hooks (`takePendingRole`).
 - `entities/`: `User`, `Session`, `Account`, `Verification` (tables `users`, `sessions`, `accounts`, `verifications`).
 
 ## Request authentication (`AuthGuard`)
@@ -35,6 +36,15 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 - `trustedOrigins` is `resolveTrustedOrigins()` (`common/config/allowed-origins.ts`: `TRUSTED_ORIGINS`, the `BASE_URL` origin, and `localhost:5173`/`:3000` in local env) plus the request's own `Origin` when the browser sends `Sec-Fetch-Site: same-origin` (`trustedRequestOrigins`). That last part is what lets the console sign in behind nginx, which drops the port from `Host`. Browsers send `Sec-Fetch-Site` only to https or localhost, so a console opened over plain http on another address (`http://<lan-ip>:3000`) must be listed in `TRUSTED_ORIGINS`, or sign-in gets `403 INVALID_ORIGIN`. better-auth refuses a cookie-carrying POST from any other origin, and a `callbackURL` off those origins. `advanced.disableOriginCheck: false` keeps these checks on under `NODE_ENV=test` too (better-auth skips them there by default), so `test/auth-tenancy.e2e-spec.ts` covers them, and an e2e POST to `/api/auth/*` that carries a cookie must send a trusted `Origin`. The same list is the CORS allow-list in `bootstrap/configure-app.ts` and the storage buckets' CORS (`modules/storage/storage.config.ts`). A bad `TRUSTED_ORIGINS`/`BASE_URL` value (not an http(s) URL, or a wildcard) stops the boot.
 - `TRUSTED_PROXIES` feeds client IP resolution for the rate limiter.
 
+## Single sign-on (`genericOAuth` + `sso/sso-registry.ts`)
+
+- Routes: `POST /sign-in/oauth2` (`{ providerId, callbackURL, errorCallbackURL }`) and `GET /oauth2/callback/:providerId`. Providers live in the `sso_providers` table (admin module) and are edited at runtime. genericOAuth looks a provider up in its `config` array on every request, so `applySsoProviders` replaces the contents of `ssoOAuthConfigs` in place. Never reassign that array or pass a copy.
+- The ID token is decoded without a signature check: it comes straight from the token endpoint over TLS (OIDC Core 3.1.3.7). `aud` must contain the client id. Entra: the account id is `oid` (stable per tenant), the email falls back to `preferred_username`/`upn`, and the userinfo endpoint is never called (it lives on Graph and has no roles).
+- Role sync: `getUserInfo` stores the role for `(providerId, accountId)` for 2 min; `databaseHooks.account.create.after` / `update.after` (`syncSsoRole`) take it and update `users.role` before the session is created (the account is rewritten on every sign-in). The bot user is never changed. An admin's manual role change is overwritten at the next SSO sign-in while sync is on.
+- Account linking: `databaseHooks.account.create.before` throws when an SSO account would be attached to a user who already has an account and the provider's `allowAccountLinking` is off. better-auth would otherwise link whenever the provider reports the email as verified, handing a local admin to whoever holds that address at the provider. The callback then redirects with `error=unable_to_link_account`.
+- Required role: with `allowedRoleValues` set, `getUserInfo` returns null unless `roleClaim` holds one of them or an admin value (`hasRequiredRole`). Nothing is written then, and better-auth redirects with `error=user_info_is_missing` (the console shows it as "no access"). It guards against an IdP that lets unassigned users through (Entra with "Assignment required" off).
+- SSO sign-ups do not pass `/sign-up/email`, so they are created active (not pending approval); `disableSignUp` follows the provider's `allowSignUp`. Banned users are still refused by the admin plugin at session creation.
+
 ## Session cache invariants (`session-storage.ts`)
 
 - The database stays the source of truth (`storeSessionInDatabase: true`). Redis entries live at most `SESSION_CACHE_TTL_SECONDS` (5 min).
@@ -58,4 +68,4 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 
 ## Testing
 
-Specs: `auth-env.spec.ts`, `auth-logger.spec.ts`, `rate-limit-storage.spec.ts`, `session-storage.spec.ts`, `user-presence.service.spec.ts`. Trusted-origin resolution is in `src/common/config/allowed-origins.spec.ts`. Guard behaviour is in `src/common/guards/auth.guard.spec.ts`. End-to-end sign-up and tenancy are in `test/auth-tenancy.e2e-spec.ts`.
+Specs: `sso/sso-registry.spec.ts`, `auth-env.spec.ts`, `auth-logger.spec.ts`, `rate-limit-storage.spec.ts`, `session-storage.spec.ts`, `user-presence.service.spec.ts`. Trusted-origin resolution is in `src/common/config/allowed-origins.spec.ts`. Guard behaviour is in `src/common/guards/auth.guard.spec.ts`. End-to-end sign-up and tenancy are in `test/auth-tenancy.e2e-spec.ts`.
