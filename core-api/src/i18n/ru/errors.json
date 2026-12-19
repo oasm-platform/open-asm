@@ -159,6 +159,7 @@
   "mostSubagentsCanActivePerConversation": "В одной беседе может быть активно не более {SUBAGENT_MAX_ACTIVE_PER_CONVERSATION} субагентов; дождитесь завершения запущенных",
   "noAvailableWorkerRemoteExecution": "Нет доступного воркера для удалённого выполнения",
   "noConnectedNodeModeWorkerWorkspaceCanRun": "Ни один подключённый к этому рабочему пространству воркер в режиме node не может запускать коннекторы subdomains или http_probe. Обновите воркер.",
+  "noConnectedNodeModeWorkerWorkspaceCanRunScreenshot": "Ни один подключённый к этому рабочему пространству воркер в режиме node не может запускать коннекторы screenshot. Обновите воркер.",
   "noLlmProviderConnectedConnectProvider": "LLM-провайдер не подключён. Сначала подключите провайдера.",
   "noNetworkInterfacesFound": "Сетевые интерфейсы не найдены",
   "noNodeModeWorkerConnectedWorkspace": "К этому рабочему пространству не подключён ни один воркер в режиме node. Коннекторам, включая subfinder, httpx, naabu и screenshot, нужен воркер, запущенный с --mode node и с доступом к Docker.",

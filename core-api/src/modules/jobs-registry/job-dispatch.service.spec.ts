@@ -274,6 +274,59 @@ describe('JobDispatchService', () => {
       });
     });
 
+    describe('single data from findings', () => {
+      const findingsPredicates = (qb: { andWhere: jest.Mock }): unknown[][] =>
+        (qb.andWhere.mock.calls as unknown[][]).filter(([sql]) =>
+          String(sql).includes('singleDataFromFindingsCategories'),
+        );
+
+      beforeEach(() => {
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([
+          { slug: 'screenshot' },
+          { slug: 'nuclei' },
+        ]);
+      });
+
+      // The screenshot connector sends its image in a finding; an older worker
+      // reads only Result.data and would complete the job without one.
+      it('keeps screenshot connector jobs from a worker without it', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ structuredConnectorData: true, singleDataFromFindings: false }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        const [[sql, params]] = findingsPredicates(qb) as [[string, Record<string, unknown>]];
+        expect(sql).toBe(
+          'NOT (tool.name IN (:...connectorSlugs) AND jobs.category IN (:...singleDataFromFindingsCategories))',
+        );
+        expect(params).toEqual({ singleDataFromFindingsCategories: ['screenshot'] });
+      });
+
+      it('adds no restriction for a worker that has it', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ structuredConnectorData: true, singleDataFromFindings: true }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        expect(findingsPredicates(qb)).toHaveLength(0);
+      });
+
+      it('applies on the HTTP claim too', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ structuredConnectorData: true, singleDataFromFindings: false }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
+
+        expect(findingsPredicates(qb)).toHaveLength(1);
+      });
+    });
+
     it('never claims a job of a banned workspace', async () => {
       // Given: any worker
       const { qb } = givenWorkerAndQueue(buildWorker(), []);

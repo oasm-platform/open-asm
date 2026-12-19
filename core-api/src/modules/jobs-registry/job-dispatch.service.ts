@@ -6,7 +6,10 @@ import { DataSource, In, type SelectQueryBuilder } from 'typeorm';
 import { Artifact } from '../artifacts/entities/artifact.entity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { StorageService } from '../storage/storage.service';
-import { STRUCTURED_CONNECTOR_CATEGORIES } from '../tools/tool-categories';
+import {
+  SINGLE_DATA_FROM_FINDINGS_CATEGORIES,
+  STRUCTURED_CONNECTOR_CATEGORIES,
+} from '../tools/tool-categories';
 import { builtInTools } from '../tools/tools-provider/built-in-tools';
 import { WorkerInstance } from '../workers/entities/worker.entity';
 import { GetNextJobResult, UpdateResultDto } from './dto/jobs-registry.dto';
@@ -163,6 +166,17 @@ export class JobDispatchService {
             queryBuilder.andWhere(
               `NOT (tool.name IN (:...connectorSlugs) AND jobs.category IN (:...structuredCategories))`,
               { structuredCategories: STRUCTURED_CONNECTOR_CATEGORIES },
+            );
+          }
+          // An older worker reads only Result.data, so it would complete a
+          // screenshot job without the image the connector sent as a finding.
+          if (!worker.singleDataFromFindings) {
+            queryBuilder.andWhere(
+              `NOT (tool.name IN (:...connectorSlugs) AND jobs.category IN (:...singleDataFromFindingsCategories))`,
+              {
+                singleDataFromFindingsCategories:
+                  SINGLE_DATA_FROM_FINDINGS_CATEGORIES,
+              },
             );
           }
         } else {

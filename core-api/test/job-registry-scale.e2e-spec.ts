@@ -909,6 +909,72 @@ describe('Job registry at scale (e2e)', () => {
     });
   });
 
+  describe('claim of screenshot connector jobs', () => {
+    let screenshotTool: Tool;
+
+    beforeAll(async () => {
+      // ToolSyncService wrote the preinstalled screenshot connector at boot.
+      screenshotTool = await dataSource
+        .getRepository(Tool)
+        .findOneByOrFail({ name: 'screenshot', type: WorkerType.CONNECTOR });
+    });
+
+    /** A node-mode worker of the outer workspace (no upstream proxies). */
+    function nodeWorker(singleDataFromFindings: boolean): Promise<WorkerInstance> {
+      return dataSource.getRepository(WorkerInstance).save({
+        token: randomUUID(),
+        name: 'e2e-screenshot-worker',
+        type: WorkerType.BUILT_IN,
+        scope: WorkerScope.WORKSPACE,
+        workspaceId,
+        runMode: 'node',
+        structuredConnectorData: true,
+        singleDataFromFindings,
+        lastSeenAt: new Date(),
+      });
+    }
+
+    async function pendingScreenshotJob(): Promise<string> {
+      const id = randomUUID();
+      await dataSource.getRepository(Job).insert({
+        id,
+        jobName: screenshotTool.name,
+        status: JobStatus.PENDING,
+        category: ToolCategory.SCREENSHOT,
+        command: null,
+        priority: 4,
+        asset: { id: asset.id },
+        tool: { id: screenshotTool.id },
+        inputs: { target: `https://${asset.value}` },
+      } as never);
+      return id;
+    }
+
+    const claim = (workerId: string) =>
+      app.app
+        .get(JobDispatchService)
+        .getNextJobs(workerId, 10)
+        .then((jobs) => jobs.map((job) => job.id));
+
+    // A worker that reads only Result.data would complete it without the image.
+    it('a worker without single data from findings leaves it pending', async () => {
+      const worker = await nodeWorker(false);
+      const job = await pendingScreenshotJob();
+
+      expect(await claim(worker.id)).toEqual([]);
+      expect(
+        (await dataSource.getRepository(Job).findOneByOrFail({ id: job })).status,
+      ).toBe(JobStatus.PENDING);
+    });
+
+    it('a worker with it claims the job', async () => {
+      const worker = await nodeWorker(true);
+      const job = await pendingScreenshotJob();
+
+      expect(await claim(worker.id)).toEqual([job]);
+    });
+  });
+
   describe('runs no worker claims (#936)', () => {
     const cleanup: { workflowIds: string[]; targetIds: string[] } = {
       workflowIds: [],

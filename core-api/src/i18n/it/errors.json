@@ -159,6 +159,7 @@
   "mostSubagentsCanActivePerConversation": "Possono essere attivi al massimo {SUBAGENT_MAX_ACTIVE_PER_CONVERSATION} subagent per conversazione; attendi che quelli in esecuzione terminino",
   "noAvailableWorkerRemoteExecution": "Nessun worker disponibile per l'esecuzione remota",
   "noConnectedNodeModeWorkerWorkspaceCanRun": "Nessun worker in modalità node connesso a questo workspace può eseguire connettori subdomains o http_probe. Aggiorna il worker.",
+  "noConnectedNodeModeWorkerWorkspaceCanRunScreenshot": "Nessun worker in modalità node connesso a questo workspace può eseguire connettori screenshot. Aggiorna il worker.",
   "noLlmProviderConnectedConnectProvider": "Nessun provider LLM connesso. Connetti prima un provider.",
   "noNetworkInterfacesFound": "Nessuna interfaccia di rete trovata",
   "noNodeModeWorkerConnectedWorkspace": "Nessun worker in modalità node è connesso a questo workspace. I connettori, inclusi subfinder, httpx, naabu e screenshot, richiedono un worker avviato con --mode node e con accesso a Docker.",

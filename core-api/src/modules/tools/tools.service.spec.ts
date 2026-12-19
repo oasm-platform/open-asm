@@ -322,6 +322,51 @@ describe('ToolsService — readiness flags', () => {
       expect((byName.get('httpx')).availableWorkersCount).toBe(1);
       expect((byName.get('naabu')).availableWorkersCount).toBe(3);
     });
+
+    // Dispatch gives screenshot connector jobs only to workers that take the
+    // image from finding data.
+    it('counts only workers that read finding data for the screenshot connector', async () => {
+      const screenshot = makeTool({
+        id: 'tool-screenshot',
+        name: 'screenshot',
+        categories: [{ name: 'screenshot', targetTypes: ['DOMAIN'] }] as any,
+      });
+      const naabu = makeTool({
+        id: 'tool-naabu',
+        name: 'naabu',
+        categories: [{ name: 'ports_scanner', targetTypes: ['DOMAIN'] }] as any,
+      });
+      connectorRegistry.getConnector.mockImplementation((name: string) =>
+        ['screenshot', 'naabu'].includes(name) ? { slug: name, preinstalled: true } : null,
+      );
+      toolsRepo.findAndCount.mockResolvedValue([[screenshot, naabu], 2]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+      workersService.repo.createQueryBuilder.mockImplementation(() => {
+        const q = {
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getCount: jest.fn(),
+          select: jest.fn().mockReturnThis(),
+          addSelect: jest.fn().mockReturnThis(),
+          groupBy: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
+        };
+        q.getCount.mockImplementation(() =>
+          Promise.resolve(
+            q.andWhere.mock.calls.some(([sql]) => sql === 'w."singleDataFromFindings" = true')
+              ? 1
+              : 3,
+          ),
+        );
+        return q;
+      });
+
+      const result = await service.getManyTools({ page: 1, limit: 10 } as any, 'ws-001');
+
+      const byName = new Map(result.data.map((t: any) => [t.name, t]));
+      expect((byName.get('screenshot')).availableWorkersCount).toBe(1);
+      expect((byName.get('naabu')).availableWorkersCount).toBe(3);
+    });
   });
 
   describe('hasConnectorWorker', () => {
@@ -372,6 +417,16 @@ describe('ToolsService — readiness flags', () => {
       await service.hasConnectorWorker('ws-001', { structuredData: true });
 
       expect(query.andWhere).toHaveBeenCalledWith('w."structuredConnectorData" = true');
+    });
+
+    it('counts only workers that read finding data when asked', async () => {
+      const query = counter(1);
+      workersService.repo.createQueryBuilder.mockReturnValue(query);
+
+      await service.hasConnectorWorker('ws-001', { singleDataFromFindings: true });
+
+      expect(query.andWhere).toHaveBeenCalledWith('w."singleDataFromFindings" = true');
+      expect(query.andWhere).not.toHaveBeenCalledWith('w."structuredConnectorData" = true');
     });
   });
 

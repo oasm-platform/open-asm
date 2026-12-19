@@ -22,7 +22,11 @@ import { Tool } from './entities/tools.entity';
 import { ToolConfigProfile } from './entities/tool-config-profiles.entity';
 import { WorkspaceTool } from './entities/workspace-tools.entity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
-import { categorySpec, STRUCTURED_CONNECTOR_CATEGORIES } from './tool-categories';
+import {
+  categorySpec,
+  SINGLE_DATA_FROM_FINDINGS_CATEGORIES,
+  STRUCTURED_CONNECTOR_CATEGORIES,
+} from './tool-categories';
 import { DEFAULT_TOOL_TARGET_TYPES } from './tool-target-types';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 import { isUniqueViolation } from '@/common/errors/error-checks';
@@ -32,6 +36,11 @@ import {
   type WorkspaceCreatingEvent,
 } from '../workspaces/workspace.events';
 import { installPreinstalledTools } from './preinstalled-tools';
+
+/** `workers` column a worker's Join sets when it can run some connector categories. */
+type ConnectorWorkerCapability =
+  | 'structuredConnectorData'
+  | 'singleDataFromFindings';
 
 /** WHERE fragment: the tool declares `category` among its categories. */
 const hasCategory = (category: ToolCategory) =>
@@ -104,8 +113,10 @@ export class ToolsService {
    * @param workspaceId The workspace ID to filter workspace-scoped workers.
    * @param nodeModeOnly Only node-mode workers: they alone run Docker
    * connectors (job-dispatch), so that is who can claim a preinstalled one.
-   * @param structuredData Only workers advertising structured connector data,
-   * the only ones job-dispatch gives subdomains/http_probe connector jobs.
+   * @param capability Only workers whose Join advertised it: job-dispatch
+   * gives subdomains/http_probe connector jobs only to workers with
+   * structuredConnectorData, and screenshot ones only to workers with
+   * singleDataFromFindings.
    * @param live Only workers seen within WORKER_TIMEOUT; false counts every
    * registered worker, offline ones included.
    * @returns The number of BUILT_IN workers.
@@ -113,7 +124,7 @@ export class ToolsService {
   private async countBuiltInWorkers(
     workspaceId: string,
     nodeModeOnly = false,
-    structuredData = false,
+    capability?: ConnectorWorkerCapability,
     { live = true }: { live?: boolean } = {},
   ): Promise<number> {
     const query = this.workerRepository
@@ -129,8 +140,8 @@ export class ToolsService {
     if (nodeModeOnly) {
       query.andWhere('w."runMode" = :nodeMode', { nodeMode: 'node' });
     }
-    if (structuredData) {
-      query.andWhere('w."structuredConnectorData" = true');
+    if (capability) {
+      query.andWhere(`w."${capability}" = true`);
     }
     return query.getCount();
   }
@@ -143,10 +154,18 @@ export class ToolsService {
    */
   async hasConnectorWorker(
     workspaceId: string,
-    { structuredData = false }: { structuredData?: boolean } = {},
+    {
+      structuredData = false,
+      singleDataFromFindings = false,
+    }: { structuredData?: boolean; singleDataFromFindings?: boolean } = {},
   ): Promise<boolean> {
+    const capability = structuredData
+      ? 'structuredConnectorData'
+      : singleDataFromFindings
+        ? 'singleDataFromFindings'
+        : undefined;
     return (
-      (await this.countBuiltInWorkers(workspaceId, true, structuredData, {
+      (await this.countBuiltInWorkers(workspaceId, true, capability, {
         live: false,
       })) > 0
     );
@@ -213,16 +232,26 @@ export class ToolsService {
   }
 
   /**
-   * Every mode of the tool is a structured-data category, so only capable
-   * workers can claim any of its jobs. A tool with another mode as well can
-   * still run on the rest.
+   * The worker capability every mode of the tool needs, so only workers with
+   * it can claim any of its jobs. A tool with another mode as well can still
+   * run on the rest, so it needs none.
    */
-  private needsStructuredData(tool: Pick<Tool, 'categories'>): boolean {
+  private requiredCapability(
+    tool: Pick<Tool, 'categories'>,
+  ): ConnectorWorkerCapability | undefined {
     const categories = tool.categories ?? [];
-    return (
-      categories.length > 0 &&
-      categories.every((c) => STRUCTURED_CONNECTOR_CATEGORIES.includes(c.name))
-    );
+    if (categories.length === 0) return undefined;
+    if (categories.every((c) => STRUCTURED_CONNECTOR_CATEGORIES.includes(c.name))) {
+      return 'structuredConnectorData';
+    }
+    if (
+      categories.every((c) =>
+        SINGLE_DATA_FROM_FINDINGS_CATEGORIES.includes(c.name),
+      )
+    ) {
+      return 'singleDataFromFindings';
+    }
+    return undefined;
   }
 
   /**
@@ -596,11 +625,18 @@ export class ToolsService {
       const preinstalledWorkersCount = data.some((t) => this.isPreinstalled(t))
         ? await this.countBuiltInWorkers(workspaceId, true)
         : 0;
-      const structuredWorkersCount = data.some(
-        (t) => this.isPreinstalled(t) && this.needsStructuredData(t),
-      )
-        ? await this.countBuiltInWorkers(workspaceId, true, true)
-        : 0;
+      const capableWorkersCount = new Map<ConnectorWorkerCapability, number>();
+      for (const t of data) {
+        const capability = this.isPreinstalled(t)
+          ? this.requiredCapability(t)
+          : undefined;
+        if (capability && !capableWorkersCount.has(capability)) {
+          capableWorkersCount.set(
+            capability,
+            await this.countBuiltInWorkers(workspaceId, true, capability),
+          );
+        }
+      }
 
       const nonBuiltInIds = data
         .filter((t) => t.type !== WorkerType.BUILT_IN && t.id)
@@ -637,14 +673,17 @@ export class ToolsService {
         );
         const isInstalled = !!workspaceTool?.isEnabled;
         const preinstalled = this.isPreinstalled(tool);
+        const capability = preinstalled
+          ? this.requiredCapability(tool)
+          : undefined;
         return {
           ...tool,
           isInstalled,
           preinstalled,
           availableWorkersCount: !preinstalled
             ? (workersCounts.get(tool.id) ?? 0)
-            : this.needsStructuredData(tool)
-              ? structuredWorkersCount
+            : capability
+              ? (capableWorkersCount.get(capability) ?? 0)
               : preinstalledWorkersCount,
         };
       });

@@ -14,6 +14,7 @@ import { JOB_RESULT_SYNCED_EVENT } from '@/modules/jobs-registry/job.events';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import type { Tool } from '@/modules/tools/entities/tools.entity';
+import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
 
 // No tool is built in; tests that need one swap the module's list.
 let mockBuiltInTools: Tool[] = [];
@@ -54,6 +55,7 @@ describe('JobResultProcessor', () => {
 
   const mockJobRepository = {
     update: jest.fn(),
+    manager: { findOne: jest.fn() },
   };
 
   const mockConnectorRegistry = {
@@ -94,6 +96,10 @@ describe('JobResultProcessor', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockJobRepository.update.mockResolvedValue({ affected: 1 });
+    mockJobRepository.manager.findOne.mockResolvedValue({
+      id: 'worker-1',
+      singleDataFromFindings: true,
+    });
     mockEvents.emitAsync.mockResolvedValue([]);
 
     const module: TestingModule = await Test.createTestingModule({
@@ -721,6 +727,54 @@ describe('JobResultProcessor', () => {
         completed();
       },
     );
+
+    // An older worker reads only Result.data, which the connector SDK never
+    // sets, so its screenshot result is always empty: a lost image.
+    it.each([
+      ['no raw', undefined],
+      ['an empty raw', ''],
+    ])(
+      'fails a job with %s from a worker that does not read finding data',
+      async (_label, raw) => {
+        mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+          screenshotJob(),
+        );
+        preinstalled();
+        mockJobRepository.manager.findOne.mockResolvedValue({
+          id: 'worker-1',
+          singleDataFromFindings: false,
+        });
+        result(raw);
+
+        const error = await processor
+          .process(baseBullJob)
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(UnrecoverableError);
+        expect((error as Error).message).toBe(
+          'screenshot result arrived without image data; upgrade the worker',
+        );
+        expect(mockJobRepository.manager.findOne).toHaveBeenCalledWith(
+          WorkerInstance,
+          expect.objectContaining({ where: { id: 'worker-1' } }),
+        );
+        expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+        expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
+      },
+    );
+
+    it('does not look the worker up when the screenshot arrived', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        screenshotJob(),
+      );
+      preinstalled();
+      result('{"screenshot":"aGVsbG8=","url":"https://a.example.com"}');
+
+      await processor.process(baseBullJob);
+
+      expect(mockJobRepository.manager.findOne).not.toHaveBeenCalled();
+      completed();
+    });
 
     it('fails a preinstalled connector job whose raw is not a screenshot', async () => {
       mockJobsRegistryService.findJobForUpdate.mockResolvedValue(

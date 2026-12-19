@@ -76,6 +76,11 @@ export class WorkerJoinDto {
   @IsBoolean()
   @IsOptional()
   structuredConnectorData?: boolean;
+
+  /** gRPC Join only: the worker takes a screenshot connector's image from its finding Data. */
+  @IsBoolean()
+  @IsOptional()
+  singleDataFromFindings?: boolean;
 }
 
 export class WorkerAliveDto {

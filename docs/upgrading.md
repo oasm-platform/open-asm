@@ -13,7 +13,7 @@ Notes for operators moving an existing install to a new release. Read the sectio
 
 **Upgrade**
 
-- **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job.
+- **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job. The screenshot connector sends its image as a finding, which a worker from the previous release drops, so core dispatches screenshot jobs only to workers that advertise on Join that they read finding data. Until a worker is upgraded its workspace's screenshot jobs stay pending; with only older node-mode workers registered, new screenshot steps fail at once with "No connected node-mode worker in this workspace can run screenshot connectors. Upgrade the worker." If a job still reaches an old worker, core fails it with "screenshot result arrived without image data; upgrade the worker" instead of recording an empty screenshot.
 - **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors.
 - **Allow internal targets.** Every request of the page goes through the worker egress proxy, so screenshots of RFC1918 targets are denied unless the ranges are in `WORKER_EGRESS_ALLOW`. A denied target is retried and then fails; it does not give an empty screenshot.
 - **Upstream proxies apply.** In a workspace with enabled upstream proxies, screenshots load through them. Before, a screenshot job in such a workspace was failed because built-in tools cannot be routed.

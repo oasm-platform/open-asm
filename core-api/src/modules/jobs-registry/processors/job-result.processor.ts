@@ -4,7 +4,9 @@ import { JobDataResultType } from '@/common/types/app.types';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { DataAdapterService } from '@/modules/data-adapter/data-adapter.service';
 import { StorageService } from '@/modules/storage/storage.service';
+import { SINGLE_DATA_FROM_FINDINGS_CATEGORIES } from '@/modules/tools/tool-categories';
 import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
+import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
 import { RedisService } from '@/services/redis/redis.service';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
@@ -212,6 +214,17 @@ export class JobResultProcessor extends WorkerHost {
               `${job.tool.name} result arrived without structured data; upgrade the worker`,
             );
           }
+          if (
+            !raw &&
+            SINGLE_DATA_FROM_FINDINGS_CATEGORIES.includes(job.category) &&
+            !(await this.readsFindingData(workerId))
+          ) {
+            // Dispatch holds these jobs for capable workers; this catches one
+            // claimed from the cached row of a worker just downgraded.
+            throw new UnrecoverableError(
+              'screenshot result arrived without image data; upgrade the worker',
+            );
+          }
           // Empty result is the parser's own empty value, or no output at all.
           try {
             dataForSync = raw
@@ -367,5 +380,14 @@ export class JobResultProcessor extends WorkerHost {
       // Throw error to let BullMQ handle retry logic
       throw e;
     }
+  }
+
+  /** The worker advertised single_data_from_findings on its last Join. */
+  private async readsFindingData(workerId: string): Promise<boolean> {
+    const worker = await this.jobRepo.manager.findOne(WorkerInstance, {
+      where: { id: workerId },
+      select: { id: true, singleDataFromFindings: true },
+    });
+    return worker?.singleDataFromFindings === true;
   }
 }
