@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { StorageService } from '../storage/storage.service';
+import { SsoProvidersService } from '../admin/sso/sso-providers.service';
 import { SystemConfigsService } from '../admin/system-configs/system-configs.service';
 import { UsersService } from '../users/users.service';
 import { RootService } from './root.service';
@@ -32,6 +33,14 @@ describe('RootService', () => {
               logoPath: 'http://localhost:9000/system/logo.png',
             }),
             isSignUpAllowed: jest.fn().mockResolvedValue(false),
+          },
+        },
+        {
+          provide: SsoProvidersService,
+          useValue: {
+            listPublic: jest.fn().mockResolvedValue([
+              { providerId: 'entra', name: 'Microsoft', type: 'entra' },
+            ]),
           },
         },
         {
@@ -102,6 +111,12 @@ describe('RootService', () => {
       isSignUpAllowed.mockResolvedValue(true);
       await expect(service.getMetadata()).resolves.toMatchObject({
         allowSignUp: true,
+      });
+    });
+
+    it('lists the enabled SSO providers for the sign-in buttons', async () => {
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        ssoProviders: [{ providerId: 'entra', name: 'Microsoft', type: 'entra' }],
       });
     });
   });
