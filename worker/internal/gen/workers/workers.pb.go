@@ -635,11 +635,14 @@ func (x *WorkerMetadata) GetMode() WorkerRunMode {
 }
 
 type JoinResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	WorkerToken   string                 `protobuf:"bytes,2,opt,name=worker_token,json=workerToken,proto3" json:"worker_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId    string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	WorkerToken string                 `protobuf:"bytes,2,opt,name=worker_token,json=workerToken,proto3" json:"worker_token,omitempty"`
+	// Images of the preinstalled connectors (registry-rewritten). A node-mode
+	// worker pulls them in the background so the first job does not wait.
+	PreinstalledImages []string `protobuf:"bytes,3,rep,name=preinstalled_images,json=preinstalledImages,proto3" json:"preinstalled_images,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *JoinResponse) Reset() {
@@ -684,6 +687,13 @@ func (x *JoinResponse) GetWorkerToken() string {
 		return x.WorkerToken
 	}
 	return ""
+}
+
+func (x *JoinResponse) GetPreinstalledImages() []string {
+	if x != nil {
+		return x.PreinstalledImages
+	}
+	return nil
 }
 
 type AliveRequest struct {
@@ -3225,10 +3235,11 @@ const file_workers_proto_rawDesc = "" +
 	"\x04mode\x18\x03 \x01(\x0e2\x16.workers.WorkerRunModeH\x02R\x04mode\x88\x01\x01B\a\n" +
 	"\x05_nameB\x05\n" +
 	"\x03_osB\a\n" +
-	"\x05_mode\"N\n" +
+	"\x05_mode\"\x7f\n" +
 	"\fJoinResponse\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12!\n" +
-	"\fworker_token\x18\x02 \x01(\tR\vworkerToken\"1\n" +
+	"\fworker_token\x18\x02 \x01(\tR\vworkerToken\x12/\n" +
+	"\x13preinstalled_images\x18\x03 \x03(\tR\x12preinstalledImages\"1\n" +
 	"\fAliveRequest\x12!\n" +
 	"\fworker_token\x18\x01 \x01(\tR\vworkerToken\"d\n" +
 	"\rAliveResponse\x12\x14\n" +

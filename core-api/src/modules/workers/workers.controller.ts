@@ -338,7 +338,7 @@ export class WorkersController {
     },
     grpcMetadata: Metadata,
     call: GrpcCall,
-  ): Promise<{ workerId: string; workerToken: string }> {
+  ): Promise<{ workerId: string; workerToken: string; preinstalledImages: string[] }> {
     const forwardedFor = grpcMetadata?.get('x-forwarded-for')?.[0];
     const ipAddress = resolveClientIp(
       peerIp(call?.getPeer?.()),
@@ -362,6 +362,7 @@ export class WorkersController {
     return {
       workerId: worker.id,
       workerToken: worker.token,
+      preinstalledImages: this.workersService.preinstalledConnectorImages(),
     };
   }
 

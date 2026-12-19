@@ -183,11 +183,26 @@ To run workers in app mode (env-driven, the variant used by the Docker image):
 task worker:dev-app
 ```
 
-The worker downloads no scanning tools. It pulls connector images, including
-the preinstalled `subfinder`, `httpx` and `naabu`, from ghcr
-(`ghcr.io/oasm-platform/connector-*`) on first use, so the Docker daemon must
-reach ghcr or a mirror of it. Upgrading an existing install: see
-[docs/upgrading.md](docs/upgrading.md).
+The worker downloads no scanning tools. It pulls connector images from ghcr
+(`ghcr.io/oasm-platform/connector-*`), so the Docker daemon must reach ghcr or a
+mirror of it. A node-mode worker pulls the preinstalled connectors' images
+(`subfinder`, `httpx`, `naabu`, `screenshot`) in the background after each join,
+two at a time, skipping images it already has; a failed pull is logged and
+retried at the next join, and a job that needs an image still being pulled pulls
+it itself. Other connector images are pulled on first use. The pull happens
+while the job's container is created, before the connector connect timeout
+starts, so a slow first pull never fails a job with "connector did not connect".
+
+To pull from a mirror (air-gapped installs), set `CONNECTOR_IMAGE_REGISTRY` on
+core-api to the registry host and path holding the mirrored images, e.g.
+`registry.example.com/oasm`. core then hands workers
+`registry.example.com/oasm/connector-httpx:<tag>` instead of
+`ghcr.io/oasm-platform/connector-httpx:<tag>`, for every manifest image under
+`ghcr.io/oasm-platform/`; tags and digests stay as they are and other images are
+untouched. The value has no scheme (`https://` is refused) and its first segment
+must be a registry host (with a dot or a port, or `localhost`): core-api refuses
+to boot on an invalid one. Keep the image names and tags when mirroring.
+Upgrading an existing install: see [docs/upgrading.md](docs/upgrading.md).
 
 ## Database Setup
 

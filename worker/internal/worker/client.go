@@ -594,6 +594,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				if cfg.AgentSandbox {
 					agentSandbox, agentSandboxErr = initAgentSandbox(workerCtx, dockerRT, cfg, toolPath, grpcClient, log)
 				}
+				// Every join (re)starts the background pull of the images core
+				// lists, so the first job after an install or upgrade does not
+				// wait on it. Never blocks the join loop or job handling.
+				grpcClient.SetJoinedHandler(newPrePuller(workerCtx, dockerRT, log).Pull)
 			}
 		}
 		mgr = mgrInit

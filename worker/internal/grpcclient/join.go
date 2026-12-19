@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	workers "oasm-worker/internal/gen/workers"
@@ -73,6 +74,7 @@ func (c *Client) Join(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.workerID = resp.WorkerId
+	c.preinstalledImages = resp.GetPreinstalledImages()
 	c.mu.Unlock()
 	c.auth.setToken(resp.WorkerToken)
 
@@ -94,6 +96,25 @@ func (c *Client) persistToken(tok string) error {
 		return err
 	}
 	return os.WriteFile(c.tokenFile, []byte(tok+"\n"), 0o600)
+}
+
+// SetJoinedHandler registers fn to run after every successful join (first
+// join and each rejoin) with the preinstalled connector images core listed.
+// Set it once, before Connect. fn runs on the join loop: it must not block.
+func (c *Client) SetJoinedHandler(fn func(images []string)) {
+	c.mu.Lock()
+	c.onJoined = fn
+	c.mu.Unlock()
+}
+
+// joined runs the joined handler, if any, with the images of the last join.
+func (c *Client) joined() {
+	c.mu.RLock()
+	fn, images := c.onJoined, slices.Clone(c.preinstalledImages)
+	c.mu.RUnlock()
+	if fn != nil {
+		fn(images)
+	}
 }
 
 // SetUpstreamProxy records whether this worker can hold connector egress to

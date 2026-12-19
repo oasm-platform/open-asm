@@ -291,3 +291,43 @@ func TestLogsFlushesPartialLinePeriodically(t *testing.T) {
 		t.Fatal("logs channel did not close after ctx cancel")
 	}
 }
+
+// --- pre-pull (EnsureImage) ---
+
+func TestEnsureImageSkipsCachedImage(t *testing.T) {
+	engine := newFakeDockerEngine()
+	engine.imageLabels = map[string]string{} // present locally
+	r := newFakeDockerRuntime(t, engine, &captureLogger{})
+
+	pulled, err := r.EnsureImage(context.Background(), "ghcr.io/test/connector-foo:1.0")
+	if err != nil {
+		t.Fatalf("EnsureImage: %v", err)
+	}
+	if pulled || engine.pulled != 0 {
+		t.Fatalf("cached image must not be pulled: pulled=%t pull calls=%d", pulled, engine.pulled)
+	}
+}
+
+func TestEnsureImagePullsMissingImage(t *testing.T) {
+	engine := newFakeDockerEngine() // image absent
+	r := newFakeDockerRuntime(t, engine, &captureLogger{})
+
+	pulled, err := r.EnsureImage(context.Background(), "ghcr.io/test/connector-foo:1.0")
+	if err != nil {
+		t.Fatalf("EnsureImage: %v", err)
+	}
+	if !pulled || engine.pulled != 1 {
+		t.Fatalf("missing image must be pulled once: pulled=%t pull calls=%d", pulled, engine.pulled)
+	}
+}
+
+func TestEnsureImageReportsPullFailure(t *testing.T) {
+	engine := newFakeDockerEngine()
+	engine.pullStream = `{"error":"manifest unknown: manifest unknown"}`
+	r := newFakeDockerRuntime(t, engine, &captureLogger{})
+
+	_, err := r.EnsureImage(context.Background(), "ghcr.io/test/missing:1.0")
+	if err == nil || !strings.Contains(err.Error(), "manifest unknown") {
+		t.Fatalf("EnsureImage error = %v, want the engine's pull error", err)
+	}
+}

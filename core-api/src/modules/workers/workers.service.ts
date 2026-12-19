@@ -901,6 +901,15 @@ export class WorkersService {
   }
 
   /**
+   * Images a worker pulls in the background after it joins (gRPC
+   * `JoinResponse.preinstalled_images`), so the first job does not wait on the
+   * pull. Already rewritten to CONNECTOR_IMAGE_REGISTRY.
+   */
+  public preinstalledConnectorImages(): string[] {
+    return this.connectorRegistry.getPreinstalledImages();
+  }
+
+  /**
    * Registers a worker:
    * - A live one-time join key is an explicit request to join its workspace,
    *   so it always wins and is consumed (a key admits exactly one worker). A

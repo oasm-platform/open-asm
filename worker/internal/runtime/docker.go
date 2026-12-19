@@ -195,7 +195,8 @@ func (d *DockerRuntime) consumePull(ctx context.Context, r io.Reader, spec JobSp
 	lastSent := time.Now()
 
 	report := func(done bool) {
-		if d.pullProgress == nil || !acc.started {
+		// A pull for no job (the background pre-pull) has no progress row.
+		if d.pullProgress == nil || !acc.started || spec.JobID == "" {
 			return
 		}
 		got, ok := acc.fraction()
@@ -235,6 +236,44 @@ func (d *DockerRuntime) consumePull(ctx context.Context, r io.Reader, spec JobSp
 		d.logWarning("docker: image pull reported an error: %s: %v", spec.Image, firstErr)
 	}
 	return firstErr
+}
+
+// ensureImage pulls spec.Image unless the engine already holds it, and
+// returns the image's inspect result. pulled reports whether a pull ran.
+func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect image.InspectResponse, pulled bool, err error) {
+	inspect, inspectErr := d.cli.ImageInspect(ctx, spec.Image)
+	if imageIsCached(inspectErr) {
+		return inspect, false, nil
+	}
+	pullReader, err := d.cli.ImagePull(ctx, spec.Image, image.PullOptions{})
+	if err != nil {
+		return inspect, false, fmt.Errorf("image pull %s: %w", spec.Image, err)
+	}
+	// Stream the pull instead of discarding it: the JSON progress frames
+	// carry per-layer byte counts, which is the only way to tell a slow
+	// download from a stalled one. Consuming the stream is also required —
+	// the pull completes only while the reader is drained.
+	d.logInfo("docker: pulling image: %s", spec.Image)
+	pullErr := d.consumePull(ctx, pullReader, spec)
+	pullReader.Close()
+	inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
+	// A frame error can come from one layer of a pull that still landed,
+	// so it is fatal only when the image is really missing afterwards.
+	if pullErr != nil && inspectErr != nil {
+		return inspect, true, fmt.Errorf("image pull %s: %w", spec.Image, pullErr)
+	}
+	return inspect, true, nil
+}
+
+// EnsureImage pulls ref unless the engine already holds it (the worker's
+// background pre-pull of the preinstalled connector images). pulled reports
+// whether a pull ran. No job owns it, so it reports no pull progress.
+func (d *DockerRuntime) EnsureImage(ctx context.Context, ref string) (pulled bool, err error) {
+	if d.cli == nil {
+		return false, fmt.Errorf("docker client not initialized")
+	}
+	_, pulled, err = d.ensureImage(ctx, JobSpec{Image: ref})
+	return pulled, err
 }
 
 // resolveHost resolves the Docker engine endpoint with precedence:
@@ -817,25 +856,11 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		config.Entrypoint, config.Cmd = spec.Entrypoint, []string{}
 	}
 
-	inspect, inspectErr := d.cli.ImageInspect(ctx, spec.Image)
-	if !imageIsCached(inspectErr) {
-		pullReader, err := d.cli.ImagePull(ctx, spec.Image, image.PullOptions{})
-		if err != nil {
-			return Handle{}, fmt.Errorf("image pull %s: %w", spec.Image, err)
-		}
-		// Stream the pull instead of discarding it: the JSON progress frames
-		// carry per-layer byte counts, which is the only way to tell a slow
-		// download from a stalled one. Consuming the stream is also required —
-		// the pull completes only while the reader is drained.
-		d.logInfo("docker: pulling image: %s", spec.Image)
-		pullErr := d.consumePull(ctx, pullReader, spec)
-		pullReader.Close()
-		inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
-		// A frame error can come from one layer of a pull that still landed,
-		// so it is fatal only when the image is really missing afterwards.
-		if pullErr != nil && inspectErr != nil {
-			return Handle{}, fmt.Errorf("image pull %s: %w", spec.Image, pullErr)
-		}
+	inspect, pulled, err := d.ensureImage(ctx, spec)
+	if err != nil {
+		return Handle{}, err
+	}
+	if pulled {
 		d.logInfo("docker: image pull done: %s", spec.Image)
 	} else {
 		d.logInfo("docker: image pull skipped (cached): %s", spec.Image)

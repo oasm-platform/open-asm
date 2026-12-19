@@ -1,3 +1,7 @@
+import {
+  parseConnectorImageRegistry,
+  rewriteConnectorImage,
+} from '@/common/config/connector-image-registry';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -100,6 +104,9 @@ export class ConnectorRegistryService implements OnModuleInit {
   private readonly resourceDefaultsBySlug = new Map<string, ResourceDefaults>();
 
   async onModuleInit(): Promise<void> {
+    // Validated before the manifest is read: a bad value refuses to boot even
+    // when the manifest is missing.
+    const imageRegistry = parseConnectorImageRegistry(process.env.CONNECTOR_IMAGE_REGISTRY);
     const manifestPath = path.resolve(
       process.cwd(),
       'resources',
@@ -134,13 +141,20 @@ export class ConnectorRegistryService implements OnModuleInit {
       return;
     }
 
-    for (const entry of manifest.connectors) {
+    for (const raw of manifest.connectors) {
+      // Rewritten here, once, so every consumer (job dispatch, agent tool
+      // runs, browser commands, API responses) sees the mirrored image.
+      const entry =
+        typeof raw.image === 'string'
+          ? { ...raw, image: rewriteConnectorImage(raw.image, imageRegistry) }
+          : raw;
       this.connectorsBySlug.set(entry.slug, entry);
       this.resourceDefaultsBySlug.set(entry.slug, parseResourceDefaults(entry));
     }
 
     this.logger.log(
-      `Connector registry loaded ${this.connectorsBySlug.size} connector(s) from manifest`,
+      `Connector registry loaded ${this.connectorsBySlug.size} connector(s) from manifest` +
+        (imageRegistry ? `, images under ${imageRegistry}` : ''),
     );
   }
 
@@ -161,6 +175,17 @@ export class ConnectorRegistryService implements OnModuleInit {
     return this.getAllConnectors().filter(
       (entry) => entry.agentTool === true && !!entry.image,
     );
+  }
+
+  /**
+   * Distinct images of the preinstalled connectors, in manifest order: the
+   * ones every workspace uses, which workers pull ahead of their first job.
+   */
+  getPreinstalledImages(): string[] {
+    const images = this.getAllConnectors()
+      .filter((entry) => entry.preinstalled === true && !!entry.image)
+      .map((entry) => entry.image);
+    return [...new Set(images)];
   }
 
   /**

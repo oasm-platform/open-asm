@@ -9,7 +9,11 @@ Notes for operators moving an existing install to a new release. Read the sectio
 **Before you upgrade**
 
 - **Snapshot the database.** Rolling core back to an earlier release after this upgrade deletes the `subfinder`, `httpx` and `naabu` tool rows and, by cascade, their job history. Take a database snapshot first and restore it if you roll back.
-- **Make the images pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your own registry or preload them on every worker before you upgrade.
+- **Make the images pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your own registry, keeping their names and tags, and set `CONNECTOR_IMAGE_REGISTRY` on core-api to it (e.g. `registry.example.com/oasm`): core then sends workers that registry instead of `ghcr.io/oasm-platform`. Or preload the images on every worker before you upgrade.
+
+**Pulls after an upgrade**
+
+A node-mode worker pulls the images of the preinstalled connectors (subfinder, httpx, naabu and screenshot) in the background once it has joined core, two at a time, so the first discovery job does not wait for them. A failed pull is logged as a warning and retried the next time the worker joins. A job that starts before the pull ends pulls the image itself. Either way the pull is not counted against the connector connect timeout (5 minutes): that timer starts once the container exists. A slow first pull only delays the job. An agent `run_tool_connector` call is the exception: core waits a fixed time for it, and a cold pull of a connector that is not preinstalled uses up part of that wait.
 
 **Upgrade**
 

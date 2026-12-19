@@ -252,3 +252,21 @@ func TestConsumePullStopsOnCancelledContext(t *testing.T) {
 		t.Fatalf("cancelled pull took %s", elapsed)
 	}
 }
+
+// A pull no job owns (the background pre-pull) reports no progress: there is
+// no job row to draw it on, and two concurrent pre-pulls would overwrite each
+// other's headless progress line.
+func TestConsumePullWithoutJobReportsNoProgress(t *testing.T) {
+	rec := &recordingProgress{}
+	r := &DockerRuntime{pullProgress: rec.ImagePullProgress}
+
+	stream := newPullFrame("a", "Downloading", 50, 100) + newPullFrame("a", "Downloading", 100, 100)
+	if err := r.consumePull(context.Background(), strings.NewReader(stream), JobSpec{
+		Image: "ghcr.io/oasm-platform/connector-httpx:1.7.1",
+	}); err != nil {
+		t.Fatalf("consumePull: %v", err)
+	}
+	if len(rec.ticks) != 0 {
+		t.Fatalf("a pull without a job reported progress: %+v", rec.ticks)
+	}
+}

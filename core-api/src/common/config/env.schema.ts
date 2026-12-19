@@ -1,5 +1,6 @@
 import { isIpOrCidr } from '@/common/utils/ip-range.util';
 import { z } from 'zod';
+import { parseConnectorImageRegistry } from './connector-image-registry';
 import { parseTrustedProxies } from './trusted-proxies';
 
 /** An empty value means unset, as `example.env` leaves optional variables. */
@@ -43,6 +44,14 @@ const ipList = z.string().superRefine((value, ctx) => {
   }
 });
 
+const imageRegistry = z.string().superRefine((value, ctx) => {
+  try {
+    parseConnectorImageRegistry(value);
+  } catch (error) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: (error as Error).message });
+  }
+});
+
 /**
  * Format checks for the variables whose code would otherwise misread a bad
  * value without saying so: a port parsed to NaN, a Redis or console URL that
@@ -68,6 +77,7 @@ const envSchema = z
     GEOIP_MAX_LOOKUPS_PER_RUN: optional(integerBetween(100, 100_000)),
     GEO_IP_TIMEOUT_MS: optional(integerBetween(500, 60_000)),
     LIST_QUERY_TIMEOUT_MS: optional(integerBetween(1, 600_000)),
+    CONNECTOR_IMAGE_REGISTRY: optional(imageRegistry),
   })
   .passthrough()
   .superRefine((env, ctx) => {

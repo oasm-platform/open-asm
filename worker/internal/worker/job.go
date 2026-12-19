@@ -96,6 +96,12 @@ func upstreamRefusal(job *pb.Job) string {
 // reconnect cancelling the session would abort the docker Stop/Cleanup calls
 // immediately and orphan the container.
 
+// connectorConnectTimeout is execution.ConnectorConnectTimeout, a variable so
+// tests can shorten it. Its timer starts once Submit returns, and Submit
+// creates the container, image pull included: a first-time pull, however
+// slow, never counts against it.
+var connectorConnectTimeout = execution.ConnectorConnectTimeout
+
 // newDetachedCleanupContext returns a context rooted at context.Background
 // with a bounded deadline for best-effort container cleanup. Never pass the
 // session ctx here — see connectorCleanupTimeout.
@@ -939,7 +945,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// monitor (Inspect poll), the log tailer (Logs stream), result draining,
 	// container cleanup and Core finalization.
 	tail := &tailBuffer{}
-	go handleConnectorResult(ctx, execID, grpcClient, events, proxy, resultCh, startTime, execution.ConnectorConnectTimeout, mgr, tail)
+	go handleConnectorResult(ctx, execID, grpcClient, events, proxy, resultCh, startTime, connectorConnectTimeout, mgr, tail)
 
 	return true, true // hadJob, usedAsync — completion handler releases semaphore
 }

@@ -45,6 +45,9 @@ message WorkerMetadata {
 message JoinResponse {
   string worker_id    = 1;
   string worker_token = 2;
+  // Images of the preinstalled connectors (registry-rewritten). A node-mode
+  // worker pulls them in the background so the first job does not wait.
+  repeated string preinstalled_images = 3;
 }
 
 message AliveRequest {
