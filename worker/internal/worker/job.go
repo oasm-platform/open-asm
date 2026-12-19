@@ -245,10 +245,11 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// Screenshots run on the worker host, outside the
-	// egress proxy, so they can never be routed upstream. The flag alone
-	// decides here: core sets upstream_required exactly when it delivers
-	// proxies, and screenshot jobs never carry sealed secrets.
+	// The legacy built-in path (jobs without an image, today only the old
+	// "screenshot" command) runs on the worker host, outside the egress
+	// proxy, so it can never be routed upstream. The flag alone decides here:
+	// core sets upstream_required exactly when it delivers proxies, and these
+	// jobs never carry sealed secrets.
 	if job.GetUpstreamRequired() {
 		msg := upstreamRefusal(job)
 		Emit(events, TuiEvent{

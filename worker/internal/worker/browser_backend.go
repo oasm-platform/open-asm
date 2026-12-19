@@ -46,7 +46,8 @@ func obscuraUsable(backend string, haveRuntime, proxyOnly bool) (bool, string) {
 }
 
 // chromiumBackend is the worker's own agent Chromium (separate from the
-// screenshot job's), one incognito context per session.
+// legacy built-in screenshot path, kept for jobs without an image), one
+// incognito context per session.
 type chromiumBackend struct {
 	launch func() (*rod.Browser, func(), error)
 	// onRelaunch drops the sessions of a browser that died.

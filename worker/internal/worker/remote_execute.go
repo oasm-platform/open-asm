@@ -421,7 +421,7 @@ func startBrowserCommand(ctx context.Context, handler *grpcclient.RemoteExecuteH
 
 // browserCommandLine reports whether command is a browser command and
 // returns the text after "browser ". Recognised before any shell wrapping,
-// like the "screenshot " job.
+// like the legacy built-in "screenshot " command (jobs without an image).
 func browserCommandLine(command string) (string, bool) {
 	if command == "browser" {
 		return "", true
