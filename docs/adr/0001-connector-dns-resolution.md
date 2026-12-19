@@ -27,7 +27,8 @@ Names reach a resolver in one of three ways today:
    httpx, naabu) call `dnsforward.Start` from oasm-connectors
    `sdk/dnsforward`. It listens on `127.0.0.1:5353` (UDP and TCP) and forwards
    each query as DNS-over-TCP to `OASM_DNS_RESOLVERS` (default `1.1.1.1:53`,
-   `8.8.8.8:53`) through `ALL_PROXY`. oasm-connectors#56 (commit 2771d08)
+   `8.8.8.8:53`) through `ALL_PROXY`. The oasm-connectors change for
+   [oasm-connectors#56](https://github.com/oasm-platform/oasm-connectors/issues/56)
    replaced one tunnel per query with 4 persistent, pipelined conns per resolver
    (`sdk/dnsforward/pool.go`) and caps in-flight queries at 256.
 3. **Nothing.** Any other connector that resolves names itself (for example a
@@ -53,9 +54,9 @@ Problems raised in #984:
 ## Decision
 
 1. Keep the per-connector `sdk/dnsforward` forwarder for the connectors that
-   need raw DNS (subfinder/dnsx, httpx, naabu). With #56's pooling its cost per
-   query is low enough that it is no longer the bottleneck that motivated the
-   issue.
+   need raw DNS (subfinder/dnsx, httpx, naabu). With oasm-connectors#56's
+   pooling its cost per query is low enough that it is no longer the bottleneck
+   that motivated the issue.
 2. Prefer `socks5h` (resolution at the egress proxy) for every connector whose
    tool supports SOCKS. New connectors should hand hostnames to the proxy rather
    than resolve them. This needs no forwarder, keeps resolution under the
@@ -66,7 +67,10 @@ Problems raised in #984:
 
 ## Consequences
 
-- No change to the worker or to connector images now.
+- No change to the worker. The pooled forwarder only reaches users once the
+  subfinder, httpx and naabu connector images are rebuilt against an SDK that
+  includes oasm-connectors#56 and the manifest points at those builds; images
+  built before it still open one tunnel per query.
 - The two sources of truth for resolver defaults remain: the SDK default and
   `WORKER_DNS_RESOLVERS`. Changing the default means changing the SDK.
 - The 443-only upstream proxy limitation remains for forwarder users and stays
