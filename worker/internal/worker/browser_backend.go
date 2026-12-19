@@ -73,11 +73,17 @@ func (c *chromiumBackend) open(ctx context.Context, req browserOpenRequest) (*ro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// agentBrowsers.open ran ready() just before: only a browser stopped
-	// since then needs a launch, not another health check.
+	// since then needs a launch, not another health check. ready released
+	// c.mu, so a session relying on its proxy re-checks it here: another
+	// session may have relaunched Chromium in between (cheap once verified).
+	needProxy := req.PublicOnly || req.Egress != nil
 	if c.browser == nil {
-		if err := c.ensureBrowser(ctx, req.PublicOnly); err != nil {
+		if err := c.ensureBrowser(ctx, needProxy); err != nil {
 			return nil, nil, err
 		}
+	}
+	if err := c.verifyProxy(ctx, needProxy); err != nil {
+		return nil, nil, err
 	}
 	var proxy *sessionProxy
 	create := proto.TargetCreateBrowserContext{}

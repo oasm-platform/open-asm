@@ -352,7 +352,10 @@ type agentBrowsers struct {
 	// egressLease (nil: no egress proxy) gives a session that falls back
 	// from Obscura to Chromium the egress policy of an Obscura session.
 	egressLease egressLeaser
-	life        *sandboxSessions
+	// afterFallbackReady (tests only) runs between a fallback's ready and
+	// open, where another session may relaunch Chromium.
+	afterFallbackReady func()
+	life               *sandboxSessions
 	// publicOnly limits every session to public addresses. Set on a sandboxed
 	// worker, which may serve other workspaces: its network is the platform's.
 	publicOnly bool
@@ -723,6 +726,9 @@ func (a *agentBrowsers) openFallback(ctx context.Context, req browserOpenRequest
 	var b *rod.Browser
 	var release func(context.Context) error
 	if err == nil {
+		if a.afterFallbackReady != nil {
+			a.afterFallbackReady()
+		}
 		b, release, err = a.chromium.open(ctx, req)
 	}
 	if err != nil {

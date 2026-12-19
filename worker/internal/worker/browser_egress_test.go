@@ -252,3 +252,32 @@ func TestObscuraFallbackWithoutEgressFails(t *testing.T) {
 		t.Fatalf("sessions = %d", a.count())
 	}
 }
+
+// ready and open take the Chromium lock separately: if another session
+// relaunches the browser in between, the fallback must not run on a
+// Chromium nobody checked honours per-context proxies (it would go direct).
+func TestObscuraFallbackReverifiesProxyAfterReady(t *testing.T) {
+	e := startTestEgress(t, "127.0.0.1/32")
+	srv := newFakeObscuraServe(t)
+	o, rt, _ := newTestObscura(t, srv)
+	rt.CreateErr = errors.New("no such entrypoint")
+	a := newTestBrowsers(t)
+	a.obscura = o
+	a.egressLease = e.lease
+	a.afterFallbackReady = func() {
+		// What a relaunch by another session's ready leaves behind.
+		a.chromium.mu.Lock()
+		a.chromium.proxyVerified = false
+		a.chromium.mu.Unlock()
+	}
+	_, done, err := a.open(context.Background(), "obscura:broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	a.chromium.mu.Lock()
+	defer a.chromium.mu.Unlock()
+	if !a.chromium.proxyVerified {
+		t.Fatal("the fallback session opened on a browser whose per-context proxy was not verified")
+	}
+}
