@@ -10,9 +10,12 @@ import {
 import { parseManifestTargetTypes, sameTargetTypes } from './tool-target-types';
 
 /**
- * Categories whose connector results arrive as structured data in `raw`
- * (Finding.data). Only workers that advertise `structured_connector_data` on
- * Join may run them.
+ * Categories whose connector results arrive as a JSON array of Finding.data
+ * items in `raw`. Only workers that advertise `structured_connector_data` on
+ * Join may run them. This is only the claim gate; how `raw` is parsed per
+ * category is `CONNECTOR_RESULT_PARSERS` (jobs-registry/processors/
+ * connector-results.ts), which also covers `screenshot`: not gated, since an
+ * older worker forwards the connector's Result.data in `raw` too.
  */
 export const STRUCTURED_CONNECTOR_CATEGORIES: readonly ToolCategory[] = [
   ToolCategory.SUBDOMAINS,

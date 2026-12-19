@@ -1,13 +1,6 @@
-import {
-  BullMQName,
-  JobStatus,
-  ToolCategory,
-  WorkerType,
-} from '@/common/enums/enum';
+import { BullMQName, JobStatus, WorkerType } from '@/common/enums/enum';
 import { JOB_RESULT_CONCURRENCY } from '@/common/constants/app.constants';
 import { JobDataResultType } from '@/common/types/app.types';
-import type { Asset } from '@/modules/assets/entities/assets.entity';
-import type { HttpResponse } from '@/modules/assets/entities/http-response.entity';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { DataAdapterService } from '@/modules/data-adapter/data-adapter.service';
 import { StorageService } from '@/modules/storage/storage.service';
@@ -24,6 +17,7 @@ import { Job } from '../entities/job.entity';
 import { JOB_RESULT_SYNCED_EVENT, type JobResultSyncedEvent } from '../job.events';
 import { JobsRegistryService } from '../jobs-registry.service';
 import { WorkflowRunnerService } from '../workflow-runner.service';
+import { CONNECTOR_RESULT_PARSERS } from './connector-results';
 
 /** Shape of result JSON stored on S3 by the new category-specific endpoint. */
 interface CategoryResultData {
@@ -72,50 +66,6 @@ function isEmptyPayload(payload: unknown): boolean {
   if (payload === null || payload === undefined) return true;
   if (Array.isArray(payload)) return payload.length === 0;
   return typeof payload === 'object' && Object.keys(payload).length === 0;
-}
-
-/**
- * The subdomains and http_probe connectors report their items once per job as a
- * JSON array in `raw`, with an empty typed payload. Turns that array into what
- * the data adapter takes for the category: subdomains → the array, http_probe →
- * its first answered item, else its first item (one probe per job; extras are
- * dropped with a warning).
- * @returns undefined for an empty array, i.e. an empty result.
- * @throws when `raw` is not a JSON array.
- */
-function parseStructuredConnectorRaw(
-  category: ToolCategory,
-  raw: string,
-  logger: Logger,
-  jobId: string,
-): JobDataResultType {
-  const all: unknown = JSON.parse(raw);
-  if (!Array.isArray(all)) {
-    throw new Error(`Connector result for job ${jobId} is not a JSON array`);
-  }
-  const parsed = all.filter(
-    (item): item is object =>
-      typeof item === 'object' && item !== null && !Array.isArray(item),
-  );
-  if (parsed.length < all.length) {
-    logger.warn(
-      `Connector result for job ${jobId}: ignored ${all.length - parsed.length} non-object items`,
-    );
-  }
-  if (parsed.length === 0) return undefined;
-  if (category === ToolCategory.SUBDOMAINS) return parsed as Asset[];
-  // httpx reports a probe that got no response as `failed: true` without a
-  // status_code; that must not hide a later scheme that answered.
-  const answered = parsed.find((item) => {
-    const probe = item as { failed?: unknown; status_code?: unknown };
-    return probe.failed !== true && typeof probe.status_code === 'number';
-  });
-  if (parsed.length > 1) {
-    logger.warn(
-      `http_probe job ${jobId} returned ${parsed.length} items; using the first ${answered ? 'successful one' : 'one'}`,
-    );
-  }
-  return (answered ?? parsed[0]) as HttpResponse;
 }
 
 @Processor(BullMQName.JOB_RESULT, {
@@ -245,33 +195,26 @@ export class JobResultProcessor extends WorkerHost {
         // synced by job.category (the guard above rejected a mismatch).
         dataForSync = (payload ?? undefined) as JobDataResultType;
 
-        const structured =
-          job.category === ToolCategory.SUBDOMAINS ||
-          job.category === ToolCategory.HTTP_PROBE;
-        if (
-          structured &&
-          job.tool.type === WorkerType.CONNECTOR &&
-          isEmptyPayload(payload)
-        ) {
-          // A preinstalled connector always sends at least `[]` in raw. An
-          // older node-mode worker ignores the structured field and sends
-          // none, or the CLI's plain output: a lost result, not an empty one.
+        const rawParser =
+          job.tool.type === WorkerType.CONNECTOR
+            ? CONNECTOR_RESULT_PARSERS[job.category]
+            : undefined;
+        if (rawParser && isEmptyPayload(payload)) {
+          // A preinstalled connector of a `requiresRaw` category always sends
+          // at least `[]`. An older node-mode worker ignores the structured
+          // field and sends none, or the CLI's plain output: a lost result,
+          // not an empty one.
           const lostResult = new UnrecoverableError(
             `${job.tool.name} result arrived without structured data; upgrade the worker`,
           );
           const preinstalled =
             this.connectorRegistry.getConnector(job.tool.name)?.preinstalled ===
             true;
-          if (!raw && preinstalled) throw lostResult;
-          // Empty result is `[]`, or no output at all.
+          if (!raw && preinstalled && rawParser.requiresRaw) throw lostResult;
+          // Empty result is the parser's own empty value, or no output at all.
           try {
             dataForSync = raw
-              ? parseStructuredConnectorRaw(
-                  job.category,
-                  raw,
-                  this.logger,
-                  job.id,
-                )
+              ? rawParser.parse(raw, { jobId: job.id, logger: this.logger })
               : undefined;
           } catch (error) {
             if (preinstalled) throw lostResult;

@@ -650,6 +650,103 @@ describe('JobResultProcessor', () => {
     );
   });
 
+  describe('when a connector reports a screenshot in raw', () => {
+    const screenshotJob = (name = 'obscura') =>
+      ({
+        ...baseJob,
+        tool: { name, type: WorkerType.CONNECTOR, categories: [] },
+        category: ToolCategory.SCREENSHOT,
+      }) as unknown as Job;
+    const preinstalled = () =>
+      mockConnectorRegistry.getConnector.mockReturnValueOnce({
+        slug: 'obscura',
+        preinstalled: true,
+      });
+    const result = (raw: string | undefined) =>
+      mockStorageService.readJsonFile.mockResolvedValue({ jobId: 'job-1', raw });
+    const completed = () =>
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        { id: 'job-1', status: JobStatus.IN_PROGRESS },
+        expect.objectContaining({ status: JobStatus.COMPLETED }),
+      );
+
+    it('syncs the payload the built-in screenshot would have synced', async () => {
+      const job = screenshotJob();
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(job);
+      preinstalled();
+      const payload = { screenshot: 'aGVsbG8=', url: 'https://a.example.com' };
+      result(JSON.stringify(payload));
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalledWith({
+        data: payload,
+        job,
+      });
+      completed();
+    });
+
+    it.each([
+      ['an empty screenshot', '{"screenshot":"","url":"https://a.example.com"}'],
+      ['an empty raw', ''],
+      ['no raw', undefined],
+    ])(
+      'completes a preinstalled connector job with %s without syncing',
+      async (_label, raw) => {
+        mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+          screenshotJob(),
+        );
+        preinstalled();
+        result(raw);
+
+        await processor.process(baseBullJob);
+
+        expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+        expect(mockJobsRegistryService.handleJobError).not.toHaveBeenCalled();
+        completed();
+      },
+    );
+
+    it('fails a preinstalled connector job whose raw is not a screenshot', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        screenshotJob(),
+      );
+      preinstalled();
+      result('{"screenshot":7}');
+
+      const error = await processor
+        .process(baseBullJob)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(UnrecoverableError);
+      expect((error as Error).message).toBe(
+        'obscura result arrived without structured data; upgrade the worker',
+      );
+      expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+      expect(mockJobsRegistryService.handleJobError).toHaveBeenCalled();
+    });
+
+    it('skips the sync of a third-party connector whose raw is not JSON', async () => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(
+        screenshotJob('third-party'),
+      );
+      const warn = jest
+        .spyOn(
+          (processor as unknown as { logger: { warn: () => void } }).logger,
+          'warn',
+        )
+        .mockImplementation(() => undefined);
+      result('rendering https://a.example.com');
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+      expect(mockJobsRegistryService.handleJobError).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('unparseable'));
+      completed();
+    });
+  });
+
   describe('announcing a synced result', () => {
     const vulnJob = (overrides: Partial<Job> = {}) =>
       ({
