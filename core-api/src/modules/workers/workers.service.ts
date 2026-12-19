@@ -105,6 +105,12 @@ function sanitizeRunningJobIds(ids: readonly string[] | undefined): string[] {
  */
 type WorkerQuery = GetManyWorkersDto & { workspaceId?: string };
 
+/** What a gRPC Join reports the build can do (JoinRequest flags 7–9). */
+type WorkerJoinCapabilities = Pick<
+  WorkerInstance,
+  'upstreamProxyCapable' | 'structuredConnectorData' | 'singleDataFromFindings'
+>;
+
 @Injectable()
 export class WorkersService {
   private logger = new Logger('WorkersService');
@@ -901,6 +907,15 @@ export class WorkersService {
   }
 
   /**
+   * Images a worker pulls in the background after it joins (gRPC
+   * `JoinResponse.preinstalled_images`), so the first job does not wait on the
+   * pull. Already rewritten to CONNECTOR_IMAGE_REGISTRY.
+   */
+  public preinstalledConnectorImages(): string[] {
+    return this.connectorRegistry.getPreinstalledImages();
+  }
+
+  /**
    * Registers a worker:
    * - A live one-time join key is an explicit request to join its workspace,
    *   so it always wins and is consumed (a key admits exactly one worker). A
@@ -938,8 +953,12 @@ export class WorkersService {
       (await isValidEncryptionPublicKey(dto.encryptionPublicKey))
         ? dto.encryptionPublicKey.toString('base64')
         : undefined;
-    const upstreamProxyCapable = dto.upstreamProxy === true;
-    const structuredConnectorData = dto.structuredConnectorData === true;
+    // Stored on every create and rejoin, overwriting what the row had.
+    const capabilities: WorkerJoinCapabilities = {
+      upstreamProxyCapable: dto.upstreamProxy === true,
+      structuredConnectorData: dto.structuredConnectorData === true,
+      singleDataFromFindings: dto.singleDataFromFindings === true,
+    };
 
     const existingWorker = token
       ? await this.repo.findOne({ where: { token } })
@@ -966,7 +985,7 @@ export class WorkersService {
           {
             joinKeyId: joinKey.id,
             encryptionPublicKey,
-            structuredConnectorData,
+            ...capabilities,
             stillRunning,
           },
         );
@@ -985,8 +1004,7 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
-        undefined,
-        structuredConnectorData,
+        capabilities,
       );
       this.logger.log(
         `Global worker ${worker.id} joined with join key ${joinKey.id} issued by ${joinKey.createdBy}`,
@@ -1006,8 +1024,7 @@ export class WorkersService {
         return this.rejoinWorker(existingWorker, ipAddress, runMode, name, {
           joinKeyId: joinKey.id,
           encryptionPublicKey,
-          upstreamProxyCapable,
-          structuredConnectorData,
+          ...capabilities,
           stillRunning,
         });
       }
@@ -1017,8 +1034,7 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
-        upstreamProxyCapable,
-        structuredConnectorData,
+        capabilities,
       );
       await this.publishWorkerEvent(EVENT_CATALOG.worker.joined, worker, {
         joinKeyId: joinKey.id,
@@ -1030,8 +1046,7 @@ export class WorkersService {
     if (existingWorker) {
       return this.rejoinWorker(existingWorker, ipAddress, runMode, name, {
         encryptionPublicKey,
-        upstreamProxyCapable,
-        structuredConnectorData,
+        ...capabilities,
         stillRunning,
       });
     }
@@ -1043,8 +1058,7 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
-        upstreamProxyCapable,
-        structuredConnectorData,
+        capabilities,
       );
     }
 
@@ -1063,10 +1077,8 @@ export class WorkersService {
     extra?: {
       joinKeyId?: string;
       encryptionPublicKey?: string;
-      upstreamProxyCapable?: boolean;
-      structuredConnectorData?: boolean;
       stillRunning?: string[];
-    },
+    } & Partial<WorkerJoinCapabilities>,
   ): Promise<WorkerInstance> {
     await this.fallbackWorkerRejoin(existingWorker.id, extra?.stillRunning ?? []);
     const updates: Record<string, unknown> = {};
@@ -1098,6 +1110,11 @@ export class WorkersService {
     const structuredConnectorData = extra?.structuredConnectorData === true;
     if (structuredConnectorData !== existingWorker.structuredConnectorData) {
       updates.structuredConnectorData = structuredConnectorData;
+    }
+    // And screenshot connector jobs, whose image it would drop.
+    const singleDataFromFindings = extra?.singleDataFromFindings === true;
+    if (singleDataFromFindings !== existingWorker.singleDataFromFindings) {
+      updates.singleDataFromFindings = singleDataFromFindings;
     }
     // The worker reports WORKER_NAME (or its hostname) on every join, so a
     // renamed worker keeps its identity and only its name changes.
@@ -1133,12 +1150,11 @@ export class WorkersService {
    * @returns A promise that resolves to the created cloud worker.
    */
   private async createCloudWorker(
-    metadata?: WorkerJoinDto['metadata'],
-    ipAddress?: string,
-    runMode?: string | null,
-    encryptionPublicKey?: string,
-    upstreamProxyCapable = false,
-    structuredConnectorData = false,
+    metadata: WorkerJoinDto['metadata'],
+    ipAddress: string | undefined,
+    runMode: string | null,
+    encryptionPublicKey: string | undefined,
+    capabilities: WorkerJoinCapabilities,
   ): Promise<WorkerInstance> {
     const workerId = randomUUID();
     const TOKEN_LENGTH = 48;
@@ -1153,8 +1169,7 @@ export class WorkersService {
       ipAddress,
       runMode: runMode ?? null,
       encryptionPublicKey: encryptionPublicKey ?? null,
-      upstreamProxyCapable,
-      structuredConnectorData,
+      ...capabilities,
     };
 
     await this.repo.save(data);
@@ -1180,12 +1195,11 @@ export class WorkersService {
    */
   private async createWorkspaceWorker(
     workspaceId: string,
-    metadata?: WorkerJoinDto['metadata'],
-    ipAddress?: string,
-    runMode?: string | null,
-    encryptionPublicKey?: string,
-    upstreamProxyCapable = false,
-    structuredConnectorData = false,
+    metadata: WorkerJoinDto['metadata'],
+    ipAddress: string | undefined,
+    runMode: string | null,
+    encryptionPublicKey: string | undefined,
+    capabilities: WorkerJoinCapabilities,
   ): Promise<WorkerInstance> {
     const workerId = randomUUID();
     const TOKEN_LENGTH = 48;
@@ -1201,8 +1215,7 @@ export class WorkersService {
       ipAddress,
       runMode: runMode ?? null,
       encryptionPublicKey: encryptionPublicKey ?? null,
-      upstreamProxyCapable,
-      structuredConnectorData,
+      ...capabilities,
     };
 
     await this.repo.save(data);

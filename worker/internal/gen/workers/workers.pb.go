@@ -491,8 +491,14 @@ type JoinRequest struct {
 	// structured data (Finding.data in connector.proto). Core gives jobs in
 	// those categories only to workers that send it; stored on every Join.
 	StructuredConnectorData *bool `protobuf:"varint,8,opt,name=structured_connector_data,json=structuredConnectorData,proto3,oneof" json:"structured_connector_data,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// The worker takes a single-data connector result (screenshot) from the
+	// last finding's Data when the connector sets no Result.data, as the
+	// connector SDK does. Older workers read only Result.data and lose the
+	// image, so core gives screenshot connector jobs only to workers that send
+	// it; stored on every Join.
+	SingleDataFromFindings *bool `protobuf:"varint,9,opt,name=single_data_from_findings,json=singleDataFromFindings,proto3,oneof" json:"single_data_from_findings,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *JoinRequest) Reset() {
@@ -574,6 +580,13 @@ func (x *JoinRequest) GetStructuredConnectorData() bool {
 	return false
 }
 
+func (x *JoinRequest) GetSingleDataFromFindings() bool {
+	if x != nil && x.SingleDataFromFindings != nil {
+		return *x.SingleDataFromFindings
+	}
+	return false
+}
+
 type WorkerMetadata struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          *string                `protobuf:"bytes,1,opt,name=name,proto3,oneof" json:"name,omitempty"`
@@ -635,11 +648,14 @@ func (x *WorkerMetadata) GetMode() WorkerRunMode {
 }
 
 type JoinResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	WorkerToken   string                 `protobuf:"bytes,2,opt,name=worker_token,json=workerToken,proto3" json:"worker_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId    string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	WorkerToken string                 `protobuf:"bytes,2,opt,name=worker_token,json=workerToken,proto3" json:"worker_token,omitempty"`
+	// Images of the preinstalled connectors (registry-rewritten). A node-mode
+	// worker pulls them in the background so the first job does not wait.
+	PreinstalledImages []string `protobuf:"bytes,3,rep,name=preinstalled_images,json=preinstalledImages,proto3" json:"preinstalled_images,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *JoinResponse) Reset() {
@@ -684,6 +700,13 @@ func (x *JoinResponse) GetWorkerToken() string {
 		return x.WorkerToken
 	}
 	return ""
+}
+
+func (x *JoinResponse) GetPreinstalledImages() []string {
+	if x != nil {
+		return x.PreinstalledImages
+	}
+	return nil
 }
 
 type AliveRequest struct {
@@ -1396,7 +1419,11 @@ type RemoteExecuteSubscribeResponse struct {
 	// Set only for RUN_TOOL.
 	ToolRun *ToolRun `protobuf:"bytes,6,opt,name=tool_run,json=toolRun,proto3,oneof" json:"tool_run,omitempty"`
 	// COMMAND only; older workers ignore it.
-	InterceptTls  bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
+	InterceptTls bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
+	// COMMAND for `browser` lines only: the image of the worker's Obscura
+	// backend (the screenshot connector's). Older workers ignore it; without
+	// it a worker runs the session on Chromium.
+	BrowserImage  *string `protobuf:"bytes,8,opt,name=browser_image,json=browserImage,proto3,oneof" json:"browser_image,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1478,6 +1505,13 @@ func (x *RemoteExecuteSubscribeResponse) GetInterceptTls() bool {
 		return x.InterceptTls
 	}
 	return false
+}
+
+func (x *RemoteExecuteSubscribeResponse) GetBrowserImage() string {
+	if x != nil && x.BrowserImage != nil {
+		return *x.BrowserImage
+	}
+	return ""
 }
 
 type RemoteExecuteResultStream struct {
@@ -3194,7 +3228,7 @@ var File_workers_proto protoreflect.FileDescriptor
 
 const file_workers_proto_rawDesc = "" +
 	"\n" +
-	"\rworkers.proto\x12\aworkers\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbc\x03\n" +
+	"\rworkers.proto\x12\aworkers\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x04\n" +
 	"\vJoinRequest\x12\x17\n" +
 	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\x12\x19\n" +
 	"\x05token\x18\x03 \x01(\tH\x00R\x05token\x88\x01\x01\x128\n" +
@@ -3202,22 +3236,25 @@ const file_workers_proto_rawDesc = "" +
 	"\x15encryption_public_key\x18\x05 \x01(\fH\x02R\x13encryptionPublicKey\x88\x01\x01\x12&\n" +
 	"\x0frunning_job_ids\x18\x06 \x03(\tR\rrunningJobIds\x12*\n" +
 	"\x0eupstream_proxy\x18\a \x01(\bH\x03R\rupstreamProxy\x88\x01\x01\x12?\n" +
-	"\x19structured_connector_data\x18\b \x01(\bH\x04R\x17structuredConnectorData\x88\x01\x01B\b\n" +
+	"\x19structured_connector_data\x18\b \x01(\bH\x04R\x17structuredConnectorData\x88\x01\x01\x12>\n" +
+	"\x19single_data_from_findings\x18\t \x01(\bH\x05R\x16singleDataFromFindings\x88\x01\x01B\b\n" +
 	"\x06_tokenB\v\n" +
 	"\t_metadataB\x18\n" +
 	"\x16_encryption_public_keyB\x11\n" +
 	"\x0f_upstream_proxyB\x1c\n" +
-	"\x1a_structured_connector_dataJ\x04\b\x02\x10\x03R\tsignature\"\x88\x01\n" +
+	"\x1a_structured_connector_dataB\x1c\n" +
+	"\x1a_single_data_from_findingsJ\x04\b\x02\x10\x03R\tsignature\"\x88\x01\n" +
 	"\x0eWorkerMetadata\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x13\n" +
 	"\x02os\x18\x02 \x01(\tH\x01R\x02os\x88\x01\x01\x12/\n" +
 	"\x04mode\x18\x03 \x01(\x0e2\x16.workers.WorkerRunModeH\x02R\x04mode\x88\x01\x01B\a\n" +
 	"\x05_nameB\x05\n" +
 	"\x03_osB\a\n" +
-	"\x05_mode\"N\n" +
+	"\x05_mode\"\x7f\n" +
 	"\fJoinResponse\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12!\n" +
-	"\fworker_token\x18\x02 \x01(\tR\vworkerToken\"1\n" +
+	"\fworker_token\x18\x02 \x01(\tR\vworkerToken\x12/\n" +
+	"\x13preinstalled_images\x18\x03 \x03(\tR\x12preinstalledImages\"1\n" +
 	"\fAliveRequest\x12!\n" +
 	"\fworker_token\x18\x01 \x01(\tR\vworkerToken\"d\n" +
 	"\rAliveResponse\x12\x14\n" +
@@ -3269,7 +3306,7 @@ const file_workers_proto_rawDesc = "" +
 	"\rdirect_egress\x18\b \x01(\bR\fdirectEgressB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"\xa8\x02\n" +
+	"\x10_timeout_seconds\"\xe4\x02\n" +
 	"\x1eRemoteExecuteSubscribeResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12<\n" +
@@ -3278,8 +3315,10 @@ const file_workers_proto_rawDesc = "" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x12\x18\n" +
 	"\acommand\x18\x05 \x01(\tR\acommand\x120\n" +
 	"\btool_run\x18\x06 \x01(\v2\x10.workers.ToolRunH\x00R\atoolRun\x88\x01\x01\x12#\n" +
-	"\rintercept_tls\x18\a \x01(\bR\finterceptTlsB\v\n" +
-	"\t_tool_run\"\xb6\x01\n" +
+	"\rintercept_tls\x18\a \x01(\bR\finterceptTls\x12(\n" +
+	"\rbrowser_image\x18\b \x01(\tH\x01R\fbrowserImage\x88\x01\x01B\v\n" +
+	"\t_tool_runB\x10\n" +
+	"\x0e_browser_image\"\xb6\x01\n" +
 	"\x19RemoteExecuteResultStream\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

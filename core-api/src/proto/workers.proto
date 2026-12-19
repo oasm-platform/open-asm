@@ -28,6 +28,12 @@ message JoinRequest {
   // structured data (Finding.data in connector.proto). Core gives jobs in
   // those categories only to workers that send it; stored on every Join.
   optional bool structured_connector_data = 8;
+  // The worker takes a single-data connector result (screenshot) from the
+  // last finding's Data when the connector sets no Result.data, as the
+  // connector SDK does. Older workers read only Result.data and lose the
+  // image, so core gives screenshot connector jobs only to workers that send
+  // it; stored on every Join.
+  optional bool single_data_from_findings = 9;
 }
 
 enum WorkerRunMode {
@@ -45,6 +51,9 @@ message WorkerMetadata {
 message JoinResponse {
   string worker_id    = 1;
   string worker_token = 2;
+  // Images of the preinstalled connectors (registry-rewritten). A node-mode
+  // worker pulls them in the background so the first job does not wait.
+  repeated string preinstalled_images = 3;
 }
 
 message AliveRequest {
@@ -138,6 +147,10 @@ message RemoteExecuteSubscribeResponse {
   optional ToolRun tool_run               = 6;
   // COMMAND only; older workers ignore it.
   bool intercept_tls                      = 7;
+  // COMMAND for `browser` lines only: the image of the worker's Obscura
+  // backend (the screenshot connector's). Older workers ignore it; without
+  // it a worker runs the session on Chromium.
+  optional string browser_image           = 8;
 }
 
 message RemoteExecuteResultStream {

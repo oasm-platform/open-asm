@@ -23,7 +23,8 @@ const TAB_VALUES = ['all', 'builtin', 'connector', 'installed'];
 const TAB_TO_TYPE: Record<string, ToolsControllerGetManyToolsType | undefined> =
   {
     all: undefined,
-    builtin: 'built_in',
+    // Filtered on the client by Marketplace `builtInOnly`.
+    builtin: undefined,
     connector: 'connector',
     installed: undefined,
   };
@@ -124,6 +125,7 @@ const Tools = () => {
       <Marketplace
         installed={isInstalledTab}
         toolType={toolType}
+        builtInOnly={activeTab === 'builtin'}
         search={debouncedSearch}
         category={categoryParam as ToolsControllerGetManyToolsCategory | undefined}
       />

@@ -195,7 +195,8 @@ func (d *DockerRuntime) consumePull(ctx context.Context, r io.Reader, spec JobSp
 	lastSent := time.Now()
 
 	report := func(done bool) {
-		if d.pullProgress == nil || !acc.started {
+		// A pull for no job (the background pre-pull) has no progress row.
+		if d.pullProgress == nil || !acc.started || spec.JobID == "" {
 			return
 		}
 		got, ok := acc.fraction()
@@ -235,6 +236,59 @@ func (d *DockerRuntime) consumePull(ctx context.Context, r io.Reader, spec JobSp
 		d.logWarning("docker: image pull reported an error: %s: %v", spec.Image, firstErr)
 	}
 	return firstErr
+}
+
+// ensureImage pulls spec.Image unless the engine already holds it, and
+// returns the image's inspect result. pulled reports whether a pull ran.
+func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect image.InspectResponse, pulled bool, err error) {
+	inspect, inspectErr := d.cli.ImageInspect(ctx, spec.Image)
+	if imageIsCached(inspectErr) {
+		return inspect, false, nil
+	}
+	pullReader, err := d.cli.ImagePull(ctx, spec.Image, image.PullOptions{})
+	if err != nil {
+		return inspect, false, fmt.Errorf("image pull %s: %w", spec.Image, err)
+	}
+	// Stream the pull instead of discarding it: the JSON progress frames
+	// carry per-layer byte counts, which is the only way to tell a slow
+	// download from a stalled one. Consuming the stream is also required —
+	// the pull completes only while the reader is drained.
+	d.logInfo("docker: pulling image: %s", spec.Image)
+	pullErr := d.consumePull(ctx, pullReader, spec)
+	pullReader.Close()
+	inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
+	// A frame error can come from one layer of a pull that still landed,
+	// so it is fatal only when the image is really missing afterwards.
+	if pullErr != nil && inspectErr != nil {
+		return inspect, true, fmt.Errorf("image pull %s: %w", spec.Image, pullErr)
+	}
+	return inspect, true, nil
+}
+
+// ImagePresent reports whether the engine holds ref, without pulling it.
+func (d *DockerRuntime) ImagePresent(ctx context.Context, ref string) (bool, error) {
+	if d.cli == nil {
+		return false, fmt.Errorf("docker client not initialized")
+	}
+	_, err := d.cli.ImageInspect(ctx, ref)
+	switch {
+	case err == nil:
+		return true, nil
+	case errdefs.IsNotFound(err):
+		return false, nil
+	}
+	return false, err
+}
+
+// EnsureImage pulls ref unless the engine already holds it (the worker's
+// background pre-pull of the preinstalled connector images). pulled reports
+// whether a pull ran. No job owns it, so it reports no pull progress.
+func (d *DockerRuntime) EnsureImage(ctx context.Context, ref string) (pulled bool, err error) {
+	if d.cli == nil {
+		return false, fmt.Errorf("docker client not initialized")
+	}
+	_, pulled, err = d.ensureImage(ctx, JobSpec{Image: ref})
+	return pulled, err
 }
 
 // resolveHost resolves the Docker engine endpoint with precedence:
@@ -715,6 +769,30 @@ func applyDefaultIsolation(hc *container.HostConfig) {
 // to its route. It is the worker's setup, not the image, that is at fault.
 var ErrUpstreamUnroutable = errors.New("upstream route requires the egress proxy and an internal connector network")
 
+// ErrPublicOnlyUnroutable is Create's refusal of a public-only spec it cannot
+// hold: like a route, PublicOnly is enforced only by the egress proxy.
+var ErrPublicOnlyUnroutable = errors.New("public-only egress requires the egress proxy and an internal connector network")
+
+// ErrProxyOnlyUnconfined is Create's refusal of a ProxyEnv container that
+// could reach anything but the egress proxy.
+var ErrProxyOnlyUnconfined = errors.New("a proxy-only container requires the egress proxy and an internal connector network")
+
+// checkProxyOnlyEnv refuses extra env that would give a proxy-only
+// container a second proxy or a bypass list.
+func checkProxyOnlyEnv(spec JobSpec) error {
+	if spec.ProxyEnv == "" {
+		return nil
+	}
+	for _, kv := range spec.Env {
+		k, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(k) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "OBSCURA_PROXY", strings.ToUpper(spec.ProxyEnv):
+			return fmt.Errorf("proxy-only container: env %s is set by the runtime only", k)
+		}
+	}
+	return nil
+}
+
 func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error) {
 	if spec.Image == "" {
 		return Handle{}, fmt.Errorf("image required")
@@ -727,6 +805,15 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// Checked before the engine is touched, so a refused job pulls nothing.
 	if (len(spec.Upstream) > 0 || spec.UpstreamRouted) && (spec.DirectEgress || !d.CanRouteUpstream()) {
 		return Handle{}, ErrUpstreamUnroutable
+	}
+	if spec.PublicOnly && (spec.DirectEgress || !d.CanRouteUpstream()) {
+		return Handle{}, ErrPublicOnlyUnroutable
+	}
+	if spec.ProxyEnv != "" && (spec.DirectEgress || !d.CanRouteUpstream()) {
+		return Handle{}, ErrProxyOnlyUnconfined
+	}
+	if err := checkProxyOnlyEnv(spec); err != nil {
+		return Handle{}, err
 	}
 	if d.cli == nil {
 		return Handle{}, fmt.Errorf("docker client not initialized")
@@ -748,11 +835,17 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// sweeper identify them; oasm-managed scopes the startup orphan
 	// reconcile; oasm.last_used is informational only — the in-memory pool
 	// owns sweep timing.
-	labels := map[string]string{
+	labels := make(map[string]string, len(spec.Labels)+8)
+	for k, v := range spec.Labels {
+		labels[k] = v
+	}
+	for k, v := range map[string]string{
 		"trace_id":     opts.TraceID,
 		"tool":         spec.Tool,
 		"exec_id":      execID,
 		"oasm-managed": "true",
+	} {
+		labels[k] = v
 	}
 	poolRef := spec.PoolKey
 	if poolRef == "" {
@@ -773,26 +866,16 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		Env:   env,
 	}
 	config.Labels = labels
+	if len(spec.Entrypoint) > 0 {
+		// Replaces the image's command too: an empty Cmd keeps none of it.
+		config.Entrypoint, config.Cmd = spec.Entrypoint, []string{}
+	}
 
-	inspect, inspectErr := d.cli.ImageInspect(ctx, spec.Image)
-	if !imageIsCached(inspectErr) {
-		pullReader, err := d.cli.ImagePull(ctx, spec.Image, image.PullOptions{})
-		if err != nil {
-			return Handle{}, fmt.Errorf("image pull %s: %w", spec.Image, err)
-		}
-		// Stream the pull instead of discarding it: the JSON progress frames
-		// carry per-layer byte counts, which is the only way to tell a slow
-		// download from a stalled one. Consuming the stream is also required —
-		// the pull completes only while the reader is drained.
-		d.logInfo("docker: pulling image: %s", spec.Image)
-		pullErr := d.consumePull(ctx, pullReader, spec)
-		pullReader.Close()
-		inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
-		// A frame error can come from one layer of a pull that still landed,
-		// so it is fatal only when the image is really missing afterwards.
-		if pullErr != nil && inspectErr != nil {
-			return Handle{}, fmt.Errorf("image pull %s: %w", spec.Image, pullErr)
-		}
+	inspect, pulled, err := d.ensureImage(ctx, spec)
+	if err != nil {
+		return Handle{}, err
+	}
+	if pulled {
 		d.logInfo("docker: image pull done: %s", spec.Image)
 	} else {
 		d.logInfo("docker: image pull skipped (cached): %s", spec.Image)
@@ -827,6 +910,14 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		},
 	}
 	applyDefaultIsolation(hostConfig)
+	// Connector containers keep the daemon's "init" default: docker-init
+	// reaps what a cancelled child leaves (a timed-out clone's git helpers)
+	// in a warm-pool container. A browser session runs "obscura serve" alone
+	// as PID 1, which forks nothing, so it needs no init.
+	if spec.NoConnector {
+		noInit := false
+		hostConfig.Init = &noInit
+	}
 	if d.connectorNetwork != "" {
 		hostConfig.NetworkMode = container.NetworkMode(d.connectorNetwork)
 	}
@@ -938,6 +1029,18 @@ func (d *DockerRuntime) Inspect(ctx context.Context, h Handle) (InspectResult, e
 	}
 	if j.State.Health != nil {
 		res.Health = j.State.Health.Status
+	}
+	if j.NetworkSettings != nil {
+		nets := j.NetworkSettings.Networks
+		if n, ok := nets[d.connectorNetwork]; ok && n != nil {
+			res.Addr = n.IPAddress
+		} else if len(nets) == 1 {
+			for _, n := range nets {
+				if n != nil {
+					res.Addr = n.IPAddress
+				}
+			}
+		}
 	}
 	return res, nil
 }
@@ -1220,7 +1323,7 @@ func (d *DockerRuntime) ReconcileOrphans(ctx context.Context, ownerID string) Re
 				shortID(c.ID), c.Labels["oasm.worker_id"], c.State)
 		}
 	}
-	d.logInfo("docker: orphan reconcile: stopped=%d own_running=%d foreign_kept=%d failed=%d owner_id=%q",
+	d.logInfo("docker: orphan reconcile: removed_stopped=%d removed_own_running=%d foreign_kept=%d failed=%d owner_id=%q",
 		rep.StoppedRemoved, rep.OwnRunningRemoved, rep.SkippedForeign, rep.Failed, ownerID)
 	return rep
 }
@@ -1353,27 +1456,29 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 	if spec.ConnectorToken != "" {
 		workerToken = spec.ConnectorToken
 	}
-	env := []string{
-		"WORKER_GRPC_ADDR=" + connectorAddr,
-		"WORKER_TOKEN=" + workerToken,
-		"EXECUTION_ID=" + execID,
-		"JOB_ID=" + spec.JobID,
-		"TOOL=" + spec.Tool,
-		"TRACE_ID=" + spec.TraceID,
+	var env []string
+	if !spec.NoConnector {
+		env = append(env,
+			"WORKER_GRPC_ADDR="+connectorAddr,
+			"WORKER_TOKEN="+workerToken,
+			"EXECUTION_ID="+execID,
+		)
+		if host, port, err := net.SplitHostPort(connectorAddr); err == nil {
+			env = append(env, "WORKER_GRPC_HOST="+host, "WORKER_GRPC_PORT="+port)
+		} else {
+			env = append(env, "WORKER_GRPC_HOST="+connectorAddr)
+		}
+	}
+	env = append(env,
+		"JOB_ID="+spec.JobID,
+		"TOOL="+spec.Tool,
+		"TRACE_ID="+spec.TraceID,
 		// Cache dirs: HOME/XDG_CACHE_HOME pinned under /tmp (writable with
 		// ReadonlyRootfs false or not, and ephemeral via the Tmpfs mount) so
 		// tools never scatter dotfiles into the image layer.
 		"HOME=/tmp",
 		"XDG_CACHE_HOME=/tmp/.cache",
-	}
-	if host, port, err := net.SplitHostPort(connectorAddr); err == nil {
-		env = append(env,
-			"WORKER_GRPC_HOST="+host,
-			"WORKER_GRPC_PORT="+port,
-		)
-	} else {
-		env = append(env, "WORKER_GRPC_HOST="+connectorAddr)
-	}
+	)
 
 	// Egress proxy (Phase PR1): route container traffic through the
 	// worker-local listener. Always emit the marker so connectors can tell
@@ -1393,6 +1498,11 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 		proxyUser := url.UserPassword("oasm", workerToken)
 		httpProxy := (&url.URL{Scheme: "http", User: proxyUser, Host: proxyHost}).String()
 		socksProxy := (&url.URL{Scheme: "socks5h", User: proxyUser, Host: proxyHost}).String()
+		if spec.ProxyEnv != "" {
+			// The one variable the image reads, and no NO_PROXY bypass list.
+			env = append(env, spec.ProxyEnv+"="+socksProxy, "WORKER_EGRESS_PROXY=on")
+			return append(env, spec.Env...)
+		}
 		env = append(env,
 			"HTTP_PROXY="+httpProxy,
 			"HTTPS_PROXY="+httpProxy,
@@ -1426,5 +1536,5 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 		}
 	}
 
-	return env
+	return append(env, spec.Env...)
 }

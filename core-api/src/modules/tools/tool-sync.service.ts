@@ -5,7 +5,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { In, Repository } from 'typeorm';
 import { Lock } from '@/services/redis/lock.decorator';
-import { WorkerType } from '@/common/enums/enum';
+import { ToolCategory, WorkerType } from '@/common/enums/enum';
 import { JobPriority } from '@/common/enums/enum';
 import { Tool } from './entities/tools.entity';
 import { WorkspaceTool } from './entities/workspace-tools.entity';
@@ -13,6 +13,30 @@ import { StorageService } from '../storage/storage.service';
 import { DataSource } from 'typeorm';
 import { parseManifestCategories, sameCategories } from './tool-categories';
 import { builtInTools } from './tools-provider/built-in-tools';
+import { installPreinstalledTools } from './preinstalled-tools';
+
+/**
+ * Built-ins that now ship as preinstalled connectors under the same slug.
+ * Their rows are converted by the connector sync; until a manifest provides
+ * the entry, the orphan cleanup must not delete them (cascades to their jobs).
+ */
+const FORMER_BUILT_IN_TOOLS = ['subfinder', 'httpx', 'naabu', 'screenshot'];
+
+/**
+ * SQL stand-in for `isIP(value) === 6` (step-inputs.ts `webUrl`): only hex
+ * digits, colons and dots (an optional `%zone`), and at least two colons, so
+ * a stored `1.2.3.4:8080` or `cafe.de:8443` is not taken for IPv6. Every
+ * pattern must match. Plain POSIX syntax that JS reads the same way, so the
+ * spec checks it against `isIP` directly.
+ */
+export const IPV6_LITERAL_PATTERNS = [
+  '^[0-9A-Fa-f:.]+(%[0-9A-Za-z._~-]+)?$',
+  ':.*:',
+] as const;
+
+/** `a."value"` as a URL host: an IPv6 literal bracketed. */
+const WEB_URL_HOST_SQL = `CASE WHEN ${IPV6_LITERAL_PATTERNS.map((p) => `a."value" ~ '${p}'`).join(' AND ')}
+                         THEN '[' || a."value" || ']' ELSE a."value" END`;
 
 /** The manifest fields an existing tool row is overridden with. */
 type ConnectorOverride = {
@@ -91,9 +115,12 @@ export class ToolSyncService implements OnModuleInit {
     // Insert built-in tools — unique is now (name) only, so we handle
     // upsert manually to avoid overwriting an existing CONNECTOR with same name.
     // Connector data has priority, so we only create/update BUILT_IN rows.
-    const existingForBuiltIn = await this.toolsRepository.find({
-      where: { name: In(builtInTools.map((t) => t.name)) },
-    });
+    const existingForBuiltIn =
+      builtInTools.length > 0
+        ? await this.toolsRepository.find({
+            where: { name: In(builtInTools.map((t) => t.name)) },
+          })
+        : [];
     const existingBuiltInMap = new Map<string, Tool>();
     for (const t of existingForBuiltIn) {
       if (t.name) existingBuiltInMap.set(t.name, t);
@@ -216,6 +243,7 @@ export class ToolSyncService implements OnModuleInit {
     // connector this platform cannot read is not removed, and orphan cleanup
     // must not delete it (that cascades to its config profiles and jobs).
     const manifestSlugs: string[] = [];
+    const preinstalledSlugs: string[] = [];
 
     for (const rawEntry of connectors) {
       const slug = String((rawEntry['slug'] as string) ?? (rawEntry['name'] as string) ?? '').toLowerCase();
@@ -247,6 +275,7 @@ export class ToolSyncService implements OnModuleInit {
         this.logger.warn(`Connector "${slug}" skipped: no supported capability`);
         continue;
       }
+      if (rawEntry['preinstalled'] === true) preinstalledSlugs.push(slug);
       const author = String((rawEntry['author'] as string) ?? '').trim().toLowerCase();
       const isOfficialSupport = author === 'oasm';
 
@@ -311,13 +340,38 @@ export class ToolSyncService implements OnModuleInit {
       toUpsert.push(insert);
     }
 
-    if (toUpsert.length === 0) {
-      // Still cleanup orphans (use original manifest names to avoid false orphans after takeover splice)
-      await this.removeOrphanConnectorTools(manifestSlugs);
-      await this.removeOrphanProviderTools(manifestSlugs);
-      return manifestSlugs;
+    if (toUpsert.length > 0) {
+      await this.upsertConnectorTools(toUpsert, logoMap);
     }
 
+    // Cleanup connector orphans after successful sync (use original manifest names)
+    await this.removeOrphanConnectorTools(manifestSlugs);
+
+    // Cleanup legacy PROVIDER official-support tools no longer in manifest
+    await this.removeOrphanProviderTools(manifestSlugs);
+
+    // Backfill: existing workspaces get the rows a new workspace gets at
+    // creation, including for a connector newly marked preinstalled. A
+    // connector that stops being preinstalled keeps its rows and becomes an
+    // ordinary installed connector the workspace can uninstall. A failure
+    // leaves those workspaces without the rows until the next boot, so it is
+    // logged; the connector rows above are already in place.
+    try {
+      await installPreinstalledTools(this.workspaceToolRepository.manager, preinstalledSlugs);
+    } catch (error) {
+      this.logger.error(
+        `Preinstalled connector backfill failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    return manifestSlugs;
+  }
+
+  /** Inserts the new connector rows, then uploads their logos. */
+  private async upsertConnectorTools(
+    toUpsert: Array<Pick<Tool, 'name'>>,
+    logoMap: Map<string, string>,
+  ): Promise<void> {
     // Commit to DB — unique is now (name) only, connector overrides any existing name
     await this.toolsRepository
       .createQueryBuilder()
@@ -347,14 +401,6 @@ export class ToolSyncService implements OnModuleInit {
     if (uploads.length > 0) {
       await Promise.allSettled(uploads);
     }
-
-    // Cleanup connector orphans after successful sync (use original manifest names)
-    await this.removeOrphanConnectorTools(manifestSlugs);
-
-    // Cleanup legacy PROVIDER official-support tools no longer in manifest
-    await this.removeOrphanProviderTools(manifestSlugs);
-
-    return manifestSlugs;
   }
 
   /**
@@ -451,17 +497,66 @@ export class ToolSyncService implements OnModuleInit {
       const staleLogoUrl = existing.logoUrl;
       existing.logoUrl = entry.insert.logoUrl;
       existing.priority = entry.insert.priority;
-      await this.toolsRepository.save(existing);
-      if (wasBuiltIn) {
+      // One transaction: if a job update fails the row stays BUILT_IN, so the
+      // next boot converts it again (`wasBuiltIn` is only true until then).
+      await this.dataSource.transaction(async (manager) => {
+        await manager.save(Tool, existing);
+        if (!wasBuiltIn) return;
+        // A built-in screenshot job has no inputs; give it the web URL a new
+        // job gets from the planner (step-inputs.ts `webUrl`: scheme of the
+        // service's latest good HTTP response, an IPv6 literal bracketed
+        // (`WEB_URL_HOST_SQL`, standing in for `isIP(host) === 6`; a stored
+        // `host:port` is not one), default port omitted; keep the two in sync). Runs before the command clear
+        // because both UPDATEs select the jobs that still carry a command.
+        await manager.query(
+          `UPDATE "jobs" j
+              SET "inputs" = jsonb_build_object('target', web.scheme || '://' ||
+                    ${WEB_URL_HOST_SQL} ||
+                    CASE WHEN s."port" = CASE web.scheme WHEN 'https' THEN 443 ELSE 80 END
+                         THEN '' ELSE ':' || s."port" END)
+             FROM "asset_services" s
+             JOIN "assets" a ON a."id" = s."assetId"
+             CROSS JOIN LATERAL (
+               SELECT CASE WHEN lower(hr."scheme") = 'http' THEN 'http' ELSE 'https' END AS scheme
+                 FROM "http_responses" hr
+                WHERE hr."assetServiceId" = s."id" AND hr."failed" = false
+                ORDER BY hr."createdAt" DESC
+                LIMIT 1
+             ) web
+            WHERE j."toolId" = $1 AND j."category" = $2
+              AND j."command" IS NOT NULL AND j."inputs" IS NULL
+              AND j."assetServiceId" = s."id"`,
+          [existing.id, ToolCategory.SCREENSHOT],
+        );
+        // A service never probed (no good HTTP response) has no scheme. With
+        // the command cleared below the connector would refuse a NULL target
+        // forever, so guess it from the port: 80 → http://host, 443 →
+        // https://host, any other port https://host:port; an IPv6 literal is
+        // bracketed with the same `WEB_URL_HOST_SQL` as the UPDATE above.
+        // Not the planner's rule: a new job is not planned on a service
+        // without a web response.
+        await manager.query(
+          `UPDATE "jobs" j
+              SET "inputs" = jsonb_build_object('target',
+                    CASE s."port" WHEN 80 THEN 'http://' ELSE 'https://' END ||
+                    ${WEB_URL_HOST_SQL} ||
+                    CASE WHEN s."port" IN (80, 443) THEN '' ELSE ':' || s."port" END)
+             FROM "asset_services" s
+             JOIN "assets" a ON a."id" = s."assetId"
+            WHERE j."toolId" = $1 AND j."category" = $2
+              AND j."command" IS NOT NULL AND j."inputs" IS NULL
+              AND j."assetServiceId" = s."id"`,
+          [existing.id, ToolCategory.SCREENSHOT],
+        );
         // Its jobs still carry the CLI command, and job dispatch treats
         // `command IS NOT NULL` as a built-in job (upstream-proxy filter).
         // Not only pending ones: in-progress and retryable failed jobs return
         // to PENDING on rejoin or in the stale-worker sweep.
-        await this.workspaceToolRepository.manager.query(
+        await manager.query(
           `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
           [existing.id],
         );
-      }
+      });
       // Logo removed from the manifest: purge the now-orphaned stored object.
       // Best-effort — a storage failure must not abort the sync.
       if (staleLogoUrl && !entry.logoBase64) {
@@ -557,11 +652,16 @@ export class ToolSyncService implements OnModuleInit {
    * to avoid FK violations.
    *
    * A row named after a manifest slug is kept: it is a former built-in the
-   * connector sync did not convert (e.g. its capabilities were skipped).
+   * connector sync did not convert (e.g. its capabilities were skipped). So
+   * is a former built-in missing from the manifest (an older bundled one).
    */
   @Lock('built-in-tools-sync', { ttl: 10_000 })
   private async removeOrphanBuiltInTools(manifestSlugs: string[]): Promise<void> {
-    const keptNames = new Set([...builtInTools.map((tool) => tool.name), ...manifestSlugs]);
+    const keptNames = new Set([
+      ...builtInTools.map((tool) => tool.name),
+      ...manifestSlugs,
+      ...FORMER_BUILT_IN_TOOLS,
+    ]);
     const dbBuiltInTools = await this.toolsRepository.find({
       where: { type: WorkerType.BUILT_IN },
     });

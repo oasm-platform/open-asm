@@ -114,9 +114,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 
 	// Agent browser sessions: own Chromium, separate from screenshot jobs, and
 	// outlive remote execute stream reconnects.
+	// proxiedOnly: some agent Chromium sessions get a proxy as their egress
+	// policy (shared worker, or fallbacks from Obscura), so WebRTC must not
+	// send UDP around it. Set before Connect; read at the lazy launch.
+	proxiedOnly := cfg.AgentSandbox
 	agentBrowser := newAgentBrowsers(log, func() (*rod.Browser, func(), error) {
 		log.Info("Initializing agent browser (lazy)...")
-		b, l, err := launchBrowser(log, agentBrowserFlags(cfg.AgentSandbox))
+		b, l, err := launchBrowser(log, agentBrowserFlags(proxiedOnly))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -163,6 +167,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		}
 	}
 
+	browserBackendName, err := config.BrowserBackend(*cfg)
+	if err != nil {
+		log.ErrorE("Invalid WORKER_BROWSER_BACKEND", err)
+		return
+	}
+	agentBrowser.image = strings.TrimSpace(cfg.BrowserImage)
+
 	ready := make(chan bool, 1)
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
@@ -185,6 +196,9 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// before Connect for the life of the process.
 		upstreamIn = capabilityInputs{Mode: cfg.Mode, ConnectorNetwork: cfg.ConnectorNetwork}
 		upstreamRT *runtime.DockerRuntime
+		// prePull pulls core's preinstalled images after each join, and an
+		// agent's Obscura image on demand (nil without Docker).
+		prePull *prePuller
 	)
 
 	semaphore := make(chan struct{}, cfg.MaxConcurrency)
@@ -587,6 +601,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				if cfg.AgentSandbox {
 					agentSandbox, agentSandboxErr = initAgentSandbox(workerCtx, dockerRT, cfg, toolPath, grpcClient, log)
 				}
+				// Every join (re)starts the background pull of the images core
+				// lists, so the first job after an install or upgrade does not
+				// wait on it. Never blocks the join loop or job handling.
+				prePull = newPrePuller(workerCtx, dockerRT, log)
+				grpcClient.SetJoinedHandler(func(images []string) {
+					prePull.Pull(prePullImages(images, agentBrowser.image))
+				})
 			}
 		}
 		mgr = mgrInit
@@ -613,6 +634,21 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	}
 	canRouteUpstream = capable
 	grpcClient.SetUpstreamProxy(capable)
+	// Before Connect: no browser command arrives earlier.
+	if use, reason := obscuraUsable(browserBackendName, mgr != nil, upstreamRT != nil && upstreamRT.CanRouteUpstream()); use {
+		agentBrowser.obscura = newObscuraBackend(mgr, grpcClient.OwnerID)
+		agentBrowser.imagePresent = upstreamRT.ImagePresent
+		if agentEgress != nil {
+			agentBrowser.egressLease = newEgressLeaser(mgr.LeaseEgress, agentEgress.port)
+			proxiedOnly = true
+		}
+		if prePull != nil {
+			agentBrowser.pullImage = func(ref string) { prePull.Pull([]string{ref}) }
+		}
+		log.Info("agent browser sessions run in Obscura containers (WORKER_BROWSER_BACKEND=obscura)")
+	} else if reason != "" {
+		log.Warning("WORKER_BROWSER_BACKEND=obscura %s, so agent browser sessions use chromium", reason)
+	}
 	if capable {
 		log.Success("upstream proxies supported on this worker")
 	} else {

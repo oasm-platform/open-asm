@@ -44,11 +44,12 @@ func launchBrowser(log *TuiLogger, configure ...func(*launcher.Launcher)) (*rod.
 }
 
 // agentBrowserFlags hardens the Chromium agents drive, which loads pages from
-// any site: it gets none of the worker's environment (API key, tokens). On a
-// shared worker WebRTC may not send UDP around the sessions' publicProxy.
-func agentBrowserFlags(shared bool) func(*launcher.Launcher) {
+// any site: it gets none of the worker's environment (API key, tokens). When
+// sessions rely on their sessionProxy (proxiedOnly), WebRTC may not send UDP
+// around it.
+func agentBrowserFlags(proxiedOnly bool) func(*launcher.Launcher) {
 	return func(l *launcher.Launcher) {
-		if shared {
+		if proxiedOnly {
 			l.Set("force-webrtc-ip-handling-policy", "disable_non_proxied_udp")
 		}
 		l.Env(browserEnv()...)

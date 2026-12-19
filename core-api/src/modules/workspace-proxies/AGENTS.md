@@ -44,7 +44,7 @@ Exports `WorkspaceProxyGate` and `WorkspaceProxyDispatch`. `WorkspaceProxiesServ
 - **Import is per entry.** `ImportWorkspaceProxiesDto.proxies` is only bounded by the pipe (1..`MAX_PROXIES_PER_WORKSPACE`); `importMany` validates each entry against `CreateWorkspaceProxyDto` (`validate` with `whitelist`, so extra keys such as `enabled` are dropped) and calls `create` for it, sequentially so earlier entries count toward the cap and the name check. A failed entry never stops the others. Its `error` is `Invalid proxy fields: <names>` (property names only), the message of an `isInvalidInput`/`isConflict` error, or `IMPORT_FAILED` for anything else (logged with the index, the error class and any driver code only, never the message or parameters, since an unknown error may carry entry values). A result echoes `name` only when it passes the same `length` check as the DTO's `@Length`.
 - Name uniqueness is pre-checked and the unique index decides races (`withNameConflict` maps `23505` to `ConflictError`).
 - Every read and write is scoped by `(id, workspaceId)`; a proxy of another workspace is a 404.
-- `support()` lists the built-in tool (`screenshot`) and `egress: direct` connectors as unsupported: they bypass the worker egress proxy, so upstream proxies cannot apply to them. Preinstalled connectors (`subfinder`, `httpx`, `naabu`) run in containers behind that proxy and are supported.
+- `support()` lists the built-in tools (`builtInTools`, none today) and `egress: direct` connectors as unsupported: they bypass the worker egress proxy, so upstream proxies cannot apply to them. Preinstalled connectors (`subfinder`, `httpx`, `naabu`, `screenshot`) run in containers behind that proxy and are supported.
 
 ## Coupling
 

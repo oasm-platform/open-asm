@@ -64,6 +64,34 @@ type JobSpec struct {
 	// Manager strips Upstream before Create (the runtime must never hold the
 	// credentials), so this credential-free flag is what Create checks.
 	UpstreamRouted bool
+	// PublicOnly limits the execution's egress to public addresses, ignoring
+	// WORKER_EGRESS_ALLOW (agent browser sessions on a sandboxed worker). The
+	// egress proxy enforces it per token, so it requires proxied egress.
+	PublicOnly bool
+	// Exclusive marks a container that serves this execution only: it never
+	// takes over a warm container, and its release removes it instead of
+	// returning it to the pool (agent browser sessions).
+	Exclusive bool
+	// NoConnector marks a container that never speaks the connector protocol
+	// (agent browser sessions, which load arbitrary pages). It gets no
+	// connector-gateway env (WORKER_GRPC_*, WORKER_TOKEN, EXECUTION_ID) and the
+	// gateway refuses any Register for its execution; its token stays the
+	// egress proxy credential. Requires Exclusive, so the container never
+	// returns to the warm pool.
+	NoConnector bool
+	// Entrypoint, when set, replaces the image's entrypoint and command.
+	Entrypoint []string
+	// Env is added to the container env.
+	Env []string
+	// Labels are added to the container labels; they never replace the
+	// worker's own (oasm-managed, oasm.worker_id, ...).
+	Labels map[string]string
+	// ProxyEnv, when set, names the only variable that carries the egress
+	// proxy (a socks5h URL with the execution token). The standard proxy
+	// variables and the NO_PROXY bypass list are left out, so nothing in the
+	// container can reach the worker's own ports directly. Requires proxied
+	// egress on an internal connector network.
+	ProxyEnv string
 }
 
 type RuntimeOpts struct {
@@ -93,6 +121,9 @@ type InspectResult struct {
 	// the worker health monitor keys startup failures off "unhealthy" and
 	// non-zero exit codes instead.
 	Health string
+	// Addr is the container's IP on the connector network (else on its only
+	// network); empty when it has none.
+	Addr string
 }
 
 type ExecutionRuntime interface {

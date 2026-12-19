@@ -255,7 +255,7 @@
   "connectWorker.rotated": "API キーをローテーションしました",
   "connectWorker.descriptionTabs": "環境を選択し、コマンドをコピーしてワーカーを接続します:",
   "connectWorker.description": "コマンドをコピーしてワーカーを接続します:",
-  "connectWorker.cliModeNote": "このコマンドは CLI モードのワーカーを起動します。CLI モードで実行できるのは screenshot のみです。subfinder、httpx、naabu を含むコネクタを実行するには、Docker のあるホストで --mode node を指定してワーカーを起動してください。",
+  "connectWorker.cliModeNote": "このコマンドは CLI モードのワーカーを起動します。CLI モードではスキャンツールは実行されません。subfinder、httpx、naabu、screenshot を含むコネクタツールには、Docker のあるホストで --mode node を指定して起動したワーカーが必要です。",
   "connectWorker.globalTitle": "グローバルワーカーを接続",
   "connectWorker.globalDescription": "グローバルワーカーは、このプラットフォーム上のすべてのワークスペースのジョブを実行します。",
   "connectWorker.expired": "API キーの有効期限が切れました。新しいキーを生成中…",

@@ -20,8 +20,12 @@ import {
  */
 @Entity('integrations')
 @Index('IDX_integrations_workspace', ['workspace'])
+@Index('IDX_integrations_syncSchedule_syncJobId', ['syncSchedule', 'syncJobId'])
 export class Integration extends BaseEntity {
-  @ApiProperty({ example: 'My Jira Integration', description: 'Human-readable name' })
+  @ApiProperty({
+    example: 'My Jira Integration',
+    description: 'Human-readable name',
+  })
   @IsString()
   @Column('text')
   name: string;
@@ -86,7 +90,8 @@ export class Integration extends BaseEntity {
   createdById: string;
 
   @ApiProperty({
-    description: 'Cron schedule for periodic asset sync (5-field cron or "disabled")',
+    description:
+      'Cron schedule for periodic asset sync (5-field cron or "disabled")',
   })
   @Column('varchar', { default: 'disabled' })
   syncSchedule: string;

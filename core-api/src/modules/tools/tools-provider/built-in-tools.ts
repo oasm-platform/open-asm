@@ -1,24 +1,9 @@
-/* eslint-disable */
+import type { Tool } from '../entities/tools.entity';
 
-import { DataKind, JobPriority, ToolCategory } from '@/common/enums/enum';
-import { TargetType } from '@/common/enums/enum';
-import { Tool } from '../entities/tools.entity';
-import { categorySpec } from '../tool-categories';
-
-export const builtInTools: Tool[] = [
-  {
-    name: 'screenshot',
-    categories: [
-      categorySpec(ToolCategory.SCREENSHOT, [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR], {
-        inputs: [DataKind.WEB],
-        produces: [],
-      }),
-    ],
-    description: 'Take a screenshot of a website.',
-    logoUrl: '/static/images/screenshot.png',
-    parser: JSON.parse,
-    version: '1.0.0',
-    command: 'screenshot {{value}}',
-    priority: JobPriority.MEDIUM,
-  },
-];
+/**
+ * Tools the worker runs on its host from a command template, parsed by
+ * `parser`. None is left: subfinder, httpx, naabu and screenshot ship as
+ * preinstalled connectors. The built-in path (tool sync, dispatch, result
+ * parsing) is kept for a future host-side tool.
+ */
+export const builtInTools: Tool[] = [];

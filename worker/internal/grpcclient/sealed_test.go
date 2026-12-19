@@ -54,6 +54,25 @@ func TestJoinAdvertisesStructuredConnectorData(t *testing.T) {
 	}
 }
 
+// This build takes a single-data connector result (a screenshot) from the
+// last finding's Data; core gives screenshot connector jobs only to workers
+// that say so on Join.
+func TestJoinAdvertisesSingleDataFromFindings(t *testing.T) {
+	srv := newTestServerWithLogger(t, &recordingLogger{})
+	var sent *bool
+	srv.workersSrv.joinFn = func(_ context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error) {
+		sent = req.SingleDataFromFindings
+		return &workers.JoinResponse{WorkerId: "w-1", WorkerToken: "tok-1"}, nil
+	}
+
+	if err := srv.client.Join(context.Background()); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	if sent == nil || !*sent {
+		t.Fatalf("JoinRequest.SingleDataFromFindings = %v, want true", sent)
+	}
+}
+
 // Core overwrites the worker's upstream capability on every Join, so the
 // flag is always sent, false included.
 func TestJoinSendsUpstreamCapability(t *testing.T) {

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { RedisService } from '@/services/redis/redis.service';
 import {
+  type RemoteCommandOptions,
   type RemoteExecuteCommand,
   RemoteExecuteSubscribeService,
   type ToolRunPayload,
@@ -118,7 +119,7 @@ export class RemoteExecuteService {
     abortSignal?: AbortSignal,
     /** Runs with the picked worker id before the command is pushed to it. */
     beforePush?: (workerId: string) => Promise<boolean>,
-    opts?: { interceptTls?: boolean },
+    opts?: RemoteCommandOptions,
   ): Promise<RemoteCommandResult> {
     return this.collectResults(
       sessionId,

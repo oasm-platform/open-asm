@@ -69,7 +69,7 @@ func browserOpen(ctx context.Context, s *browserSession, args []string) (string,
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return "", fmt.Errorf("only http(s) URLs can be opened, got %q", raw)
 	}
-	if s.proxy != nil { // shared worker
+	if s.publicOnly { // shared worker
 		if err := sharedWorkerHostErr(u.Hostname()); err != nil {
 			return "", err
 		}

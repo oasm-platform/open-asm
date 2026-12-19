@@ -53,7 +53,7 @@ All routes use `@WorkspaceAccess`:
 - Hand-picked assets are never removed by rules. Adding an asset by hand turns its rule row into `manual`. Excludes alone select nothing (`scopeRulesSql` returns null without an include).
 - Discovery only adds to projects with `autoAddAssets` that are not archived. Inserts use `ON CONFLICT DO NOTHING`, and only the ids actually added are reported, so redeliveries add nothing.
 - `fireCron` still calls `markFired`, then skips the run (log only, no throw) while `ProjectWorkflowsService.findUnfinishedRun(binding, triggerId)` finds an unfinished run of that binding and trigger (#936).
-- Runs stay pinned to project assets: `startBindingRun` filters `assetIds` to the project (400 when none are left) and requires every root tool to be installed.
+- Runs stay pinned to project assets: `startBindingRun` filters `assetIds` to the project (400 when none are left) and requires every root tool to be installed in the workflow's workspace.
 - Event triggers batch in Redis (`project-trigger:<id>:pending | queued | causes`): one delayed job per open window (`windowMinutes`, default 10), then one run per `maxAssets` (default 200) of the assets still in the project. A chain stops past `MAX_CHAIN_DEPTH = 3`. A workflow's own run cannot trigger that workflow again, except through `project.assets.added`.
 - `create` is not one transaction. On failure, `removeEverything` undoes schedulers, workflows and the project.
 

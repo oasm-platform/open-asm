@@ -13,7 +13,9 @@ import type { DataSource } from 'typeorm';
  * connector seed one; nothing here claims or runs those jobs.
  *
  * `structuredConnectorData` is on because subdomains and http_probe jobs also
- * need a worker that reports their items as structured data.
+ * need a worker that reports their items as structured data, and
+ * `singleDataFromFindings` because screenshot jobs need one that takes the
+ * image from the connector's finding.
  */
 export async function seedConnectorWorker(
   dataSource: DataSource,
@@ -27,6 +29,7 @@ export async function seedConnectorWorker(
     workspaceId,
     runMode: 'node',
     structuredConnectorData: true,
+    singleDataFromFindings: true,
     // Written from node, like every heartbeat: the column's database default
     // is in the server's zone and reads back shifted on a non-UTC host.
     lastSeenAt: new Date(),

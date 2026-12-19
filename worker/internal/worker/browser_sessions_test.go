@@ -36,9 +36,9 @@ func newSharedTestBrowsers(t *testing.T) *agentBrowsers {
 	t.Helper()
 	a := newTestBrowsers(t)
 	a.publicOnly = true
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := a.ensureBrowser(context.Background()); errors.Is(err, errBrowserUnavailable) {
+	a.chromium.mu.Lock()
+	defer a.chromium.mu.Unlock()
+	if err := a.chromium.ensureBrowser(context.Background(), true); errors.Is(err, errBrowserUnavailable) {
 		t.Skipf("chromium unusable on a shared worker: %v", err)
 	}
 	return a
@@ -52,7 +52,7 @@ func TestSharedWorkerSessionReachesOnlyPublicAddresses(t *testing.T) {
 
 	// "open" refuses local hosts up front; a page's own requests and
 	// navigations meet the proxy instead.
-	s, done, err := a.open(context.Background())
+	s, done, err := a.open(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestAcquireOfAnEndingSessionHoldsNoSlot(t *testing.T) {
 
 func TestOpenReportsLaunchFailure(t *testing.T) {
 	a := newAgentBrowsers(nil, func() (*rod.Browser, func(), error) { return nil, nil, errors.New("no chromium") })
-	if _, _, err := a.open(context.Background()); err == nil || !strings.Contains(err.Error(), "no chromium") {
+	if _, _, err := a.open(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "no chromium") {
 		t.Fatalf("err = %v", err)
 	}
 	if a.count() != 0 {
@@ -148,7 +148,7 @@ func TestSessionCapAndCloseFreesSlot(t *testing.T) {
 	a := newTestBrowsers(t)
 	var first *browserSession
 	for i := range maxBrowserSessions {
-		s, done, err := a.open(context.Background())
+		s, done, err := a.open(context.Background(), "")
 		if err != nil {
 			t.Fatalf("open %d: %v", i, err)
 		}
@@ -157,7 +157,7 @@ func TestSessionCapAndCloseFreesSlot(t *testing.T) {
 		}
 		done()
 	}
-	if _, _, err := a.open(context.Background()); err == nil || !strings.Contains(err.Error(), "too many browser sessions") {
+	if _, _, err := a.open(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "too many browser sessions") {
 		t.Fatalf("want cap error, got %v", err)
 	}
 
@@ -170,7 +170,7 @@ func TestSessionCapAndCloseFreesSlot(t *testing.T) {
 	if _, _, err := a.acquire(first.id); err == nil {
 		t.Fatal("closed session must be gone")
 	}
-	_, done, err = a.open(context.Background())
+	_, done, err = a.open(context.Background(), "")
 	if err != nil {
 		t.Fatalf("closing a session must free its slot: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestBrowserCrashFreesSessionSlots(t *testing.T) {
 	t.Cleanup(a.shutdown)
 	var ids []string
 	for i := range maxBrowserSessions {
-		s, done, err := a.open(context.Background())
+		s, done, err := a.open(context.Background(), "")
 		if i == 0 && errors.Is(err, errBrowserUnavailable) {
 			t.Skipf("chromium unavailable: %v", err)
 		}
@@ -203,7 +203,7 @@ func TestBrowserCrashFreesSessionSlots(t *testing.T) {
 	}
 
 	kill() // Chromium dies under all live sessions
-	_, done, err := a.open(context.Background())
+	_, done, err := a.open(context.Background(), "")
 	if err != nil {
 		t.Fatalf("relaunch must free the dead sessions' slots: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestBrowserCrashFreesSessionSlots(t *testing.T) {
 
 func TestListWhileClosingIsRaceFree(t *testing.T) {
 	a := newTestBrowsers(t)
-	s, done, err := a.open(context.Background())
+	s, done, err := a.open(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

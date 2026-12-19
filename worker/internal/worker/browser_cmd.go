@@ -234,6 +234,17 @@ func runHandler(ctx context.Context, h browserHandler, s *browserSession, args [
 	}
 }
 
+// refreshingFrame runs h after s.refreshFrame, so a re-entry into the frame
+// that hangs is ended by runHandler's wedge backstop like the command itself.
+func refreshingFrame(name string, h browserHandler) browserHandler {
+	return func(ctx context.Context, s *browserSession, args []string) (string, error) {
+		if err := s.refreshFrame(ctx, name, args); err != nil {
+			return "", err
+		}
+		return h(ctx, s, args)
+	}
+}
+
 // browserResult is what one browser command gives the agent.
 type browserResult struct {
 	out    string
@@ -244,13 +255,14 @@ type browserResult struct {
 // run executes one browser command line (the text after "browser "). out is
 // what the agent reads; failed sets exit code 1; err is a worker failure.
 func (a *agentBrowsers) run(ctx context.Context, line string) (out string, failed bool, err error) {
-	r, err := a.runWithScreenshot(ctx, line)
+	r, err := a.runWithScreenshot(ctx, line, "")
 	return r.out, r.failed, err
 }
 
 // runWithScreenshot is run, plus a screenshot of the session's page once a
-// command has run in a session that is still open.
-func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line string) (browserResult, error) {
+// command has run in a session that is still open. image is the Obscura
+// image a new session runs (empty: chromium).
+func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image string) (browserResult, error) {
 	toks, err := tokenize(line)
 	if err != nil {
 		return browserResult{out: "error: " + err.Error(), failed: true}, nil
@@ -298,7 +310,7 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line string) (bro
 				return browserResult{out: "error: " + herr.Error(), failed: true}, nil
 			}
 		}
-		s, done, err = a.open(ctx)
+		s, done, err = a.open(ctx, image)
 		if errors.Is(err, errBrowserUnavailable) {
 			return browserResult{}, err
 		}
@@ -311,9 +323,15 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line string) (bro
 	defer done()
 	if c.session == "" {
 		prefix = "session: " + s.id + "\n"
+		if s.note != "" {
+			prefix += s.note + "\n"
+		}
 	}
 
-	out, wedged, err := runHandler(ctx, browserCommands[c.name], s, c.args)
+	if msg := obscuraUnsupported(s, c.name, c.args); msg != "" {
+		return browserResult{out: msg, failed: true, shot: s.screenshot(parent)}, nil
+	}
+	out, wedged, err := runHandler(ctx, refreshingFrame(c.name, browserCommands[c.name]), s, c.args)
 	out = prefix + out
 	if blocked := s.drainBlocked(); len(blocked) > 0 {
 		out += fmt.Sprintf("\n\nblocked (this worker is shared, so it reaches only public addresses):\n%s", strings.Join(blocked, "\n"))
@@ -327,7 +345,13 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line string) (bro
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			msg = fmt.Sprintf("timed out after %s (%s)", c.timeout, msg)
 		}
-		r.out, r.failed = strings.TrimLeft(out+"\nerror: "+msg, "\n"), true
+		var unsupported errObscuraUnsupported
+		if errors.As(err, &unsupported) {
+			msg = obscuraUnsupportedPrefix + c.name + " " + string(unsupported)
+		} else {
+			msg = "error: " + msg
+		}
+		r.out, r.failed = strings.TrimLeft(out+"\n"+msg, "\n"), true
 	}
 	return r, nil
 }

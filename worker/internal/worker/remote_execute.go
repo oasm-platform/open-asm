@@ -411,7 +411,7 @@ func startBrowserCommand(ctx context.Context, handler *grpcclient.RemoteExecuteH
 	case remoteSem <- struct{}{}:
 		go func() {
 			defer func() { <-remoteSem }()
-			executeBrowserCommand(ctx, send, sessionID, line, browsers, events)
+			executeBrowserCommand(ctx, send, sessionID, line, resp.GetBrowserImage(), browsers, events)
 		}()
 	default:
 		NewTuiLogger(events, "RemoteExec").Warning("remote exec concurrency limit reached")
@@ -421,7 +421,7 @@ func startBrowserCommand(ctx context.Context, handler *grpcclient.RemoteExecuteH
 
 // browserCommandLine reports whether command is a browser command and
 // returns the text after "browser ". Recognised before any shell wrapping,
-// like the "screenshot " job.
+// like the legacy built-in "screenshot " command (jobs without an image).
 func browserCommandLine(command string) (string, bool) {
 	if command == "browser" {
 		return "", true
@@ -514,17 +514,19 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 	_ = handler.SendExit(ctx, exitCode)
 }
 
-// executeBrowserCommand runs a "browser ..." command in the worker's agent
-// Chromium and reports it like a shell command: stdout, then EXIT 0 or 1.
-// On a sandboxed (shared) worker the browser still runs in this process; its
-// sessions then reach only public addresses (agentBrowsers.publicOnly).
-func executeBrowserCommand(ctx context.Context, handler browserResultSender, sessionID, line string, browsers *agentBrowsers, events chan<- TuiEvent) {
+// executeBrowserCommand runs a "browser ..." command in the session's browser
+// (the worker's agent Chromium, or the session's Obscura container) and
+// reports it like a shell command: stdout, then EXIT 0 or 1. On a sandboxed
+// (shared) worker sessions reach only public addresses
+// (agentBrowsers.publicOnly). image is the Obscura image core sent with the
+// command; WORKER_BROWSER_IMAGE, when set, overrides it (agentBrowsers.backendFor).
+func executeBrowserCommand(ctx context.Context, handler browserResultSender, sessionID, line, image string, browsers *agentBrowsers, events chan<- TuiEvent) {
 	log := NewTuiLogger(events, "RemoteExec")
 	if browsers == nil {
 		_ = handler.SendError(ctx, "browser is not available on this worker")
 		return
 	}
-	r, err := browsers.runWithScreenshot(ctx, line)
+	r, err := browsers.runWithScreenshot(ctx, line, image)
 	if err != nil {
 		log.ErrorE("Browser unavailable", err)
 		_ = handler.SendError(ctx, err.Error())

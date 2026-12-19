@@ -1,0 +1,12 @@
+<!doctype html><html><head><title>Nested Top</title></head><body style="margin:20px">
+<p>top clicks: <span id="tc">0</span></p>
+<button id="showovl" onclick="document.getElementById('ovl').style.display = 'block'">Cover the outer frame</button>
+<button id="rmouter" style="position:fixed;right:0;top:0;width:40px;height:30px" onclick="const f = document.getElementById('outer'), n = f.cloneNode(); f.remove(); document.getElementById('box').prepend(n)">x</button>
+<div style="height:1500px">spacer: the outer frame is only reachable scrolled</div>
+<div id="box" style="position:relative;margin-top:40px;padding-left:30px">
+<iframe id="outer" src="outer.html" title="outer" width="500" height="300" style="border:7px solid #333;padding:4px"></iframe>
+<div id="ovl" style="display:none;position:absolute;left:0;top:0;width:600px;height:340px;background:rgba(0,0,0,0.3)"></div>
+</div>
+<iframe id="tf" src="inner.html" title="transformed" width="300" height="150" style="transform:scale(0.5);margin-top:20px"></iframe>
+<script>document.addEventListener('click', () => { const c = document.getElementById('tc'); c.textContent = String(Number(c.textContent) + 1); });</script>
+</body></html>

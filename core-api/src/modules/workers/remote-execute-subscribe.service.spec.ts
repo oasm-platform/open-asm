@@ -194,6 +194,35 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     });
   });
 
+  describe('browserImage', () => {
+    it.each([
+      ['no-conversation', ''],
+      ['conversation', 'c1'],
+    ])('forwards browserImage (%s branch)', async (_branch, conversationId) => {
+      const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+      conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+
+      await service.pushCommandWithConversation(
+        conversationId,
+        'ws-1',
+        's1',
+        'browser open https://example.com',
+        undefined,
+        { browserImage: 'img:1' },
+      );
+
+      expect(seen[0]).toMatchObject({ sessionId: 's1', browserImage: 'img:1' });
+    });
+
+    it('leaves browserImage out when unset', async () => {
+      const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+
+      await service.pushCommandWithConversation('', 'ws-1', 's1', 'id');
+
+      expect(seen[0]).not.toHaveProperty('browserImage');
+    });
+  });
+
   describe('beforePush', () => {
     it('runs with the picked worker before the command reaches it', async () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
