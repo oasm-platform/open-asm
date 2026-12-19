@@ -76,15 +76,13 @@ const CONTROLLER_FILES: Record<string, string> = {
  * ponytail: the full guard-metadata assertion (WorkspacePermissions present
  * on each wired method) is deferred to M4, when the @AuditLog decorators are
  * actually applied and the remaining endpoints (asset delete, api key
- * create/revoke, audit export) exist.
+ * create/update/disable/enable/delete, audit export) exist.
  */
 const NOT_YET_RESOLVABLE: Record<string, string> = {
   'asset.deleted':
     'no DELETE /assets route in v1 (assets are auto-discovered); endpoint + wiring land in M4',
-  'api_key.created':
-    'ApiKeysController is empty in v1 (keys created internally, no HTTP endpoint); wiring lands in M4',
-  'api_key.revoked':
-    'ApiKeysController is empty in v1 (no HTTP endpoint); wiring lands in M4',
+  'api_key.auth_failed':
+    'published by the API key authenticator on a failed authentication, not by a decorated handler',
   'artifact.created':
     'published by ArtifactsService when the agent save_file tool runs, not by a decorated handler',
 };
@@ -101,7 +99,6 @@ const WORKSPACES_REQUIRED_KEYS: Record<string, string[] | undefined> = {
   'workspace.updated': ['workspace.write'],
   'workspace.deleted': ['workspace.delete'],
   'workspace.config.updated': ['workspace.config'],
-  'workspace.api_key.rotated': ['workspace.apikey'],
   'member.invited': ['invitation.write'],
   'member.invitation.cancelled': ['invitation.write'],
   'member.removed': ['member.write'],
@@ -442,36 +439,110 @@ describe('AuditService', () => {
       });
     });
 
-    it('attributes the action to the API key (actorType api_key, null actorId) when no user identity exists', () => {
-      const req = {
-        headers: { 'x-oasm-api-key': 'oasm_live_1234' },
-        requestId: 'req-3',
-      } as unknown as RequestWithMetadata;
+    describe('API key requests', () => {
+      const RAW_TOKEN = `oasm_${'a'.repeat(12)}_${'B'.repeat(43)}`;
+      const apiKeyReq = (
+        overrides: Partial<RequestWithMetadata> = {},
+      ): RequestWithMetadata =>
+        ({
+          headers: {
+            'x-oasm-api-key': RAW_TOKEN,
+            authorization: `Bearer ${RAW_TOKEN}`,
+            'user-agent': 'Mozilla '.repeat(75),
+          },
+          requestId: 'req-3',
+          user: { id: 'u-9', name: 'Alice', email: 'alice@x.io' },
+          apiKey: {
+            apiKeyId: 'key-uuid',
+            publicId: 'a'.repeat(12),
+            name: 'CI scanner',
+            workspaceId: 'ws-1',
+            memberId: 'm-1',
+            userId: 'u-9',
+            scopes: ['asset.read'],
+          },
+          ...overrides,
+        }) as unknown as RequestWithMetadata;
 
-      expect(service.buildActorContext(req)).toEqual({
-        actorId: undefined,
-        actorType: AuditActorType.ApiKey,
-        actorName: 'oasm_live_1234',
-        actorEmail: undefined,
-        sourceIp: undefined,
-        userAgent: undefined,
-        requestId: 'req-3',
+      it('attributes the action to the key owner as an api_key actor', () => {
+        const ctx = service.buildActorContext(apiKeyReq());
+
+        expect(ctx).toMatchObject({
+          actorId: 'u-9',
+          actorType: AuditActorType.ApiKey,
+          actorName: 'Alice (API key CI scanner)',
+          actorEmail: 'alice@x.io',
+          requestId: 'req-3',
+          metadata: { keyId: 'key-uuid', keyPublicId: 'a'.repeat(12) },
+        });
+        expect(ctx.userAgent).toBe('Mozilla '.repeat(75).slice(0, 512));
       });
-    });
 
-    it('truncates the API-key-derived actorName to 64 chars and caps userAgent at 512 chars', () => {
-      const longKey = 'k'.repeat(100);
-      const longAgent = 'a'.repeat(600);
-      const req = {
-        headers: { 'x-oasm-api-key': longKey, 'user-agent': longAgent },
-        requestId: 'req-4',
-      } as unknown as RequestWithMetadata;
+      it('masks a user agent that carries an API key token, and does the same for the session fallback', () => {
+        const withToken = `curl ${RAW_TOKEN}`;
 
-      const ctx = service.buildActorContext(req);
+        expect(
+          service.buildActorContext(
+            apiKeyReq({ headers: { 'user-agent': withToken } }),
+          ).userAgent,
+        ).toBe('***');
+        expect(
+          service.buildActorContext(
+            apiKeyReq({
+              headers: {},
+              session: { userId: 'u-9', userAgent: withToken } as never,
+            }),
+          ).userAgent,
+        ).toBe('***');
+      });
 
-      expect(ctx.actorType).toBe(AuditActorType.ApiKey);
-      expect(ctx.actorName).toBe('k'.repeat(64));
-      expect(ctx.userAgent).toBe('a'.repeat(512));
+      it('never lets the raw token, or any token-looking string, into the context', () => {
+        const serialized = JSON.stringify(service.buildActorContext(apiKeyReq()));
+
+        expect(serialized).not.toContain(RAW_TOKEN);
+        expect(serialized).not.toContain('B'.repeat(43));
+        expect(serialized).not.toMatch(/oasm_[0-9A-Za-z]{12}_[0-9A-Za-z]{43}/);
+      });
+
+      it('does not read the API key or Authorization headers at all', () => {
+        const headers: Record<string, unknown> = { 'user-agent': 'agent' };
+        const trap = new Proxy(
+          headers,
+          {
+            get: (target, prop) => {
+              if (prop === 'x-oasm-api-key' || prop === 'authorization') {
+                throw new Error(`raw credential header read: ${String(prop)}`);
+              }
+              return target[prop as string];
+            },
+          },
+        );
+
+        expect(() =>
+          service.buildActorContext(apiKeyReq({ headers: trap as never })),
+        ).not.toThrow();
+      });
+
+      it('ignores a raw API key header when the request carries no principal', () => {
+        const ctx = service.buildActorContext({
+          headers: { 'x-oasm-api-key': RAW_TOKEN },
+          requestId: 'req-6',
+        } as unknown as RequestWithMetadata);
+
+        expect(ctx.actorType).not.toBe(AuditActorType.User);
+        expect(JSON.stringify(ctx)).not.toContain(RAW_TOKEN);
+        expect(ctx.actorId).toBeUndefined();
+      });
+
+      it('omits metadata for a session request', () => {
+        const ctx = service.buildActorContext({
+          user: { id: 'u-1', name: 'Alice', email: 'a@x.io' },
+          session: { userId: 'u-1' },
+          headers: {},
+        } as unknown as RequestWithMetadata);
+
+        expect(ctx).not.toHaveProperty('metadata');
+      });
     });
 
     it('keeps actorType user when a user identity is present even with an API key header', () => {

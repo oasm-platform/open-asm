@@ -1,3 +1,4 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { Reflector } from '@nestjs/core';
 import { ProjectsController } from './projects.controller';
@@ -65,5 +66,33 @@ describe('ProjectsController workspace permission guards', () => {
       ProjectsController.prototype,
     ).filter((name) => name !== 'constructor');
     expect(handlers.sort()).toEqual(cases.map(([method]) => method).sort());
+  });
+});
+
+describe('ProjectsController API key allow-list', () => {
+  const reflector = new Reflector();
+  const proto = ProjectsController.prototype as unknown as Record<string, () => unknown>;
+  const openRoutes = ['getMany', 'getWorkflowTemplates', 'previewScope', 'getById', 'create', 'update', 'archive', 'unarchive', 'getOverview', 'getAssets', 'getAssetCandidates', 'addAssets', 'removeAssets', 'getScopeRules', 'replaceScopeRules', 'getTriggers', 'getRuns', 'getVulnerabilities', 'getVulnerabilityTimeline', 'getFiles'];
+
+  const allowsApiKey = (name: string): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [proto[name], ProjectsController]) === true;
+
+  it.each(openRoutes)('%s is open to API keys', (name) => {
+    expect(allowsApiKey(name)).toBe(true);
+  });
+
+  // Returns full workflow definitions, which is more than project.read grants.
+  it('getWorkflows is deliberately not open to API keys', () => {
+    expect(allowsApiKey('getWorkflows')).toBe(false);
+  });
+
+  it('only the listed routes are open to API keys', () => {
+    const open = Object.getOwnPropertyNames(proto)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof proto[name] === 'function')
+      .filter(allowsApiKey)
+      .sort();
+
+    expect(open).toEqual([...openRoutes].sort());
   });
 });

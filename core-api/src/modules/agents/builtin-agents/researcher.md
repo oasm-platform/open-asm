@@ -4,7 +4,7 @@ title: Vulnerability researcher
 description: Researches vulnerabilities and open issues in the workspace (CVE details, affected assets, exploit availability, severity, existing findings) and returns a concise, evidence-backed summary.
 mode: subagent
 temperature: 0.2
-maxSteps: 50
+maxSteps: 100
 tools: [query_attack_surface, describe_attack_surface, investigate_vulnerability, enumerate_open_issues, inspect_issue, read_tool_output, retrieve_web_page, stm_read, stm_write]
 skills: [attack-surface-query, vulnerability-analysis, web-research]
 ---

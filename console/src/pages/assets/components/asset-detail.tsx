@@ -1,5 +1,6 @@
 import { formatDate, fromNow } from '@/lib/date-locale';
 import { Badge } from '@/components/ui/badge';
+import { TlsDateBadge } from '@/components/tls-date-badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { useT } from '@/lib/i18n-dictionary';
@@ -15,7 +16,6 @@ import {
   Globe,
   Layers,
   Loader2Icon,
-  Lock,
   Network,
   ShieldCheck,
   Tag,
@@ -104,24 +104,7 @@ export default function AssetDetail({ id }: { id: string }) {
             {daysLeft !== undefined && (
               <div>
                 <span className="block mb-1">{t('assets.detail.sslStatus')}</span>
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    'flex items-center gap-1 rounded-lg',
-                    daysLeft < 0
-                      ? 'text-red-500 border-red-500'
-                      : daysLeft < 30
-                        ? 'text-yellow-500 border-yellow-500'
-                        : 'text-green-500 border-green-500',
-                  )}
-                >
-                  <Lock size={16} /> SSL{' '}
-                  {daysLeft < 0
-                    ? t('assets.tls.expired')
-                    : daysLeft < 30
-                      ? t('assets.detail.expiringSoon')
-                      : t('assets.detail.valid')}
-                </Badge>
+                <TlsDateBadge date={tls?.not_after as unknown as Date} />
               </div>
             )}
 

@@ -151,7 +151,7 @@ any other value stops the API at boot. Restart `task api:dev`, or recreate the
 task api:dev
 ```
 
-The API runs on port `6276` with gRPC server on port `16276` and API docs at `/api/docs`.
+The API runs on port `6276` with gRPC server on port `16276` and API docs at `/api/docs` (not served in a deployed API; `/api/platform/docs` documents the routes an API key may call and is always served).
 
 ### Console (Web Interface)
 

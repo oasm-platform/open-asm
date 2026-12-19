@@ -145,14 +145,6 @@ export enum JobPriority {
   BACKGROUND = 4,
 }
 
-/**
- * Enum representing API key types
- */
-export enum ApiKeyType {
-  WORKSPACE = 'workspace',
-  MCP = 'mcp',
-}
-
 export enum BullMQName {
   ASSETS_DISCOVERY_SCHEDULE = 'assets-discovery-schedule',
   // Schedules of project workflows (`on.schedule`), one job scheduler per

@@ -19,7 +19,7 @@ Scan worker nodes: join/identity, liveness, listing, the gRPC channels a worker 
 | Route (`workers/...`) | Permission |
 |---|---|
 | `POST alive`, `POST join` | `@Public()` (token / apiKey in the body) |
-| `POST join-keys`, `POST join-keys/:id/rotate`, `DELETE join-keys/:id` | `workspace.apikey` |
+| `POST join-keys`, `POST join-keys/:id/rotate`, `DELETE join-keys/:id` | `worker.write` |
 | `GET /` | `worker.read`. Non-admins are forced to `scope=workspace`, and `scope=cloud` returns 403 for them |
 | `GET :id` | `worker.read`. A cloud worker (no workspace) is visible only to admins; otherwise 404 |
 | `DELETE :id` | `worker.write`; `@PublishEvent(worker.removed)` (persisted audit action). Only a workspace-scoped worker of the caller's workspace; anything else is 404 |

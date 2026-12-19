@@ -14,7 +14,6 @@ import { randomUUID } from 'crypto';
 import type { Repository } from 'typeorm';
 import { DataSource } from 'typeorm';
 import { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
-import { ApiKeysService } from '../apikeys/apikeys.service';
 import { ArtifactsService } from '../artifacts/artifacts.service';
 import { AuditService } from '../audit/audit.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -36,7 +35,6 @@ describe('WorkspacesService', () => {
   let mockWorkspaceMembersRepository: Partial<Repository<WorkspaceMembers>>;
   let mockPermissionRepository: Partial<Repository<WorkspacePermission>>;
   let mockMemberPermissionRepository: Partial<Repository<WorkspaceMemberPermission>>;
-  let mockApiKeysService: Partial<ApiKeysService>;
   let mockEvents: { emitAsync: jest.Mock };
   let mockAuditService: {
     recordInTx: jest.Mock;
@@ -200,11 +198,6 @@ describe('WorkspacesService', () => {
       transaction: jest.fn((cb: (m: any) => unknown) => cb(mockManager)),
     };
 
-    mockApiKeysService = {
-      create: jest.fn(),
-      getCurrentApiKey: jest.fn(),
-    };
-
     mockEvents = { emitAsync: jest.fn().mockResolvedValue([]) };
 
     mockAuditService = {
@@ -245,10 +238,6 @@ describe('WorkspacesService', () => {
           useValue: mockMemberPermissionRepository,
         },
         {
-          provide: ApiKeysService,
-          useValue: mockApiKeysService,
-        },
-        {
           provide: EventEmitter2,
           useValue: mockEvents,
         },
@@ -280,6 +269,12 @@ describe('WorkspacesService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  it('has no workspace API key methods (keys moved to the apikeys module)', () => {
+    const proto = WorkspacesService.prototype as unknown as Record<string, unknown>;
+    expect(proto.rotateApiKey).toBeUndefined();
+    expect(proto.getWorkspaceApiKey).toBeUndefined();
   });
 
   it('answers the guard through WorkspaceMembershipService', async () => {
@@ -1029,6 +1024,51 @@ describe('WorkspacesService', () => {
       ]);
 
       expect(result).toHaveProperty('workspaceMembers');
+    });
+
+    it('should never return the DEK, ban fields or more than id/name/image of the owner and members', async () => {
+      const fullUser = (id: string) => ({
+        id,
+        name: 'Alice',
+        image: 'https://img/a.png',
+        email: 'alice@example.com',
+        role: 'admin',
+        language: 'en',
+        emailVerified: true,
+        banned: true,
+        banReason: 'abuse',
+        banExpires: new Date(),
+      });
+      (mockWorkspaceMembersRepository.findOne as jest.Mock).mockResolvedValue({
+        id: 'member-1',
+      });
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: testWorkspaceId,
+        name: 'Test',
+        dek: 'wrapped-dek',
+        dekAt: new Date(),
+        banned: true,
+        banReason: 'abuse',
+        banExpires: new Date(),
+        settings: { agents: { httpLogTlsIntercept: true } },
+        owner: fullUser(testUserId),
+        workspaceMembers: [{ id: 'm1', user: fullUser(randomUUID()) }],
+      });
+
+      const result = (await service.getWorkspaceById(testWorkspaceId, testUserContext, [
+        '*',
+      ])) as unknown as Record<string, unknown>;
+
+      for (const key of ['dek', 'dekAt', 'banned', 'banReason', 'banExpires']) {
+        expect(result).not.toHaveProperty(key);
+      }
+      expect(result.settings).toEqual({ agents: { httpLogTlsIntercept: true } });
+      const owner = result.owner as Record<string, unknown>;
+      expect(Object.keys(owner).sort()).toEqual(['id', 'image', 'name']);
+      const members = result.workspaceMembers as Array<{
+        user: Record<string, unknown>;
+      }>;
+      expect(Object.keys(members[0].user).sort()).toEqual(['id', 'image', 'name']);
     });
 
     it('should keep including members when permissions are not provided', async () => {

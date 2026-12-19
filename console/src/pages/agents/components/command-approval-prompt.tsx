@@ -268,7 +268,7 @@ export function CommandApprovalPrompt({
       )}
 
       {isCommand ? (
-        <pre className="mt-3 max-h-40 overflow-auto rounded-md bg-muted p-2.5 font-mono text-xs whitespace-pre-wrap break-all">
+        <pre className="mt-3 max-h-40 overflow-auto rounded-md bg-code p-2.5 font-mono text-xs whitespace-pre-wrap break-all">
           {approval.command}
         </pre>
       ) : (

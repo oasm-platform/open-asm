@@ -16,7 +16,7 @@ import {
   useSearchControllerSearchAssetsTargets,
   type SearchData,
 } from '@/services/apis/gen/queries';
-import { SeverityBadge } from '@/components/ui/severity-badge';
+import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import {
@@ -288,7 +288,7 @@ export default function Search() {
                     }
                     className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
                   >
-                    <SeverityBadge severity={vulnerability.severity} />
+                    <SeverityPill severity={vulnerability.severity} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">
                         {vulnerability.name}

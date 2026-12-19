@@ -1,4 +1,5 @@
 import { WorkspaceId } from '@/common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
@@ -143,6 +144,7 @@ export class ToolsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get()
   async getManyTools(
@@ -166,6 +168,7 @@ export class ToolsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('installed')
   async getInstalledTools(
@@ -186,6 +189,7 @@ export class ToolsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get('connectors/:slug')
   getConnectorBySlug(@Param() { slug }: GetConnectorBySlugDto) {
@@ -221,6 +225,7 @@ export class ToolsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get(':id')
   getToolById(
@@ -238,6 +243,7 @@ export class ToolsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('workspace.read')
   @Get(':id/schema')
   getToolSchema(

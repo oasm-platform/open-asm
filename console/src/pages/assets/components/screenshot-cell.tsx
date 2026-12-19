@@ -17,6 +17,9 @@ const THUMBNAIL_SIZE = {
 const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset, size = 'sm' }) => {
   const t = useT();
   const [open, setOpen] = React.useState(false);
+  // The path that failed to load: a different screenshot gets its own try
+  const [failedPath, setFailedPath] = React.useState<string | null>(null);
+  const path = (asset.screenshotPath as unknown as string | null) ?? null;
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -29,7 +32,8 @@ const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset, size = 'sm' }) =
     return () => document.removeEventListener('keydown', onKey);
   }, [open, close]);
 
-  if (!asset.screenshotPath) {
+  // An image that does not load reads as no screenshot at all
+  if (!path || failedPath === path) {
     return (
       <div className={`${THUMBNAIL_SIZE[size].empty} border-dashed border-2 rounded-lg flex items-center justify-center`}>
         <span className="text-gray-500 text-sm">{t('assets.screenshot.none')}</span>
@@ -42,9 +46,10 @@ const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset, size = 'sm' }) =
       <div className={`${THUMBNAIL_SIZE[size].image} relative overflow-hidden rounded-lg`}>
         <img
           className="w-full h-full object-cover cursor-pointer transition-transform duration-200 hover:scale-105"
-          src={asset.screenshotPath as unknown as string}
+          src={path}
           alt={t('assets.screenshot.alt')}
           onClick={(e) => { e.stopPropagation(); setOpen(true); }}
+          onError={() => setFailedPath(path)}
         />
       </div>
 
@@ -62,7 +67,7 @@ const ScreenshotCell: React.FC<ScreenshotCellProps> = ({ asset, size = 'sm' }) =
           </button>
           <img
             className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg"
-            src={asset.screenshotPath as unknown as string}
+            src={path}
             alt={t('assets.screenshot.altFull')}
             onClick={(e) => e.stopPropagation()}
           />

@@ -641,10 +641,6 @@ export type CreateWorkspaceDto = {
   archivedAt?: string | null;
 };
 
-export type GetApiKeyResponseDto = {
-  apiKey: string;
-};
-
 export type SwaggerPropertyMetadataValue = { [key: string]: unknown };
 
 export type SwaggerPropertyMetadataDescription = { [key: string]: unknown };
@@ -1496,11 +1492,6 @@ export type GetManyWorkflowsResponseDtoContent = { [key: string]: unknown };
  */
 export type GetManyWorkflowsResponseDtoCreatedBy = { [key: string]: unknown };
 
-/**
- * The workspace this workflow belongs to
- */
-export type GetManyWorkflowsResponseDtoWorkspace = { [key: string]: unknown };
-
 export type GetManyWorkflowsResponseDto = {
   /** The unique identifier of the workflow */
   id: string;
@@ -1516,8 +1507,6 @@ export type GetManyWorkflowsResponseDto = {
   updatedAt: string;
   /** The user who created this workflow */
   createdBy?: GetManyWorkflowsResponseDtoCreatedBy;
-  /** The workspace this workflow belongs to */
-  workspace?: GetManyWorkflowsResponseDtoWorkspace;
 };
 
 export type GetManyGetManyWorkflowsResponseDtoDto = {
@@ -4186,6 +4175,166 @@ export type TechnologyCountDto = {
 export type TopTechnologiesResponseDto = {
   /** Top 10 technologies by number of services */
   technologies: TechnologyCountDto[];
+};
+
+export type ApiKeyPresetScopesDto = {
+  /** Scopes the read preset would grant you now. */
+  read: string[];
+  /** Scopes the write preset would grant you now. */
+  write: string[];
+};
+
+/**
+ * One description for every key in scopes, in the language of the request (Accept-Language header or lang query), English when there is no translation.
+ */
+export type GrantableScopesDtoDescriptions = { [key: string]: string };
+
+export type GrantableScopesDto = {
+  /** Permission keys you may put on a key: the catalog limited to what you hold, without the keys an API key may never carry. */
+  scopes: string[];
+  /** One description for every key in scopes, in the language of the request (Accept-Language header or lang query), English when there is no translation. */
+  descriptions: GrantableScopesDtoDescriptions;
+  presets: ApiKeyPresetScopesDto;
+};
+
+/**
+ * Inferred from scopes (the preset is not stored): read = only .read scopes; all = has a .write scope and covers what the write preset gives the owner now; custom = anything else.
+ */
+export type ApiKeyPermissionType =
+  (typeof ApiKeyPermissionType)[keyof typeof ApiKeyPermissionType];
+
+export const ApiKeyPermissionType = {
+  all: 'all',
+  read: 'read',
+  custom: 'custom',
+} as const;
+
+/**
+ * expired (past its expiry, wins over everything), disabled (switched off, can be enabled again) or active.
+ */
+export type ApiKeyStatus = (typeof ApiKeyStatus)[keyof typeof ApiKeyStatus];
+
+export const ApiKeyStatus = {
+  active: 'active',
+  disabled: 'disabled',
+  expired: 'expired',
+} as const;
+
+export type ApiKeyOwnerDto = {
+  id: string;
+  name: string;
+  /** @nullable */
+  image?: string | null;
+};
+
+export type ApiKeyDto = {
+  id: string;
+  name: string;
+  /** Public part of the token, oasm_<publicId>_<secret>; safe to show to identify the key. */
+  publicId: string;
+  /** Last 3 characters of the secret, to recognise a key in a list; the secret itself is never returned again */
+  lastChars: string;
+  /** Permission keys granted when the key was issued. */
+  scopes: string[];
+  /** What the key can use right now: its scopes limited to what its owner holds at this moment. */
+  effectiveScopes: string[];
+  /** Inferred from scopes (the preset is not stored): read = only .read scopes; all = has a .write scope and covers what the write preset gives the owner now; custom = anything else. */
+  permissionType: ApiKeyPermissionType;
+  /** True when effectiveScopes is narrower than scopes (the owner lost permissions). */
+  isDegraded: boolean;
+  /** expired (past its expiry, wins over everything), disabled (switched off, can be enabled again) or active. */
+  status: ApiKeyStatus;
+  /**
+   * Null: never expires.
+   * @nullable
+   */
+  expiresAt: string | null;
+  /** @nullable */
+  lastUsedAt: string | null;
+  /**
+   * When the key was disabled; null while it is enabled.
+   * @nullable
+   */
+  disabledAt: string | null;
+  createdAt: string;
+  owner: ApiKeyOwnerDto;
+};
+
+export type CreateApiKeyResponseDto = {
+  apiKey: ApiKeyDto;
+  /** The full token, oasm_<publicId>_<secret>. Shown only in this response; it cannot be read again. */
+  token: string;
+};
+
+/**
+ * Shortcut for a scope set, expanded against your permissions now: read = every .read you hold, write = everything you hold except workspace.write. Give either preset or scopes.
+ */
+export type CreateApiKeyDtoPreset =
+  (typeof CreateApiKeyDtoPreset)[keyof typeof CreateApiKeyDtoPreset];
+
+export const CreateApiKeyDtoPreset = {
+  read: 'read',
+  write: 'write',
+} as const;
+
+export type CreateApiKeyDto = {
+  /** @maxLength 100 */
+  name: string;
+  /** Shortcut for a scope set, expanded against your permissions now: read = every .read you hold, write = everything you hold except workspace.write. Give either preset or scopes. */
+  preset?: CreateApiKeyDtoPreset;
+  /**
+   * Permission keys to grant; each must be one you hold and one a key may carry. Give either preset or scopes.
+   * @maxItems 100
+   */
+  scopes?: string[];
+  /** When the key stops working, within 365 days, as an ISO 8601 date-time with a zone (2027-01-31T10:00:00Z). Omit for a key that never expires. */
+  expiresAt?: string;
+};
+
+export type GetManyApiKeyDtoDto = {
+  data: ApiKeyDto[];
+  total: number;
+  page: number;
+  limit: number;
+  hasNextPage: boolean;
+  pageCount: number;
+};
+
+/**
+ * Replaces the scopes by a shortcut set, expanded against your permissions now: read = every .read you hold, write = everything you hold except workspace.write. Give either preset or scopes.
+ */
+export type UpdateApiKeyDtoPreset =
+  (typeof UpdateApiKeyDtoPreset)[keyof typeof UpdateApiKeyDtoPreset];
+
+export const UpdateApiKeyDtoPreset = {
+  read: 'read',
+  write: 'write',
+} as const;
+
+export type UpdateApiKeyDto = {
+  /** @maxLength 100 */
+  name?: string;
+  /** Replaces the scopes by a shortcut set, expanded against your permissions now: read = every .read you hold, write = everything you hold except workspace.write. Give either preset or scopes. */
+  preset?: UpdateApiKeyDtoPreset;
+  /**
+   * Replaces the scopes; each must be one you hold now and one a key may carry. Give either preset or scopes.
+   * @maxItems 100
+   */
+  scopes?: string[];
+};
+
+export type BulkApiKeyResultDto = {
+  /** Keys this call changed: a key already in the requested state is not counted. */
+  count: number;
+};
+
+export type BulkApiKeyIdsDto = {
+  /**
+   * IDs of the API keys; at least one, at most 100, no duplicates.
+   * @minItems 1
+   * @maxItems 100
+   */
+  ids: string[];
 };
 
 export type ToolProvider = {
@@ -9360,6 +9509,24 @@ export type VulnerabilitiesControllerGetActivityParams = {
    * Only these event types; all when left out
    */
   types?: VulnerabilityEventType[];
+};
+
+export type ApiKeysControllerListWorkspaceParams = {
+  page?: number;
+  limit?: number;
+  /**
+   * Only the keys of this workspace member (a member id, not a user id).
+   */
+  memberId?: string;
+  /**
+   * Case-insensitive text found in the key name or its public id. Leading and trailing spaces are ignored; an empty value means no filter.
+   * @maxLength 100
+   */
+  search?: string;
+  /**
+   * Only keys in this state at the time of the request: active (not disabled, not expired), disabled (switched off, not expired) or expired (past its expiry, whether or not disabled).
+   */
+  status?: ApiKeyStatus;
 };
 
 export type ProvidersControllerGetManyProvidersParams = {
@@ -15410,163 +15577,6 @@ export function useWorkspacesControllerGetWorkspaces<
 }
 
 /**
- * Retrieves the authentication API key for secure access to the specified workspace, enabling programmatic interactions with workspace resources.
- * @summary Get workspace API key
- */
-export const workspacesControllerGetWorkspaceApiKey = (
-  options?: SecondParameter<typeof orvalClient>,
-  signal?: AbortSignal,
-) => {
-  return orvalClient<GetApiKeyResponseDto>(
-    { url: `/api/workspaces/api-key`, method: 'GET', signal },
-    options,
-  );
-};
-
-export const getWorkspacesControllerGetWorkspaceApiKeyQueryKey = () => {
-  return [`/api/workspaces/api-key`] as const;
-};
-
-export const getWorkspacesControllerGetWorkspaceApiKeyQueryOptions = <
-  TData = Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-  TError = unknown,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<
-      Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-      TError,
-      TData
-    >
-  >;
-  request?: SecondParameter<typeof orvalClient>;
-}) => {
-  const { query: queryOptions, request: requestOptions } = options ?? {};
-
-  const queryKey =
-    queryOptions?.queryKey ??
-    getWorkspacesControllerGetWorkspaceApiKeyQueryKey();
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>
-  > = ({ signal }) =>
-    workspacesControllerGetWorkspaceApiKey(requestOptions, signal);
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type WorkspacesControllerGetWorkspaceApiKeyQueryResult = NonNullable<
-  Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>
->;
-export type WorkspacesControllerGetWorkspaceApiKeyQueryError = unknown;
-
-export function useWorkspacesControllerGetWorkspaceApiKey<
-  TData = Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-  TError = unknown,
->(
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-          TError,
-          Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof orvalClient>;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useWorkspacesControllerGetWorkspaceApiKey<
-  TData = Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-  TError = unknown,
->(
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-          TError,
-          Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>
-        >,
-        'initialData'
-      >;
-    request?: SecondParameter<typeof orvalClient>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useWorkspacesControllerGetWorkspaceApiKey<
-  TData = Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-  TError = unknown,
->(
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof orvalClient>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-/**
- * @summary Get workspace API key
- */
-
-export function useWorkspacesControllerGetWorkspaceApiKey<
-  TData = Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-  TError = unknown,
->(
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof workspacesControllerGetWorkspaceApiKey>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof orvalClient>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-} {
-  const queryOptions =
-    getWorkspacesControllerGetWorkspaceApiKeyQueryOptions(options);
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
-    TData,
-    TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-/**
  * Retrieves the configuration settings for a specified workspace, including asset discovery and auto-enablement settings.
  * @summary Get workspace configs
  */
@@ -18239,94 +18249,6 @@ export const useWorkspacesControllerDeleteWorkspace = <
 > => {
   return useMutation(
     getWorkspacesControllerDeleteWorkspaceMutationOptions(options),
-    queryClient,
-  );
-};
-
-/**
- * Generates a new API key for the specified workspace, invalidating the previous key to enhance security and maintain authorized access.
- * @summary Rotate API key
- */
-export const workspacesControllerRotateApiKey = (
-  id: string,
-  options?: SecondParameter<typeof orvalClient>,
-  signal?: AbortSignal,
-) => {
-  return orvalClient<GetApiKeyResponseDto>(
-    { url: `/api/workspaces/${id}/api-key/rotate`, method: 'POST', signal },
-    options,
-  );
-};
-
-export const getWorkspacesControllerRotateApiKeyMutationOptions = <
-  TError = unknown,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof workspacesControllerRotateApiKey>>,
-    TError,
-    { id: string },
-    TContext
-  >;
-  request?: SecondParameter<typeof orvalClient>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof workspacesControllerRotateApiKey>>,
-  TError,
-  { id: string },
-  TContext
-> => {
-  const mutationKey = ['workspacesControllerRotateApiKey'];
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      'mutationKey' in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof workspacesControllerRotateApiKey>>,
-    { id: string }
-  > = (props) => {
-    const { id } = props ?? {};
-
-    return workspacesControllerRotateApiKey(id, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type WorkspacesControllerRotateApiKeyMutationResult = NonNullable<
-  Awaited<ReturnType<typeof workspacesControllerRotateApiKey>>
->;
-
-export type WorkspacesControllerRotateApiKeyMutationError = unknown;
-
-/**
- * @summary Rotate API key
- */
-export const useWorkspacesControllerRotateApiKey = <
-  TError = unknown,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof workspacesControllerRotateApiKey>>,
-      TError,
-      { id: string },
-      TContext
-    >;
-    request?: SecondParameter<typeof orvalClient>;
-  },
-  queryClient?: QueryClient,
-): UseMutationResult<
-  Awaited<ReturnType<typeof workspacesControllerRotateApiKey>>,
-  TError,
-  { id: string },
-  TContext
-> => {
-  return useMutation(
-    getWorkspacesControllerRotateApiKeyMutationOptions(options),
     queryClient,
   );
 };
@@ -41165,6 +41087,1314 @@ export function useStatisticControllerGetTopTechnologies<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * The permission keys you hold that an API key may carry, a description of each in the language of the request, plus what the read and write presets expand to for you right now.
+ * @summary List the scopes you can grant to an API key
+ */
+export const apiKeysControllerGrantableScopes = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GrantableScopesDto>(
+    { url: `/api/api-keys/grantable-scopes`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getApiKeysControllerGrantableScopesQueryKey = () => {
+  return [`/api/api-keys/grantable-scopes`] as const;
+};
+
+export const getApiKeysControllerGrantableScopesQueryOptions = <
+  TData = Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getApiKeysControllerGrantableScopesQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>
+  > = ({ signal }) => apiKeysControllerGrantableScopes(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ApiKeysControllerGrantableScopesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>
+>;
+export type ApiKeysControllerGrantableScopesQueryError = unknown;
+
+export function useApiKeysControllerGrantableScopes<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerGrantableScopes<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerGrantableScopes<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the scopes you can grant to an API key
+ */
+
+export function useApiKeysControllerGrantableScopes<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGrantableScopes>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getApiKeysControllerGrantableScopesQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Issues a key for you in this workspace, limited to scopes you hold now. Give either a preset or scopes; omit expiresAt for a key that never expires (otherwise at most 365 days). The response carries the full token once; it cannot be read again.
+ * @summary Create an API key
+ */
+export const apiKeysControllerCreate = (
+  createApiKeyDto: CreateApiKeyDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CreateApiKeyResponseDto>(
+    {
+      url: `/api/api-keys`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createApiKeyDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getApiKeysControllerCreateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof apiKeysControllerCreate>>,
+    TError,
+    { data: CreateApiKeyDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof apiKeysControllerCreate>>,
+  TError,
+  { data: CreateApiKeyDto },
+  TContext
+> => {
+  const mutationKey = ['apiKeysControllerCreate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof apiKeysControllerCreate>>,
+    { data: CreateApiKeyDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return apiKeysControllerCreate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApiKeysControllerCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerCreate>>
+>;
+export type ApiKeysControllerCreateMutationBody = CreateApiKeyDto;
+export type ApiKeysControllerCreateMutationError = unknown;
+
+/**
+ * @summary Create an API key
+ */
+export const useApiKeysControllerCreate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof apiKeysControllerCreate>>,
+      TError,
+      { data: CreateApiKeyDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof apiKeysControllerCreate>>,
+  TError,
+  { data: CreateApiKeyDto },
+  TContext
+> => {
+  return useMutation(
+    getApiKeysControllerCreateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Your own keys in this workspace, disabled and expired ones included, newest first.
+ * @summary List your API keys
+ */
+export const apiKeysControllerList = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<ApiKeyDto[]>(
+    { url: `/api/api-keys`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getApiKeysControllerListQueryKey = () => {
+  return [`/api/api-keys`] as const;
+};
+
+export const getApiKeysControllerListQueryOptions = <
+  TData = Awaited<ReturnType<typeof apiKeysControllerList>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof apiKeysControllerList>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getApiKeysControllerListQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof apiKeysControllerList>>
+  > = ({ signal }) => apiKeysControllerList(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof apiKeysControllerList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ApiKeysControllerListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerList>>
+>;
+export type ApiKeysControllerListQueryError = unknown;
+
+export function useApiKeysControllerList<
+  TData = Awaited<ReturnType<typeof apiKeysControllerList>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerList<
+  TData = Awaited<ReturnType<typeof apiKeysControllerList>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerList<
+  TData = Awaited<ReturnType<typeof apiKeysControllerList>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List your API keys
+ */
+
+export function useApiKeysControllerList<
+  TData = Awaited<ReturnType<typeof apiKeysControllerList>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getApiKeysControllerListQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Keys of all members, newest first. Optional filters, combined with AND: memberId (one member), search (case-insensitive text in the key name or public id; % and _ are literal) and status (active, disabled or expired, judged at the time of the request; expired wins over disabled). total and pageCount count the matching keys. Paginated.
+ * @summary List every API key of the workspace
+ */
+export const apiKeysControllerListWorkspace = (
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GetManyApiKeyDtoDto>(
+    { url: `/api/api-keys/workspace`, method: 'GET', params, signal },
+    options,
+  );
+};
+
+export const getApiKeysControllerListWorkspaceInfiniteQueryKey = (
+  params?: ApiKeysControllerListWorkspaceParams,
+) => {
+  return [
+    'infinite',
+    `/api/api-keys/workspace`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getApiKeysControllerListWorkspaceQueryKey = (
+  params?: ApiKeysControllerListWorkspaceParams,
+) => {
+  return [`/api/api-keys/workspace`, ...(params ? [params] : [])] as const;
+};
+
+export const getApiKeysControllerListWorkspaceInfiniteQueryOptions = <
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    ApiKeysControllerListWorkspaceParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData,
+        QueryKey,
+        ApiKeysControllerListWorkspaceParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getApiKeysControllerListWorkspaceInfiniteQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    QueryKey,
+    ApiKeysControllerListWorkspaceParams['page']
+  > = ({ signal, pageParam }) =>
+    apiKeysControllerListWorkspace(
+      { ...params, page: pageParam ?? params?.['page'] },
+      requestOptions,
+      signal,
+    );
+
+  return { queryKey, queryFn, ...queryOptions } as UseInfiniteQueryOptions<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    TError,
+    TData,
+    QueryKey,
+    ApiKeysControllerListWorkspaceParams['page']
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ApiKeysControllerListWorkspaceInfiniteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>
+>;
+export type ApiKeysControllerListWorkspaceInfiniteQueryError = unknown;
+
+export function useApiKeysControllerListWorkspaceInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    ApiKeysControllerListWorkspaceParams['page']
+  >,
+  TError = unknown,
+>(
+  params: undefined | ApiKeysControllerListWorkspaceParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData,
+        QueryKey,
+        ApiKeysControllerListWorkspaceParams['page']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerListWorkspaceInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    ApiKeysControllerListWorkspaceParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData,
+        QueryKey,
+        ApiKeysControllerListWorkspaceParams['page']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerListWorkspaceInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    ApiKeysControllerListWorkspaceParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData,
+        QueryKey,
+        ApiKeysControllerListWorkspaceParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List every API key of the workspace
+ */
+
+export function useApiKeysControllerListWorkspaceInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    ApiKeysControllerListWorkspaceParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData,
+        QueryKey,
+        ApiKeysControllerListWorkspaceParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getApiKeysControllerListWorkspaceInfiniteQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getApiKeysControllerListWorkspaceQueryOptions = <
+  TData = Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getApiKeysControllerListWorkspaceQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>
+  > = ({ signal }) =>
+    apiKeysControllerListWorkspace(params, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ApiKeysControllerListWorkspaceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>
+>;
+export type ApiKeysControllerListWorkspaceQueryError = unknown;
+
+export function useApiKeysControllerListWorkspace<
+  TData = Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+  TError = unknown,
+>(
+  params: undefined | ApiKeysControllerListWorkspaceParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerListWorkspace<
+  TData = Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerListWorkspace<
+  TData = Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List every API key of the workspace
+ */
+
+export function useApiKeysControllerListWorkspace<
+  TData = Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+  TError = unknown,
+>(
+  params?: ApiKeysControllerListWorkspaceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerListWorkspace>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getApiKeysControllerListWorkspaceQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * One of your keys, or anyone's with apikey.manage. A key you may not see is answered as not found.
+ * @summary Get an API key
+ */
+export const apiKeysControllerGet = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<ApiKeyDto>(
+    { url: `/api/api-keys/${id}`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getApiKeysControllerGetQueryKey = (id: string) => {
+  return [`/api/api-keys/${id}`] as const;
+};
+
+export const getApiKeysControllerGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof apiKeysControllerGet>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGet>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getApiKeysControllerGetQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof apiKeysControllerGet>>
+  > = ({ signal }) => apiKeysControllerGet(id, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof apiKeysControllerGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ApiKeysControllerGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerGet>>
+>;
+export type ApiKeysControllerGetQueryError = unknown;
+
+export function useApiKeysControllerGet<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGet>>,
+  TError = unknown,
+>(
+  id: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerGet>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerGet<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGet>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof apiKeysControllerGet>>,
+          TError,
+          Awaited<ReturnType<typeof apiKeysControllerGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useApiKeysControllerGet<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGet>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGet>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get an API key
+ */
+
+export function useApiKeysControllerGet<
+  TData = Awaited<ReturnType<typeof apiKeysControllerGet>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof apiKeysControllerGet>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getApiKeysControllerGetQueryOptions(id, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Changes the name, the scopes, or both of one of your own keys, in any status; at least one field. Scopes are given as a preset (read or write, expanded against your permissions now) or as an explicit list, never both, and are limited like at issue: not empty, nothing a key may not carry, nothing you do not hold now. Only the owner edits a key, even with apikey.manage; another member's key is answered as not found. The new scopes apply from the very next request.
+ * @summary Edit an API key
+ */
+export const apiKeysControllerUpdate = (
+  id: string,
+  updateApiKeyDto: UpdateApiKeyDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<ApiKeyDto>(
+    {
+      url: `/api/api-keys/${id}`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateApiKeyDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getApiKeysControllerUpdateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof apiKeysControllerUpdate>>,
+    TError,
+    { id: string; data: UpdateApiKeyDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof apiKeysControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateApiKeyDto },
+  TContext
+> => {
+  const mutationKey = ['apiKeysControllerUpdate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof apiKeysControllerUpdate>>,
+    { id: string; data: UpdateApiKeyDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return apiKeysControllerUpdate(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApiKeysControllerUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerUpdate>>
+>;
+export type ApiKeysControllerUpdateMutationBody = UpdateApiKeyDto;
+export type ApiKeysControllerUpdateMutationError = unknown;
+
+/**
+ * @summary Edit an API key
+ */
+export const useApiKeysControllerUpdate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof apiKeysControllerUpdate>>,
+      TError,
+      { id: string; data: UpdateApiKeyDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof apiKeysControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateApiKeyDto },
+  TContext
+> => {
+  return useMutation(
+    getApiKeysControllerUpdateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Switches the keys off at once: their tokens are refused like an unknown one until you enable them again. Give 1 to 100 distinct ids. All or nothing: if any id is not found (or is another member's key and you lack apikey.manage) the answer is 404 and nothing changes. An expired key can be disabled. count is the number of keys this call changed; a key that was already disabled is not counted. Your own keys need apikey.write, other members' keys also apikey.manage.
+ * @summary Disable API keys
+ */
+export const apiKeysControllerDisable = (
+  bulkApiKeyIdsDto: BulkApiKeyIdsDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<BulkApiKeyResultDto>(
+    {
+      url: `/api/api-keys/disable`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: bulkApiKeyIdsDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getApiKeysControllerDisableMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof apiKeysControllerDisable>>,
+    TError,
+    { data: BulkApiKeyIdsDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof apiKeysControllerDisable>>,
+  TError,
+  { data: BulkApiKeyIdsDto },
+  TContext
+> => {
+  const mutationKey = ['apiKeysControllerDisable'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof apiKeysControllerDisable>>,
+    { data: BulkApiKeyIdsDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return apiKeysControllerDisable(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApiKeysControllerDisableMutationResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerDisable>>
+>;
+export type ApiKeysControllerDisableMutationBody = BulkApiKeyIdsDto;
+export type ApiKeysControllerDisableMutationError = unknown;
+
+/**
+ * @summary Disable API keys
+ */
+export const useApiKeysControllerDisable = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof apiKeysControllerDisable>>,
+      TError,
+      { data: BulkApiKeyIdsDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof apiKeysControllerDisable>>,
+  TError,
+  { data: BulkApiKeyIdsDto },
+  TContext
+> => {
+  return useMutation(
+    getApiKeysControllerDisableMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Switches disabled keys on again. Give 1 to 100 distinct ids. All or nothing: any id that is not found is 404, and if any selected key is expired the answer is 409 (an expired key cannot be enabled); nothing changes in either case. count is the number of keys this call changed; a key that was already enabled is not counted. Your own keys need apikey.write, other members' keys also apikey.manage.
+ * @summary Enable API keys
+ */
+export const apiKeysControllerEnable = (
+  bulkApiKeyIdsDto: BulkApiKeyIdsDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<BulkApiKeyResultDto>(
+    {
+      url: `/api/api-keys/enable`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: bulkApiKeyIdsDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getApiKeysControllerEnableMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof apiKeysControllerEnable>>,
+    TError,
+    { data: BulkApiKeyIdsDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof apiKeysControllerEnable>>,
+  TError,
+  { data: BulkApiKeyIdsDto },
+  TContext
+> => {
+  const mutationKey = ['apiKeysControllerEnable'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof apiKeysControllerEnable>>,
+    { data: BulkApiKeyIdsDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return apiKeysControllerEnable(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApiKeysControllerEnableMutationResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerEnable>>
+>;
+export type ApiKeysControllerEnableMutationBody = BulkApiKeyIdsDto;
+export type ApiKeysControllerEnableMutationError = unknown;
+
+/**
+ * @summary Enable API keys
+ */
+export const useApiKeysControllerEnable = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof apiKeysControllerEnable>>,
+      TError,
+      { data: BulkApiKeyIdsDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof apiKeysControllerEnable>>,
+  TError,
+  { data: BulkApiKeyIdsDto },
+  TContext
+> => {
+  return useMutation(
+    getApiKeysControllerEnableMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Deletes the keys for good: their tokens stop working and they disappear from every list. A POST with a body on purpose: proxies drop the body of a DELETE. Give 1 to 100 distinct ids. All or nothing: if any id is not found (or is another member's key and you lack apikey.manage) the answer is 404 and nothing is deleted. count is the number of keys deleted. Your own keys need apikey.write, other members' keys also apikey.manage.
+ * @summary Delete API keys
+ */
+export const apiKeysControllerRemove = (
+  bulkApiKeyIdsDto: BulkApiKeyIdsDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<BulkApiKeyResultDto>(
+    {
+      url: `/api/api-keys/delete`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: bulkApiKeyIdsDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getApiKeysControllerRemoveMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof apiKeysControllerRemove>>,
+    TError,
+    { data: BulkApiKeyIdsDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof apiKeysControllerRemove>>,
+  TError,
+  { data: BulkApiKeyIdsDto },
+  TContext
+> => {
+  const mutationKey = ['apiKeysControllerRemove'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof apiKeysControllerRemove>>,
+    { data: BulkApiKeyIdsDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return apiKeysControllerRemove(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApiKeysControllerRemoveMutationResult = NonNullable<
+  Awaited<ReturnType<typeof apiKeysControllerRemove>>
+>;
+export type ApiKeysControllerRemoveMutationBody = BulkApiKeyIdsDto;
+export type ApiKeysControllerRemoveMutationError = unknown;
+
+/**
+ * @summary Delete API keys
+ */
+export const useApiKeysControllerRemove = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof apiKeysControllerRemove>>,
+      TError,
+      { data: BulkApiKeyIdsDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof apiKeysControllerRemove>>,
+  TError,
+  { data: BulkApiKeyIdsDto },
+  TContext
+> => {
+  return useMutation(
+    getApiKeysControllerRemoveMutationOptions(options),
+    queryClient,
+  );
+};
 
 /**
  * Get all providers with pagination, filtered by owner

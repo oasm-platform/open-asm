@@ -1,3 +1,4 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import {
   ToolCategory,
@@ -1254,5 +1255,33 @@ describe('JobsRegistryController', () => {
         mockJobsRegistryService.updateResultByCategory.mock.calls[0];
       expect(passedDto.payload[0].severity).toBe('info');
     });
+  });
+});
+
+describe('JobsRegistryController API key allow-list', () => {
+  const reflector = new Reflector();
+  const proto = JobsRegistryController.prototype as unknown as Record<string, () => unknown>;
+  const openRoutes = ['getManyJobHistories', 'getJobHistoryDetail', 'getJobHistoryWorkflow', 'getRunJobs', 'reRunJob', 'cancelJob', 'cancelJobHistory'];
+
+  const allowsApiKey = (name: string): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [proto[name], JobsRegistryController]) === true;
+
+  it.each(openRoutes)('%s is open to API keys', (name) => {
+    expect(allowsApiKey(name)).toBe(true);
+  });
+
+  // Returns whole Job rows (command, rawResult, pathResult, inputs, error logs).
+  it('getManyJobs is deliberately not open to API keys', () => {
+    expect(allowsApiKey('getManyJobs')).toBe(false);
+  });
+
+  it('only the listed routes are open to API keys', () => {
+    const open = Object.getOwnPropertyNames(proto)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof proto[name] === 'function')
+      .filter(allowsApiKey)
+      .sort();
+
+    expect(open).toEqual([...openRoutes].sort());
   });
 });

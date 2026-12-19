@@ -4,7 +4,7 @@ title: Asset analyst
 mode: subagent
 description: Inspects targets and assets (open ports, technologies, TLS, related vulnerabilities, statistics) and reports an exposure analysis of the requested scope.
 temperature: 0.2
-maxSteps: 40
+maxSteps: 100
 tools:
   - query_attack_surface
   - describe_attack_surface

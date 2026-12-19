@@ -1,6 +1,7 @@
 import type { UserContextPayload } from '@/common/interfaces/app.interface';
 import { Reflector } from '@nestjs/core';
 import type { NodeRequest } from '@nestjs/platform-node';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { PUBLISH_EVENT_KEY, type PublishEventConfig } from '../event-bridge/publishing/publish-event.decorator';
 import type { AuditContext, AuditService } from '../audit/audit.service';
@@ -50,6 +51,12 @@ describe('WorkspacesController permission metadata', () => {
     ).toEqual(['workspace.read']);
   });
 
+  it('has no workspace API key routes any more', () => {
+    const proto = WorkspacesController.prototype as unknown as Record<string, unknown>;
+    expect(proto.getWorkspaceApiKey).toBeUndefined();
+    expect(proto.rotateApiKey).toBeUndefined();
+  });
+
   it('POST /permissions requires workspace.write', () => {
     expect(
       requiredKeys(WorkspacesController.prototype.createPermissionGroup),
@@ -60,6 +67,40 @@ describe('WorkspacesController permission metadata', () => {
     expect(
       requiredKeys(WorkspacesController.prototype.updatePermissionGroup),
     ).toEqual(['workspace.write']);
+  });
+});
+
+describe('WorkspacesController API key allow-list', () => {
+  const reflector = new Reflector();
+
+  const allowsApiKey = (method: () => unknown): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [method, WorkspacesController]) ===
+    true;
+
+  it.each(['getWorkspaceById', 'getWorkspaceMembers'])(
+    '%s is open to API keys',
+    (method) => {
+      expect(allowsApiKey(WorkspacesController.prototype[method])).toBe(true);
+    },
+  );
+
+  it('only those two routes are open to API keys', () => {
+    const open = Object.getOwnPropertyNames(WorkspacesController.prototype)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof WorkspacesController.prototype[name] === 'function')
+      .filter((name) => allowsApiKey(WorkspacesController.prototype[name]))
+      .sort();
+
+    expect(open).toEqual(['getWorkspaceById', 'getWorkspaceMembers']);
+  });
+
+  it('GET /members requires member.read', () => {
+    expect(
+      reflector.getAllAndOverride(WorkspacePermissions, [
+        WorkspacesController.prototype.getWorkspaceMembers,
+        WorkspacesController,
+      ]),
+    ).toEqual(['member.read']);
   });
 });
 
@@ -77,7 +118,6 @@ describe('WorkspacesController audit wiring (M4.1 decorator events)', () => {
     ['updateWorkspace', 'workspace.updated'],
     ['updateWorkspaceConfigs', 'workspace.config.updated'],
     ['updateAgentSettings', 'workspace.config.updated'],
-    ['rotateApiKey', 'workspace.api_key.rotated'],
     ['createInvitations', 'member.invited'],
     ['cancelInvitation', 'member.invitation.cancelled'],
     ['makeArchived', 'workspace.updated'],

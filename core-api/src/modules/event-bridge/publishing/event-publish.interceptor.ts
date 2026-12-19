@@ -1,7 +1,10 @@
 import { requestClientIp } from '@/common/config/trusted-proxies';
-import { MCP_API_KEY_HEADER } from '@/common/constants/app.constants';
 import { AuditActorType, AuditOutcome } from '@/common/enums/enum';
 import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
+import {
+  apiKeyActorMetadata,
+  apiKeyActorName,
+} from '@/common/utils/api-key-actor.util';
 import type {
   CallHandler,
   ExecutionContext,
@@ -16,6 +19,7 @@ import type { EventEnvelopeData } from '../contracts/event-envelope';
 import { isPersisted } from '../routing/event-policy';
 import { PUBLISH_EVENT_KEY } from './publish-event.decorator';
 import { redactSecrets } from './redact-secrets';
+import { sanitizeCorrelationId, sanitizeUserAgent } from './request-headers';
 import type { PublishEventConfig } from './publish-event.decorator';
 
 type PublishEventMetadata = { event: unknown } & PublishEventConfig;
@@ -23,6 +27,8 @@ type PublishEventMetadata = { event: unknown } & PublishEventConfig;
 type ExtractResult =
   | {
       ok: true;
+      /** The handler said this call changed nothing worth publishing. */
+      skip?: boolean;
       changes?: EventEnvelopeData['changes'];
       metadata?: EventEnvelopeData['metadata'];
       payload?: unknown;
@@ -70,10 +76,13 @@ export class EventPublishInterceptor implements NestInterceptor {
     body: unknown,
     args: unknown,
     result: unknown,
+    outcome: AuditOutcome,
   ): ExtractResult {
     try {
       return {
         ok: true,
+        // Only a success has a result to judge; a failed request is always published
+        skip: outcome === AuditOutcome.Success && config.skipWhen?.(result) === true,
         changes: config.changes?.(body, result),
         metadata: config.metadata?.(body, result),
         payload: config.payload?.(args, result),
@@ -108,13 +117,44 @@ export class EventPublishInterceptor implements NestInterceptor {
 
     return next.handle().pipe(
       tap((result) => {
-        void this.emit(req, config, actor, [req.body], result, AuditOutcome.Success);
+        void this.emitSuccess(req, config, actor, result);
       }),
       catchError((error: unknown) => {
         void this.emit(req, config, actor, [req.body], undefined, AuditOutcome.Failure, error);
         return throwError(() => error);
       }),
     );
+  }
+
+  /**
+   * Publishes the event of a successful call: one envelope, or one per item
+   * when the config fans out. The items go one after the other, so the stream
+   * keeps their order. Never throws.
+   */
+  private async emitSuccess(
+    req: RequestWithMetadata,
+    config: PublishEventMetadata,
+    actor: NonNullable<ReturnType<EventPublishInterceptor['resolveActor']>>,
+    result: unknown,
+  ): Promise<void> {
+    if (!config.fanOut) {
+      await this.emit(req, config, actor, [req.body], result, AuditOutcome.Success);
+      return;
+    }
+    let items: unknown[];
+    try {
+      items = config.fanOut(result);
+    } catch (error) {
+      this.logger.warn(
+        `Event fan-out failed for '${this.describe(config.event)}'; skipping the publish: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return;
+    }
+    for (const item of items) {
+      await this.emit(req, config, actor, [req.body], item, AuditOutcome.Success);
+    }
   }
 
   /**
@@ -140,8 +180,8 @@ export class EventPublishInterceptor implements NestInterceptor {
         return;
       }
 
-      const extract = this.extractSafely(config, req.body, args, result);
-      if (!extract.ok) {
+      const extract = this.extractSafely(config, req.body, args, result, outcome);
+      if (!extract.ok || extract.skip) {
         return;
       }
 
@@ -171,6 +211,9 @@ export class EventPublishInterceptor implements NestInterceptor {
           resourceId ? `:${resourceId}` : ''
         }`;
       const sourceIp = requestClientIp(req);
+      // Both headers are client-supplied and end up in events and audit rows
+      const userAgent = sanitizeUserAgent(req.headers?.['user-agent']);
+      const correlationId = sanitizeCorrelationId(req.headers?.['x-correlation-id']);
 
       const data: EventEnvelopeData = {
         workspaceId,
@@ -184,20 +227,21 @@ export class EventPublishInterceptor implements NestInterceptor {
         // per sink would leave the plaintext in Redis and in every lane that did
         // not remember to scrub.
         ...(extract.changes ? { changes: redactSecrets(extract.changes) } : {}),
-        ...(extract.metadata
-          ? { metadata: redactSecrets(extract.metadata) }
+        ...(extract.metadata || req.apiKey
+          ? {
+              metadata: redactSecrets({
+                ...extract.metadata,
+                ...apiKeyActorMetadata(req.apiKey),
+              }),
+            }
           : {}),
         ...(extract.payload !== undefined
           ? { payload: redactSecrets(extract.payload) }
           : {}),
         ...(sourceIp ? { sourceIp } : {}),
-        ...(req.headers?.['user-agent']
-          ? { userAgent: String(req.headers['user-agent']).slice(0, 512) }
-          : {}),
+        ...(userAgent ? { userAgent } : {}),
         ...(req.requestId ? { requestId: req.requestId } : {}),
-        ...(req.headers?.['x-correlation-id']
-          ? { correlationId: String(req.headers['x-correlation-id']) }
-          : {}),
+        ...(correlationId ? { correlationId } : {}),
       };
 
       if (isPersisted(name)) {
@@ -234,34 +278,29 @@ export class EventPublishInterceptor implements NestInterceptor {
   }
 
   /**
-   * Actor from the request: a session user, or the MCP API key (which IS the
-   * actor, hence actorType api_key with no id). Returns null only when the
-   * request carries no identity at all — those calls are left unevented rather
-   * than attributed to "system".
+   * Actor from the request: an API key principal (the key owner's id, named
+   * "<user> (API key <key>)", actorType api_key), or a session user. Returns
+   * null only when the request carries no identity at all — those calls are
+   * left unevented rather than attributed to "system". The raw API key and
+   * Authorization headers are never read: a bare header with no principal is
+   * not an identity, and no token can reach the envelope this way.
    */
   private resolveActor(
     req: RequestWithMetadata,
   ): { type: AuditActorType; id?: string; name?: string; email?: string } | null {
-    const hasUserIdentity = Boolean(req.session?.userId || req.user?.id);
-    const hasApiKey = Boolean(req.headers?.[MCP_API_KEY_HEADER]);
-    if (!hasUserIdentity && !hasApiKey) {
+    const principal = req.apiKey;
+    const userId = req.user?.id ?? req.session?.userId;
+    if (!principal && !userId) {
       return null;
     }
 
-    const apiKeyHeader = req.headers?.[MCP_API_KEY_HEADER];
+    const id = principal?.userId ?? userId;
+    // A key is named after its owner and itself; a session after the user
+    const name = apiKeyActorName(req) ?? req.user?.name;
     return {
-      type: hasUserIdentity ? AuditActorType.User : AuditActorType.ApiKey,
-      ...(req.user?.id ?? req.session?.userId
-        ? { id: req.user?.id ?? req.session?.userId }
-        : {}),
-      ...(hasUserIdentity
-        ? { name: req.user?.name }
-        : {
-            name:
-              typeof apiKeyHeader === 'string' && apiKeyHeader.length > 0
-                ? apiKeyHeader.slice(0, 64)
-                : 'API key',
-          }),
+      type: principal ? AuditActorType.ApiKey : AuditActorType.User,
+      ...(id ? { id } : {}),
+      ...(name ? { name } : {}),
       ...(req.user?.email ? { email: req.user.email } : {}),
     };
   }

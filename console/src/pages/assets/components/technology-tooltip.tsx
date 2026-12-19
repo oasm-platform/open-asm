@@ -5,10 +5,26 @@ import {
 } from '@/components/ui/tooltip';
 import { OpenLink } from '@/components/ui/open-link';
 import type { TechnologyDetailDTO } from '@/services/apis/gen/queries';
-import { Boxes } from 'lucide-react';
+import { useState } from 'react';
 
 interface TechnologyTooltipProps {
   tech: TechnologyDetailDTO;
+}
+
+/** The technology's logo; nothing at all when it has none or it fails to load. */
+function TechIcon({ tech, className }: { tech: TechnologyDetailDTO; className: string }) {
+  // The URL that failed: a changed logo URL gets its own try
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { iconUrl } = tech;
+  if (!iconUrl || failedUrl === iconUrl) return null;
+  return (
+    <img
+      src={iconUrl}
+      alt={tech.name}
+      className={className}
+      onError={() => setFailedUrl(iconUrl)}
+    />
+  );
 }
 
 export function TechnologyTooltip({ tech }: TechnologyTooltipProps) {
@@ -20,53 +36,13 @@ export function TechnologyTooltip({ tech }: TechnologyTooltipProps) {
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-input bg-background hover:bg-accent hover:text-accent-foreground text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer h-7"
         >
-          {tech?.iconUrl ? (
-            <img
-              src={tech?.iconUrl}
-              alt={tech.name}
-              className="size-4"
-              onError={(e) => {
-                // Fallback to globe icon if image fails to load
-                const target = e.target as HTMLImageElement;
-                target.style.display = 'none';
-                const parent = target.parentElement;
-                if (parent) {
-                  const globeIcon = document.createElement('div');
-                  globeIcon.innerHTML =
-                    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" class="lucide lucide-globe"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
-                  parent.appendChild(globeIcon);
-                }
-              }}
-            />
-          ) : (
-            <Boxes className="size-4" />
-          )}
+          <TechIcon tech={tech} className="size-4" />
           {tech.name}
         </OpenLink>
       </TooltipTrigger>
       <TooltipContent className="max-w-[200px] bg-background text-foreground border">
         <div className="flex gap-2">
-          {tech?.iconUrl ? (
-            <img
-              src={tech?.iconUrl}
-              alt={tech.name}
-              className="size-8"
-              onError={(e) => {
-                // Fallback to globe icon if image fails to load
-                const target = e.target as HTMLImageElement;
-                target.style.display = 'none';
-                const parent = target.parentElement;
-                if (parent) {
-                  const globeIcon = document.createElement('div');
-                  globeIcon.innerHTML =
-                    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" class="lucide lucide-globe"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
-                  parent.appendChild(globeIcon);
-                }
-              }}
-            />
-          ) : (
-            <Boxes className="size-8" />
-          )}
+          <TechIcon tech={tech} className="size-8" />
           <div className="flex flex-col">
             <span className="font-medium">{tech.name}</span>
             {tech.categoryNames && (

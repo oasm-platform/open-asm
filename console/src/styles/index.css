@@ -241,11 +241,14 @@
  */
 .dark :is(
     [data-markdown] div:has(> table),
-    [data-markdown] [data-slot='code-block'],
-    [data-streamdown='table-wrapper'],
-    [data-streamdown='code-block']
+    [data-streamdown='table-wrapper']
   ) {
   background-color: var(--card-surface);
+  border-color: transparent;
+}
+/* Code keeps its own darker fill (--code), so it stands out inside a card too. */
+.dark :is([data-markdown] [data-slot='code-block'], [data-streamdown='code-block']) {
+  background-color: var(--code);
   border-color: transparent;
 }
 .dark :is([data-streamdown^='table'], [data-streamdown='code-block-body']) {

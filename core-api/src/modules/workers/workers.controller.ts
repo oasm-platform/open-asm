@@ -153,7 +153,7 @@ export class WorkersController {
       getWorkspaceId: true,
     },
   })
-  @WorkspaceAccess('workspace.apikey')
+  @WorkspaceAccess('worker.write')
   @Post('join-keys')
   createJoinKey(
     @WorkspaceId() workspaceId: string,
@@ -173,7 +173,7 @@ export class WorkersController {
       getWorkspaceId: true,
     },
   })
-  @WorkspaceAccess('workspace.apikey')
+  @WorkspaceAccess('worker.write')
   @Post('join-keys/:id/rotate')
   rotateJoinKey(
     @Param('id', ParseUUIDPipe) id: string,
@@ -194,7 +194,7 @@ export class WorkersController {
       getWorkspaceId: true,
     },
   })
-  @WorkspaceAccess('workspace.apikey')
+  @WorkspaceAccess('worker.write')
   @Delete('join-keys/:id')
   async revokeJoinKey(
     @Param('id', ParseUUIDPipe) id: string,

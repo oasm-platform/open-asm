@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { PRESIGNED_DOWNLOAD_TTL_SECONDS } from '@/common/constants/app.constants';
 import { ArtifactSource, AuditActorType, AuditOutcome, BullMQName } from '@/common/enums/enum';
 import { firstMissingPermission } from '@/common/utils/permission-keys.util';
 import { isNotFound } from '@/common/errors/error-checks';
@@ -162,6 +163,7 @@ export class ReportsService implements OnApplicationBootstrap {
       fileName: report.fileName,
       contentType: 'application/pdf',
       disposition,
+      expiresIn: PRESIGNED_DOWNLOAD_TTL_SECONDS,
     });
     return { url, expiresIn };
   }

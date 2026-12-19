@@ -164,7 +164,7 @@ const caption =
   'text-[11px] font-medium uppercase tracking-wider text-muted-foreground';
 
 const pre =
-  'max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed';
+  'max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-code p-3 font-mono text-xs leading-relaxed';
 
 function QuotedOutput({ check }: { check: NonNullable<Evidence['check']> }) {
   const t = useT();

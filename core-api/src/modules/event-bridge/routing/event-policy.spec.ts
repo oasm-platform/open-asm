@@ -86,6 +86,28 @@ describe('event policy', () => {
     });
   });
 
+  describe('api key events', () => {
+    it.each([
+      ['api_key.created', 'important'],
+      ['api_key.updated', 'important'],
+      ['api_key.disabled', 'important'],
+      ['api_key.enabled', 'important'],
+      ['api_key.deleted', 'important'],
+      ['api_key.auth_failed', 'important'],
+    ] as const)('%s is persisted with severity %s', (name, severity) => {
+      expect(isPersisted(name)).toBe(true);
+      expect(eventSeverity(name)).toBe(severity);
+    });
+
+    it('no longer declares api_key.revoked', () => {
+      expect(EVENT_POLICY).not.toHaveProperty('api_key.revoked');
+    });
+
+    it('no longer declares workspace.api_key.rotated', () => {
+      expect(EVENT_POLICY).not.toHaveProperty('workspace.api_key.rotated');
+    });
+  });
+
   describe('lookup helpers', () => {
     it('returns false for an unknown name instead of throwing', () => {
       expect(isPersisted('nope.nope' as EventName)).toBe(false);

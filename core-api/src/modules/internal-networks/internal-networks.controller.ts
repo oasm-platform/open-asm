@@ -2,6 +2,7 @@ import { UserContext } from '@/common/decorators/app.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { UserContextPayload } from '@/common/interfaces/app.interface';
 import {
@@ -48,6 +49,7 @@ export class InternalNetworksController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('network.read')
   @Get()
   getManyInternalNetworks(
@@ -122,6 +124,7 @@ export class InternalNetworksController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('network.read')
   @Get(':id/network-interfaces')
   getManyNetworkInterfaces(
@@ -142,6 +145,7 @@ export class InternalNetworksController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('network.read')
   @Get(':id')
   getInternalNetworkById(

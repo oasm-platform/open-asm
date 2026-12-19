@@ -1,6 +1,6 @@
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import SeverityBadge from '@/components/ui/severity-badge';
+import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import {
   DetectionStatusBadge,
   IssueRefLink,
@@ -124,9 +124,7 @@ export const vulnerabilityColumns = (): ColumnDef<
     size: 100,
     cell: ({ row }) => (
       <div className={cellBox}>
-        <SeverityBadge
-          severity={String(row.original.severity ?? 'info').toLowerCase()}
-        />
+        <SeverityPill severity={row.original.severity} />
       </div>
     ),
   },

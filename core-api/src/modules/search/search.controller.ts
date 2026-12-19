@@ -1,4 +1,5 @@
 import { UserContext, WorkspaceId } from '@/common/decorators/app.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
@@ -36,6 +37,7 @@ export class SearchController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read', 'target.read')
   @Get()
   searchAssetsTargets(

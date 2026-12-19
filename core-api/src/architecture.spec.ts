@@ -125,6 +125,7 @@ describe('architecture ratchet', () => {
 /** Modules marked @Global(). Only cross-cutting infrastructure should stay. */
 const GLOBAL_MODULES = [
   'database/database.module.ts',
+  'modules/apikeys/apikeys.module.ts',
   'modules/audit/audit.module.ts',
   'modules/auth/auth.module.ts',
   'modules/event-bridge/event-bridge.module.ts',
@@ -152,6 +153,8 @@ const FOREIGN_ENTITIES = [
   'modules/admin <- Workspace (modules/workspaces)',
   // read: the conversation's project, for the prompt context
   'modules/agents <- Project (modules/projects)',
+  // read: the key owner's name, image and ban state (no service exposes them)
+  'modules/apikeys <- User (modules/auth)',
   // read: the user's default LLM for tag suggestions
   'modules/assets <- AgentConfig (modules/agents)',
   'modules/assets <- AgentLLMConfig (modules/agents)',
@@ -210,6 +213,7 @@ const FOREIGN_ENTITIES = [
 /** `<area> -> <module>`: every place that imports from another domain module. */
 const CROSS_MODULE_IMPORTS = [
   'bootstrap -> modules/auth',
+  'bootstrap -> modules/platform-docs',
   'common -> modules/assets',
   'common -> modules/auth',
   'common -> modules/jobs-registry',
@@ -217,7 +221,7 @@ const CROSS_MODULE_IMPORTS = [
   'common -> modules/workers',
   'common -> modules/workspaces',
   'mcp -> modules/agents',
-  'mcp -> modules/apikeys',
+  'mcp -> modules/workspaces',
   'modules/admin -> modules/artifacts',
   'modules/admin -> modules/auth',
   'modules/admin -> modules/event-bridge',
@@ -244,6 +248,10 @@ const CROSS_MODULE_IMPORTS = [
   'modules/agents -> modules/workers',
   'modules/agents -> modules/workspace-proxies',
   'modules/agents -> modules/workspaces',
+  'modules/apikeys -> modules/audit',
+  'modules/apikeys -> modules/auth',
+  'modules/apikeys -> modules/event-bridge',
+  'modules/apikeys -> modules/workspaces',
   'modules/artifacts -> modules/auth',
   'modules/artifacts -> modules/event-bridge',
   'modules/artifacts -> modules/storage',
@@ -374,7 +382,6 @@ const CROSS_MODULE_IMPORTS = [
   'modules/templates -> modules/projects',
   'modules/templates -> modules/storage',
   'modules/templates -> modules/tools',
-  'modules/tools -> modules/apikeys',
   'modules/tools -> modules/assets',
   'modules/tools -> modules/connectors',
   'modules/tools -> modules/event-bridge',
@@ -415,7 +422,6 @@ const CROSS_MODULE_IMPORTS = [
   'modules/workspace-proxies -> modules/tools',
   'modules/workspace-proxies -> modules/workers',
   'modules/workspace-proxies -> modules/workspaces',
-  'modules/workspaces -> modules/apikeys',
   'modules/workspaces -> modules/artifacts',
   'modules/workspaces -> modules/audit',
   'modules/workspaces -> modules/auth',

@@ -10,7 +10,6 @@ import {
   KeyRound,
   Loader2,
   Network,
-  Plug,
   ScrollText,
   ShieldAlert,
   ShieldCheck,
@@ -22,7 +21,6 @@ import { Files } from '@/pages/files/files';
 import Templates from '@/pages/templates/templates';
 import { TemplatesHeaderActions } from '@/pages/templates/components/templates-header-actions';
 import AuditLogSettings from './components/audit-log-settings';
-import McpConnect from './components/mcp-connect';
 import MembersSettings from './components/members-settings';
 import Preferences from './components/preferences';
 import ProxiesSettings from './components/proxies-settings';
@@ -100,7 +98,7 @@ export const settingsTabGroups: SettingsTabGroup[] = [
           },
         },
         component: <ApiKeysSettings />,
-        permission: 'workspace.apikey',
+        permission: 'apikey.write',
       },
       {
         id: 'members',
@@ -255,32 +253,6 @@ export const settingsTabGroups: SettingsTabGroup[] = [
       },
     ],
   },
-  // // Group: Integration
-  {
-    get name() {
-      return t('settings.groups.integration');
-    },
-    tabs: [
-      {
-        id: 'mcp',
-        get label() {
-          return t('settings.tabs.mcp.label');
-        },
-        path: '/settings/mcp',
-        icon: <Plug />,
-        content: {
-          get title() {
-            return t('settings.tabs.mcp.title');
-          },
-          get description() {
-            return t('settings.tabs.mcp.description');
-          },
-        },
-        component: <McpConnect />,
-        permission: 'workspace.apikey',
-      },
-    ],
-  },
 ];
 
 interface FilterTabGroupsOptions {
@@ -312,6 +284,13 @@ export function filterTabGroups(
 
 // Backward compatibility - flattened array of all tabs
 export const settingsTabs = settingsTabGroups.flatMap((group) => group.tabs);
+
+/** Page width per tab: the table tabs use the whole row, the others a centred column. */
+function tabWidthClass(tabId: string | undefined): string {
+  if (tabId === 'templates' || tabId === 'apikeys') return 'w-full';
+  if (tabId === 'audit' || tabId === 'files') return 'mx-auto w-full sm:w-5/6 xl:w-2/3';
+  return 'mx-auto w-full sm:w-3/4 xl:w-1/2';
+}
 
 const Settings = ({ defaultTab = 'general' }: SettingsProps) => {
   const { tab } = useParams({ strict: false });
@@ -360,13 +339,7 @@ const Settings = ({ defaultTab = 'general' }: SettingsProps) => {
 
   return (
     <div
-      className={
-        activeTab?.id === 'templates'
-          ? 'w-full'
-          : activeTab?.id === 'audit' || activeTab?.id === 'files'
-            ? 'mx-auto w-full sm:w-5/6 xl:w-2/3'
-            : 'mx-auto w-full sm:w-3/4 xl:w-1/2'
-      }
+      className={tabWidthClass(activeTab?.id)}
     >
       {activeTab && (
         <div className="space-y-4">

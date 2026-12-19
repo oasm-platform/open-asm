@@ -1,7 +1,9 @@
 import { UserId, WorkspaceId } from '@/common/decorators/app.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
+import { csvCell } from '@/common/utils/csv.util';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
 import {
   Body,
@@ -62,6 +64,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get()
   getAssetsInWorkspace(
@@ -81,6 +84,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/ip')
   getIpAssets(
@@ -101,6 +105,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/host')
   getHostAssets(
@@ -120,6 +125,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/port')
   getPortAssets(
@@ -140,6 +146,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/url')
   getUrlAssets(
@@ -160,6 +167,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.write')
   @Post('/url/discover')
   discoverUrls(
@@ -179,6 +187,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/tech')
   getTechnologyAssets(
@@ -198,6 +207,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/status-code')
   getStatusCodeAssets(
@@ -218,6 +228,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/tls')
   getTlsAssets(
@@ -238,6 +249,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/tags')
   getTagAssets(
@@ -258,6 +270,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('/graph')
   getAssetGraph(
@@ -278,6 +291,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.write')
   @Post('service/tag/generate')
   async generateServiceTags(
@@ -305,6 +319,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get(':assetId/services')
   getAssetServiceGraph(
@@ -324,6 +339,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get(':id')
   getAssetById(@Param('id') id: string, @WorkspaceId() workspaceId: string) {
@@ -340,6 +356,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.write')
   @Patch(':id')
   updateAssetById(
@@ -357,6 +374,7 @@ export class AssetsController {
       serialization: GetAssetsResponseDto,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.write')
   @Post('/toggle')
   toggleAsset(
@@ -381,6 +399,7 @@ export class AssetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('asset.read')
   @Get('services/export')
   async exportServicesToCSV(
@@ -421,7 +440,19 @@ export class AssetsController {
         : '';
       const tlsConnection = service.tls?.tls_connection || '';
 
-      const row = `"${service.value.replace(/"/g, '""')}","${portsFormatted}","${techsFormatted}","${tlsHost}","${tlsSni}","${tlsSubjectDn}","${tlsNotAfter}","${tlsNotBefore}","${tlsConnection}"`;
+      const row = [
+        service.value,
+        portsFormatted,
+        techsFormatted,
+        tlsHost,
+        tlsSni,
+        tlsSubjectDn,
+        tlsNotAfter,
+        tlsNotBefore,
+        tlsConnection,
+      ]
+        .map(csvCell)
+        .join(',');
       csvRows.push(row);
     }
 

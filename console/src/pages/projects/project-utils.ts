@@ -1,6 +1,5 @@
 import { getNextRun } from '@/lib/cron-schedule';
 import { t } from '@/lib/i18n-dictionary';
-import { SEVERITY_BG_CLASS, SEVERITY_TEXT_CLASS } from '@/pages/dashboard/severity';
 import type { PipelineToolEntry } from '@/pages/projects/components/tool-pipeline-builder';
 import {
   JobRunType,
@@ -35,19 +34,8 @@ export type ProjectTab = (typeof PROJECT_TABS)[number]['value'];
 export const isProjectTab = (tab: string | undefined): tab is ProjectTab =>
   PROJECT_TABS.some((t) => t.value === tab);
 
-/** Severities from the worst down, in the dashboard's colours. */
-export const SEVERITIES = [
-  { key: 'critical', get label() { return t('projects.severity.critical'); }, bar: SEVERITY_BG_CLASS.critical, text: SEVERITY_TEXT_CLASS.critical },
-  { key: 'high', get label() { return t('projects.severity.high'); }, bar: SEVERITY_BG_CLASS.high, text: SEVERITY_TEXT_CLASS.high },
-  { key: 'medium', get label() { return t('projects.severity.medium'); }, bar: SEVERITY_BG_CLASS.medium, text: SEVERITY_TEXT_CLASS.medium },
-  { key: 'low', get label() { return t('projects.severity.low'); }, bar: SEVERITY_BG_CLASS.low, text: SEVERITY_TEXT_CLASS.low },
-  { key: 'info', get label() { return t('projects.severity.info'); }, bar: SEVERITY_BG_CLASS.info, text: SEVERITY_TEXT_CLASS.info },
-] as const satisfies ReadonlyArray<{
-  key: keyof SeverityCountsDto;
-  label: string;
-  bar: string;
-  text: string;
-}>;
+export { SEVERITIES } from '@/components/vulnerabilities/severity-scale';
+
 
 /** "1 asset", "3 assets". */
 export const assetCount = (n: number) => t('projects.assetCount', { count: n });

@@ -1,5 +1,6 @@
 import { UserId, WorkspaceId } from '@/common/decorators/app.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { IdQueryParamDto } from '@/common/dtos/id-query-param.dto';
@@ -60,6 +61,7 @@ export class ReportsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('report.read')
   @Get()
   getMany(
@@ -70,6 +72,7 @@ export class ReportsController {
   }
 
   @PublishEvent(EVENT_CATALOG.report.exported, { metadata: () => ({ format: 'pdf' }) })
+  @ApiKeyAccess()
   @WorkspaceAccess('report.read')
   @UseInterceptors(AsqErrorInterceptor)
   @Get('preview/summary')
@@ -91,6 +94,7 @@ export class ReportsController {
     res.end(buffer);
   }
 
+  @ApiKeyAccess()
   @WorkspaceAccess('report.read')
   @UseInterceptors(AsqErrorInterceptor)
   @Get('preview/vulnerability')
@@ -125,6 +129,7 @@ export class ReportsController {
     },
   })
   @PublishEvent(EVENT_CATALOG.report.generated, { metadata: () => ({ reportType: 'summary' }) })
+  @ApiKeyAccess()
   @WorkspaceAccess('report.write')
   @UseInterceptors(AsqErrorInterceptor)
   @HttpCode(HttpStatus.ACCEPTED)
@@ -153,6 +158,7 @@ export class ReportsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('report.write')
   @UseInterceptors(AsqErrorInterceptor)
   @HttpCode(HttpStatus.ACCEPTED)
@@ -185,6 +191,7 @@ export class ReportsController {
     },
   })
   @PublishEvent(EVENT_CATALOG.report.generated, { metadata: () => ({ reportType: 'query' }) })
+  @ApiKeyAccess()
   @WorkspaceAccess('report.write')
   @UseInterceptors(AsqErrorInterceptor)
   @HttpCode(HttpStatus.ACCEPTED)
@@ -250,6 +257,7 @@ export class ReportsController {
     response: { serialization: ReportDownloadResponseDto },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('report.read')
   @Get(':id/download')
   getDownloadUrl(

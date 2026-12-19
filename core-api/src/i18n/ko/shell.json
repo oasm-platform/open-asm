@@ -47,6 +47,7 @@
   "aiStudio.newChat": "새 채팅",
   "aiStudio.usage": "사용량",
   "aiStudio.connectors": "커넥터",
+  "aiStudio.connectAgents": "에이전트 연결",
   "aiStudio.chats": "채팅",
   "aiStudio.chatsActions": "채팅 작업",
   "aiStudio.deleteAllTitle": "모든 대화 삭제",

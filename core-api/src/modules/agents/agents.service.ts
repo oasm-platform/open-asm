@@ -674,7 +674,7 @@ export class AgentsService {
     const [conversations, total] = await qb.getManyAndCount();
 
     return getManyResponse({
-      query: { ...query, page, limit } as GetManyBaseQueryParams,
+      query: { ...query, page, limit },
       data: conversations.map((c) => ({
         id: c.id,
         llmConfigId: c.llmConfigId,
@@ -859,7 +859,7 @@ export class AgentsService {
     }
 
     return getManyResponse({
-      query: { ...query, page, limit } as GetManyBaseQueryParams,
+      query: { ...query, page, limit },
       data: messages.map((m) => ({
         id: m.id,
         conversationId: m.conversationId,
@@ -1095,7 +1095,7 @@ export class AgentsService {
     );
 
     return getManyResponse({
-      query: { ...query, page, limit } as GetManyBaseQueryParams,
+      query: { ...query, page, limit },
       data: data.map((r) => ({
         id: r.id,
         workspaceId: r.workspaceId,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderWithProviders, screen, waitFor } from '@/test/utils';
-import Settings from '@/pages/settings/settings';
+import Settings, { settingsTabs } from '@/pages/settings/settings';
+import { usePermission } from '@/hooks/usePermission';
 import { useParams } from '@tanstack/react-router';
 
 vi.mock('@tanstack/react-router', async () => {
@@ -67,9 +68,41 @@ describe('Settings Page', () => {
     renderWithProviders(<Settings />);
 
     await waitFor(() => {
-      expect(screen.getByText('Workspace API key')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'API keys' })).toBeInTheDocument();
       expect(screen.getByTestId('api-keys-settings')).toBeInTheDocument();
     });
+  });
+
+  it('gates the API keys tab on apikey.write', () => {
+    expect(settingsTabs.find((tab) => tab.id === 'apikeys')?.permission).toBe('apikey.write');
+  });
+
+  it('hides the API keys tab from a member without apikey.write', async () => {
+    vi.mocked(useParams).mockReturnValue({ tab: 'apikeys' });
+    const everything = vi.mocked(usePermission).getMockImplementation();
+    // The retired workspace.apikey key no longer opens the tab.
+    vi.mocked(usePermission).mockImplementation(
+      () =>
+        ({
+          permissions: ['workspace.apikey'],
+          isOwner: false,
+          hasPermission: (key: string) => key === 'workspace.apikey',
+          isLoading: false,
+          isFetching: false,
+          error: null,
+          refetch: vi.fn(),
+        }) as unknown as ReturnType<typeof usePermission>,
+    );
+
+    try {
+      renderWithProviders(<Settings />);
+      await waitFor(() => {
+        expect(screen.getByTestId('preferences')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('api-keys-settings')).not.toBeInTheDocument();
+    } finally {
+      if (everything) vi.mocked(usePermission).mockImplementation(everything);
+    }
   });
 
   it('shows preferences tab content', async () => {

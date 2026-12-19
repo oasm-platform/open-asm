@@ -1967,6 +1967,47 @@ describe('TargetsService', () => {
     });
   });
 
+  describe('getTargetRepositories', () => {
+    const workspaceId = randomUUID();
+    const id = randomUUID();
+
+    const stubQueryBuilder = () => {
+      const qb = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+      };
+      (mockTargetRepository.findOneBy as jest.Mock).mockResolvedValue({
+        id,
+        workspaceId,
+        type: TargetType.GIT_ORG,
+      });
+      (mockTargetRepository.manager!.getRepository as jest.Mock).mockReturnValue({
+        createQueryBuilder: jest.fn().mockReturnValue(qb),
+      });
+      return qb;
+    };
+
+    it('escapes LIKE wildcards in the search so they match literally', async () => {
+      const qb = stubQueryBuilder();
+
+      await service.getTargetRepositories(id, workspaceId, {
+        page: 1,
+        limit: 10,
+        search: '50%_a\\b',
+      } as never);
+
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        "asset.value ILIKE :search ESCAPE '\\'",
+        { search: '%50\\%\\_a\\\\b%' },
+      );
+    });
+  });
+
   describe('deleteTarget', () => {
     const workspaceId = randomUUID();
     const id = randomUUID();

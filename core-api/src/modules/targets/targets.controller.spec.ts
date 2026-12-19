@@ -1,3 +1,4 @@
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { Reflector } from '@nestjs/core';
 import { PUBLISH_EVENT_KEY, type PublishEventConfig } from '../event-bridge/publishing/publish-event.decorator';
@@ -91,5 +92,71 @@ describe('TargetsController audit wiring (M4.2 decorator events)', () => {
       });
       expect(changes?.({}, undefined)).toEqual({});
     });
+  });
+});
+
+describe('TargetsController API key allow-list', () => {
+  const reflector = new Reflector();
+
+  const allowsApiKey = (method: () => unknown): boolean =>
+    reflector.getAllAndOverride(ApiKeyAccess, [method, TargetsController]) === true;
+
+  const handlerNames = (): string[] =>
+    Object.getOwnPropertyNames(TargetsController.prototype)
+      .filter((name) => name !== 'constructor')
+      .filter((name) => typeof TargetsController.prototype[name] === 'function');
+
+  const open = ['createMultipleTargets', 'getTargetsInWorkspace', 'exportTargetsToCSV', 'getTargetRepositories', 'getTargetsSummary', 'getTargetOverview', 'getTargetRuns', 'getTargetChanges', 'getTargetById', 'deleteTarget', 'reScanTarget', 'updateTarget'];
+
+  it.each(open)('%s is open to API keys', (method) => {
+    expect(allowsApiKey(TargetsController.prototype[method])).toBe(true);
+  });
+
+  it('opens no other route to API keys', () => {
+    const opened = handlerNames()
+      .filter((name) => allowsApiKey(TargetsController.prototype[name]))
+      .sort();
+
+    expect(opened).toEqual([...open].sort());
+  });
+});
+
+describe('TargetsController.exportTargetsToCSV', () => {
+  const exportWith = async (targets: unknown[]) => {
+    const targetsService = {
+      exportTargetsForCSV: jest.fn().mockResolvedValue(targets),
+    };
+    const controller = new TargetsController(
+      targetsService as never,
+      {} as never,
+      {} as never,
+    );
+    const res = { setHeader: jest.fn(), send: jest.fn() };
+    await controller.exportTargetsToCSV('ws-1', res as never);
+    return (res.send.mock.calls[0][0] as string).split('\n');
+  };
+
+  it('neutralises a formula target value without adding a column or row', async () => {
+    const lines = await exportWith([
+      {
+        value: "=cmd|' /C calc'!A0\n=1+1",
+        type: 'DOMAIN',
+        lastDiscoveredAt: new Date(2026, 0, 2),
+        createdAt: new Date(2026, 2, 3),
+      },
+    ]);
+
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe(
+      '"\'=cmd|\' /C calc\'!A0 =1+1","DOMAIN","02-01-2026","03-03-2026"',
+    );
+  });
+
+  it('quotes a value that holds a comma and a double quote', async () => {
+    const [, row] = await exportWith([
+      { value: 'a",b', type: 'DOMAIN', lastDiscoveredAt: null, createdAt: null },
+    ]);
+
+    expect(row).toBe('"a"",b","DOMAIN","",""');
   });
 });

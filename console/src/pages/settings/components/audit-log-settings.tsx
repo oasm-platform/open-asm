@@ -340,7 +340,7 @@ function AuditEventSheet({ event, label, onClose }: AuditEventSheetProps) {
               {showRaw ? t('settings.audit.detail.hideRaw') : t('settings.audit.detail.viewRaw')}
             </Button>
             {showRaw && (
-              <pre className="mt-3 max-h-72 overflow-auto rounded-md bg-muted p-3 text-xs">
+              <pre className="mt-3 max-h-72 overflow-auto rounded-md bg-code p-3 text-xs">
                 {JSON.stringify(event, null, 2)}
               </pre>
             )}

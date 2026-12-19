@@ -1,4 +1,5 @@
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
+import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -21,7 +22,7 @@ import {
   normalizeWorkflowContent,
   WorkflowGraphError,
 } from './workflow-graph';
-import { InvalidInputError } from '@/common/errors/domain.errors';
+import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
 const ALLOWED_WORKFLOW_SORT_FIELDS = ['createdAt', 'updatedAt', 'name'] as const;
 
@@ -66,8 +67,9 @@ export class WorkflowsService {
    * Retrieves a specific workflow by its ID within a workspace
    * @param id The ID of the workflow to retrieve
    * @param workspace The workspace containing the workflow
-   * @returns The Workflow entity if found
-   * @throws Error if workflow is not found in the workspace
+   * @returns The Workflow entity if found; `createdBy` carries only `id` and
+   *   `name`, and the workspace is not loaded
+   * @throws NotFoundError if workflow is not found in the workspace
    */
   async getWorkspaceWorkflow(
     id: string,
@@ -78,11 +80,22 @@ export class WorkflowsService {
         id,
         workspace: { id: workspace.id },
       },
-      relations: ['createdBy', 'workspace'],
+      relations: { createdBy: true },
+      select: {
+        id: true,
+        name: true,
+        content: true,
+        filePath: true,
+        isCanDelete: true,
+        isCanEdit: true,
+        createdAt: true,
+        updatedAt: true,
+        createdBy: { id: true, name: true },
+      },
     });
 
     if (!workflow) {
-      throw new Error('Workflow not found in this workspace');
+      throw new NotFoundError('Workflow not found in this workspace');
     }
 
     return workflow;
@@ -94,7 +107,7 @@ export class WorkflowsService {
    * @param updateData The partial data to update
    * @param workspace The workspace containing the workflow
    * @returns The updated Workflow entity
-   * @throws Error if workflow is not found in the workspace
+   * @throws NotFoundError if workflow is not found in the workspace
    */
   async updateWorkflow(
     id: string,
@@ -207,7 +220,7 @@ export class WorkflowsService {
    * Deletes a workflow by its ID from the specified workspace
    * @param id The ID of the workflow to delete
    * @param workspace The workspace containing the workflow
-   * @throws Error if workflow is not found in the workspace
+   * @throws NotFoundError if workflow is not found in the workspace
    */
   async deleteWorkflow(id: string, workspace: { id: string }): Promise<void> {
     const workflow = await this.getWorkspaceWorkflow(id, workspace);
@@ -234,13 +247,15 @@ export class WorkflowsService {
 
     const queryBuilder = this.workflowRepository
       .createQueryBuilder('workflow')
-      .leftJoinAndSelect('workflow.createdBy', 'createdBy')
-      .leftJoinAndSelect('workflow.workspace', 'workspace')
+      .leftJoin('workflow.createdBy', 'createdBy')
+      .addSelect(['createdBy.id', 'createdBy.name'])
       .where('workflow.workspaceId = :workspaceId', { workspaceId });
 
     // Apply filters
     if (name) {
-      queryBuilder.andWhere('workflow.name LIKE :name', { name: `%${name}%` });
+      queryBuilder.andWhere("workflow.name LIKE :name ESCAPE '\\'", {
+        name: containsLikePattern(name),
+      });
     }
 
     // Apply sorting with whitelist to prevent SQL injection

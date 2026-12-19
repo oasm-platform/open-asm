@@ -2,11 +2,13 @@ import { UserContext, WorkspaceId } from '@/common/decorators/app.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { IdQueryParamDto } from '@/common/dtos/id-query-param.dto';
+import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import {
   RequestWithMetadata,
   UserContextPayload,
 } from '@/common/interfaces/app.interface';
+import { csvCell } from '@/common/utils/csv.util';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
 import { PublishEvent } from '../event-bridge/publishing/publish-event.decorator';
@@ -76,6 +78,7 @@ export class TargetsController {
       return changes;
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.write')
   @Post('bulk')
   createMultipleTargets(
@@ -101,6 +104,7 @@ export class TargetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get()
   async getTargetsInWorkspace(
@@ -128,6 +132,7 @@ export class TargetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get('export')
   async exportTargetsToCSV(
@@ -158,7 +163,14 @@ export class TargetsController {
       const createdAtFormatted = target.createdAt
         ? formatDate(target.createdAt)
         : '';
-      const row = `"${target.value.replace(/"/g, '""')}","${target.type}","${lastDiscoveredAtFormatted}","${createdAtFormatted}"`;
+      const row = [
+        target.value,
+        target.type,
+        lastDiscoveredAtFormatted,
+        createdAtFormatted,
+      ]
+        .map(csvCell)
+        .join(',');
       csvRows.push(row);
     }
 
@@ -185,6 +197,7 @@ export class TargetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get(':id/repositories')
   getTargetRepositories(
@@ -202,6 +215,7 @@ export class TargetsController {
     response: { serialization: TargetsSummaryDto },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get('summary')
   getTargetsSummary(@WorkspaceId() workspaceId: string) {
@@ -215,6 +229,7 @@ export class TargetsController {
     response: { serialization: TargetOverviewDto },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get(':id/overview')
   getTargetOverview(
@@ -231,6 +246,7 @@ export class TargetsController {
     response: { serialization: GetManyResponseDto(TargetRunDto) },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get(':id/runs')
   getTargetRuns(
@@ -248,6 +264,7 @@ export class TargetsController {
     response: { serialization: GetManyResponseDto(TargetChangeDto) },
     request: { getWorkspaceId: true },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get(':id/changes')
   getTargetChanges(
@@ -269,6 +286,7 @@ export class TargetsController {
       getWorkspaceId: true,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.read')
   @Get(':id')
   getTargetById(
@@ -292,6 +310,7 @@ export class TargetsController {
   // target.deleted is written explicitly in TargetsService.deleteTarget (the
   // interceptor cannot see the deleted entity), with the actor context built
   // here from the request — see AuditService.buildActorContext.
+  @ApiKeyAccess()
   @WorkspaceAccess('target.write')
   @Delete(':id')
   deleteTarget(
@@ -316,6 +335,7 @@ export class TargetsController {
       serialization: DefaultMessageResponseDto,
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.write')
   @Post(':id/re-scan')
   reScanTarget(
@@ -344,6 +364,7 @@ export class TargetsController {
       return changes;
     },
   })
+  @ApiKeyAccess()
   @WorkspaceAccess('target.write')
   @Patch(':id')
   updateTarget(

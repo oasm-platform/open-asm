@@ -47,6 +47,7 @@
   "aiStudio.newChat": "New Chat",
   "aiStudio.usage": "Usage",
   "aiStudio.connectors": "Connectors",
+  "aiStudio.connectAgents": "Connect agents",
   "aiStudio.chats": "Chats",
   "aiStudio.chatsActions": "Chats actions",
   "aiStudio.deleteAllTitle": "Delete all conversations",

@@ -1,6 +1,5 @@
 import { JobPriority, WorkerType } from '@/common/enums/enum';
 import { JobDataResultType } from '@/common/types/app.types';
-import { ApiKey } from '@/modules/apikeys/entities/apikey.entity';
 import { AssetTag } from '@/modules/assets/entities/asset-tags.entity';
 import { Job } from '@/modules/jobs-registry/entities/job.entity';
 import { ToolProvider } from '@/modules/providers/entities/provider.entity';
@@ -13,10 +12,8 @@ import {
   Column,
   Entity,
   Generated,
-  JoinColumn,
   ManyToOne,
   OneToMany,
-  OneToOne,
   PrimaryColumn,
   Relation,
   Unique,
@@ -132,10 +129,6 @@ export class Tool {
     onDelete: 'SET NULL',
   })
   provider?: Relation<ToolProvider>;
-
-  @OneToOne(() => ApiKey)
-  @JoinColumn({ name: 'apiKeyId', referencedColumnName: 'id' })
-  apiKey?: Relation<ApiKey>;
 
   @OneToMany(() => WorkerInstance, (workerInstance) => workerInstance.tool)
   workers?: Relation<WorkerInstance[]>;

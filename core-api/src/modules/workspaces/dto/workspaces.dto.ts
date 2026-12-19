@@ -115,11 +115,6 @@ export class WorkspaceStatisticsResponseDto {
   statusCodes: number[];
 }
 
-export class GetApiKeyResponseDto {
-  @ApiProperty()
-  apiKey: string;
-}
-
 export class ArchiveWorkspaceDto {
   @ApiProperty({
     example: true,

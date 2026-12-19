@@ -78,7 +78,7 @@ describe('event catalog', () => {
     // The tree is the authored source; EVENT_DEFINITIONS is derived. If the
     // walk ever stops matching the shape, these fail rather than the bridge
     // publishing half a catalog.
-    it('exposes 124 leaves', () => {
+    it('exposes 128 leaves', () => {
       // 96 = the 85 left once `worker.alive` was removed (a heartbeat is read
       // from `workers.lastSeenAt`, not streamed, and on the shared stream it
       // would be the entry MAXLEN evicts first), plus `asset.url.discovered`,
@@ -93,10 +93,12 @@ describe('event catalog', () => {
       // plus the `worker.removed` audit event and the `report.completed` fact,
       // plus `agent.http_requests.recorded`, plus the 6 `proxy.*` audit
       // events (created/updated/enabled/disabled/deleted/imported), plus
-      // `agent.exploration.updated` and `agent.operator.question`.
+      // `agent.exploration.updated` and `agent.operator.question`, plus the
+      // API key lifecycle: `api_key.revoked` is gone, `api_key.disabled`,
+      // `.enabled`, `.updated` and `.deleted` are new (net +3).
       // Asserting the
       // count means the removal cannot be half-reverted without failing here.
-      expect(EVENT_DEFINITIONS).toHaveLength(125);
+      expect(EVENT_DEFINITIONS).toHaveLength(128);
     });
 
     it('has no worker.alive leaf, so nothing can publish a heartbeat', () => {
@@ -193,10 +195,57 @@ describe('event catalog', () => {
       expect(missing).toEqual([]);
     });
 
+    it('has no workspace-level API key rotation action any more', () => {
+      expect(isEventName('workspace.api_key.rotated')).toBe(false);
+      expect(EVENT_CATALOG.workspace).not.toHaveProperty('api_key');
+      expect(AUDIT_ACTION_CATALOG.map((a) => a.action)).not.toContain(
+        'workspace.api_key.rotated',
+      );
+    });
+
+    it('declares the API key lifecycle and failed-auth actions', () => {
+      const actions = AUDIT_ACTION_CATALOG.map((a) => a.action);
+      expect(actions).toEqual(
+        expect.arrayContaining([
+          'api_key.created',
+          'api_key.updated',
+          'api_key.disabled',
+          'api_key.enabled',
+          'api_key.deleted',
+          'api_key.auth_failed',
+        ]),
+      );
+      expect(EVENT_CATALOG.api_key.auth_failed.name).toBe('api_key.auth_failed');
+    });
+
+    it('has no api_key.revoked any more: a key is disabled or deleted', () => {
+      expect(isEventName('api_key.revoked')).toBe(false);
+      expect(EVENT_CATALOG.api_key).not.toHaveProperty('revoked');
+      expect(AUDIT_ACTION_CATALOG.map((a) => a.action)).not.toContain('api_key.revoked');
+    });
+
+    it('wires each API key action to the controller method that publishes it', () => {
+      const wired = Object.fromEntries(
+        AUDIT_ACTION_CATALOG.filter((a) => a.action.startsWith('api_key.')).map((a) => [
+          a.action,
+          [a.controller, a.method],
+        ]),
+      );
+      expect(wired).toMatchObject({
+        'api_key.created': ['ApiKeysController', 'create'],
+        'api_key.updated': ['ApiKeysController', 'update'],
+        'api_key.disabled': ['ApiKeysController', 'disable'],
+        'api_key.enabled': ['ApiKeysController', 'enable'],
+        'api_key.deleted': ['ApiKeysController', 'remove'],
+      });
+    });
+
     it('carries the audit action count', () => {
       // 47 + vulnerability.review.{approved,rejected,merged} + vulnerability.settings.updated
       // - job.secrets.released + worker.removed + the 6 proxy.* actions
-      expect(AUDIT_ACTION_CATALOG).toHaveLength(58);
+      // - workspace.api_key.rotated + api_key.auth_failed (net zero)
+      // - api_key.revoked + api_key.{disabled,enabled,updated,deleted} (net +3)
+      expect(AUDIT_ACTION_CATALOG).toHaveLength(61);
     });
   });
 

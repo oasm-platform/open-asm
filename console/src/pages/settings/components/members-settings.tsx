@@ -45,6 +45,7 @@ import {
   X,
 } from 'lucide-react';
 import AccessDenied from '@/components/common/access-denied';
+import { invalidateApiKeyQueries } from './api-key-utils';
 import { PermissionGroupFormSheet } from './permission-group-form-sheet';
 import {
   useWorkspacesControllerCancelInvitation,
@@ -1006,4 +1007,6 @@ function invalidateWorkspaceQueries(
   queryClient: ReturnType<typeof useQueryClient>,
 ) {
   queryClient.invalidateQueries({ queryKey: ['/api/workspaces'] });
+  // Key scopes are read against the owner's current permissions.
+  void invalidateApiKeyQueries(queryClient);
 }

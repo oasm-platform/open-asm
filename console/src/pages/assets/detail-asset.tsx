@@ -1,6 +1,7 @@
 import { formatDate, fromNow } from '@/lib/date-locale';
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
+import { TlsDateBadge } from '@/components/tls-date-badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -21,7 +22,6 @@ import {
   Copy,
   Globe,
   Loader2,
-  Lock,
   Tag,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
@@ -156,14 +156,7 @@ export default function DetailAsset() {
       )}
       <span className="truncate">{httpResponses?.title || value}</span>
       {daysLeft !== undefined && (
-        <Badge variant="outline" className={cn('gap-1 shrink-0', sslTone)}>
-          <Lock className="size-3" />
-          {daysLeft < 0
-            ? t('assets.tls.expired')
-            : daysLeft < 30
-              ? t('assets.detail.expiringSoon')
-              : t('assets.detail.valid')}
-        </Badge>
+        <TlsDateBadge date={tls?.not_after as unknown as Date} />
       )}
     </div>
   );
@@ -387,7 +380,7 @@ export default function DetailAsset() {
                 <CardContent className="px-6 pt-4 pb-6">
                   <div className="relative">
                     <div className="bg-muted/50 rounded-lg p-4 border">
-                      <pre className="whitespace-pre-wrap leading-relaxed text-sm font-mono overflow-x-auto">
+                      <pre className="whitespace-pre-wrap leading-relaxed text-sm font-mono overflow-x-auto rounded-lg bg-code p-4">
                         {httpResponses.raw_header}
                       </pre>
                     </div>

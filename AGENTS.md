@@ -146,7 +146,7 @@ Migration location: `core-api/src/database/migrations/` (88 files, newest last).
 
 1. `task init` — enables pnpm via corepack, copies `core-api/example.env` → `.env` and `console/example.env` → `.env` (only when missing), runs `pnpm install` + `task worker:install` (`go mod tidy`), and starts `postgres` + `redis` + `geo-ip` + `rustfs` via compose.
 2. `worker/.env` must be created by hand from `worker/.example.env` (`task init` does not copy it) — `WORKER_API_KEY` must match the key core-api expects.
-3. `task dev` → API `:6276` (gRPC `:16276`, Swagger/Scalar at `/api/docs`), console `:5173`.
+3. `task dev` → API `:6276` (gRPC `:16276`, full Swagger/Scalar at `/api/docs` outside production; the API-key reference at `/api/platform/docs` in every environment), console `:5173`.
 4. `task worker:dev` for a local worker. Worker **tools are not installed by any task**: the worker no longer downloads binaries. The only built-in tool is `screenshot` (in the worker); everything else, including `subfinder` (with `dnsx`), `httpx` and `naabu` (manifest `preinstalled: true`: installed in every workspace, not uninstallable), runs as a connector container, so a worker needs the Docker socket and CLI mode (no Docker) runs only `screenshot`. `WORKER_TOOL_PATH` (default `oasm-tools`) is still created: it is the agent sandbox's bind mount. There is no `task worker:tools` — that task does not exist, and `worker/scripts/install.{sh,ps1}` are release-binary installers for end users, not tool installers.
 
 ## Configuration Files & Linting
@@ -193,7 +193,7 @@ Migration location: `core-api/src/database/migrations/` (88 files, newest last).
 - gRPC server `:16276`, protos in `src/proto/`, Go stubs generated into `worker/internal/gen/` (there is **no** `grpc-client/` directory anymore — older docs are stale).
 - BullMQ for async jobs; queue payloads are slim and tenant-scoped.
 - MCP is an **in-process controller** (`src/mcp/mcp.controller.ts`, `GET /mcp` + `POST /mcp/message`, guarded by `McpGuard`) — not a separate server, no `ASSISTANT_HOST`/`SEARXNG_URL`.
-- `main.ts` rewrites `../.open-api/open-api.json` from the live Swagger document on **every boot** — that is why `task gen-api` needs a freshly booted API.
+- `main.ts` rewrites `../.open-api/open-api.json` from the live Swagger document on **every boot** (the full document `setupApiDocs` in `bootstrap/setup-api-docs.ts` returns; the filtered `/api/platform/*` one is not written) — that is why `task gen-api` needs a freshly booted API.
 
 ### worker
 - Go module `worker/`, business logic in `internal/{cli,config,connector,execution,runtime,grpcclient,hostmetrics,observability,resource,security,telemetry,transport,tui,worker}`.

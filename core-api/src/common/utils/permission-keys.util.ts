@@ -1,3 +1,5 @@
+import { API_KEY_FORBIDDEN_SCOPES } from '../constants/app.constants';
+
 /**
  * The rule every workspace permission check applies (WorkspacePermissionGuard
  * for HTTP routes, the agent tools for chat): `*` passes everything, a key
@@ -21,4 +23,32 @@ export function firstMissingPermission(
     return key;
   }
   return null;
+}
+
+/**
+ * Permissions an API key may use right now: its granted scopes limited to what
+ * its owner holds at this moment. A `x.write` scope degrades to `x.read` when
+ * the owner only keeps read. A scope in API_KEY_FORBIDDEN_SCOPES is dropped
+ * (not degraded) even if the key was issued with it before the list grew, so
+ * the result never contains `*` or any other forbidden key.
+ */
+export function effectivePermissions(
+  ownerKeys: readonly string[],
+  keyScopes: readonly string[],
+): string[] {
+  const effective = new Set<string>();
+  for (const scope of keyScopes) {
+    if (API_KEY_FORBIDDEN_SCOPES.includes(scope)) continue;
+    if (firstMissingPermission(ownerKeys, [scope]) === null) {
+      effective.add(scope);
+      continue;
+    }
+    if (scope.endsWith('.write')) {
+      const read = `${scope.slice(0, -'.write'.length)}.read`;
+      if (firstMissingPermission(ownerKeys, [read]) === null) {
+        effective.add(read);
+      }
+    }
+  }
+  return [...effective];
 }

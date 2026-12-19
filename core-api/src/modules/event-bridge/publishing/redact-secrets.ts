@@ -1,3 +1,9 @@
+import {
+  API_KEY_PUBLIC_ID_LENGTH,
+  API_KEY_SECRET_LENGTH,
+  API_KEY_TOKEN_PREFIX,
+} from '@/common/constants/app.constants';
+
 /**
  * Secret redaction for anything that leaves the process.
  *
@@ -23,6 +29,17 @@ const SECRET_KEY_RE =
 /** Prefixes that mark a VALUE as a credential (OpenAI, AWS, PEM). */
 const SECRET_VALUE_PREFIX_RE = /^(sk-|AKIA|-----BEGIN)/i;
 
+/**
+ * OASM API key token (`<prefix><public id>_<secret>`, see the API_KEY_* token
+ * constants; `oasm_` + 12 + `_` + 43 characters today), matched
+ * anywhere in the string so a token inside a header dump or a log line is
+ * masked too. Independent of the length rule: it must hold even if the format
+ * ever shrinks below SECRET_VALUE_MIN_LENGTH.
+ */
+const OASM_API_KEY_TOKEN_RE = new RegExp(
+  `${API_KEY_TOKEN_PREFIX}[0-9A-Za-z]{${API_KEY_PUBLIC_ID_LENGTH}}_[0-9A-Za-z]{${API_KEY_SECRET_LENGTH}}`,
+);
+
 /** Long, delimiter-free strings are almost certainly keys or tokens. */
 const SECRET_VALUE_LONG_RE = /^[A-Za-z0-9+/=_-]+$/;
 
@@ -35,11 +52,20 @@ const SECRET_VALUE_MIN_LENGTH = 40;
 
 export const REDACTED = '***';
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * A literal or `Object.create(null)` object. Dates, Maps, class instances and
+ * the like are NOT plain: walking their (non-existent) own entries would turn
+ * a Date into `{}`.
+ */
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
 
 const looksLikeSecretValue = (value: string): boolean =>
   SECRET_VALUE_PREFIX_RE.test(value) ||
+  OASM_API_KEY_TOKEN_RE.test(value) ||
   (value.length >= SECRET_VALUE_MIN_LENGTH && SECRET_VALUE_LONG_RE.test(value));
 
 /**
@@ -69,6 +95,6 @@ export function redactSecrets<T>(value: T): T {
     return copy as T;
   }
 
-  // Numbers, booleans, null, undefined, Dates — nothing to scrub.
+  // Numbers, booleans, null, undefined, Dates and other non-plain objects: passed through as they are.
   return value;
 }

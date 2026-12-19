@@ -4,6 +4,7 @@ import { IsString } from 'class-validator';
 import type { NodeRequest } from '@nestjs/platform-node';
 import type { DataSource } from 'typeorm';
 import type { Role } from '../enums/enum';
+import type { ApiKeyPrincipal } from './api-key-principal.interface';
 
 export interface UserContextPayload {
   expiresAt: string;
@@ -57,6 +58,8 @@ export interface RequestWithMetadata extends NodeRequest {
     role: Role;
   };
   workspaceId: string;
+  /** Set by AuthGuard when the request authenticated with an API key instead of a session. */
+  apiKey?: ApiKeyPrincipal;
   /** Membership row resolved by WorkspacePermissionGuard (or undefined when not run). */
   membership?: WorkspaceMembers;
   /** Union of permission keys from the member's permission groups (or undefined when not run). */

@@ -1,5 +1,5 @@
 import { firstMissingPermission } from '@/common/utils/permission-keys.util';
-import { Injectable, type Type } from '@nestjs/common';
+import { ForbiddenException, Injectable, type Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { Tool } from 'ai';
 import type { EventEmitter } from 'node:events';
@@ -32,6 +32,7 @@ import {
 import { HttpRequestLogTools } from './tools/http-request-log.tools';
 import { MemoryTools } from './tools/memory.tools';
 import { OperatorTools } from './tools/operator.tools';
+import { MCP_FIXED_READ_SET } from './tools/mcp-read-set';
 import { ProjectBuildTools } from './tools/project-build.tools';
 import { ProjectTools } from './tools/project.tools';
 import { RemoteExecuteTools } from './tools/remote-execute.tool';
@@ -44,7 +45,8 @@ import type {
 import { VulnerabilityProposalTools } from './tools/vulnerability-proposal.tool';
 import { WebFetchTools } from './tools/web-fetch.tool';
 import { WorkspaceTools } from './tools/workspace.tools';
-import { isNotFound } from '@/common/errors/error-checks';
+import { ForbiddenError } from '@/common/errors/domain.errors';
+import { isNotFound, isUnauthenticated } from '@/common/errors/error-checks';
 
 /**
  * The built-in tool classes, in the order the model sees their functions
@@ -107,6 +109,32 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, readonly string[]>> =
       o.permissions === 'ungated' ? [] : [[o.name, o.permissions]],
     ),
   );
+
+/**
+ * Keys the MCP server needs on top of `TOOL_PERMISSIONS`: the attack surface
+ * query checks a fixed read set instead of the caller's keys on MCP (it has no
+ * user), so the key must hold that whole set for the tool to be offered
+ * (`withMcpCeiling` requires every one of them). The set itself lives in
+ * `tools/mcp-read-set.ts`, shared with the query tool.
+ */
+export { MCP_FIXED_READ_SET };
+const MCP_EXTRA_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+  describe_attack_surface: MCP_FIXED_READ_SET,
+  query_attack_surface: MCP_FIXED_READ_SET,
+};
+
+const mcpRequiredPermissions = (name: string): readonly string[] => [
+  ...(TOOL_PERMISSIONS[name] ?? []),
+  ...(MCP_EXTRA_PERMISSIONS[name] ?? []),
+];
+
+/** Returned when an MCP call finds its API key revoked or its owner removed. */
+const MCP_KEY_REFUSAL =
+  'Not executed: the API key is no longer valid for this workspace.';
+
+/** The refusal a tool call gets when `who` lacks the workspace permission `key`. */
+const lacksPermission = (who: string, key: string): string =>
+  `Not executed: ${who} lacks the "${key}" workspace permission for this.`;
 
 /** What the approval gate reads off a tool. */
 interface GateableTool {
@@ -180,19 +208,66 @@ export class AgentTool {
 
   /**
    * The OASM MCP server's tools: the `mcp: true` ones, never one that is not
-   * read-only. Ungated: MCP has no approval flow and no user.
+   * read-only. MCP has no approval flow and no user; the caller is an API key,
+   * so every call first asks `permissionCeiling` for what the key may use
+   * right now and needs the tool's keys in it (the chat's rule, read at call
+   * time). The ceiling throws `UnauthenticatedError` / `ForbiddenError` when
+   * the key or its owner's membership is gone: the call is refused.
    */
-  getMcpTools(workspaceId: string): Record<string, Tool> {
+  getMcpTools(
+    workspaceId: string,
+    permissionCeiling: () => Promise<string[]>,
+  ): Record<string, Tool> {
     const ctx: AgentFunctionBuildContext = { workspaceId };
     const tools: Record<string, Tool> = {};
     for (const cls of BUILTIN_TOOL_CLASSES) {
       const instance = this.moduleRef.get<object>(cls);
       for (const entry of agentFunctionsOf(cls)) {
         if (!entry.options.mcp || !entry.options.readOnly) continue;
-        tools[entry.options.name] = buildAgentFunction(instance, entry, ctx);
+        const { name } = entry.options;
+        tools[name] = this.withMcpCeiling(
+          mcpRequiredPermissions(name),
+          buildAgentFunction(instance, entry, ctx),
+          permissionCeiling,
+        );
       }
     }
     return tools;
+  }
+
+  /** Wraps an MCP tool so a call runs only when the key's current ceiling holds `required`. */
+  private withMcpCeiling(
+    required: readonly string[],
+    toolDef: Tool,
+    permissionCeiling: () => Promise<string[]>,
+  ): Tool {
+    const gated = gateable(toolDef);
+    const { execute: original } = gated;
+    return {
+      ...gated,
+      execute: async (params: unknown, options: ToolCallOptions) => {
+        let held: string[];
+        try {
+          held = await permissionCeiling();
+        } catch (error) {
+          if (
+            isUnauthenticated(error) ||
+            error instanceof ForbiddenError ||
+            error instanceof ForbiddenException
+          ) {
+            return { error: MCP_KEY_REFUSAL };
+          }
+          throw error;
+        }
+        const missingKey = firstMissingPermission(held, required);
+        if (missingKey) {
+          return {
+            error: lacksPermission('the API key', missingKey),
+          };
+        }
+        return original(params, options);
+      },
+    } satisfies GateableTool as unknown as Tool;
   }
 
   /**
@@ -353,9 +428,10 @@ export class AgentTool {
     workspaceId: string,
     userId: string,
   ): Tool {
-    const { execute: original } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         const refused = await this.permissionRefusal(
           required,
@@ -373,9 +449,10 @@ export class AgentTool {
    * does not stop it.
    */
   private withUpstreamProxyCheck(toolDef: Tool, workspaceId: string): Tool {
-    const { execute: original } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         if (await this.proxyGate.hasEnabledProxies(workspaceId)) {
           return { error: UPSTREAM_PROXY_REFUSAL };
@@ -406,7 +483,7 @@ export class AgentTool {
     }
     const missingKey = firstMissingPermission(permissionKeys, required);
     return missingKey
-      ? `Not executed: the user lacks the "${missingKey}" workspace permission for this.`
+      ? lacksPermission('the user', missingKey)
       : null;
   }
 
@@ -423,13 +500,10 @@ export class AgentTool {
     readOnly = false,
     external = false,
   ): Tool {
-    const {
-      execute: original,
-      description,
-      metadata,
-    } = gateable(toolDef);
+    const gated = gateable(toolDef);
+    const { execute: original, description, metadata } = gated;
     return {
-      ...gateable(toolDef),
+      ...gated,
       execute: async (params: unknown, options: ToolCallOptions) => {
         const context = ctx();
         const verdict = await this.guard.evaluate({

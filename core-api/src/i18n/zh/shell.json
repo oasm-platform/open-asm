@@ -47,6 +47,7 @@
   "aiStudio.newChat": "新对话",
   "aiStudio.usage": "用量",
   "aiStudio.connectors": "连接器",
+  "aiStudio.connectAgents": "连接智能体",
   "aiStudio.chats": "对话",
   "aiStudio.chatsActions": "对话操作",
   "aiStudio.deleteAllTitle": "删除所有对话",
