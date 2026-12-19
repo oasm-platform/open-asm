@@ -17,6 +17,7 @@ import {
   VulnerabilityDetectionStatus,
   VulnerabilityEventType,
   VulnerabilityReviewStatus,
+  VulnerabilitySourceChannel,
   VulnerabilitySourceKind,
 } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
@@ -449,11 +450,13 @@ export class VulnerabilitiesService {
 
     const [sourceRows, openIssues, users] = await Promise.all([
       this.dataSource.query<Array<Record<string, unknown>>>(
-        `SELECT s.id, s.kind, s."toolId", t.name AS "toolName", t."logoUrl" AS "toolLogoUrl", s."jobHistoryId",
+        `SELECT s.id, s.kind, s.channel, s."toolId", t.name AS "toolName", t."logoUrl" AS "toolLogoUrl", s."jobHistoryId",
                 s."agentName", s."agentConversationId", s."toolCallIds", s.evidence,
+                s."apiKeyId", k.name AS "apiKeyName", s."clientName", s."externalRef",
                 s."createdAt", u.id AS "userId", u.name AS "userName", u.image AS "userImage"
            FROM "vulnerability_sources" s
            LEFT JOIN "tools" t ON t.id = s."toolId"
+           LEFT JOIN "api_keys" k ON k.id = s."apiKeyId"
            LEFT JOIN "users" u ON u.id = s."createdById"
           WHERE s."vulnerabilityId" = $1
           ORDER BY s."createdAt" ASC`,
@@ -472,6 +475,12 @@ export class VulnerabilitiesService {
       sources: sourceRows.map((row) => ({
         id: row.id as string,
         kind: row.kind as VulnerabilitySourceKind,
+        channel: row.channel as VulnerabilitySourceChannel,
+        apiKey: row.apiKeyId
+          ? { id: row.apiKeyId as string, name: (row.apiKeyName as string) ?? '' }
+          : null,
+        clientName: (row.clientName as string | null) ?? null,
+        externalRef: (row.externalRef as string | null) ?? null,
         tool: row.toolId
           ? {
               id: row.toolId as string,
@@ -1036,7 +1045,7 @@ export class VulnerabilitiesService {
     );
   }
 
-  /** Distinct (kind, tool, agent) sources per finding, for list rows. */
+  /** Distinct (kind, tool, agent, MCP client) sources per finding, for list rows. */
   private async sourceSummaries(
     ids: string[],
   ): Promise<Map<string, VulnerabilitySourceSummaryDto[]>> {
@@ -1046,11 +1055,13 @@ export class VulnerabilitiesService {
       Array<{
         vulnerabilityId: string;
         kind: VulnerabilitySourceKind;
+        channel: VulnerabilitySourceChannel;
         toolName: string | null;
         agentName: string | null;
+        clientName: string | null;
       }>
     >(
-      `SELECT DISTINCT s."vulnerabilityId", s.kind, t.name AS "toolName", s."agentName"
+      `SELECT DISTINCT s."vulnerabilityId", s.kind, s.channel, t.name AS "toolName", s."agentName", s."clientName"
          FROM "vulnerability_sources" s
          LEFT JOIN "tools" t ON t.id = s."toolId"
         WHERE s."vulnerabilityId" = ANY($1::uuid[])`,
@@ -1060,8 +1071,10 @@ export class VulnerabilitiesService {
       const list = result.get(row.vulnerabilityId) ?? [];
       list.push({
         kind: row.kind,
+        channel: row.channel,
         toolName: row.toolName ?? null,
         agentName: row.agentName ?? null,
+        clientName: row.clientName ?? null,
       });
       result.set(row.vulnerabilityId, list);
     }

@@ -44,9 +44,14 @@ export interface AgentFunctionOptions<S extends z.ZodTypeAny = z.ZodTypeAny> {
   readOnly?: boolean;
   /**
    * Also served by the OASM MCP server, which has no approval flow and no
-   * upstream proxy check: needs readOnly, never networkEgress.
+   * upstream proxy check: needs readOnly (or mcpWrite), never networkEgress.
    */
   mcp?: boolean;
+  /**
+   * Explicit MCP write (allowlisted). With `mcp: true`, either `readOnly` or
+   * `mcpWrite` must be set; `mcpWrite` tools must be named in MCP_WRITE_TOOLS.
+   */
+  mcpWrite?: boolean;
   /** Agent modes offering it; every mode when left out. */
   modes?: readonly AgentMode[];
   /** Default 'approval'. */
@@ -191,10 +196,19 @@ export function buildAgentFunctions(
 const NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /**
+ * The only tools allowed to write over MCP (`mcpWrite: true`). MCP has no
+ * approval flow, so every entry here is a deliberate, reviewed exception.
+ */
+export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  'create_vulnerability',
+]);
+
+/**
  * Throws on the first broken rule, naming the class and method: a name the
  * model providers refuse, a name used twice, an old alias reused
  * (RENAMED_TOOLS maps it to its new name), an empty permission key, or an
- * MCP function that is not read-only or builds its schema per run.
+ * MCP function that is neither read-only nor an allowlisted write, or builds
+ * its schema per run.
  */
 export function validateAgentFunctions(classes: readonly Type[]): void {
   const seen = new Map<string, string>();
@@ -219,8 +233,19 @@ export function validateAgentFunctions(classes: readonly Type[]): void {
       ) {
         fail('permission keys must not be empty');
       }
-      if (options.mcp && !options.readOnly) {
-        fail('mcp: true needs readOnly: true (MCP has no approval flow)');
+      if (options.mcp && !options.readOnly && !options.mcpWrite) {
+        fail(
+          'mcp: true needs readOnly: true or mcpWrite: true (MCP has no approval flow)',
+        );
+      }
+      if (options.mcpWrite && !options.mcp) {
+        fail('mcpWrite: true needs mcp: true');
+      }
+      if (options.mcpWrite && options.readOnly) {
+        fail('mcpWrite: true cannot be combined with readOnly: true');
+      }
+      if (options.mcpWrite && !MCP_WRITE_TOOLS.has(options.name)) {
+        fail(`mcpWrite: true is only allowed for MCP_WRITE_TOOLS, not "${options.name}"`);
       }
       if (options.mcp && !(options.inputSchema === undefined || options.inputSchema instanceof z.ZodObject)) {
         fail('mcp: true needs a static z.object() inputSchema');

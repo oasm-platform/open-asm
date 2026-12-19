@@ -291,6 +291,7 @@
   "toolRequiresConfigurationProfileInlineConfig": "ツール「{name}」には設定プロファイルまたはインライン設定が必要です。",
   "toolRuleNotFound": "ツールルールが見つかりません",
   "tooManyFailedApiKeyAttempts": "APIキーの認証失敗が多すぎます",
+  "tooManyManualVulnerabilities": "このAPIキーで作成された脆弱性が多すぎます。しばらくしてから再試行してください",
   "triggerNotFound": "トリガー「{triggerId}」が見つかりません",
   "unauthorized": "認証されていません",
   "unknownApiKeyPreset": "不明なAPIキーのプリセットです: {preset}",

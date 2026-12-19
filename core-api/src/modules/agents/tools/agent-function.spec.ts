@@ -160,6 +160,40 @@ describe('validateAgentFunctions', () => {
     expect(() => validateAgentFunctions([Writes])).toThrow('readOnly');
   });
 
+  it('refuses an MCP write that is not in MCP_WRITE_TOOLS', () => {
+    class Unlisted {
+      @AgentFunction({
+        name: 'delete_everything',
+        description: 'x',
+        permissions: [],
+        mcp: true,
+        mcpWrite: true,
+      })
+      run() {}
+    }
+    expect(() => validateAgentFunctions([Unlisted])).toThrow('MCP_WRITE_TOOLS');
+  });
+
+  it('refuses mcpWrite without mcp, or together with readOnly', () => {
+    class NoMcp {
+      @AgentFunction({ name: 'create_vulnerability', description: 'x', permissions: [], mcpWrite: true })
+      run() {}
+    }
+    class Both {
+      @AgentFunction({
+        name: 'create_vulnerability',
+        description: 'x',
+        permissions: [],
+        mcp: true,
+        mcpWrite: true,
+        readOnly: true,
+      })
+      run() {}
+    }
+    expect(() => validateAgentFunctions([NoMcp])).toThrow('needs mcp: true');
+    expect(() => validateAgentFunctions([Both])).toThrow('readOnly');
+  });
+
   it('refuses an MCP function with network egress', () => {
     class Egress {
       @AgentFunction({
