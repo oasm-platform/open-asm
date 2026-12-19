@@ -187,6 +187,14 @@ describe('webUrl', () => {
     expect(webUrl('2001:db8::1', 'https', 8443)).toBe('https://[2001:db8::1]:8443');
     expect(webUrl('[2001:db8::1]', 'http', 8080)).toBe('http://[2001:db8::1]:8080');
   });
+
+  // Connector subdomain results are stored unvalidated: a value with a port
+  // is not an IPv6 literal and must not be bracketed.
+  it('brackets only IPv6 literals', () => {
+    expect(webUrl('a.example.com:8443', 'https', 443)).toBe('https://a.example.com:8443');
+    expect(webUrl('10.0.0.1', 'http', 8080)).toBe('http://10.0.0.1:8080');
+    expect(webUrl('::ffff:10.0.0.1', 'https', 443)).toBe('https://[::ffff:10.0.0.1]');
+  });
 });
 
 describe('kindsToLoad', () => {
