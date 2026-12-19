@@ -12,7 +12,7 @@ import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import { useAssetsControllerGetHostAssets } from '@/services/apis/gen/queries';
 import { Check, ChevronsUpDown, Loader2 } from 'lucide-react';
-import { useState, type ComponentProps } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 
 const PICKER_LIMIT = 20;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -63,6 +63,33 @@ function SearchSelect({
     if (!isOpen) onSearchChange('');
   };
 
+  let optionsContent: ReactNode;
+  if (isLoading) {
+    optionsContent = (
+      <CommandEmpty className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        {t('common.loading')}
+      </CommandEmpty>
+    );
+  } else if (options.length === 0) {
+    optionsContent = <CommandEmpty>{emptyText}</CommandEmpty>;
+  } else {
+    optionsContent = options.map((option) => (
+      <CommandItem
+        key={option.id}
+        value={option.id}
+        onSelect={() => {
+          onSelect(option);
+          handleOpenChange(false);
+        }}
+        className="flex items-center gap-2"
+      >
+        <span className="flex-1 truncate">{option.label}</span>
+        {option.id === value && <Check className="size-4 shrink-0 text-primary" />}
+      </CommandItem>
+    ));
+  }
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
@@ -83,31 +110,7 @@ function SearchSelect({
       <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start" sideOffset={4}>
         <Command shouldFilter={false}>
           <CommandInput placeholder={searchPlaceholder} value={search} onValueChange={onSearchChange} />
-          <CommandList className="max-h-64">
-            {isLoading ? (
-              <CommandEmpty className="flex items-center justify-center gap-2 py-6 text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-                {t('common.loading')}
-              </CommandEmpty>
-            ) : options.length > 0 ? (
-              options.map((option) => (
-                <CommandItem
-                  key={option.id}
-                  value={option.id}
-                  onSelect={() => {
-                    onSelect(option);
-                    handleOpenChange(false);
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <span className="flex-1 truncate">{option.label}</span>
-                  {option.id === value && <Check className="size-4 shrink-0 text-primary" />}
-                </CommandItem>
-              ))
-            ) : (
-              <CommandEmpty>{emptyText}</CommandEmpty>
-            )}
-          </CommandList>
+          <CommandList className="max-h-64">{optionsContent}</CommandList>
         </Command>
       </PopoverContent>
     </Popover>
