@@ -92,8 +92,9 @@ export class CreateSsoProviderDto {
   pkce?: boolean;
 
   @ApiPropertyOptional({
-    description: 'Create an account, active at once, for a person signing in for the first time',
-    default: true,
+    description:
+      'Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this',
+    default: false,
   })
   @IsOptional()
   @IsBoolean()

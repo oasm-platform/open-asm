@@ -14,7 +14,7 @@ import { getWorkspaceListQueryOptions } from '@/hooks/useWorkspaceSelector';
 import { useRootControllerGetMetadata } from '@/services/apis/gen/queries';
 import { authClient } from '@/utils/authClient';
 import { safeRedirectPath } from '@/utils/safe-redirect';
-import { ssoCallbackURLs, ssoErrorKey } from '@/utils/sso';
+import { ssoCallbackURLs, ssoErrorCode, ssoErrorKey } from '@/utils/sso';
 import { verificationCallbackURL } from '@/utils/verification-url';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
@@ -65,7 +65,7 @@ export default function Login() {
   } = useSearch({ strict: false });
   // The same `error` param carries better-auth's code for a failed email
   // verification and, with `sso`, for a failed single sign-on
-  const ssoError = sso ? callbackError ?? 'unknown' : undefined;
+  const ssoError = sso ? ssoErrorCode(callbackError) : undefined;
   const verificationError = sso ? undefined : callbackError;
   const [ssoPending, setSsoPending] = useState<string | null>(null);
   // Refetched on mount, so an admin's toggle shows on the next visit

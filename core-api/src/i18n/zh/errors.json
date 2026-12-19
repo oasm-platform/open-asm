@@ -350,5 +350,7 @@
   "ssoProviderNotFound": "未找到 SSO 提供商",
   "tenantIdRequiredEntraId": "Entra ID 需要租户 ID",
   "useOwnTenantIdMultiTenant": "请使用您自己的租户 ID：common、organizations 和 consumers 允许任何 Microsoft 账户登录",
+  "googleSignUpNeedsRequiredValues": "通过 Google 注册需要设置必需值，例如 hd 声明中的 Workspace 域名",
+  "ssoIdentitySourceLocked": "已有人通过此提供商登录：其类型、租户和颁发者不能再更改。请改为添加新的提供商",
   "issuerUrlRequiredProviderType": "此提供商类型需要颁发者 URL"
 }

@@ -360,6 +360,7 @@ export type I18nTranslations = {
         "sso.error.required": string;
         "sso.error.providerId": string;
         "sso.error.issuerUrl": string;
+        "sso.error.googleDomain": string;
         "sso.field.type": string;
         "sso.field.name": string;
         "sso.field.nameHint": string;
@@ -2412,6 +2413,8 @@ export type I18nTranslations = {
         "ssoProviderNotFound": string;
         "tenantIdRequiredEntraId": string;
         "useOwnTenantIdMultiTenant": string;
+        "googleSignUpNeedsRequiredValues": string;
+        "ssoIdentitySourceLocked": string;
         "issuerUrlRequiredProviderType": string;
     };
     "files": {

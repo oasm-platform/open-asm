@@ -350,5 +350,7 @@
   "ssoProviderNotFound": "SSO provider not found",
   "tenantIdRequiredEntraId": "A tenant ID is required for Entra ID",
   "useOwnTenantIdMultiTenant": "Use your own tenant ID: common, organizations and consumers let any Microsoft account sign in",
+  "googleSignUpNeedsRequiredValues": "Google sign-up needs required values, e.g. your Workspace domain in the hd claim",
+  "ssoIdentitySourceLocked": "People have signed in with this provider: its type, tenant and issuer can no longer change. Add a new provider instead",
   "issuerUrlRequiredProviderType": "An issuer URL is required for this provider type"
 }

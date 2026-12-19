@@ -129,6 +129,27 @@ export function hasRequiredRole(
   );
 }
 
+/**
+ * Whether the provider vouches that the address belongs to this person.
+ * better-auth only links to an existing account with the same email when
+ * this is true (and auth.ts also needs the provider's allowAccountLinking).
+ * Other providers: only an explicit `email_verified: true` counts, so an IdP
+ * that leaves the claim out is treated as unverified. Entra sends no
+ * `email_verified`; its addresses come from the tenant's directory. When the
+ * optional `xms_edov` claim (email domain owner verified) is configured, it
+ * decides, since the mail attribute can be edited by tenant admins or synced.
+ */
+export function isEmailVerified(
+  claims: Record<string, unknown>,
+  type: SsoProviderType,
+): boolean {
+  const flag = (value: unknown) => value === true || value === 'true';
+  if (type === SsoProviderType.ENTRA) {
+    return claims.xms_edov === undefined ? true : flag(claims.xms_edov);
+  }
+  return flag(claims.email_verified);
+}
+
 function audienceMatches(claims: Record<string, unknown>, clientId: string) {
   const aud = claims.aud;
   if (aud === undefined) return true;
@@ -140,7 +161,8 @@ const pendingKey = (providerId: string, accountId: string) =>
 
 /**
  * The role read at sign-in for this account, once. `auth.ts` calls it from
- * the account database hooks, which run after the user info was read.
+ * the session database hook, which runs after the user info was read and
+ * before the session is written.
  */
 export function takePendingRole(
   providerId: string,
@@ -242,13 +264,9 @@ export function toGenericOAuthConfig(
         email: email.toLowerCase(),
         name: str(claims.name) ?? email,
         image: str(claims.picture),
-        // Entra does not send email_verified; its sign-in proves the address
-        // belongs to a member of the tenant. Linking to an existing local
-        // account is decided separately (allowAccountLinking).
-        emailVerified:
-          typeof claims.email_verified === 'boolean'
-            ? claims.email_verified
-            : true,
+        // Linking to an existing account also needs the provider's
+        // allowAccountLinking (auth.ts)
+        emailVerified: isEmailVerified(claims, provider.type),
       };
     },
   };

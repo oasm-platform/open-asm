@@ -38,12 +38,12 @@ import {
 } from '@/services/apis/gen/queries';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
-import type { AxiosError } from 'axios';
 import { Check, Copy, Loader2, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { apiErrorMessage } from '@/utils/sso';
 
 interface Preset {
   label: string;
@@ -51,7 +51,24 @@ interface Preset {
   providerId: string;
   issuerPlaceholder?: string;
   roleClaim: string;
+  /**
+   * Starting values for a new provider. Only Entra has a known role setup
+   * (the app roles the help text creates); the others start without role
+   * sync or a role requirement, and without sign-up, so nothing is refused
+   * or opened up by a claim the admin never configured.
+   */
+  roleSync: boolean;
+  adminRoleValues: string;
+  allowedRoleValues: string;
+  allowSignUp: boolean;
 }
+
+const NO_ROLES = {
+  roleSync: false,
+  adminRoleValues: '',
+  allowedRoleValues: '',
+  allowSignUp: false,
+} as const;
 
 /** Defaults per provider type; every type is OpenID Connect underneath */
 export const SSO_PRESETS: Record<SsoProviderType, Preset> = {
@@ -60,13 +77,20 @@ export const SSO_PRESETS: Record<SsoProviderType, Preset> = {
     name: 'Microsoft',
     providerId: 'entra',
     roleClaim: 'roles',
+    roleSync: true,
+    adminRoleValues: 'OASM.Admin',
+    allowedRoleValues: 'OASM.User',
+    allowSignUp: true,
   },
   google: {
     label: 'Google Workspace',
     name: 'Google',
     providerId: 'google',
     issuerPlaceholder: 'https://accounts.google.com',
-    roleClaim: 'roles',
+    // Google sends no roles; its Workspace domain (hd) is the gate, entered
+    // as a required value. Sign-up needs one (the API refuses otherwise).
+    roleClaim: 'hd',
+    ...NO_ROLES,
   },
   okta: {
     label: 'Okta',
@@ -74,6 +98,7 @@ export const SSO_PRESETS: Record<SsoProviderType, Preset> = {
     providerId: 'okta',
     issuerPlaceholder: 'https://your-org.okta.com',
     roleClaim: 'groups',
+    ...NO_ROLES,
   },
   keycloak: {
     label: 'Keycloak',
@@ -81,6 +106,7 @@ export const SSO_PRESETS: Record<SsoProviderType, Preset> = {
     providerId: 'keycloak',
     issuerPlaceholder: 'https://keycloak.example.com/realms/your-realm',
     roleClaim: 'realm_access.roles',
+    ...NO_ROLES,
   },
   oidc: {
     label: 'OpenID Connect',
@@ -88,6 +114,7 @@ export const SSO_PRESETS: Record<SsoProviderType, Preset> = {
     providerId: 'sso',
     issuerPlaceholder: 'https://idp.example.com',
     roleClaim: 'roles',
+    ...NO_ROLES,
   },
 };
 
@@ -157,6 +184,19 @@ const createSchema = (t: TFunction, editing: boolean) =>
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['adminRoleValues'], message: required });
         }
       }
+      // Google's issuer serves every Google account: sign-up needs the
+      // Workspace domain as a required value
+      if (
+        values.type === SsoProviderType.google &&
+        values.allowSignUp &&
+        !splitList(values.allowedRoleValues).length
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['allowedRoleValues'],
+          message: t('admin.sso.error.googleDomain'),
+        });
+      }
     });
 
 type FormValues = z.infer<ReturnType<typeof createSchema>>;
@@ -193,13 +233,13 @@ const defaultsFor = (provider?: SsoProviderResponseDto): FormValues => {
     clientSecret: '',
     scopes: 'openid profile email',
     enabled: true,
-    allowSignUp: true,
+    allowSignUp: preset.allowSignUp,
     allowAccountLinking: false,
     pkce: true,
-    roleSync: true,
+    roleSync: preset.roleSync,
     roleClaim: preset.roleClaim,
-    adminRoleValues: 'OASM.Admin',
-    allowedRoleValues: 'OASM.User',
+    adminRoleValues: preset.adminRoleValues,
+    allowedRoleValues: preset.allowedRoleValues,
   };
 };
 
@@ -307,14 +347,8 @@ export function SsoProviderDialog({
       }),
     ]);
   };
-  const onError = (error: unknown) => {
-    const message = (error as AxiosError<{ message?: string | string[] }>)
-      .response?.data?.message;
-    toast.error(
-      (Array.isArray(message) ? message.join(', ') : message) ??
-        t('admin.sso.saveFailed'),
-    );
-  };
+  const onError = (error: unknown) =>
+    toast.error(apiErrorMessage(error, t('admin.sso.saveFailed')));
   const create = useSsoProvidersControllerCreate({ mutation: { onSuccess, onError } });
   const update = useSsoProvidersControllerUpdate({ mutation: { onSuccess, onError } });
   const isPending = create.isPending || update.isPending;
@@ -329,7 +363,15 @@ export function SsoProviderDialog({
         form.setValue('providerId', nextPreset.providerId);
       }
     }
-    form.setValue('roleClaim', nextPreset.roleClaim);
+    // A new provider takes the type's role and sign-up defaults; an edited
+    // one keeps what the admin set
+    if (!editing) {
+      form.setValue('roleClaim', nextPreset.roleClaim);
+      form.setValue('roleSync', nextPreset.roleSync);
+      form.setValue('adminRoleValues', nextPreset.adminRoleValues);
+      form.setValue('allowedRoleValues', nextPreset.allowedRoleValues);
+      form.setValue('allowSignUp', nextPreset.allowSignUp);
+    }
     form.clearErrors();
   };
 

@@ -350,5 +350,7 @@
   "ssoProviderNotFound": "Провайдер SSO не найден",
   "tenantIdRequiredEntraId": "Для Entra ID требуется ID клиента (tenant)",
   "useOwnTenantIdMultiTenant": "Укажите ID своего клиента (tenant): common, organizations и consumers пускают любую учётную запись Microsoft",
+  "googleSignUpNeedsRequiredValues": "Для регистрации через Google нужны обязательные значения, например ваш домен Workspace в claim hd",
+  "ssoIdentitySourceLocked": "Через этого провайдера уже входили пользователи: его тип, клиент (tenant) и издателя больше нельзя менять. Добавьте нового провайдера",
   "issuerUrlRequiredProviderType": "Для этого типа провайдера требуется URL издателя"
 }

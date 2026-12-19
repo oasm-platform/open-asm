@@ -41,24 +41,88 @@ const SUPPORTED_LANGUAGES = readdirSync(join(__dirname, '../../i18n'), {
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
 
+type HookContext = {
+  path?: string;
+  params?: Record<string, unknown>;
+  context: Pick<Awaited<Auth['$context']>, 'internalAdapter' | 'logger'>;
+} | null;
+
+const isSsoCallback = (ctx: HookContext): ctx is NonNullable<HookContext> =>
+  !!ctx?.path?.startsWith('/oauth2/callback/');
+
+/**
+ * Users created by the SSO callback that is running, per request: their own
+ * first account is not a link. The id is set in user.create.before (better-
+ * auth keeps a given id) because the account hook runs before the user's
+ * create.after.
+ */
+const newSsoUsers = new WeakMap<object, Set<string>>();
+
+const refuseLink = (): never => {
+  // APIError is an Error at runtime; its better-call typing hides that
+  // eslint-disable-next-line @typescript-eslint/only-throw-error
+  throw new APIError('FORBIDDEN', { message: 'account not linked' });
+};
+
+/**
+ * An SSO account may only be added to an existing user when the admin turned
+ * on linking for its provider: better-auth links by email, which hands the
+ * local account, possibly an admin, to whoever controls that address at the
+ * provider. A provider that is not loaded refuses, and the bot user never
+ * gets an SSO account.
+ */
+async function guardSsoAccount(
+  account: { providerId: string; userId: string },
+  ctx: HookContext,
+): Promise<void> {
+  if (account.providerId === 'credential') return;
+  const provider = getSsoProvider(account.providerId);
+  if (!provider) return refuseLink();
+  if (ctx && newSsoUsers.get(ctx)?.has(account.userId)) return;
+  if (!provider.allowAccountLinking || !ctx) return refuseLink();
+  const user = (await ctx.context.internalAdapter.findUserById(
+    account.userId,
+  )) as { role?: string } | null;
+  if (!user || user.role === Role.BOT) return refuseLink();
+}
+
 /**
  * Sets the user's platform role from the role claim read at this SSO sign-in
- * (sso-registry.ts), when the provider has role sync on. Runs after the
- * account row is written and before the session is created, so the session
- * already carries the new role. The bot user is never touched.
+ * (sso-registry.ts), when the provider has role sync on. Runs in
+ * session.create.before: after the admin plugin's own hook refused banned and
+ * pending users, and before the session is written, so the session carries
+ * the new role. A failure refuses the sign-in (redirect to the error URL)
+ * instead of keeping a role the provider no longer grants.
  */
-async function syncSsoRole(account: {
-  providerId: string;
-  accountId: string;
-  userId: string;
-}): Promise<void> {
-  const role = takePendingRole(account.providerId, account.accountId);
-  if (!role) return;
-  const ctx = await (auth as Auth).$context;
-  const user = await ctx.internalAdapter.findUserById(account.userId);
-  const current = (user as { role?: string } | null)?.role;
-  if (!user || current === role || current === Role.BOT) return;
-  await ctx.internalAdapter.updateUser(account.userId, { role });
+async function syncSsoRole(userId: string, ctx: HookContext): Promise<void> {
+  if (!isSsoCallback(ctx)) return;
+  const providerId = ctx.params?.providerId;
+  if (typeof providerId !== 'string' || !getSsoProvider(providerId)?.roleSync) {
+    return;
+  }
+  try {
+    const { internalAdapter } = ctx.context;
+    const accounts = await internalAdapter.findAccounts(userId);
+    const account = accounts.find((a) => a.providerId === providerId);
+    if (!account) return;
+    const role = takePendingRole(providerId, account.accountId);
+    if (!role) return;
+    const user = (await internalAdapter.findUserById(userId)) as {
+      role?: string;
+      banned?: boolean | null;
+    } | null;
+    if (!user || user.banned || user.role === role || user.role === Role.BOT) {
+      return;
+    }
+    await internalAdapter.updateUser(userId, { role });
+  } catch (error) {
+    ctx.context.logger.error('SSO role sync failed', error);
+    // eslint-disable-next-line @typescript-eslint/only-throw-error
+    throw new APIError('FORBIDDEN', {
+      message: 'Could not set the role from the provider',
+      code: 'ROLE_SYNC_FAILED',
+    });
+  }
 }
 
 export const auth: unknown = betterAuth({
@@ -76,6 +140,13 @@ export const auth: unknown = betterAuth({
     authRedis,
     () => (auth as Auth).$context,
   ),
+  // Errors before the OAuth state is read (the provider's own `error`, a
+  // missing or mismatched state) go here instead of better-auth's bare error
+  // page. Only the OAuth flows use it. BASE_URL is the console's public URL;
+  // without it the console and /api share the request's origin.
+  onAPIError: {
+    errorURL: `${(process.env.BASE_URL ?? '').trim().replace(/\/+$/, '')}/login?sso=failed`,
+  },
   plugins: [
     admin({
       defaultRole: Role.USER,
@@ -153,30 +224,18 @@ export const auth: unknown = betterAuth({
     account: {
       create: {
         // An SSO sign-in whose email matches an existing account would link
-        // to it (better-auth links when the provider says the email is
-        // verified). That hands the local account, possibly an admin, to
-        // whoever controls that address at the provider, so it only happens
-        // when the admin turned on linking for the provider. A new user has
-        // no accounts yet: their own account is the first.
-        before: async (account) => {
-          const provider = getSsoProvider(account.providerId);
-          if (!provider || provider.allowAccountLinking) return;
-          const ctx = await (auth as Auth).$context;
-          const existing = await ctx.internalAdapter.findAccounts(
-            account.userId,
-          );
-          if (existing.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/only-throw-error
-            throw new APIError('FORBIDDEN', {
-              message: 'account not linked',
-            });
-          }
+        // to it; see guardSsoAccount
+        before: async (account, ctx) => {
+          await guardSsoAccount(account, ctx as HookContext);
         },
-        after: (account) => syncSsoRole(account),
       },
-      // Each SSO sign-in updates the account's tokens, so the role follows
-      // the provider's claim at every sign-in.
-      update: { after: (account) => syncSsoRole(account) },
+    },
+    session: {
+      create: {
+        before: async (session, ctx) => {
+          await syncSsoRole(session.userId, ctx as HookContext);
+        },
+      },
     },
     user: {
       create: {
@@ -184,8 +243,17 @@ export const auth: unknown = betterAuth({
         // banned with PENDING_APPROVAL_REASON, and approving is unbanning.
         // Only HTTP calls carry a request, so the first-admin bootstrap
         // (`auth.api.signUpEmail`) and `/admin/create-user` are not affected.
-        before: (user, ctx) =>
-          Promise.resolve(
+        // A user made by an SSO callback gets its id here, so the account
+        // hook can tell it apart from an existing user (guardSsoAccount).
+        before: (user, ctx) => {
+          if (isSsoCallback(ctx as HookContext) && ctx) {
+            const id = randomUUID();
+            const ids = newSsoUsers.get(ctx) ?? new Set<string>();
+            ids.add(id);
+            newSsoUsers.set(ctx, ids);
+            return Promise.resolve({ data: { ...user, id } });
+          }
+          return Promise.resolve(
             ctx?.path === '/sign-up/email' && ctx.request
               ? {
                   data: {
@@ -195,7 +263,8 @@ export const auth: unknown = betterAuth({
                   },
                 }
               : undefined,
-          ),
+          );
+        },
       },
     },
   },

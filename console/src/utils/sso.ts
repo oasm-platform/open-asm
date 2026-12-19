@@ -1,3 +1,5 @@
+import type { AxiosError } from 'axios';
+
 /**
  * Where a single sign-on attempt lands. Absolute, since better-auth redirects
  * from the API's own callback URL. On failure better-auth appends its code as
@@ -14,6 +16,14 @@ export const ssoCallbackURLs = (redirect: string) => {
   };
 };
 
+/**
+ * The `error` param, shown in the alert, only when it looks like a code.
+ * Anyone can craft a /login link, so free text ("call support at …") is
+ * never shown inside the app's own message.
+ */
+export const ssoErrorCode = (code?: string): string =>
+  code && /^[\w'-]{1,64}$/.test(code) ? code : 'unknown';
+
 /** better-auth's error code from the callback, as a dictionary key */
 export const ssoErrorKey = (code?: string): string => {
   const normalized = (code ?? '').toLowerCase();
@@ -23,7 +33,10 @@ export const ssoErrorKey = (code?: string): string => {
   ) {
     return 'auth.sso.error.accountNotLinked';
   }
-  if (normalized.includes('user_info_is_missing')) {
+  if (
+    normalized.includes('user_info_is_missing') ||
+    normalized === 'access_denied'
+  ) {
     return 'auth.sso.error.noAccess';
   }
   if (normalized.includes('signup_disabled')) {
@@ -33,4 +46,11 @@ export const ssoErrorKey = (code?: string): string => {
     return 'auth.sso.error.inactive';
   }
   return 'auth.sso.error.generic';
+};
+
+/** The API's own reason for a failed admin request, or the fallback */
+export const apiErrorMessage = (error: unknown, fallback: string): string => {
+  const message = (error as AxiosError<{ message?: string | string[] }>)
+    .response?.data?.message;
+  return (Array.isArray(message) ? message.join(', ') : message) || fallback;
 };

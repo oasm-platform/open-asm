@@ -23,6 +23,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { apiErrorMessage } from '@/utils/sso';
 import { SSO_PRESETS, SsoProviderDialog } from './sso-provider-dialog';
 
 /**
@@ -51,7 +52,8 @@ export default function SsoProvidersSettings() {
   const toggle = useSsoProvidersControllerUpdate({
     mutation: {
       onSuccess: () => refresh(),
-      onError: () => toast.error(t('admin.sso.saveFailed')),
+      onError: (error) =>
+        toast.error(apiErrorMessage(error, t('admin.sso.saveFailed'))),
     },
   });
   const remove = useSsoProvidersControllerRemove({
@@ -60,7 +62,8 @@ export default function SsoProvidersSettings() {
         toast.success(t('admin.sso.deleted'));
         return refresh();
       },
-      onError: () => toast.error(t('admin.sso.deleteFailed')),
+      onError: (error) =>
+        toast.error(apiErrorMessage(error, t('admin.sso.deleteFailed'))),
     },
   });
 

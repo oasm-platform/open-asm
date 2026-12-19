@@ -4,6 +4,7 @@ import {
   NotFoundError,
 } from '@/common/errors/domain.errors';
 import { decrypt, encrypt } from '@/common/utils/encryption.util';
+import { Account } from '@/modules/auth/entities/account.entity';
 import {
   applySsoProviders,
   SsoProviderType,
@@ -37,6 +38,8 @@ export const ssoCallbackPath = (providerId: string) =>
 @Injectable()
 export class SsoProvidersService implements OnModuleInit {
   private readonly logger = new Logger(SsoProvidersService.name);
+  /** Row count and last change of what is loaded, to skip unchanged reloads */
+  private loadedVersion: string | null = null;
 
   constructor(
     @InjectRepository(SsoProvider)
@@ -52,8 +55,23 @@ export class SsoProvidersService implements OnModuleInit {
     }
   }
 
-  /** Load the enabled providers into better-auth */
-  async reload(): Promise<void> {
+  /**
+   * Load the enabled providers into better-auth. Called before every public
+   * SSO request (SsoProvidersHook), so it first compares the table's row
+   * count and latest `updatedAt` with what is loaded and stops there when
+   * nothing changed: one aggregate query, no decrypting. `force` after this
+   * instance's own changes.
+   */
+  async reload(force = false): Promise<void> {
+    const stats = await this.repository
+      .createQueryBuilder('p')
+      .select('COUNT(*)', 'count')
+      .addSelect('MAX(p.updatedAt)', 'updatedAt')
+      .getRawOne<{ count: string; updatedAt: Date | string | null }>();
+    const version = `${stats?.count ?? 0}:${
+      stats?.updatedAt ? new Date(stats.updatedAt).toISOString() : ''
+    }`;
+    if (!force && version === this.loadedVersion) return;
     const rows = await this.repository.find({ where: { enabled: true } });
     const providers: SsoRuntimeProvider[] = [];
     for (const row of rows) {
@@ -84,6 +102,7 @@ export class SsoProvidersService implements OnModuleInit {
       });
     }
     applySsoProviders(providers);
+    this.loadedVersion = version;
   }
 
   async list(): Promise<SsoProviderResponseDto[]> {
@@ -118,7 +137,7 @@ export class SsoProvidersService implements OnModuleInit {
       clientSecret: encrypt(dto.clientSecret),
       enabled: dto.enabled ?? true,
       pkce: dto.pkce ?? true,
-      allowSignUp: dto.allowSignUp ?? true,
+      allowSignUp: dto.allowSignUp ?? false,
       allowAccountLinking: dto.allowAccountLinking ?? false,
       roleSync: dto.roleSync ?? false,
       roleClaim: dto.roleClaim ?? 'roles',
@@ -127,9 +146,10 @@ export class SsoProvidersService implements OnModuleInit {
       adminRoleValues: this.normalizeValues(dto.adminRoleValues),
       allowedRoleValues: this.normalizeValues(dto.allowedRoleValues),
     });
+    this.assertSignUpGated(row);
     const saved = await this.repository.save(row);
     this.logger.log(`SSO provider ${saved.providerId} created`);
-    await this.reload();
+    await this.reload(true);
     return this.toResponse(saved);
   }
 
@@ -139,6 +159,12 @@ export class SsoProvidersService implements OnModuleInit {
   ): Promise<SsoProviderResponseDto> {
     const row = await this.findOrFail(id);
     const type = dto.type ?? row.type;
+    const endpoint = this.endpointFields(
+      type,
+      dto.tenantId !== undefined ? dto.tenantId : row.tenantId,
+      dto.issuerUrl !== undefined ? dto.issuerUrl : row.issuerUrl,
+    );
+    await this.assertSameIdentitySource(row, type, endpoint);
     Object.assign(row, {
       ...(dto.name !== undefined && { name: dto.name.trim() }),
       ...(dto.clientId !== undefined && { clientId: dto.clientId.trim() }),
@@ -161,15 +187,12 @@ export class SsoProvidersService implements OnModuleInit {
         allowedRoleValues: this.normalizeValues(dto.allowedRoleValues),
       }),
       type,
-      ...this.endpointFields(
-        type,
-        dto.tenantId !== undefined ? dto.tenantId : row.tenantId,
-        dto.issuerUrl !== undefined ? dto.issuerUrl : row.issuerUrl,
-      ),
+      ...endpoint,
     });
+    this.assertSignUpGated(row);
     const saved = await this.repository.save(row);
     this.logger.log(`SSO provider ${saved.providerId} updated`);
-    await this.reload();
+    await this.reload(true);
     return this.toResponse(saved);
   }
 
@@ -177,13 +200,59 @@ export class SsoProvidersService implements OnModuleInit {
     const row = await this.findOrFail(id);
     await this.repository.delete({ id: row.id });
     this.logger.log(`SSO provider ${row.providerId} deleted`);
-    await this.reload();
+    await this.reload(true);
   }
 
   private async findOrFail(id: string): Promise<SsoProvider> {
     const row = await this.repository.findOne({ where: { id } });
     if (!row) throw new NotFoundError('SSO provider not found');
     return row;
+  }
+
+  /**
+   * Accounts are matched on (providerId, accountId), and the account id only
+   * means something at one identity source: another issuer can reuse the
+   * same `sub` (numeric ids), and Entra uses `oid` where others use `sub`.
+   * So once people have signed in, the type, tenant and issuer stay; a new
+   * source gets a new provider.
+   */
+  private async assertSameIdentitySource(
+    row: SsoProvider,
+    type: SsoProviderType,
+    endpoint: Pick<SsoProvider, 'tenantId' | 'issuerUrl'>,
+  ): Promise<void> {
+    const changed =
+      type !== row.type ||
+      (endpoint.tenantId ?? null) !== (row.tenantId ?? null) ||
+      (endpoint.issuerUrl ?? null) !== (row.issuerUrl ?? null);
+    if (!changed) return;
+    if (
+      await this.repository.manager.exists(Account, {
+        where: { providerId: row.providerId },
+      })
+    ) {
+      throw new InvalidInputError(
+        'People have signed in with this provider: its type, tenant and issuer can no longer change. Add a new provider instead',
+      );
+    }
+  }
+
+  /**
+   * Google's issuer serves every Google account in the world, so new accounts
+   * from it need a required value: the Workspace domain in the `hd` claim.
+   */
+  private assertSignUpGated(
+    row: Pick<SsoProvider, 'type' | 'allowSignUp' | 'allowedRoleValues'>,
+  ): void {
+    if (
+      row.type === SsoProviderType.GOOGLE &&
+      row.allowSignUp &&
+      !row.allowedRoleValues.length
+    ) {
+      throw new InvalidInputError(
+        'Google sign-up needs required values, e.g. your Workspace domain in the hd claim',
+      );
+    }
   }
 
   /** Entra needs a single tenant; every other type an issuer URL */

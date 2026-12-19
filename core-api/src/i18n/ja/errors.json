@@ -350,5 +350,7 @@
   "ssoProviderNotFound": "SSO プロバイダーが見つかりません",
   "tenantIdRequiredEntraId": "Entra ID にはテナント ID が必要です",
   "useOwnTenantIdMultiTenant": "自組織のテナント ID を使用してください。common、organizations、consumers ではあらゆる Microsoft アカウントがサインインできます",
+  "googleSignUpNeedsRequiredValues": "Google でのサインアップには必須値が必要です（例: hd クレームの Workspace ドメイン）",
+  "ssoIdentitySourceLocked": "このプロバイダーで既にサインインした人がいるため、種類・テナント・発行者は変更できません。新しいプロバイダーを追加してください",
   "issuerUrlRequiredProviderType": "このプロバイダーの種類には発行者 URL が必要です"
 }

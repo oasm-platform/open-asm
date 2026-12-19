@@ -3241,7 +3241,7 @@ export type CreateSsoProviderDto = {
   enabled?: boolean;
   /** Use PKCE */
   pkce?: boolean;
-  /** Create an account, active at once, for a person signing in for the first time */
+  /** Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this */
   allowSignUp?: boolean;
   /** Attach a sign-in to an existing account with the same email address. Only turn on when the provider guarantees the address belongs to the person */
   allowAccountLinking?: boolean;
@@ -3277,7 +3277,7 @@ export type UpdateSsoProviderDto = {
   enabled?: boolean;
   /** Use PKCE */
   pkce?: boolean;
-  /** Create an account, active at once, for a person signing in for the first time */
+  /** Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this */
   allowSignUp?: boolean;
   /** Attach a sign-in to an existing account with the same email address. Only turn on when the provider guarantees the address belongs to the person */
   allowAccountLinking?: boolean;

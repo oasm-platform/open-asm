@@ -16,6 +16,8 @@ import { SsoProvidersService } from './sso-providers.service';
 describe('SsoProvidersService', () => {
   let service: SsoProvidersService;
   let rows: SsoProvider[];
+  let accountProviderIds: string[];
+  let tick = 0;
 
   const repository = {
     find: jest.fn((options?: { where?: { enabled?: boolean } }) =>
@@ -32,12 +34,35 @@ describe('SsoProvidersService', () => {
     ),
     create: jest.fn((data: Partial<SsoProvider>) => data as SsoProvider),
     save: jest.fn((row: SsoProvider) => {
+      row.updatedAt = new Date(Date.UTC(2026, 0, 1, 0, 0, ++tick));
       if (!row.id) {
         row.id = `id-${rows.length + 1}`;
         row.createdAt = new Date();
         rows.push(row);
       }
       return Promise.resolve(row);
+    }),
+    manager: {
+      // Accounts signed in with a provider (assertSameIdentitySource)
+      exists: jest.fn(
+        (_entity: unknown, { where: { providerId } }: { where: { providerId: string } }) =>
+          Promise.resolve(accountProviderIds.includes(providerId)),
+      ),
+    },
+    createQueryBuilder: jest.fn(() => {
+      const builder = {
+        select: () => builder,
+        addSelect: () => builder,
+        getRawOne: () =>
+          Promise.resolve({
+            count: String(rows.length),
+            updatedAt: rows.reduce<Date | null>(
+              (max, r) => (!max || (r.updatedAt && r.updatedAt > max) ? r.updatedAt ?? max : max),
+              null,
+            ),
+          }),
+      };
+      return builder;
     }),
     delete: jest.fn(({ id }: { id: string }) => {
       rows = rows.filter((r) => r.id !== id);
@@ -54,8 +79,10 @@ describe('SsoProvidersService', () => {
     clientSecret: 'secret',
   };
 
+
   beforeEach(async () => {
     rows = [];
+    accountProviderIds = [];
     jest.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
@@ -160,5 +187,68 @@ describe('SsoProvidersService', () => {
     ];
     await service.reload();
     expect(getSsoProvider('entra')).toBeUndefined();
+  });
+
+  it('does not reload while the table is unchanged', async () => {
+    await service.create(entra);
+    repository.find.mockClear();
+
+    await service.reload();
+    expect(repository.find).not.toHaveBeenCalled();
+
+    rows[0].updatedAt = new Date(Date.UTC(2027, 0, 1));
+    rows[0].enabled = false;
+    await service.reload();
+    expect(repository.find).toHaveBeenCalledTimes(1);
+    expect(getSsoProvider('entra')).toBeUndefined();
+  });
+
+  it('leaves sign-up off unless asked', async () => {
+    await service.create(entra);
+    expect(rows[0].allowSignUp).toBe(false);
+  });
+
+  it('refuses Google sign-up without required values', async () => {
+    const google = {
+      ...entra,
+      providerId: 'google',
+      type: SsoProviderType.GOOGLE,
+      tenantId: undefined,
+      issuerUrl: 'https://accounts.google.com',
+      roleClaim: 'hd',
+    };
+    await expect(
+      service.create({ ...google, allowSignUp: true }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+
+    const { id } = await service.create({
+      ...google,
+      allowSignUp: true,
+      allowedRoleValues: ['example.com'],
+    });
+    await expect(
+      service.update(id, { allowedRoleValues: [] }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+  });
+
+  it('keeps the identity source once people have signed in', async () => {
+    const { id } = await service.create(entra);
+    accountProviderIds = ['entra'];
+
+    await expect(
+      service.update(id, { tenantId: 'fabrikam.onmicrosoft.com' }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      service.update(id, {
+        type: SsoProviderType.OIDC,
+        issuerUrl: 'https://idp.example.com',
+      }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    // Same source, other fields: fine
+    await service.update(id, {
+      tenantId: 'contoso.onmicrosoft.com',
+      name: 'Contoso',
+    });
+    expect(rows[0].name).toBe('Contoso');
   });
 });

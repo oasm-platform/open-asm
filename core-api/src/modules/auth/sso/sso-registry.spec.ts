@@ -5,6 +5,7 @@ import {
   decodeJwtClaims,
   discoveryUrlFor,
   getSsoProvider,
+  isEmailVerified,
   roleFromClaims,
   ssoOAuthConfigs,
   SsoProviderType,
@@ -99,7 +100,7 @@ describe('sso-registry', () => {
       return ssoOAuthConfigs[0].getUserInfo!;
     };
 
-    it('reads the ID token and remembers the role for the account hook', async () => {
+    it('reads the ID token and remembers the role for the session hook', async () => {
       const info = await getUserInfo(provider())({
         idToken: jwt({
           aud: 'client-1',
@@ -152,6 +153,17 @@ describe('sso-registry', () => {
       ).resolves.toMatchObject({ id: 'o' });
     });
 
+    it('trusts an Entra address unless xms_edov says it is unverified', async () => {
+      const token = (extra: Record<string, unknown>) =>
+        jwt({ aud: 'client-1', oid: 'o', email: 'a@b.c', ...extra });
+      await expect(
+        getUserInfo(provider())({ idToken: token({ xms_edov: false }) }),
+      ).resolves.toMatchObject({ emailVerified: false });
+      await expect(
+        getUserInfo(provider())({ idToken: token({ xms_edov: true }) }),
+      ).resolves.toMatchObject({ emailVerified: true });
+    });
+
     it('refuses a token without an email', async () => {
       await expect(
         getUserInfo(provider())({
@@ -159,5 +171,14 @@ describe('sso-registry', () => {
         }),
       ).resolves.toBeNull();
     });
+  });
+
+  it('treats an address as verified only on an explicit claim outside Entra', () => {
+    expect(isEmailVerified({}, SsoProviderType.OIDC)).toBe(false);
+    expect(isEmailVerified({ email_verified: false }, SsoProviderType.OKTA)).toBe(false);
+    expect(isEmailVerified({ email_verified: true }, SsoProviderType.GOOGLE)).toBe(true);
+    expect(isEmailVerified({ email_verified: 'true' }, SsoProviderType.KEYCLOAK)).toBe(true);
+    expect(isEmailVerified({}, SsoProviderType.ENTRA)).toBe(true);
+    expect(isEmailVerified({ xms_edov: false }, SsoProviderType.ENTRA)).toBe(false);
   });
 });
