@@ -145,7 +145,9 @@ func TestObscuraBackend_OpenStartsLabelledContainerWithProxyEnv(t *testing.T) {
 		if spec.Image != image || spec.Lane != execution.AgentLane || !spec.Exclusive || !spec.PublicOnly || spec.DirectEgress || !spec.NoConnector {
 			t.Errorf("%s: spec image=%q lane=%q exclusive=%t publicOnly=%t direct=%t noConnector=%t", id, spec.Image, spec.Lane, spec.Exclusive, spec.PublicOnly, spec.DirectEgress, spec.NoConnector)
 		}
-		wantCmd := []string{"/obscura", "serve", "--port", "9222", "--host", "0.0.0.0", "--allow-private-network"}
+		// --font-dir: the image ships CJK and other scripts in /fonts; without
+		// it they render as boxes in the Browser-tab image.
+		wantCmd := []string{"/obscura", "serve", "--port", "9222", "--host", "0.0.0.0", "--allow-private-network", "--font-dir", "/fonts"}
 		if !slices.Equal(spec.Entrypoint, wantCmd) {
 			t.Errorf("%s: entrypoint = %q, want %q", id, spec.Entrypoint, wantCmd)
 		}

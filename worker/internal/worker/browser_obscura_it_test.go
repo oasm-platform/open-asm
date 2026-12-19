@@ -147,8 +147,19 @@ func TestObscuraSessions_Integration(t *testing.T) {
 	if !strings.Contains(env, "OBSCURA_PROXY=socks5h://") {
 		t.Error("session container has no OBSCURA_PROXY")
 	}
-	if args := docker(t, "inspect", "-f", "{{json .Path}} {{json .Args}}", cids[0]); strings.Contains(args, "socks5h") || strings.Contains(args, "proxy") {
+	// Pages are untrusted: nothing that reaches or logs in to the connector
+	// gateway.
+	for _, bad := range []string{"WORKER_GRPC_ADDR", "WORKER_GRPC_HOST", "WORKER_GRPC_PORT", "WORKER_TOKEN", "EXECUTION_ID"} {
+		if strings.Contains(env, bad+"=") {
+			t.Errorf("session container env sets %s", bad)
+		}
+	}
+	args := docker(t, "inspect", "-f", "{{json .Path}} {{json .Args}}", cids[0])
+	if strings.Contains(args, "socks5h") || strings.Contains(args, "proxy") {
 		t.Errorf("proxy in argv: %s", args)
+	}
+	if !strings.Contains(args, `"--font-dir","/fonts"`) {
+		t.Errorf("session runs without the image's fonts: %s", args)
 	}
 
 	r = run("-s " + id + " snapshot -i")

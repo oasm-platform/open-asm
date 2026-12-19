@@ -40,8 +40,10 @@ const (
 
 // obscuraServe is the session container's command. --allow-private-network
 // turns off Obscura's own address check: the egress proxy is the guard (its
-// policy, WORKER_EGRESS_ALLOW, and public-only on a shared worker).
-var obscuraServe = []string{"/obscura", "serve", "--port", strconv.Itoa(obscuraCDPPort), "--host", "0.0.0.0", "--allow-private-network"}
+// policy, WORKER_EGRESS_ALLOW, and public-only on a shared worker). The image
+// ships fonts for CJK and other scripts in /fonts, which Obscura's built-in
+// set lacks (they would render as boxes).
+var obscuraServe = []string{"/obscura", "serve", "--port", strconv.Itoa(obscuraCDPPort), "--host", "0.0.0.0", "--allow-private-network", "--font-dir", "/fonts"}
 
 // browserSessionTag names a session in container labels, JobID and logs. The
 // session id is the session's only credential, so only a short hash of it
