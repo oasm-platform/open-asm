@@ -808,7 +808,7 @@ export class ToolsService {
     }));
   }
 
-  async getInstalledTools(dto: GetInstalledToolsDto, workspaceId?: string) {
+  async getInstalledTools(dto: GetInstalledToolsDto, workspaceId: string) {
     const categoryWhere = dto.category
       ? { categories: hasCategory(dto.category) }
       : {};
@@ -816,13 +816,18 @@ export class ToolsService {
       where: { type: WorkerType.BUILT_IN, ...categoryWhere },
     });
 
-    const workspaceTools = await this.workspaceToolRepository.find({
-      where: {
-        workspace: { id: workspaceId },
-        ...(dto.category && { tool: { categories: hasCategory(dto.category) } }),
-      },
-      relations: ['tool'],
-    });
+    // TypeORM drops `{ id: undefined }` and would read every workspace's rows.
+    const workspaceTools = workspaceId
+      ? await this.workspaceToolRepository.find({
+          where: {
+            workspace: { id: workspaceId },
+            ...(dto.category && {
+              tool: { categories: hasCategory(dto.category) },
+            }),
+          },
+          relations: ['tool'],
+        })
+      : [];
 
     const installedTools = workspaceTools.map((wt) => wt.tool);
 

@@ -822,6 +822,32 @@ describe('ToolsService — readiness flags', () => {
   });
 
   describe('getInstalledTools — hasConfigProfile and isReady', () => {
+    it('reads the install rows of the given workspace only', async () => {
+      await service.getInstalledTools({}, 'ws-001');
+
+      expect(workspaceToolRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { workspace: { id: 'ws-001' } } }),
+      );
+    });
+
+    // TypeORM drops `{ id: undefined }`, which would read every workspace's
+    // rows; an untyped caller without an id gets the built-ins only.
+    it('lists only built-ins for a caller without a workspace id', async () => {
+      const builtInTool = makeTool({ id: 'b1', name: 'host-probe', type: WorkerType.BUILT_IN });
+      toolsRepo.find.mockResolvedValueOnce([builtInTool]);
+      workspaceToolRepo.find.mockResolvedValueOnce([
+        { tool: makeTool({ id: 'c1', name: 'nuclei' }) },
+      ]);
+
+      const { data } = await service.getInstalledTools(
+        {},
+        undefined as unknown as string,
+      );
+
+      expect(workspaceToolRepo.find).not.toHaveBeenCalled();
+      expect(data.map((tool) => tool.id)).toEqual(['b1']);
+    });
+
     it('marks every returned tool as installed for the console actions', async () => {
       const builtInTool = makeTool({
         id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
