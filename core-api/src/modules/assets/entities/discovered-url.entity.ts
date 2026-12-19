@@ -18,15 +18,29 @@ import { AssetService } from './asset-services.entity';
 @Unique('UQ_discovered_urls_service_url', ['assetServiceId', 'url'])
 @Index('IDX_discovered_urls_service_createdAt', ['assetServiceId', 'createdAt'])
 // Tenant scope (attack-surface-query): workspaceId and targetId equal the service's.
-@ForeignKey(() => AssetService, ['assetServiceId', 'workspaceId'], ['id', 'workspaceId'], {
-  name: 'FK_discovered_urls_service_workspace',
-  onDelete: 'CASCADE',
-})
-@ForeignKey(() => AssetService, ['assetServiceId', 'targetId'], ['id', 'targetId'], {
-  name: 'FK_discovered_urls_service_target',
-  onDelete: 'CASCADE',
-})
-@Index('IDX_discovered_urls_workspace_createdAt', ['workspaceId', 'createdAt', 'id'])
+@ForeignKey(
+  () => AssetService,
+  ['assetServiceId', 'workspaceId'],
+  ['id', 'workspaceId'],
+  {
+    name: 'FK_discovered_urls_service_workspace',
+    onDelete: 'CASCADE',
+  },
+)
+@ForeignKey(
+  () => AssetService,
+  ['assetServiceId', 'targetId'],
+  ['id', 'targetId'],
+  {
+    name: 'FK_discovered_urls_service_target',
+    onDelete: 'CASCADE',
+  },
+)
+@Index('IDX_discovered_urls_workspace_createdAt', [
+  'workspaceId',
+  'createdAt',
+  'id',
+])
 @Index('IDX_discovered_urls_url_trgm', { synchronize: false })
 export class DiscoveredUrl extends BaseEntity {
   /** The service's workspace (denormalized, see Asset.workspaceId). */
@@ -45,9 +59,13 @@ export class DiscoveredUrl extends BaseEntity {
   @Column({ type: 'uuid' })
   assetServiceId: string;
 
-  @ManyToOne(() => AssetService, (assetService) => assetService.discoveredUrls, {
-    onDelete: 'CASCADE',
-  })
+  @ManyToOne(
+    () => AssetService,
+    (assetService) => assetService.discoveredUrls,
+    {
+      onDelete: 'CASCADE',
+    },
+  )
   @JoinColumn({
     name: 'assetServiceId',
     foreignKeyConstraintName: 'FK_discovered_urls_assetService',

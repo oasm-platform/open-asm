@@ -96,7 +96,11 @@ export class WorkflowJob {
    * Category to run the tool in; omitted → the tool's first category. Required
    * on every job of a tool that runs in more than one job of the workflow.
    */
-  @ApiProperty({ required: false, enum: ToolCategory, enumName: 'ToolCategory' })
+  @ApiProperty({
+    required: false,
+    enum: ToolCategory,
+    enumName: 'ToolCategory',
+  })
   @IsOptional()
   @IsEnum(ToolCategory)
   category?: ToolCategory;

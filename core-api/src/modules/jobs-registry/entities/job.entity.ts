@@ -5,7 +5,15 @@ import { Asset } from '@/modules/assets/entities/assets.entity';
 import { ToolConfigProfile } from '@/modules/tools/entities/tool-config-profiles.entity';
 import { Tool } from '@/modules/tools/entities/tools.entity';
 import { ApiProperty } from '@nestjs/swagger';
-import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany, Relation } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  Relation,
+} from 'typeorm';
 import { JobErrorLog } from './job-error-log.entity';
 import { JobHistory } from './job-history.entity';
 

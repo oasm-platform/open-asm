@@ -57,7 +57,9 @@ export class WorkspaceMembers extends BaseEntity {
         this.permissionGroups ??
         (this.memberPermissions ?? [])
           .map((memberPermission) => memberPermission.permission)
-          .filter((permission): permission is WorkspacePermission => !!permission),
+          .filter(
+            (permission): permission is WorkspacePermission => !!permission,
+          ),
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };

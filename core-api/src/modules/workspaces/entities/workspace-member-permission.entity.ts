@@ -7,11 +7,10 @@ import { WorkspacePermission } from './workspace-permission.entity';
 @Index('IDX_wmp_member_permission', ['member', 'permission'], { unique: true })
 @Index('IDX_wmp_permissionId', ['permission'])
 export class WorkspaceMemberPermission extends BaseEntity {
-  @ManyToOne(
-    () => WorkspaceMembers,
-    (member) => member.memberPermissions,
-    { onDelete: 'CASCADE', nullable: false },
-  )
+  @ManyToOne(() => WorkspaceMembers, (member) => member.memberPermissions, {
+    onDelete: 'CASCADE',
+    nullable: false,
+  })
   @JoinColumn({ foreignKeyConstraintName: 'FK_wmp_member' })
   member: Relation<WorkspaceMembers>;
 

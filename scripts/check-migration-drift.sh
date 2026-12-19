@@ -25,8 +25,29 @@ cd "$root"
 task migration:run
 
 before="$(mktemp)"
-trap 'rm -f "$before"' EXIT
 ls "$migrations" >"$before"
+
+# Files in the migrations folder that were not there before generate ran.
+new_migrations() {
+  local file
+  for file in "$migrations"/*; do
+    [ -e "$file" ] || continue
+    grep -qxF "${file##*/}" "$before" || printf '%s\n' "${file##*/}"
+  done
+}
+
+# A generated migration must never stay behind, even on Ctrl-C or a CI
+# cancel: `migrationsRun` would apply it on the next dev boot.
+cleanup() {
+  local file
+  while IFS= read -r file; do
+    [ -n "$file" ] && rm -f "$migrations/$file"
+  done < <(new_migrations)
+  rm -f "$before"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # TypeORM exits non-zero when there is nothing to generate, so the exit code
 # alone cannot tell drift from a clean schema: look at the files and output.
@@ -34,12 +55,11 @@ set +e
 output="$(task migration:generate name="$name" 2>&1)"
 set -e
 
-generated="$(ls "$migrations" | grep -vxFf "$before" || true)"
+generated="$(new_migrations)"
 if [ -n "$generated" ]; then
   echo "Entities drift from the migrated schema. TypeORM generated:" >&2
   while IFS= read -r file; do
     sed -n '/async up/,/async down/p' "$migrations/$file" >&2
-    rm -f "$migrations/$file"
   done <<<"$generated"
   echo "Align the entity decorators with the migrations (names, nullability, defaults; synchronize: false for indexes TypeORM cannot express)." >&2
   exit 1
