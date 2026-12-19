@@ -1,0 +1,164 @@
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+} from '@/common/errors/domain.errors';
+import { decrypt } from '@/common/utils/encryption.util';
+import {
+  getSsoProvider,
+  SsoProviderType,
+} from '@/modules/auth/sso/sso-registry';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Test } from '@nestjs/testing';
+import { SsoProvider } from './entities/sso-provider.entity';
+import { SsoProvidersService } from './sso-providers.service';
+
+describe('SsoProvidersService', () => {
+  let service: SsoProvidersService;
+  let rows: SsoProvider[];
+
+  const repository = {
+    find: jest.fn((options?: { where?: { enabled?: boolean } }) =>
+      Promise.resolve(
+        options?.where?.enabled ? rows.filter((r) => r.enabled) : rows,
+      ),
+    ),
+    findOne: jest.fn(({ where: { id } }: { where: { id: string } }) =>
+      Promise.resolve(rows.find((r) => r.id === id) ?? null),
+    ),
+    exists: jest.fn(
+      ({ where: { providerId } }: { where: { providerId: string } }) =>
+        Promise.resolve(rows.some((r) => r.providerId === providerId)),
+    ),
+    create: jest.fn((data: Partial<SsoProvider>) => data as SsoProvider),
+    save: jest.fn((row: SsoProvider) => {
+      if (!row.id) {
+        row.id = `id-${rows.length + 1}`;
+        row.createdAt = new Date();
+        rows.push(row);
+      }
+      return Promise.resolve(row);
+    }),
+    delete: jest.fn(({ id }: { id: string }) => {
+      rows = rows.filter((r) => r.id !== id);
+      return Promise.resolve({ affected: 1 });
+    }),
+  };
+
+  const entra = {
+    providerId: 'entra',
+    name: 'Microsoft',
+    type: SsoProviderType.ENTRA,
+    tenantId: 'contoso.onmicrosoft.com',
+    clientId: 'client',
+    clientSecret: 'secret',
+  };
+
+  beforeEach(async () => {
+    rows = [];
+    jest.clearAllMocks();
+    const module = await Test.createTestingModule({
+      providers: [
+        SsoProvidersService,
+        { provide: getRepositoryToken(SsoProvider), useValue: repository },
+      ],
+    }).compile();
+    service = module.get(SsoProvidersService);
+  });
+
+  afterEach(async () => {
+    rows = [];
+    await service.reload();
+  });
+
+  it('stores the secret encrypted, never returns it and loads the provider', async () => {
+    const created = await service.create({ ...entra, roleSync: true });
+
+    expect(created).not.toHaveProperty('clientSecret');
+    expect(created.hasClientSecret).toBe(true);
+    expect(created.callbackPath).toBe('/api/auth/oauth2/callback/entra');
+    expect(rows[0].clientSecret).not.toBe('secret');
+    expect(decrypt(rows[0].clientSecret)).toBe('secret');
+    expect(rows[0].scopes).toEqual(['openid', 'profile', 'email']);
+    expect(getSsoProvider('entra')).toMatchObject({
+      clientSecret: 'secret',
+      roleSync: true,
+    });
+  });
+
+  it('stores and loads the allowed role values', async () => {
+    await service.create({
+      ...entra,
+      allowedRoleValues: ['OASM.User', ' OASM.User '],
+    });
+    expect(rows[0].allowedRoleValues).toEqual(['OASM.User']);
+    expect(getSsoProvider('entra')?.allowedRoleValues).toEqual(['OASM.User']);
+  });
+
+  it('refuses a taken or reserved provider id', async () => {
+    await service.create(entra);
+    await expect(service.create(entra)).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      service.create({ ...entra, providerId: 'credential' }),
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it('requires a single tenant for Entra and an issuer for the others', async () => {
+    await expect(
+      service.create({ ...entra, tenantId: undefined }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      service.create({ ...entra, tenantId: 'Organizations' }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      service.create({ ...entra, type: SsoProviderType.OIDC }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+  });
+
+  it('always requests openid and drops duplicate values', async () => {
+    await service.create({
+      ...entra,
+      scopes: ['email', 'email', ' profile '],
+      adminRoleValues: ['OASM.Admin', 'OASM.Admin'],
+    });
+    expect(rows[0].scopes).toEqual(['openid', 'email', 'profile']);
+    expect(rows[0].adminRoleValues).toEqual(['OASM.Admin']);
+  });
+
+  it('keeps the stored secret on an empty one and unloads a disabled provider', async () => {
+    const { id } = await service.create(entra);
+    const stored = rows[0].clientSecret;
+
+    await service.update(id, { clientSecret: '', enabled: false });
+
+    expect(rows[0].clientSecret).toBe(stored);
+    expect(getSsoProvider('entra')).toBeUndefined();
+  });
+
+  it('clears the tenant when switching to a generic provider', async () => {
+    const { id } = await service.create(entra);
+    await service.update(id, {
+      type: SsoProviderType.OIDC,
+      issuerUrl: 'https://idp.example.com/',
+    });
+    expect(rows[0]).toMatchObject({
+      tenantId: null,
+      issuerUrl: 'https://idp.example.com',
+    });
+  });
+
+  it('deletes and unloads, and 404s on an unknown id', async () => {
+    const { id } = await service.create(entra);
+    await service.remove(id);
+    expect(getSsoProvider('entra')).toBeUndefined();
+    await expect(service.remove(id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('skips a provider whose secret cannot be decrypted', async () => {
+    rows = [
+      { ...entra, id: 'x', enabled: true, clientSecret: 'not-ciphertext' } as never,
+    ];
+    await service.reload();
+    expect(getSsoProvider('entra')).toBeUndefined();
+  });
+});
