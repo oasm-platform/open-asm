@@ -154,7 +154,7 @@ func TestBrowserCommandNeverReachesShell(t *testing.T) {
 	}
 
 	rec = &recordingSender{}
-	executeBrowserCommand(context.Background(), rec, "s", line, newAgentBrowsers(nil, nil), nil)
+	executeBrowserCommand(context.Background(), rec, "s", line, "", newAgentBrowsers(nil, nil), nil)
 	if len(rec.exits) != 1 || rec.exits[0] != 1 || !strings.Contains(strings.Join(rec.stdout, ""), "one browser command per call") {
 		t.Fatalf("stdout=%q exits=%v", rec.stdout, rec.exits)
 	}
@@ -163,7 +163,7 @@ func TestBrowserCommandNeverReachesShell(t *testing.T) {
 func TestBrowserLaunchFailureIsAnErrorResult(t *testing.T) {
 	rec := &recordingSender{}
 	a := newAgentBrowsers(nil, func() (*rod.Browser, func(), error) { return nil, nil, fmt.Errorf("no chromium") })
-	executeBrowserCommand(context.Background(), rec, "s", "open example.com", a, nil)
+	executeBrowserCommand(context.Background(), rec, "s", "open example.com", "", a, nil)
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "no chromium") || len(rec.exits) != 0 {
 		t.Fatalf("errs=%v exits=%v", rec.errs, rec.exits)
 	}
@@ -332,7 +332,7 @@ func TestBrowserCommandLogOmitsArguments(t *testing.T) {
 	}
 	events := make(chan TuiEvent, 16)
 	line, _ := browserCommandLine(command)
-	executeBrowserCommand(context.Background(), &recordingSender{}, "s", line, newAgentBrowsers(nil, nil), events)
+	executeBrowserCommand(context.Background(), &recordingSender{}, "s", line, "", newAgentBrowsers(nil, nil), events)
 	close(events)
 	for ev := range events {
 		if l := fmt.Sprintf("%+v", ev); strings.Contains(l, "s3cret") {
@@ -405,7 +405,7 @@ func TestSessionCommandsSendAScreenshotBeforeExit(t *testing.T) {
 	srv := serveHTML(t, map[string]string{"/": `<title>S</title><h1>Hello</h1>`})
 	run := func(line string) *recordingSender {
 		rec := &recordingSender{}
-		executeBrowserCommand(context.Background(), rec, "s", line, a, nil)
+		executeBrowserCommand(context.Background(), rec, "s", line, "", a, nil)
 		return rec
 	}
 

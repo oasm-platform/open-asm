@@ -1396,7 +1396,11 @@ type RemoteExecuteSubscribeResponse struct {
 	// Set only for RUN_TOOL.
 	ToolRun *ToolRun `protobuf:"bytes,6,opt,name=tool_run,json=toolRun,proto3,oneof" json:"tool_run,omitempty"`
 	// COMMAND only; older workers ignore it.
-	InterceptTls  bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
+	InterceptTls bool `protobuf:"varint,7,opt,name=intercept_tls,json=interceptTls,proto3" json:"intercept_tls,omitempty"`
+	// COMMAND for `browser` lines only: the image of the worker's Obscura
+	// backend (the screenshot connector's). Older workers ignore it; without
+	// it a worker runs the session on Chromium.
+	BrowserImage  *string `protobuf:"bytes,8,opt,name=browser_image,json=browserImage,proto3,oneof" json:"browser_image,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1478,6 +1482,13 @@ func (x *RemoteExecuteSubscribeResponse) GetInterceptTls() bool {
 		return x.InterceptTls
 	}
 	return false
+}
+
+func (x *RemoteExecuteSubscribeResponse) GetBrowserImage() string {
+	if x != nil && x.BrowserImage != nil {
+		return *x.BrowserImage
+	}
+	return ""
 }
 
 type RemoteExecuteResultStream struct {
@@ -3269,7 +3280,7 @@ const file_workers_proto_rawDesc = "" +
 	"\rdirect_egress\x18\b \x01(\bR\fdirectEgressB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"\xa8\x02\n" +
+	"\x10_timeout_seconds\"\xe4\x02\n" +
 	"\x1eRemoteExecuteSubscribeResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12<\n" +
@@ -3278,8 +3289,10 @@ const file_workers_proto_rawDesc = "" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x12\x18\n" +
 	"\acommand\x18\x05 \x01(\tR\acommand\x120\n" +
 	"\btool_run\x18\x06 \x01(\v2\x10.workers.ToolRunH\x00R\atoolRun\x88\x01\x01\x12#\n" +
-	"\rintercept_tls\x18\a \x01(\bR\finterceptTlsB\v\n" +
-	"\t_tool_run\"\xb6\x01\n" +
+	"\rintercept_tls\x18\a \x01(\bR\finterceptTls\x12(\n" +
+	"\rbrowser_image\x18\b \x01(\tH\x01R\fbrowserImage\x88\x01\x01B\v\n" +
+	"\t_tool_runB\x10\n" +
+	"\x0e_browser_image\"\xb6\x01\n" +
 	"\x19RemoteExecuteResultStream\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

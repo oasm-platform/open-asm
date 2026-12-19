@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { AgentMode } from '@/modules/agents/enums/agent.enums';
+import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { RemoteExecuteService } from '@/modules/remote-execute/remote-execute.service';
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import { RedisService } from '@/services/redis/redis.service';
@@ -80,6 +81,7 @@ export class RemoteExecuteTools {
     readonly remoteExecuteService: RemoteExecuteService,
     readonly redisService: RedisService,
     readonly workspacesService: WorkspacesService,
+    readonly connectorRegistry: ConnectorRegistryService,
   ) {}
 
   /**
@@ -91,7 +93,7 @@ export class RemoteExecuteTools {
     description: [
       "Run a shell command on this conversation's worker: OS utilities such as dig, curl, ping, whois, and browser commands (command starting with 'browser ').",
       'The screenshot connector runs only in scan jobs and cannot be called here; to show the user a page, run browser open <url>.',
-      'Connector tools (type=connector, such as subfinder, httpx and naabu) do not run here: use run_tool_connector for them.',
+      'Connector tools (type=connector, such as subfinder, httpx and naabu) do not run here: use run_tool_connector for them (screenshot is a connector too, but scan jobs only, see above).',
       'Params: command (required shell command string).',
       'Output: stdout (first 8KB), stderr, exitCode, error, timedOut, truncated, totalLines.',
       'The full stdout (not stderr) is kept for 1 hour under runId: when truncated is true read it with read_tool_output(runId), filtering with pattern. Cite runId in propose_vulnerability evidence.',
@@ -203,7 +205,7 @@ export class RemoteExecuteTools {
       },
       ctx.abortSignal,
       httpLogWriter,
-      { interceptTls },
+      { interceptTls, ...this.browserImageFor(command) },
     );
     // A browser command comes back with the page as a JPEG: a live view
     // for the user's Browser panel, never stored nor shown to the model
@@ -235,6 +237,17 @@ export class RemoteExecuteTools {
         ? { stderrTruncated: true }
         : {}),
     };
+  }
+
+  /**
+   * A browser command carries the screenshot connector's image: the worker's
+   * Obscura backend runs it. Read at send time so a manifest reload (registry
+   * prefix) applies; with no connector the worker uses Chromium.
+   */
+  private browserImageFor(command: string): { browserImage?: string } {
+    if (command !== 'browser' && !command.startsWith('browser ')) return {};
+    const image = this.connectorRegistry.getConnector('screenshot')?.image;
+    return image ? { browserImage: image } : {};
   }
 
   /**

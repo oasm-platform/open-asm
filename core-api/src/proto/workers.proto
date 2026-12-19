@@ -138,6 +138,10 @@ message RemoteExecuteSubscribeResponse {
   optional ToolRun tool_run               = 6;
   // COMMAND only; older workers ignore it.
   bool intercept_tls                      = 7;
+  // COMMAND for `browser` lines only: the image of the worker's Obscura
+  // backend (the screenshot connector's). Older workers ignore it; without
+  // it a worker runs the session on Chromium.
+  optional string browser_image           = 8;
 }
 
 message RemoteExecuteResultStream {

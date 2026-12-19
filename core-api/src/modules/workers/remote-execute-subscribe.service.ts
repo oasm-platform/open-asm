@@ -23,6 +23,14 @@ export interface RemoteExecuteCommand {
   toolRun?: ToolRunPayload;
   /** COMMAND only: ask the worker to decrypt the command's HTTPS traffic. */
   interceptTls?: boolean;
+  /** COMMAND for `browser` lines only: the worker's Obscura image. */
+  browserImage?: string;
+}
+
+/** Per-command options of an agent COMMAND push. */
+export interface RemoteCommandOptions {
+  interceptTls?: boolean;
+  browserImage?: string;
 }
 
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
@@ -334,6 +342,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     sessionId: string,
     command: string,
     interceptTls = false,
+    browserImage?: string,
   ): RemoteExecuteCommand | null {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) {
@@ -348,6 +357,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       sessionId,
       command,
       interceptTls,
+      ...(browserImage ? { browserImage } : {}),
     };
 
     this.resultWorkerMap.set(sessionId, workerId);
@@ -416,9 +426,10 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     sessionId: string,
     command: string,
     beforePush?: (workerId: string) => Promise<boolean>,
-    opts?: { interceptTls?: boolean },
+    opts?: RemoteCommandOptions,
   ): Promise<RemoteExecuteCommand | null> {
     const interceptTls = opts?.interceptTls ?? false;
+    const browserImage = opts?.browserImage;
     if (!conversationId) {
       const workerId = this.getOrAssignWorker(sessionId, workspaceId);
       if (!workerId) return null;
@@ -428,6 +439,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
         sessionId,
         command,
         interceptTls && logged,
+        browserImage,
       );
     }
     const pick = await this.pickConversationWorker(conversationId, workspaceId);
@@ -438,6 +450,7 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       sessionId,
       command,
       interceptTls && logged,
+      browserImage,
     );
     if (pushed && pick.pin) {
       await this.pinConversationWorker(conversationId, pick.workerId);

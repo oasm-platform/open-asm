@@ -113,3 +113,21 @@ func TestObscuraBackend_NoImageWarnsOnce(t *testing.T) {
 		t.Fatalf("no-image warning logged %d times, want once", n)
 	}
 }
+
+func TestBrowserCommand_ImageFromCoreReachesBackend(t *testing.T) {
+	rec := &recordingBackend{}
+	a := newAgentBrowsers(nil, noChromium)
+	a.obscura = rec
+	executeBrowserCommand(context.Background(), &recordingSender{}, "s", "open example.com", "from-core:1", a, nil)
+	if len(rec.opens) != 1 || rec.opens[0].Image != "from-core:1" {
+		t.Fatalf("opens = %+v, want the image core sent", rec.opens)
+	}
+
+	// WORKER_BROWSER_IMAGE, when set, wins over core's image
+	rec.opens = nil
+	a.image = "local/obscura:dev"
+	executeBrowserCommand(context.Background(), &recordingSender{}, "s", "open example.com", "from-core:1", a, nil)
+	if len(rec.opens) != 1 || rec.opens[0].Image != "local/obscura:dev" {
+		t.Fatalf("opens = %+v, want WORKER_BROWSER_IMAGE", rec.opens)
+	}
+}

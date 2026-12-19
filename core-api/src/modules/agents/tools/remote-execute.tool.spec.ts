@@ -61,6 +61,7 @@ describe('remoteExecuteTool browser screenshots', () => {
           }),
         },
         redisService: redisWith(),
+        connectorRegistry: { getConnector: jest.fn().mockReturnValue(null) },
       },
       {
         workspaceId: 'w1',
@@ -167,6 +168,64 @@ describe('remoteExecuteTool TLS interception flag', () => {
   it('tells the model that intercepted TLS details are not the target’s', () => {
     const tool = agentFunctionWith(RemoteExecuteTools, 'execute_remote_command', {});
     expect(tool.description).toContain('OASM_TLS_INTERCEPTED=1');
+  });
+});
+
+describe('remoteExecuteTool browser image', () => {
+  const run = async (command: string, getConnector: jest.Mock) => {
+    const waitForResult = jest.fn().mockResolvedValue({
+      stdout: 'ok',
+      stderr: '',
+      exitCode: 0,
+      timedOut: false,
+    });
+    const tool = agentFunctionWith(
+      RemoteExecuteTools,
+      'execute_remote_command',
+      {
+        approvals: { authorize: jest.fn().mockResolvedValue({ allowed: true }) },
+        guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
+        remoteExecuteService: { waitForResult },
+        redisService: redisWith(),
+        connectorRegistry: { getConnector },
+      },
+      {
+        workspaceId: 'w1',
+        approval: { userId: 'u1', mode: AgentApprovalMode.AUTO },
+      },
+    );
+    const result = (await (
+      tool.execute as (input: unknown, options: unknown) => Promise<unknown>
+    )({ command }, { toolCallId: 't1' })) as { exitCode: number | null };
+    return { result, opts: waitForResult.mock.calls[0][8] as object };
+  };
+
+  it('sends the screenshot connector image with a browser command', async () => {
+    const getConnector = jest
+      .fn()
+      .mockReturnValue({ image: 'ghcr.io/x/connector-obscura:1' });
+    const { opts } = await run('browser open https://example.com', getConnector);
+    expect(getConnector).toHaveBeenCalledWith('screenshot');
+    expect(opts).toEqual({
+      interceptTls: false,
+      browserImage: 'ghcr.io/x/connector-obscura:1',
+    });
+  });
+
+  it('sends no image with any other command', async () => {
+    const getConnector = jest.fn().mockReturnValue({ image: 'img:1' });
+    const { opts } = await run('browserx --help', getConnector);
+    expect(opts).toEqual({ interceptTls: false });
+  });
+
+  // An older or unsynced manifest: the worker falls back to Chromium
+  it('leaves the image unset when the connector is missing', async () => {
+    const { result, opts } = await run(
+      'browser open https://example.com',
+      jest.fn().mockReturnValue(null),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(opts).toEqual({ interceptTls: false });
   });
 });
 
