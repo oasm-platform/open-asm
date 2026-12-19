@@ -409,7 +409,11 @@ stubs into `worker/internal/gen/`.
 `worker/internal/proto/connector.proto` is a copy of
 `sdk/proto/connector.proto` in oasm-connectors; change both together.
 `scripts/check-connector-proto.sh` (CI: `check-connector-proto.yml`, on PRs and
-weekly) fails when their messages, fields, numbers or types differ.
+weekly) fails when their messages, fields, numbers or types differ. It compares
+against oasm-connectors `main`, so merge the SDK change first: a PR here that
+changes the proto stays red until the matching SDK change is on `main`. Run
+`scripts/check-connector-proto.sh <path to your SDK checkout>/sdk/proto/connector.proto`
+to check a pair of unmerged changes locally.
 
 ### Connector Catalog Sync
 

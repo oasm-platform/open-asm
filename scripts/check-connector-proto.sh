@@ -40,10 +40,15 @@ fi
 # Canonical form: comments dropped, one statement per line, top-level
 # declarations sorted. Declaration order and the position of `option` lines
 # differ between the two copies today and do not affect the wire format;
-# field order inside a message is kept as written.
+# field order inside a message is kept as written. String literals (either
+# quote) are set aside first, so a `//` or spacing inside one is compared
+# verbatim rather than stripped or re-spaced.
 normalise() {
   perl -0777 -ne '
-    s{("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/}{defined $1 ? $1 : " "}gse;
+    my @strings;
+    s{("(?:\\.|[^"\\\n])*"|\x27(?:\\.|[^\x27\\\n])*\x27)|//[^\n]*|/\*.*?\*/}{
+      defined $1 ? do { push @strings, $1; "\0" . $#strings . "\0" } : " "
+    }gse;
     s/\s+/ /g;
     s/\s*([{};=<>,()])\s*/$1/g;
     s/=/ = /g;
@@ -55,9 +60,10 @@ normalise() {
       $line =~ s/^ +| +$//g;
       next if $line eq "";
       my $indent = "  " x ($line eq "}" ? $depth - 1 : $depth);
-      $chunk .= $indent . $line . "\n";
       $depth++ if $line =~ /\{$/;
       $depth-- if $line eq "}";
+      $line =~ s/\0(\d+)\0/$strings[$1]/g;
+      $chunk .= $indent . $line . "\n";
       if ($depth == 0) { push @chunks, $chunk; $chunk = ""; }
     }
     push @chunks, $chunk if $chunk ne "";
@@ -65,13 +71,28 @@ normalise() {
   ' "$1"
 }
 
-normalise "$worker" >"$tmp/worker.norm"
-normalise "$sdk" >"$tmp/sdk.norm"
-
-if diff -u --label "worker: ${worker#"$root"/}" --label "sdk: ${1:-$url}" \
-  "$tmp/worker.norm" "$tmp/sdk.norm"; then
-  echo "connector.proto in parity with the SDK"
-  exit 0
+if ! normalise "$worker" >"$tmp/worker.norm" || ! normalise "$sdk" >"$tmp/sdk.norm"; then
+  echo "failed to read or normalise the proto files" >&2
+  exit 2
 fi
-echo "connector.proto drifted from the SDK copy; update both together" >&2
-exit 1
+
+# diff exits 1 on a difference and 2 on its own failure; only 1 is drift.
+set +e
+diff -u --label "worker: ${worker#"$root"/}" --label "sdk: ${1:-$url}" \
+  "$tmp/worker.norm" "$tmp/sdk.norm"
+rc=$?
+set -e
+case "$rc" in
+  0)
+    echo "connector.proto in parity with the SDK"
+    exit 0
+    ;;
+  1)
+    echo "connector.proto drifted from the SDK copy; update both together" >&2
+    exit 1
+    ;;
+  *)
+    echo "diff failed (exit $rc); cannot tell whether the protos match" >&2
+    exit 2
+    ;;
+esac
