@@ -104,6 +104,10 @@ type browserSession struct {
 	dialogText   string
 	blocked      []string          // publicProxy refusals since the last command
 	headers      map[string]string // extra request headers for every tab; replaced, never mutated
+	// Obscura only: the iframe the current frame was entered through, and
+	// the tabs whose requests are failed while "set offline on".
+	obscuraFrame obscuraFrameRef
+	offline      map[proto.TargetTargetID]context.CancelFunc
 
 	console, errs, requests ringLog
 }
@@ -163,7 +167,7 @@ func (s *browserSession) adopt(p *rod.Page) {
 			for _, a := range e.Args {
 				parts = append(parts, remoteObjectString(a))
 			}
-			s.console.add(fmt.Sprintf("[%s] %s", e.Type, strings.Join(parts, " ")))
+			s.logConsole(e.Type, strings.Join(parts, " "))
 		},
 		func(e *proto.RuntimeExceptionThrown) {
 			msg := e.ExceptionDetails.Text

@@ -19,7 +19,29 @@ Agents drive a headless browser on a worker by calling `execute_remote_command` 
   - Each session is an agent-lane execution of `execution.Manager` with its own egress token. It is `Exclusive`: it never takes over a warm container, and releasing it removes the container instead of pooling it.
   - Labels: `oasm.browser-session=<id>` and `oasm.worker=<owner id>`, plus the runtime's `oasm-managed` and `oasm.worker_id`. `browser close`, the idle TTL and worker shutdown remove the container. After a worker is killed, the startup orphan reconcile removes its leftover session containers.
   - It is used only in node mode with Docker, the egress proxy on, and an internal connector network: the same condition as upstream proxies (`CanRouteUpstream`). Otherwise the worker logs why at startup and uses Chromium. The runtime also refuses a session container that could reach anything but the proxy.
-  - Some commands still fail on Obscura (no `Runtime.compileScript` for `eval`, `find`, `drag`, iframes, `set offline`, dialogs, popups); per-command workarounds are tracked separately.
+  - Commands: see "Commands on Obscura" below.
+
+### Commands on Obscura
+
+Every `browser` command either works on Obscura or exits 1 with exactly `unsupported on the obscura browser backend: <cmd>`. The workarounds live in `browser_obscura_compat.go`; a Chromium session never takes them. `TestObscuraSessions_Integration` (`OBSCURA_IT=1`) runs every command against `testdata/browser_site` on the real image.
+
+| Command | On Obscura |
+|---|---|
+| `open`, `sessions`, `close`, `back`, `forward`, `reload`, `url`, `title`, `get *`, `is *`, `select`, `scroll`, `mouse *`, `wait *`, `tab *`, `cookies *`, `storage *`, `requests`, `console`, `set headers\|credentials\|viewport\|media\|geo` | Same as Chromium. |
+| `snapshot` | Same as Chromium in the tab. Inside a frame: unsupported (`snapshot inside a frame`), because `Accessibility.getFullAXTree` ignores `frameId`. |
+| `click`, `dblclick`, `hover`, `check`, `uncheck` | The element is scrolled to the middle of the viewport with JS. The click point is the centre of its `DOM.getContentQuads` box (inside an iframe: its client rects plus the iframe's offset). `elementFromPoint` must hit the element or a child, otherwise the command fails with `element is covered by <tag#id>`. Then `Input.dispatchMouseEvent`. A disabled element fails at once instead of waiting. |
+| `focus`, `scrollintoview` | JS `scrollIntoView` and `focus()` (`DOM.scrollIntoViewIfNeeded` fails inside an iframe). |
+| `fill`, `type`, `press` | Same as Chromium in the tab. Inside a frame Obscura sends keys only to the tab, so `fill`/`type` set the value from JS and fire `input` and `change`, and `press` fires `keydown`/`keyup` on the frame's focused element (no default action, e.g. no form submit). |
+| `drag` | Mouse down, move, up between the two centres. There is no drag interception, so HTML5 drag-and-drop events do not fire; mouse handlers do. |
+| `find role` | Filters `Accessibility.getFullAXTree` by role and exact name (`queryAXTree` returns nothing). Inside a frame: unsupported (`find role inside a frame`). |
+| `find text\|label\|placeholder\|alt\|title\|testid` | Same as Chromium, also inside a frame. |
+| `eval` | No `Runtime.compileScript`: whether the code is an expression or a function body is decided by compiling it with `AsyncFunction` in the page. Inside a frame it runs in an isolated world, so it sees the frame's DOM but not the page's JS globals. |
+| `frame <t>` | The frame is found in `Page.getFrameTree` and reached through `Page.createIsolatedWorld` (rod's `Element.Frame` dereferences a `contentDocument` Obscura leaves out). |
+| `set offline on\|off` | No `Network.emulateNetworkConditions`: while offline, `Fetch` intercepts every request of the tab and fails it with `InternetDisconnected`. |
+| `set useragent` | Sent in request headers; `navigator.userAgent` keeps Obscura's own. The `Accept-Language` the worker sets on each tab is ignored. |
+| `errors` | Obscura reports a page's uncaught errors only as console errors, so `console.error` lines are listed here too. |
+| `dialog accept\|dismiss\|status` | Unsupported. Obscura answers `alert`/`confirm`/`prompt` itself and reports no dialog over CDP. |
+| Popups | `window.open` returns `null` and no tab opens, so `tab list` never shows a popup. |
 
 ## Where it is allowed
 

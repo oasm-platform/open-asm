@@ -23,8 +23,9 @@ const obscuraSessionITImage = "ghcr.io/oasm-platform/connector-obscura:0.2.9"
 // TestObscuraSessions_Integration runs agent browser sessions on the real
 // connector-obscura image behind this worker's own egress proxy (in process),
 // on a throwaway internal network: open, snapshot, the Browser-tab JPEG,
-// close, idle expiry, and the startup sweep after a "killed" worker. Needs
-// Docker and the image locally; run with OBSCURA_IT=1.
+// every browserUsage command (obscuraBattery), close, idle expiry, and the
+// startup sweep after a "killed" worker. Needs Docker and the image locally;
+// run with OBSCURA_IT=1.
 func TestObscuraSessions_Integration(t *testing.T) {
 	if os.Getenv("OBSCURA_IT") != "1" {
 		t.Skip("set OBSCURA_IT=1 to run against " + obscuraSessionITImage)
@@ -65,7 +66,8 @@ func TestObscuraSessions_Integration(t *testing.T) {
 		return runContainer(t, name, network, "nginx:alpine", "-e", "PAGE="+page, "--", "sh", "-c",
 			`printf '%s' "$PAGE" > /usr/share/nginx/html/index.html && exec nginx -g 'daemon off;'`)
 	}
-	allowed := containerIP(t, site("oasm-r5-site-"+suffix, "r5 allowed"))
+	allowedName := site("oasm-r5-site-"+suffix, "r5 allowed")
+	allowed := containerIP(t, allowedName)
 	deniedName := site("oasm-r5-denied-"+suffix, "r5 denied")
 	denied := containerIP(t, deniedName)
 
@@ -155,20 +157,12 @@ func TestObscuraSessions_Integration(t *testing.T) {
 	}
 	assertJPEG(t, "snapshot", r.shot)
 
-	// The rest of the command set, recorded for the per-command work (R6).
-	for _, c := range []string{
-		"title", "url", "get text h1", "get count a", "get html h1", "get attr #q placeholder", "get box h1", "is visible h1",
-		"snapshot", "click @e1", "fill #q hello", "get value #q", "type #q x", "press Enter", "hover h1", "focus #q",
-		"select #s b", "get value #s", "check #c", "is checked #c", "uncheck #c", "click button", "title", "scroll down 200", "scrollintoview h1", "drag h1 #q", "mouse move 10 10",
-		"find role link", "find role link click", "find text home", "find label query", "find testid x", "find placeholder query fill abc", "wait h1", "wait 100", "wait --text r5",
-		"wait --load", "wait --fn true", "eval document.title", "eval 1+", "mouse down", "mouse up", "mouse wheel 0 100", "dblclick h1", "click h1 --right", "wait --url 172", "back", "forward", "reload",
-		"tab list", "tab new http://" + allowed + "/", "tab 0", "tab close 1", "frame iframe", "get text p", "frame main",
-		"dialog status", "cookies", "cookies set k v", "cookies clear", "storage local set k v", "storage local get k",
-		"requests", `set headers '{"X-A":"1"}'`, "set credentials u p", "set offline on", "set offline off",
-		"set viewport 800 600", "snapshot -d 2", "snapshot -s body", "set useragent r5", "set media dark", "set geo 1 2", "console", "errors",
-	} {
-		run("-s " + id + " " + c)
-	}
+	// Every command in browserUsage, against the fixture site: each one
+	// works or answers the exact unsupported message.
+	docker(t, "exec", allowedName, "mkdir", "-p", "/usr/share/nginx/html/fixture")
+	docker(t, "cp", "testdata/browser_site/.", allowedName+":/usr/share/nginx/html/fixture/")
+	rows := runBattery(t, run, id, obscuraBattery("http://"+allowed+"/fixture/", allowed))
+	t.Logf("command battery:\n| command | exit | result |\n|---|---|---|\n%s", strings.Join(rows, "\n"))
 
 	// Egress: a target outside WORKER_EGRESS_ALLOW and the worker itself are
 	// refused by the proxy; reaching either would mean the page went direct.

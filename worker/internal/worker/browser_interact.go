@@ -19,7 +19,7 @@ type elementOp func(ctx context.Context, s *browserSession, el *rod.Element, arg
 
 // elementOps are shared by the plain commands ("click <t>") and "find".
 var elementOps = map[string]elementOp{
-	"click": func(_ context.Context, _ *browserSession, el *rod.Element, args []string) (string, error) {
+	"click": func(ctx context.Context, s *browserSession, el *rod.Element, args []string) (string, error) {
 		button, count := proto.InputMouseButtonLeft, 1
 		for _, a := range args {
 			switch a {
@@ -31,42 +31,30 @@ var elementOps = map[string]elementOp{
 				return "", fmt.Errorf("unknown click option %q", a)
 			}
 		}
-		return "clicked", el.Click(button, count)
+		return "clicked", s.click(ctx, el, button, count)
 	},
-	"dblclick": func(_ context.Context, _ *browserSession, el *rod.Element, _ []string) (string, error) {
-		return "double-clicked", el.Click(proto.InputMouseButtonLeft, 2)
+	"dblclick": func(ctx context.Context, s *browserSession, el *rod.Element, _ []string) (string, error) {
+		return "double-clicked", s.click(ctx, el, proto.InputMouseButtonLeft, 2)
 	},
-	"hover": func(_ context.Context, _ *browserSession, el *rod.Element, _ []string) (string, error) {
-		return "hovered", el.Hover()
+	"hover": func(ctx context.Context, s *browserSession, el *rod.Element, _ []string) (string, error) {
+		return "hovered", s.hover(ctx, el)
 	},
-	"focus": func(_ context.Context, _ *browserSession, el *rod.Element, _ []string) (string, error) {
-		return "focused", el.Focus()
+	"focus": func(ctx context.Context, s *browserSession, el *rod.Element, _ []string) (string, error) {
+		return "focused", s.focus(ctx, el)
 	},
-	"fill": func(_ context.Context, _ *browserSession, el *rod.Element, args []string) (string, error) {
+	"fill": func(ctx context.Context, s *browserSession, el *rod.Element, args []string) (string, error) {
 		text, err := argN(args, 0, "text")
 		if err != nil {
 			return "", err
 		}
-		if err := el.SelectAllText(); err != nil {
-			return "", err
-		}
-		return "filled", el.Input(text)
+		return "filled", s.fill(ctx, el, text)
 	},
 	"type": func(ctx context.Context, s *browserSession, el *rod.Element, args []string) (string, error) {
 		text, err := argN(args, 0, "text")
 		if err != nil {
 			return "", err
 		}
-		if err := el.Focus(); err != nil {
-			return "", err
-		}
-		// Caret to the end so typing appends, as after a user's click.
-		_, _ = el.Eval(`function () { if (typeof this.setSelectionRange === 'function') { try { const n = this.value.length; this.setSelectionRange(n, n) } catch (e) {} } }`)
-		page, err := s.page()
-		if err != nil {
-			return "", err
-		}
-		return "typed", typeText(page.Context(ctx), text)
+		return "typed", s.typeInto(ctx, el, text)
 	},
 	"select": func(_ context.Context, _ *browserSession, el *rod.Element, args []string) (string, error) {
 		if len(args) == 0 {
@@ -83,8 +71,8 @@ var elementOps = map[string]elementOp{
 	},
 	"check":   setChecked(true),
 	"uncheck": setChecked(false),
-	"scrollintoview": func(_ context.Context, _ *browserSession, el *rod.Element, _ []string) (string, error) {
-		return "scrolled to", el.ScrollIntoView()
+	"scrollintoview": func(ctx context.Context, s *browserSession, el *rod.Element, _ []string) (string, error) {
+		return "scrolled to", s.scrollIntoView(ctx, el)
 	},
 	"text": func(_ context.Context, _ *browserSession, el *rod.Element, _ []string) (string, error) {
 		return el.Text()
@@ -112,7 +100,7 @@ const selectOptionsJS = `function (vals) {
 }`
 
 func setChecked(want bool) elementOp {
-	return func(_ context.Context, _ *browserSession, el *rod.Element, _ []string) (string, error) {
+	return func(ctx context.Context, s *browserSession, el *rod.Element, _ []string) (string, error) {
 		verb := map[bool]string{true: "checked", false: "unchecked"}[want]
 		cur, err := el.Property("checked")
 		if err != nil {
@@ -121,7 +109,7 @@ func setChecked(want bool) elementOp {
 		if cur.Bool() == want {
 			return verb, nil
 		}
-		if err := el.Click(proto.InputMouseButtonLeft, 1); err != nil {
+		if err := s.click(ctx, el, proto.InputMouseButtonLeft, 1); err != nil {
 			return "", err
 		}
 		if now, err := el.Property("checked"); err == nil && now.Bool() != want {
@@ -221,12 +209,7 @@ func browserPress(ctx context.Context, s *browserSession, args []string) (string
 	if err != nil {
 		return "", err
 	}
-	// Modifiers stay down while the last key is typed; Do releases them.
-	ka := page.Context(ctx).KeyActions()
-	if len(keys) > 1 {
-		ka = ka.Press(keys[:len(keys)-1]...)
-	}
-	return "pressed " + spec, ka.Type(keys[len(keys)-1]).Do()
+	return "pressed " + spec, s.press(ctx, page, keys)
 }
 
 // typeText sends real keystrokes for keyboard characters (so key handlers
@@ -286,9 +269,7 @@ func elementCenter(el *rod.Element) (proto.Point, error) {
 	return proto.NewPoint(box.X+box.Width/2, box.Y+box.Height/2), nil
 }
 
-// browserDrag moves the mouse from one element to another. HTML5 drag and
-// drop is not driven by synthetic mouse events, so a drag Chrome intercepts
-// is replayed with drag events at the target.
+// browserDrag moves the mouse from one element to another.
 func browserDrag(ctx context.Context, s *browserSession, args []string) (string, error) {
 	if len(args) < 2 {
 		return "", errors.New("usage: drag <source> <target>")
@@ -301,20 +282,27 @@ func browserDrag(ctx context.Context, s *browserSession, args []string) (string,
 	if err != nil {
 		return "", err
 	}
+	return "dragged " + args[0] + " to " + args[1], s.drag(ctx, src, dst)
+}
+
+// chromiumDrag drags with the mouse. HTML5 drag and drop is not driven by
+// synthetic mouse events, so a drag Chrome intercepts is replayed with drag
+// events at the target.
+func chromiumDrag(ctx context.Context, s *browserSession, src, dst *rod.Element) error {
 	if err := src.ScrollIntoView(); err != nil {
-		return "", err
+		return err
 	}
 	from, err := elementCenter(src)
 	if err != nil {
-		return "", err
+		return err
 	}
 	to, err := elementCenter(dst)
 	if err != nil {
-		return "", err
+		return err
 	}
 	page, err := s.page()
 	if err != nil {
-		return "", err
+		return err
 	}
 	p := page.Context(ctx)
 
@@ -326,30 +314,30 @@ func browserDrag(ctx context.Context, s *browserSession, args []string) (string,
 		return true
 	})()
 	if err := (proto.InputSetInterceptDrags{Enabled: true}).Call(p); err != nil {
-		return "", err
+		return err
 	}
 	defer func() { _ = proto.InputSetInterceptDrags{Enabled: false}.Call(p) }()
 
 	m := p.Mouse
 	if err := m.MoveTo(from); err != nil {
-		return "", err
+		return err
 	}
 	if err := m.Down(proto.InputMouseButtonLeft, 1); err != nil {
-		return "", err
+		return err
 	}
 	if err := m.MoveLinear(to, 10); err != nil {
-		return "", err
+		return err
 	}
 	select {
 	case data := <-intercepted:
 		for _, typ := range []proto.InputDispatchDragEventType{proto.InputDispatchDragEventTypeDragEnter, proto.InputDispatchDragEventTypeDragOver, proto.InputDispatchDragEventTypeDrop} {
 			if err := (proto.InputDispatchDragEvent{Type: typ, X: to.X, Y: to.Y, Data: data}).Call(p); err != nil {
-				return "", err
+				return err
 			}
 		}
 	case <-time.After(300 * time.Millisecond):
 	}
-	return "dragged " + args[0] + " to " + args[1], m.Up(proto.InputMouseButtonLeft, 1)
+	return m.Up(proto.InputMouseButtonLeft, 1)
 }
 
 func browserMouse(ctx context.Context, s *browserSession, args []string) (string, error) {
@@ -526,7 +514,7 @@ func browserFind(ctx context.Context, s *browserSession, args []string) (string,
 	var els rod.Elements
 	switch kind {
 	case "role":
-		els, err = findByRole(p, value, name)
+		els, err = s.findByRole(p, value, name)
 	case "text":
 		var el *rod.Element
 		if el, err = p.ElementByJS(rod.Eval(findByTextJS, value)); err == nil {
@@ -694,17 +682,11 @@ func browserEval(ctx context.Context, s *browserSession, args []string) (string,
 		return "", err
 	}
 	p := page.Context(ctx)
-	fn := "async () => (" + js + "\n)"
-	// Decide expression vs body by compiling only: retrying after a failed
-	// run would repeat its side effects (a runtime SyntaxError, e.g. JSON.parse).
-	compiled, err := proto.RuntimeCompileScript{Expression: fn}.Call(p)
+	expression, err := s.isExpression(p, js)
 	if err != nil {
 		return "", err
 	}
-	if compiled.ExceptionDetails != nil {
-		fn = "async () => {" + js + "\n}"
-	}
-	res, err := p.Evaluate(rod.Eval(fn).ByPromise())
+	res, err := p.Evaluate(rod.Eval(evalFunction(js, expression)).ByPromise())
 	if err != nil {
 		return "", err
 	}

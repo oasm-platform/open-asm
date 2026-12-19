@@ -314,6 +314,9 @@ func (a *agentBrowsers) runWithScreenshot(ctx context.Context, line, image strin
 		prefix = "session: " + s.id + "\n"
 	}
 
+	if msg := obscuraUnsupported(s, c.name, c.args); msg != "" {
+		return browserResult{out: msg, failed: true, shot: s.screenshot(parent)}, nil
+	}
 	out, wedged, err := runHandler(ctx, browserCommands[c.name], s, c.args)
 	out = prefix + out
 	if blocked := s.drainBlocked(); len(blocked) > 0 {

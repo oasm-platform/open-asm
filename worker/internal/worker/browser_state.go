@@ -136,16 +136,10 @@ func browserFrame(ctx context.Context, s *browserSession, args []string) (string
 	if err != nil {
 		return "", err
 	}
-	// The frame page outlives this command, and rod resolves its JS context
-	// through the iframe element, so neither may keep this command's ctx.
-	f, err := el.Context(s.sessCtx).Frame()
-	if err != nil {
+	if err := s.enterFrame(ctx, el); err != nil {
 		return "", fmt.Errorf("%s is not an iframe: %w", t, err)
 	}
-	s.stateMu.Lock()
-	s.frame = f.Context(s.sessCtx)
-	s.stateMu.Unlock()
-	return "in frame " + t + ` (run "snapshot" for its refs)`, nil
+	return "in frame " + t + s.frameHint(), nil
 }
 
 func browserDialog(_ context.Context, s *browserSession, args []string) (string, error) {
@@ -376,7 +370,7 @@ func browserSet(ctx context.Context, s *browserSession, args []string) (string, 
 		if !off && v != "off" {
 			return "", fmt.Errorf("offline must be on or off, got %q", v)
 		}
-		return "offline " + v, proto.NetworkEmulateNetworkConditions{Offline: off, DownloadThroughput: -1, UploadThroughput: -1}.Call(p)
+		return "offline " + v, s.setOffline(p, off)
 	case "headers":
 		raw, err := argN(args, 1, `headers as JSON, e.g. '{"X-Test":"1"}'`)
 		if err != nil {
