@@ -9,10 +9,11 @@ Notes for operators moving an existing install to a new release. Read the sectio
 **Before you upgrade**
 
 - **Make the image pullable.** Mirror `ghcr.io/oasm-platform/connector-obscura` along with `connector-subfinder`, `connector-httpx` and `connector-naabu` on an air-gapped install, keeping names and tags, and set `CONNECTOR_IMAGE_REGISTRY` as described in the next section. The agent browser's `obscura` backend uses the same image.
-- **Snapshot the database.** A migration makes `workspace_tools` unique per tool and workspace and deletes duplicate rows first. Rolling it back restores the old index, not the deleted rows.
+- **Snapshot the database.** A migration makes `workspace_tools` unique per tool and workspace and deletes duplicate rows first. Rolling it back restores the old index, not the deleted rows. Rolling core back to an earlier release after this upgrade, or an older core replica booting after it, also deletes the `screenshot` tool row and, by cascade, its job history and config profiles. Take a database snapshot first and restore it if you roll back.
 
 **Upgrade**
 
+- **Stop every older core replica first.** Start the new release only once no replica of the previous one runs (a `Recreate` strategy, or scale the old deployment to 0). An older replica that consumes the shared job result queue marks screenshot connector jobs completed with no image. It also creates workspaces without the preinstalled connectors; the new release installs them within 10 minutes.
 - **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job. The screenshot connector sends its image as a finding, which a worker from the previous release drops, so core dispatches screenshot jobs only to workers that advertise on Join that they read finding data. Until a worker is upgraded its workspace's screenshot jobs stay pending; with only older node-mode workers registered, new screenshot steps fail at once with "No connected node-mode worker in this workspace can run screenshot connectors. Upgrade the worker." If a job still reaches an old worker, core fails it with "screenshot result arrived without image data; upgrade the worker" instead of recording an empty screenshot.
 - **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors.
 - **Allow internal targets.** Every request of the page goes through the worker egress proxy, so screenshots of RFC1918 targets are denied unless the ranges are in `WORKER_EGRESS_ALLOW`. A denied target is retried and then fails; it does not give an empty screenshot.
@@ -20,7 +21,7 @@ Notes for operators moving an existing install to a new release. Read the sectio
 
 **After you upgrade**
 
-- Tool sync converts the `screenshot` row in place on the first boot of core. It keeps its id, so workflows, pipelines and stored screenshots stay. Pending screenshot jobs are given the web URL as their connector input; a job whose service never had a successful HTTP probe cannot be converted and fails when it runs.
+- Tool sync converts the `screenshot` row in place on the first boot of core. It keeps its id, so workflows, pipelines and stored screenshots stay. Pending screenshot jobs are given the web URL as their connector input; a job whose service never had a successful HTTP probe gets `https://<host>`, with the port unless it is 443.
 - **Agent browser.** `WORKER_BROWSER_BACKEND` (`chromium` by default, or `obscura`) picks where agent `browser` sessions run. Nothing changes unless you set it. See [Agent Browser](worker/browser.md#backends).
 
 ## subfinder, httpx and naabu become connectors
