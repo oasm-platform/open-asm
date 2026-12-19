@@ -161,6 +161,8 @@ func TestObscuraSessions_Integration(t *testing.T) {
 	// works or answers the exact unsupported message.
 	docker(t, "exec", allowedName, "mkdir", "-p", "/usr/share/nginx/html/fixture")
 	docker(t, "cp", "testdata/browser_site/.", allowedName+":/usr/share/nginx/html/fixture/")
+	docker(t, "cp", "testdata/browser_nginx.conf", allowedName+":/etc/nginx/conf.d/default.conf")
+	docker(t, "exec", allowedName, "nginx", "-s", "reload")
 	rows := runBattery(t, run, id, obscuraBattery("http://"+allowed+"/fixture/", allowed))
 	t.Logf("command battery:\n| command | exit | result |\n|---|---|---|\n%s", strings.Join(rows, "\n"))
 

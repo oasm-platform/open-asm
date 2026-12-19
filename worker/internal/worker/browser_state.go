@@ -136,7 +136,7 @@ func browserFrame(ctx context.Context, s *browserSession, args []string) (string
 	if err != nil {
 		return "", err
 	}
-	if err := s.enterFrame(ctx, el); err != nil {
+	if err := s.enterFrame(ctx, el, t); err != nil {
 		return "", fmt.Errorf("%s is not an iframe: %w", t, err)
 	}
 	return "in frame " + t + s.frameHint(), nil

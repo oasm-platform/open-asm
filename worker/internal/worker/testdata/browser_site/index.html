@@ -10,19 +10,22 @@
 <button id="btn" data-testid="clicker" title="the clicker" onclick="document.getElementById('out').textContent = 'clicked:' + (++window.n || (window.n = 1)); console.log('btn clicked')">Click me</button>
 <img id="logo" alt="fixture logo" width="10" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
 <button id="dlg" onclick="document.getElementById('out').textContent = 'confirm=' + confirm('sure?')">Confirm</button>
-<button id="popup" onclick="window.open('page2.html')">Popup</button>
+<button id="popup" onclick="document.getElementById('out').textContent = 'popup:' + window.open('page2.html')">Popup</button>
 <button id="err" onclick="throw new Error('fixture boom')">Throw</button>
 <div id="src" style="display:inline-block;width:80px;height:30px;background:#c00">drag me</div>
 <div id="dst" style="display:inline-block;width:120px;height:60px;background:#0c0">drop here</div>
 <div id="out">none</div>
+<div>right clicks: <span id="rc">0</span></div>
 <div style="position:relative;width:200px;height:30px"><button id="under">Under</button><div id="cover" style="position:absolute;left:0;top:0;width:200px;height:30px;background:#888"></div></div>
 <iframe id="fr" src="frame.html" title="inner" width="400" height="120"></iframe>
 <div style="height:2500px">spacer</div>
 <button id="far" onclick="this.textContent = 'far clicked'">Far button</button>
+<button id="rmfr" style="position:fixed;right:0;top:0;width:40px;height:30px" onclick="document.getElementById('fr').remove()">x</button>
 <script>
 let dragging = false;
 document.getElementById('src').addEventListener('mousedown', () => { dragging = true; });
 document.getElementById('dst').addEventListener('mouseup', () => { if (dragging) document.getElementById('out').textContent = 'dropped'; });
+document.getElementById('btn').addEventListener('mousedown', e => { if (e.button === 2) document.getElementById('rc').textContent = String(Number(document.getElementById('rc').textContent) + 1); });
 document.addEventListener('mouseup', () => { setTimeout(() => { dragging = false; }, 0); });
 console.log('page loaded');
 console.error('fixture console error');

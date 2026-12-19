@@ -582,12 +582,22 @@ func findByRole(p *rod.Page, role, name string) (rod.Elements, error) {
 	if err != nil {
 		return nil, err
 	}
-	var els rod.Elements
+	var ids []proto.DOMBackendNodeID
 	for _, n := range res.Nodes {
 		if n.Ignored || n.BackendDOMNodeID == 0 {
 			continue
 		}
-		obj, err := proto.DOMResolveNode{BackendNodeID: n.BackendDOMNodeID}.Call(p)
+		ids = append(ids, n.BackendDOMNodeID)
+	}
+	return resolveBackendNodes(p, ids), nil
+}
+
+// resolveBackendNodes returns the elements of the DOM nodes that still
+// resolve, in order.
+func resolveBackendNodes(p *rod.Page, ids []proto.DOMBackendNodeID) rod.Elements {
+	var els rod.Elements
+	for _, id := range ids {
+		obj, err := proto.DOMResolveNode{BackendNodeID: id}.Call(p)
 		if err != nil {
 			continue
 		}
@@ -595,7 +605,7 @@ func findByRole(p *rod.Page, role, name string) (rod.Elements, error) {
 			els = append(els, el)
 		}
 	}
-	return els, nil
+	return els
 }
 
 // findByLabelJS returns form controls whose label or aria-label contains the text.

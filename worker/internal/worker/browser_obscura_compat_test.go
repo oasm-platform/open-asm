@@ -166,3 +166,56 @@ func TestFrameHint(t *testing.T) {
 		t.Errorf("obscura: %q", got)
 	}
 }
+
+// A closed tab's offline interception stops with it.
+func TestForgetStopsOfflineInterception(t *testing.T) {
+	stopped := false
+	s := &browserSession{backend: config.BrowserBackendObscura, offline: map[proto.TargetTargetID]context.CancelFunc{"t1": func() { stopped = true }}}
+	s.forget("t1")
+	if !stopped || len(s.offline) != 0 {
+		t.Fatalf("stopped=%t offline=%v", stopped, s.offline)
+	}
+}
+
+func TestLogConsoleErrorsOnlyOnObscura(t *testing.T) {
+	chromium := &browserSession{backend: config.BrowserBackendChromium}
+	chromium.logConsole(proto.RuntimeConsoleAPICalledTypeError, "boom")
+	if got := chromium.errs.list(""); len(got) != 0 {
+		t.Errorf("chromium errors: %v", got)
+	}
+	if got := chromium.console.list(""); !slices.Equal(got, []string{"[error] boom"}) {
+		t.Errorf("chromium console: %v", got)
+	}
+	obscura := &browserSession{backend: config.BrowserBackendObscura}
+	obscura.logConsole(proto.RuntimeConsoleAPICalledTypeLog, "hi")
+	obscura.logConsole(proto.RuntimeConsoleAPICalledTypeError, "boom")
+	if got := obscura.errs.list(""); !slices.Equal(got, []string{"boom"}) {
+		t.Errorf("obscura errors: %v", got)
+	}
+}
+
+// Commands that never act inside the frame, and Chromium sessions, skip the
+// frame check entirely (the stub frame here has no browser behind it).
+func TestRefreshFrameSkips(t *testing.T) {
+	f := &rod.Page{}
+	inFrame := &browserSession{backend: config.BrowserBackendObscura, frame: f, obscuraFrame: obscuraFrameRef{page: f}}
+	for name := range frameFreeCommands {
+		if err := inFrame.refreshFrame(context.Background(), name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	chromium := &browserSession{backend: config.BrowserBackendChromium, frame: f}
+	if err := chromium.refreshFrame(context.Background(), "click"); err != nil {
+		t.Errorf("chromium: %v", err)
+	}
+	// Entered some other way (not this frame ref): nothing to refresh.
+	other := &browserSession{backend: config.BrowserBackendObscura, frame: f}
+	if err := other.refreshFrame(context.Background(), "click"); err != nil {
+		t.Errorf("foreign frame: %v", err)
+	}
+	for _, name := range []string{"click", "get", "eval", "find", "wait", "fill", "storage", "snapshot"} {
+		if frameFreeCommands[name] {
+			t.Errorf("%s acts inside the frame", name)
+		}
+	}
+}

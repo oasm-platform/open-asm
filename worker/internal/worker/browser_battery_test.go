@@ -38,6 +38,7 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "click #btn --double", want: "clicked #btn"},
 		{cmd: "dblclick #btn", want: "double-clicked #btn"},
 		{cmd: "click #btn --right", want: "clicked #btn"},
+		{cmd: "get text #rc", want: "1"},
 		{cmd: `click "xpath=//button[@id='btn']"`, want: "clicked xpath="},
 		{cmd: "click 'text=Click me'", want: "clicked text=Click me"},
 		{cmd: "get text #out", want: "clicked:"},
@@ -61,7 +62,7 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "is enabled #btn", want: "true"},
 		{cmd: "get html #out", want: `<div id="out">`},
 		{cmd: "get attr #name placeholder", want: "your name"},
-		{cmd: "get count button", want: "7"},
+		{cmd: "get count button", want: "8"},
 		{cmd: "get box #btn", want: "x="},
 		{cmd: "get text", want: "Fixture page"},
 		{cmd: "get html", want: "<iframe"},
@@ -123,8 +124,20 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "wait #ip", want: "visible #ip"},
 		{cmd: "snapshot", want: obscuraUnsupportedPrefix + "snapshot inside a frame", fail: true},
 		{cmd: "find role button", want: obscuraUnsupportedPrefix + "find role inside a frame", fail: true},
+		// The iframe navigates: later commands follow it into the new document.
+		{cmd: "click #next", want: "clicked #next"},
+		{cmd: "wait 1000", want: "waited"},
+		{cmd: "get text #ip", want: "second frame"},
+		{cmd: "eval document.title", want: "Inner Two"},
+		{cmd: "click #ip", want: "clicked #ip"},
+		// The tab removes the iframe (#rmfr is fixed at the top right).
+		{cmd: "mouse move 1900 15", want: "mouse moved"},
+		{cmd: "mouse down", want: "mouse down"},
+		{cmd: "mouse up", want: "mouse up"},
+		{cmd: "get text #ip", want: `the frame navigated or was removed; run "frame #fr" again`, fail: true},
 		{cmd: "frame main", want: "in main frame"},
 		{cmd: "get text #out", want: "dropped"},
+		{cmd: "is visible #fr", want: "no element matches", fail: true},
 
 		unsupportedOnObscura("dialog status"),
 		unsupportedOnObscura("dialog accept"),
@@ -134,6 +147,7 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "get text #out", want: "confirm="},
 		// Popups never open on Obscura (window.open returns null).
 		{cmd: "click #popup", want: "clicked #popup"},
+		{cmd: "get text #out", want: "popup:null"},
 		{cmd: "click #err", want: "clicked #err"},
 		{cmd: "errors", want: "fixture boom"},
 		{cmd: "errors --clear", want: "cleared"},
@@ -183,6 +197,11 @@ func obscuraBattery(base, host string) []batteryStep {
 		{cmd: "tab close 2", want: "closed tab 2"},
 		{cmd: "tab close", want: "closed tab 0"},
 		{cmd: "tab list", want: "* 0"},
+
+		// Obscura does not enforce CSP; eval must work on such a page either way.
+		{cmd: "open " + base + "csp.html", want: "CSP page"},
+		{cmd: "eval document.title", want: "CSP page"},
+		{cmd: "eval 'const x = 5; return x'", want: "5"},
 	}
 }
 

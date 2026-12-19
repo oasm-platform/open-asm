@@ -210,6 +210,7 @@ func (s *browserSession) drainBlocked() []string {
 func (s *browserSession) forget(id proto.TargetTargetID) {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
+	s.stopOfflineLocked(id)
 	for i, p := range s.pages {
 		if p.TargetID != id {
 			continue

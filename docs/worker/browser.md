@@ -27,21 +27,24 @@ Every `browser` command either works on Obscura or exits 1 with exactly `unsuppo
 
 | Command | On Obscura |
 |---|---|
-| `open`, `sessions`, `close`, `back`, `forward`, `reload`, `url`, `title`, `get *`, `is *`, `select`, `scroll`, `mouse *`, `wait *`, `tab *`, `cookies *`, `storage *`, `requests`, `console`, `set headers\|credentials\|viewport\|media\|geo` | Same as Chromium. |
+| `open`, `sessions`, `close`, `back`, `forward`, `reload`, `url`, `title`, `get *` (but see `get box`), `is *`, `select`, `scroll`, `mouse *`, `wait *`, `tab *`, `cookies *`, `storage *`, `requests`, `console`, `set headers\|credentials\|viewport\|media\|geo` | Same as Chromium. |
 | `snapshot` | Same as Chromium in the tab. Inside a frame: unsupported (`snapshot inside a frame`), because `Accessibility.getFullAXTree` ignores `frameId`. |
-| `click`, `dblclick`, `hover`, `check`, `uncheck` | The element is scrolled to the middle of the viewport with JS. The click point is the centre of its `DOM.getContentQuads` box (inside an iframe: its client rects plus the iframe's offset). `elementFromPoint` must hit the element or a child, otherwise the command fails with `element is covered by <tag#id>`. Then `Input.dispatchMouseEvent`. A disabled element fails at once instead of waiting. |
+| `click`, `dblclick`, `hover`, `check`, `uncheck` | The element is scrolled to the middle of the viewport with JS. The click point is the centre of its `DOM.getContentQuads` box (inside an iframe: its client rects plus the iframe's offset). `elementFromPoint` must hit the element or a child, otherwise the command fails with `element is covered by <tag#id>`. Then `Input.dispatchMouseEvent`. A disabled element fails at once instead of waiting. A right click fires `mousedown`/`mouseup` with button 2 but no `contextmenu` event. Inside an iframe Obscura gives inline elements (links) no box, so a plain left click on one is sent from JS (`element.click()`); other clicks on it fail. |
 | `focus`, `scrollintoview` | JS `scrollIntoView` and `focus()` (`DOM.scrollIntoViewIfNeeded` fails inside an iframe). |
 | `fill`, `type`, `press` | Same as Chromium in the tab. Inside a frame Obscura sends keys only to the tab, so `fill`/`type` set the value from JS and fire `input` and `change`, and `press` fires `keydown`/`keyup` on the frame's focused element (no default action, e.g. no form submit). |
 | `drag` | Mouse down, move, up between the two centres. There is no drag interception, so HTML5 drag-and-drop events do not fire; mouse handlers do. |
 | `find role` | Filters `Accessibility.getFullAXTree` by role and exact name (`queryAXTree` returns nothing). Inside a frame: unsupported (`find role inside a frame`). |
 | `find text\|label\|placeholder\|alt\|title\|testid` | Same as Chromium, also inside a frame. |
-| `eval` | No `Runtime.compileScript`: whether the code is an expression or a function body is decided by compiling it with `AsyncFunction` in the page. Inside a frame it runs in an isolated world, so it sees the frame's DOM but not the page's JS globals. |
-| `frame <t>` | The frame is found in `Page.getFrameTree` and reached through `Page.createIsolatedWorld` (rod's `Element.Frame` dereferences a `contentDocument` Obscura leaves out). |
+| `eval` | No `Runtime.compileScript`: whether the code is an expression or a function body is decided by compiling it with `AsyncFunction` in the page. If that throws anything but a `SyntaxError` (a CSP that forbids compiling), the code runs as an expression. Obscura 0.2.9 does not enforce CSP. Inside a frame it runs in the frame's JS context. |
+| `frame <t>` | The frame is found in `Page.getFrameTree` and reached through `Page.createIsolatedWorld` (rod's `Element.Frame` dereferences a `contentDocument` Obscura leaves out). On Obscura that "isolated" world is the frame's own JS context. When the iframe navigates, its context dies; the next command that acts in the frame re-enters it through the iframe element. If the iframe was removed, that command fails with `the frame navigated or was removed; run "frame <t>" again`. |
+| `get box` | Inside an iframe the box is Obscura's content quads, which do not match its layout there; it is reported as is. |
 | `set offline on\|off` | No `Network.emulateNetworkConditions`: while offline, `Fetch` intercepts every request of the tab and fails it with `InternetDisconnected`. |
 | `set useragent` | Sent in request headers; `navigator.userAgent` keeps Obscura's own. The `Accept-Language` the worker sets on each tab is ignored. |
 | `errors` | Obscura reports a page's uncaught errors only as console errors, so `console.error` lines are listed here too. |
 | `dialog accept\|dismiss\|status` | Unsupported. Obscura answers `alert`/`confirm`/`prompt` itself and reports no dialog over CDP. |
 | Popups | `window.open` returns `null` and no tab opens, so `tab list` never shows a popup. |
+
+Obscura's isolated worlds share the page's JS realm (a main-frame `Page.createIsolatedWorld` sees the page's globals and its overridden `Node.prototype.contains`, `document.elementFromPoint` and `AsyncFunction`), and `DOM.getNodeForLocation` always fails. So the occlusion check and the `eval` syntax check run in the page's own context, and a hostile page can defeat them. The worst outcome is a click that the page silently redirects or an `eval` run in the wrong form. Neither reaches past the session.
 
 ## Where it is allowed
 
