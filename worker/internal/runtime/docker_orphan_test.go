@@ -247,7 +247,9 @@ func TestReconcileLogSummary(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected a summary log line, got: %v", log.all())
 	}
-	for _, want := range []string{"stopped=1", "own_running=0", "foreign_kept=1", "failed=0"} {
+	// Both counts are removals: a live container of this worker (an Obscura
+	// session left by a killed worker) is removed, not merely stopped.
+	for _, want := range []string{"removed_stopped=1", "removed_own_running=0", "foreign_kept=1", "failed=0"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("summary %q must contain %q", line, want)
 		}

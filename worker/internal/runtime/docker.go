@@ -1300,7 +1300,7 @@ func (d *DockerRuntime) ReconcileOrphans(ctx context.Context, ownerID string) Re
 				shortID(c.ID), c.Labels["oasm.worker_id"], c.State)
 		}
 	}
-	d.logInfo("docker: orphan reconcile: stopped=%d own_running=%d foreign_kept=%d failed=%d owner_id=%q",
+	d.logInfo("docker: orphan reconcile: removed_stopped=%d removed_own_running=%d foreign_kept=%d failed=%d owner_id=%q",
 		rep.StoppedRemoved, rep.OwnRunningRemoved, rep.SkippedForeign, rep.Failed, ownerID)
 	return rep
 }
