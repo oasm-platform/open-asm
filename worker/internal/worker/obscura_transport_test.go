@@ -10,6 +10,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,8 +131,20 @@ func TestObscuraTransport_NonJSONIsEOF(t *testing.T) {
 		typ  websocket.MessageType
 		data string
 	}{
-		"text":   {websocket.MessageText, "not json"},
-		"binary": {websocket.MessageBinary, `{"id":2,"result":{}}`},
+		"text":              {websocket.MessageText, "not json"},
+		"binary":            {websocket.MessageBinary, `{"id":2,"result":{}}`},
+		"number":            {websocket.MessageText, `123`},
+		"string":            {websocket.MessageText, `"x"`},
+		"array":             {websocket.MessageText, `[1]`},
+		"bool":              {websocket.MessageText, `true`},
+		"null":              {websocket.MessageText, `null`},
+		"string id":         {websocket.MessageText, `{"id":"7"}`},
+		"float id":          {websocket.MessageText, `{"id":1.5,"result":{}}`},
+		"string error":      {websocket.MessageText, `{"id":1,"error":"boom"}`},
+		"error code string": {websocket.MessageText, `{"id":1,"error":{"code":"x","message":"m"}}`},
+		"error data object": {websocket.MessageText, `{"id":1,"error":{"code":1,"message":"m","data":{}}}`},
+		"number method":     {websocket.MessageText, `{"method":5}`},
+		"number session":    {websocket.MessageText, `{"method":"Page.loadEventFired","sessionId":5}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeObscura(t, func(ctx context.Context, c *websocket.Conn, _ fakeReq) string {
@@ -235,14 +248,26 @@ func TestObscuraTransport_SendsBearer(t *testing.T) {
 	f := newFakeObscura(t, func(_ context.Context, _ *websocket.Conn, req fakeReq) string {
 		return `{"id":` + itoa(req.ID) + `,"result":{}}`
 	})
-	dialFake(t, f)
+	// Go sends "obscura.test" for a port-less URL; Obscura needs the port.
+	var dialed string
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dialed = addr
+		return (&net.Dialer{}).DialContext(ctx, network, f.Listener.Addr().String())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	if _, err := dialObscuraVia(ctx, "ws://obscura.test/devtools/browser", "tok-123", dial); err != nil {
+		t.Fatalf("dial: %v", err)
+	}
 
 	if got := <-f.auth; got != "Bearer tok-123" {
 		t.Fatalf("Authorization = %q", got)
 	}
-	want := strings.TrimPrefix(f.URL, "http://")
-	if got := <-f.host; got != want {
-		t.Fatalf("Host = %q, want %q", got, want)
+	if got := <-f.host; got != "obscura.test:80" {
+		t.Fatalf("Host = %q, want obscura.test:80", got)
+	}
+	if dialed != "obscura.test:80" {
+		t.Fatalf("dialed %q, want obscura.test:80", dialed)
 	}
 }
 
@@ -324,8 +349,10 @@ func TestObscuraTransport_Integration(t *testing.T) {
 	site := runContainer(t, "oasm-r4-site-"+suffix, network, "nginx:alpine", "sh", "-c",
 		`printf '<html><head><title>r4 fixture</title></head><body><a>1</a><a>2</a><p style="height:3000px">tall</p></body></html>' > /usr/share/nginx/html/index.html && exec nginx -g 'daemon off;'`)
 	token := randomHex(t, 32)
+	// Bare -e reads the token from docker's env, keeping it out of argv.
+	t.Setenv("OBSCURA_CDP_TOKEN", token)
 	obscura := runContainer(t, "oasm-r4-obscura-"+suffix, network, obscuraITImage,
-		"-e", "OBSCURA_CDP_TOKEN="+token, "--",
+		"-e", "OBSCURA_CDP_TOKEN", "--",
 		"serve", "--port", "9222", "--host", "0.0.0.0", "--allow-private-network")
 	wsURL := "ws://" + containerIP(t, obscura) + ":9222/devtools/browser"
 
@@ -415,8 +442,7 @@ func docker(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := exec.Command("docker", args...).CombinedOutput()
 	if err != nil {
-		// args may carry the CDP token; log only the subcommand.
-		t.Fatalf("docker %s: %v: %s", args[0], err, out)
+		t.Fatalf("docker %s: %v: %s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
 }

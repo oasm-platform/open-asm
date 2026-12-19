@@ -37,6 +37,11 @@ const (
 // message, pending and later rod calls fail with an error wrapping io.EOF; the
 // worker process keeps running.
 func dialObscura(ctx context.Context, wsURL, token string) (*rod.Browser, error) {
+	return dialObscuraVia(ctx, wsURL, token, nil)
+}
+
+// dialObscuraVia is dialObscura with the TCP dialer replaceable (nil = default).
+func dialObscuraVia(ctx context.Context, wsURL, token string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*rod.Browser, error) {
 	host, err := obscuraHostPort(wsURL)
 	if err != nil {
 		return nil, err
@@ -47,7 +52,7 @@ func dialObscura(ctx context.Context, wsURL, token string) (*rod.Browser, error)
 	conn, resp, err := websocket.Dial(dialCtx, wsURL, &websocket.DialOptions{
 		// The endpoint is a container on the connector network; HTTP(S)_PROXY
 		// from the worker's environment must not reroute it.
-		HTTPClient: &http.Client{Transport: &http.Transport{Proxy: nil}},
+		HTTPClient: &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: dial}},
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + token}},
 		// Obscura rejects a Host without the port it binds.
 		Host: host,
@@ -61,17 +66,18 @@ func dialObscura(ctx context.Context, wsURL, token string) (*rod.Browser, error)
 	conn.SetReadLimit(obscuraReadLimit)
 
 	ws := &obscuraWS{conn: conn, layoutIDs: map[int]struct{}{}}
-	context.AfterFunc(ctx, ws.close)
+	stopSession := context.AfterFunc(ctx, ws.close)
 
 	b := rod.New().Client(cdp.New().Start(ws))
 	// b.Connect uses the browser's background context, so bound it here.
-	stop := context.AfterFunc(dialCtx, ws.close)
+	stopDial := context.AfterFunc(dialCtx, ws.closeNow)
 	err = b.Connect()
-	if !stop() {
+	if !stopDial() {
 		err = errors.Join(err, dialCtx.Err())
 	}
 	if err != nil {
-		ws.close()
+		stopSession()
+		ws.closeNow()
 		return nil, fmt.Errorf("connect obscura cdp %s: %w", host, err)
 	}
 	return b, nil
@@ -116,7 +122,10 @@ type obscuraWS struct {
 
 var _ cdp.WebSocketable = (*obscuraWS)(nil)
 
-func (w *obscuraWS) close() { _ = w.conn.Close(websocket.StatusNormalClosure, "") }
+// close ends the session politely; closeNow is for failure paths, where a
+// dead peer must not stall the caller for the close handshake.
+func (w *obscuraWS) close()    { _ = w.conn.Close(websocket.StatusNormalClosure, "") }
+func (w *obscuraWS) closeNow() { _ = w.conn.CloseNow() }
 
 // Send writes one CDP request.
 func (w *obscuraWS) Send(data []byte) error {
@@ -134,11 +143,36 @@ func (w *obscuraWS) Read() ([]byte, error) {
 		_ = w.conn.CloseNow()
 		return nil, fmt.Errorf("obscura cdp closed (%w): %w", err, io.EOF)
 	}
-	if typ != websocket.MessageText || !json.Valid(data) {
-		_ = w.conn.Close(websocket.StatusUnsupportedData, "")
-		return nil, fmt.Errorf("obscura cdp sent a non-JSON %s message: %w", typ, io.EOF)
+	if typ != websocket.MessageText {
+		return nil, w.reject(fmt.Errorf("obscura cdp sent a %s message", typ))
 	}
-	return w.rewrite(data), nil
+	data = w.rewrite(data)
+	if err := decodableByRod(data); err != nil {
+		return nil, w.reject(fmt.Errorf("obscura cdp sent a message rod cannot decode: %w", err))
+	}
+	return data, nil
+}
+
+func (w *obscuraWS) reject(cause error) error {
+	_ = w.conn.Close(websocket.StatusUnsupportedData, "")
+	return fmt.Errorf("%w: %w", cause, io.EOF)
+}
+
+// decodableByRod decodes msg the way rod's consumeMessages does, which panics
+// on any decode error: an object with an int id, then a Response (id != 0)
+// or an Event.
+func decodableByRod(msg []byte) error {
+	if b := bytes.TrimLeft(msg, " \t\r\n"); len(b) == 0 || b[0] != '{' {
+		return errors.New("not a JSON object")
+	}
+	var id cdpID
+	if err := json.Unmarshal(msg, &id); err != nil {
+		return err
+	}
+	if id.ID != 0 {
+		return json.Unmarshal(msg, &cdp.Response{})
+	}
+	return json.Unmarshal(msg, &cdp.Event{})
 }
 
 var (
