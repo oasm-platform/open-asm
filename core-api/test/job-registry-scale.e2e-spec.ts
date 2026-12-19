@@ -33,6 +33,7 @@ import { randomUUID } from 'crypto';
 import { In, type DataSource } from 'typeorm';
 import { closeTestApp, createTestApp } from './helpers/app';
 import { createUserWithWorkspace } from './helpers/workspace';
+import { removeConnectorWorkers, seedConnectorWorker } from './helpers/workers';
 
 /**
  * The job registry's behaviour under load, against the real database: the
@@ -137,10 +138,16 @@ describe('Job registry at scale (e2e)', () => {
     const HOSTS = 50_000;
     const createdTargets: string[] = [];
 
+    // naabu is a connector: its jobs need a node-mode worker in the workspace.
+    beforeAll(async () => {
+      await seedConnectorWorker(dataSource, workspaceId);
+    });
+
     afterAll(async () => {
       for (const id of createdTargets) {
         await dataSource.getRepository(Target).delete({ id });
       }
+      await removeConnectorWorkers(dataSource, workspaceId);
     });
 
     /** A domain target with `hosts` enabled assets, inserted in bulk. */
@@ -283,7 +290,13 @@ describe('Job registry at scale (e2e)', () => {
     let burstWorkflowId: string | undefined;
     let burstTargetId: string | undefined;
 
+    // The steps run connectors, whose jobs need a node-mode worker.
+    beforeAll(async () => {
+      await seedConnectorWorker(dataSource, workspaceId);
+    });
+
     afterAll(async () => {
+      await removeConnectorWorkers(dataSource, workspaceId);
       if (workflowId) {
         // Cascades to its runs and their jobs.
         await dataSource.getRepository(Workflow).delete({ id: workflowId });

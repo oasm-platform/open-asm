@@ -11,6 +11,7 @@ import type { App } from 'supertest/types';
 import * as request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
+import { seedConnectorWorker } from './helpers/workers';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 
 /** A run as the chain assertions read it. */
@@ -134,6 +135,8 @@ describe('Project event triggers (e2e)', () => {
     headers = owner.headers;
     ids.workspaceIds.push(owner.workspace.id);
     ids.userIds.push(owner.user.id);
+    // subfinder is a connector: its jobs need a node-mode worker.
+    await seedConnectorWorker(dataSource, owner.workspace.id);
 
     const asset = await addTarget(owner.workspace.id, `e2e-chain-${stamp}.example.com`);
     const [{ id: subfinder }]: Array<{ id: string }> = await dataSource.query(
