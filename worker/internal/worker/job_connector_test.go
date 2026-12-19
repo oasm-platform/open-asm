@@ -945,3 +945,94 @@ func TestJobMaskerHidesReusedContainerCreatorToken(t *testing.T) {
 		t.Fatalf("creator token leaked: %q", got)
 	}
 }
+
+// runRawChunks drives one connector execution of the given category with each
+// chunk delivered as Result.data (no findings), then a clean Done when done is
+// true. It returns what Core received.
+func runRawChunks(t *testing.T, category string, chunks []string, mask *security.SecretMasker, done bool) []capturedResult {
+	t.Helper()
+	resetWorkerGlobals()
+
+	client, jobsSrv, _ := newWorkerTestSetup(t)
+	proxy := connector.NewProxy()
+
+	execID := "exec-raw-" + category
+	bridgeMu.Lock()
+	bridge[execID] = &bridgeEntry{jobID: "job-raw-" + category, category: category, release: func() {}, mask: mask}
+	bridgeMu.Unlock()
+	resultCh := make(chan connector.ResultMsg, 8)
+	proxy.Register(execID, resultCh)
+
+	finished := make(chan struct{})
+	go func() {
+		handleConnectorResult(context.Background(), execID, client, make(chan TuiEvent, 64), proxy, resultCh, time.Now(), time.Minute, nil, nil)
+		close(finished)
+	}()
+	for _, c := range chunks {
+		proxy.ForwardResult(execID, []byte(c), nil)
+	}
+	if done {
+		proxy.MarkDone(execID)
+	}
+	proxy.OnConnectorDown(execID)
+
+	select {
+	case <-finished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for handleConnectorResult")
+	}
+	return jobsSrv.getResults()
+}
+
+func withMaxSingleDataBytes(t *testing.T, n int) {
+	t.Helper()
+	prev := maxSingleDataBytes
+	maxSingleDataBytes = n
+	t.Cleanup(func() { maxSingleDataBytes = prev })
+}
+
+// A screenshot connector that streams more than one chunk reaches Core once,
+// at Done, with the last non-empty data, masked.
+func TestConnectorScreenshotForwardedOnce(t *testing.T) {
+	mask := security.NewSecretMasker(map[string]any{"apiKey": "sekret-key-1"}, nil)
+	first := `{"screenshot":"AAAA","url":"https://a.example.com"}`
+	last := `{"screenshot":"BBBB","url":"https://a.example.com/?k=sekret-key-1"}`
+	results := runRawChunks(t, "screenshot", []string{first, last, ""}, mask, true)
+	if len(results) != 1 {
+		t.Fatalf("want exactly 1 submission, got %d: %+v", len(results), results)
+	}
+	want := `{"screenshot":"BBBB","url":"https://a.example.com/?k=***"}`
+	if results[0].isError || results[0].raw != want {
+		t.Fatalf("got isError=%t raw=%s, want %s", results[0].isError, results[0].raw, want)
+	}
+}
+
+// No data at all on a clean Done keeps today's single empty submission.
+func TestConnectorScreenshotNoDataSubmitsEmptyOnce(t *testing.T) {
+	results := runRawChunks(t, "screenshot", []string{"", ""}, nil, true)
+	if len(results) != 1 || results[0].isError || results[0].raw != "" {
+		t.Fatalf("want one non-error empty submission, got %+v", results)
+	}
+}
+
+// A screenshot the connector delivered before the platform stopped it is
+// still forwarded, as a success.
+func TestConnectorScreenshotPartialDrainKeepsData(t *testing.T) {
+	data := `{"screenshot":"AAAA","url":"https://a.example.com"}`
+	results := runRawChunks(t, "screenshot", []string{data}, nil, false)
+	if len(results) != 1 || results[0].isError || results[0].raw != data {
+		t.Fatalf("want one non-error submission of %s, got %+v", data, results)
+	}
+}
+
+func TestConnectorScreenshotTooLargeFails(t *testing.T) {
+	withMaxSingleDataBytes(t, 1<<20)
+	big := `{"screenshot":"` + strings.Repeat("A", 1<<20) + `","url":"https://a.example.com"}`
+	results := runRawChunks(t, "screenshot", []string{big}, nil, true)
+	if len(results) != 1 || !results[0].isError {
+		t.Fatalf("want one error submission, got %d results", len(results))
+	}
+	if !strings.Contains(results[0].raw, "screenshot connector result exceeds 1 MiB") {
+		t.Fatalf("unexpected error raw: %.200s", results[0].raw)
+	}
+}

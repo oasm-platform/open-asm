@@ -423,18 +423,6 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 	return true, false
 }
 
-// isDataCategory reports whether a connector's findings carry their result in
-// Finding.Data (one JSON object each) rather than in typed fields.
-func isDataCategory(category string) bool {
-	return category == "subdomains" || category == "http_probe"
-}
-
-// maxDataRawBytes caps the JSON array of a data category's items. core-api
-// refuses gRPC messages over 64 MiB (maxReceiveMessageLength, core-api
-// src/main.ts); 1 MiB is left for the rest of the message. A var so tests can
-// shrink it.
-var maxDataRawBytes = 63 << 20
-
 // dataItemsRaw joins the items into one JSON array, masking job secrets like
 // every other raw result. The items are already valid JSON, so they are
 // concatenated, not re-marshalled. Masking works on text, so a secret holding
@@ -1039,9 +1027,28 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	// dataBytes is the length of dataItems joined as a JSON array ("[" plus
 	// each item and its trailing "," or "]").
 	dataBytes := 1
-	// dataOversized marks a job failed for its result size: the connector
+	// The last non-empty Result.data of a single-data category (screenshot),
+	// submitted once at drain end.
+	var singleData string
+	mode := resultModeFor(entry.category)
+	// resultOversized marks a job failed for its result size: the connector
 	// worked, so the image is not backed off.
-	dataOversized := false
+	resultOversized := false
+	// failOversized stops a scan whose result Core would reject: truncating it
+	// would pass a partial result off as complete.
+	failOversized := func(reason string) {
+		resultOversized = true
+		log.Warning("[%s] %s exec=%s", entry.jobID, reason, execID)
+		proxy.SetError(execID, reason)
+		if mgr != nil {
+			cleanupCtx, cancel := newDetachedCleanupContext()
+			if err := mgr.Cancel(cleanupCtx, execID); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
+			}
+			cancel()
+		}
+		proxy.OnConnectorDown(execID)
+	}
 
 	// Drain results from connector until channel closes (Done or disconnect)
 	// or the connector fails to connect within connectTimeout.
@@ -1078,7 +1085,19 @@ drain:
 					ports = append(ports, findingTCPPorts(f)...)
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d ports=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
-			} else if isDataCategory(entry.category) {
+			} else if mode == resultSingleData {
+				if len(msg.Data) > maxSingleDataBytes {
+					singleData = ""
+					failOversized(fmt.Sprintf("%s connector result exceeds %d MiB", entry.category, maxSingleDataBytes>>20))
+					break drain
+				}
+				// Each chunk replaces the previous one; an empty chunk (e.g. a
+				// progress message) must not erase a payload already received.
+				if len(msg.Data) > 0 {
+					singleData = string(msg.Data)
+				}
+				log.Info("[%s] connector result chunk: exec=%s bytes=%d", entry.jobID, execID, len(msg.Data))
+			} else if mode == resultDataArray {
 				empty, invalid := 0, 0
 				for _, f := range msg.Findings {
 					switch d := f.GetData(); {
@@ -1087,27 +1106,15 @@ drain:
 					case !json.Valid([]byte(d)):
 						invalid++
 					case dataBytes+len(d)+1 > maxDataRawBytes:
-						dataOversized = true
+						resultOversized = true
 					default:
 						dataItems = append(dataItems, json.RawMessage(d))
 						dataBytes += len(d) + 1
 					}
 				}
-				if dataOversized {
-					// Core would reject the array, and truncating it would
-					// pass a partial result off as complete: stop the scan.
-					reason := fmt.Sprintf("structured connector result exceeds %d MiB", maxDataRawBytes>>20)
+				if resultOversized {
 					dataItems = nil
-					log.Warning("[%s] %s exec=%s", entry.jobID, reason, execID)
-					proxy.SetError(execID, reason)
-					if mgr != nil {
-						cleanupCtx, cancel := newDetachedCleanupContext()
-						if err := mgr.Cancel(cleanupCtx, execID); err != nil {
-							log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
-						}
-						cancel()
-					}
-					proxy.OnConnectorDown(execID)
+					failOversized(fmt.Sprintf("structured connector result exceeds %d MiB", maxDataRawBytes>>20))
 					break drain
 				}
 				if empty > 0 {
@@ -1278,7 +1285,7 @@ drain:
 	// a success instead and record the reason in the log. With zero results
 	// the same stop stays a failure: nothing to preserve, reason still
 	// matters (e.g. "did not connect within 5m0s").
-	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0)
+	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0 || singleData != "")
 
 	// Terminal lifecycle line: execution identity + outcome + duration.
 	errDetail := errMsg
@@ -1323,7 +1330,13 @@ drain:
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
 			}
-		} else if isDataCategory(entry.category) {
+		} else if mode == resultSingleData {
+			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(singleData)); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s result", entry.jobID, entry.category), err)
+			} else {
+				log.Warning("[%s] Connector stopped early (%s): submitted the %s result received so far", entry.jobID, reason, entry.category)
+			}
+		} else if mode == resultDataArray {
 			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s items", entry.jobID, entry.category), err)
 			} else {
@@ -1380,7 +1393,15 @@ drain:
 		} else {
 			log.Info("[%s] connector ports result submitted: exec=%s ports=%d", entry.jobID, execID, len(ports))
 		}
-	case isDataCategory(entry.category):
+	case mode == resultSingleData:
+		// Clean Done: submit the last non-empty payload exactly once; "" when
+		// none, as a connector that sent nothing has always been submitted.
+		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(singleData)); err != nil {
+			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s result", entry.jobID, entry.category), err)
+		} else {
+			log.Info("[%s] connector %s result submitted: exec=%s bytes=%d", entry.jobID, entry.category, execID, len(singleData))
+		}
+	case mode == resultDataArray:
 		// Clean Done: submit the aggregated items exactly once, "[]" when none.
 		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s items", entry.jobID, entry.category), err)
@@ -1404,7 +1425,7 @@ drain:
 	// legitimate scan would fail every future job for that image.
 	// Fail-fast jobs never reach this point (no exec).
 	if entry.image != "" {
-		if !hadDone && !partialOK && !dataOversized {
+		if !hadDone && !partialOK && !resultOversized {
 			reason := errMsg
 			if reason == "" {
 				reason = "connector disconnected before Done"

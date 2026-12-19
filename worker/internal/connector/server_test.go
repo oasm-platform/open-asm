@@ -789,3 +789,35 @@ func TestServerNoPerExecTokenFallsBackToShared(t *testing.T) {
 		t.Fatalf("expected EOF after rejected ack, got %v", err)
 	}
 }
+
+// A full-page screenshot is several MiB in one Result: the gateway must accept
+// messages well above gRPC's 4 MiB default (16 MiB, same as the connector SDK).
+func TestServerAccepts6MiBResult(t *testing.T) {
+	srv, proxy := startTestServer(t, "secret")
+	conn := dialTestServer(t, srv)
+
+	stream, ack := connectAndRegisterWithExecID(t, conn, "secret", "exec-big")
+	if !ack.GetAccepted() {
+		t.Fatalf("register rejected: %q", ack.GetReason())
+	}
+	ch := make(chan ResultMsg, 1)
+	proxy.Register("exec-big", ch)
+
+	data := []byte(strings.Repeat("A", 6<<20))
+	if err := stream.Send(&pb.ConnectorMessage{
+		Message: &pb.ConnectorMessage_Result{Result: &pb.Result{ExecutionId: "exec-big", Data: data}},
+	}); err != nil {
+		t.Fatalf("Send Result: %v", err)
+	}
+	select {
+	case got, ok := <-ch:
+		if !ok {
+			t.Fatal("stream dropped before the 6 MiB result was forwarded")
+		}
+		if len(got.Data) != len(data) {
+			t.Fatalf("forwarded %d bytes, want %d", len(got.Data), len(data))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("6 MiB result was not forwarded")
+	}
+}
