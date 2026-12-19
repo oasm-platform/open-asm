@@ -1043,6 +1043,42 @@ describe('WorkersService', () => {
           expect.objectContaining({ upstreamProxyCapable: true }),
         );
       });
+
+      describe('with a global join key', () => {
+        beforeEach(() => {
+          mockJoinKeyService.consume.mockResolvedValue({
+            id: 'gk-1',
+            scope: WorkerScope.CLOUD,
+            createdBy: 'admin-1',
+          });
+        });
+
+        it('stores the capability on a new global worker', async () => {
+          (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-g' });
+
+          await service.join({ apiKey: 'global-key', upstreamProxy: true });
+
+          const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0];
+          expect(saved.upstreamProxyCapable).toBe(true);
+        });
+
+        it('records the capability when a global worker rejoins', async () => {
+          (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+            id: 'w-1',
+            token: 'tok-1',
+            scope: WorkerScope.CLOUD,
+            type: WorkerType.BUILT_IN,
+            upstreamProxyCapable: false,
+          });
+          (mockWorkerInstanceRepository.update as jest.Mock).mockResolvedValue(undefined);
+
+          await service.join({ apiKey: 'global-key', token: 'tok-1', upstreamProxy: true });
+
+          expect(updatedFields()).toContainEqual(
+            expect.objectContaining({ upstreamProxyCapable: true }),
+          );
+        });
+      });
     });
 
     describe('structured connector data capability', () => {

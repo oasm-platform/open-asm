@@ -966,6 +966,7 @@ export class WorkersService {
           {
             joinKeyId: joinKey.id,
             encryptionPublicKey,
+            upstreamProxyCapable,
             structuredConnectorData,
             stillRunning,
           },
@@ -985,7 +986,7 @@ export class WorkersService {
         ipAddress,
         runMode,
         encryptionPublicKey,
-        undefined,
+        upstreamProxyCapable,
         structuredConnectorData,
       );
       this.logger.log(
