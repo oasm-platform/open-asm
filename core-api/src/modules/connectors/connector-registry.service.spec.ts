@@ -85,6 +85,179 @@ describe('ConnectorRegistryService image registry', () => {
   });
 });
 
+describe('ConnectorRegistryService.getAgentBrowser', () => {
+  const navigate = {
+    name: 'browser_navigate',
+    description: 'Navigate to a URL',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+  };
+  const snapshot = {
+    name: 'browser_snapshot',
+    description: 'Accessibility snapshot',
+    inputSchema: { type: 'object' },
+  };
+  const agentBrowser = {
+    protocol: 'mcp',
+    port: 3000,
+    readOnly: ['browser_snapshot'],
+    tools: [navigate, snapshot],
+  };
+  let dir: string;
+  const originalRegistry = process.env.CONNECTOR_IMAGE_REGISTRY;
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (originalRegistry === undefined) delete process.env.CONNECTOR_IMAGE_REGISTRY;
+    else process.env.CONNECTOR_IMAGE_REGISTRY = originalRegistry;
+  });
+
+  const load = async (connectors: Record<string, unknown>[]) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oasm-registry-'));
+    fs.mkdirSync(path.join(dir, 'resources', 'connectors'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'resources', 'connectors', 'manifest.json'),
+      JSON.stringify({ generatedAt: 'now', connectors }),
+    );
+    jest.spyOn(process, 'cwd').mockReturnValue(dir);
+    const registry = new ConnectorRegistryService();
+    await registry.onModuleInit();
+    return registry;
+  };
+
+  it('returns the image, tools and read-only set of the entry that has agentBrowser', async () => {
+    delete process.env.CONNECTOR_IMAGE_REGISTRY;
+    const registry = await load([
+      { slug: 'httpx', image: 'ghcr.io/oasm-platform/connector-httpx:1.7.1' },
+      { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9', agentBrowser },
+    ]);
+
+    const browser = registry.getAgentBrowser();
+    expect(browser?.image).toBe('ghcr.io/oasm-platform/connector-obscura:0.2.9');
+    expect(browser?.tools).toEqual([navigate, snapshot]);
+    expect(browser?.readOnly).toEqual(new Set(['browser_snapshot']));
+  });
+
+  it('does not depend on the slug', async () => {
+    delete process.env.CONNECTOR_IMAGE_REGISTRY;
+    const registry = await load([
+      { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-shot:1' },
+      { slug: 'obscura', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9', agentBrowser },
+    ]);
+
+    expect(registry.getAgentBrowser()?.image).toBe('ghcr.io/oasm-platform/connector-obscura:0.2.9');
+  });
+
+  it('returns the image rewritten by CONNECTOR_IMAGE_REGISTRY', async () => {
+    process.env.CONNECTOR_IMAGE_REGISTRY = 'mirror.example.com/oasm';
+    const registry = await load([
+      { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9', agentBrowser },
+    ]);
+
+    expect(registry.getAgentBrowser()?.image).toBe('mirror.example.com/oasm/connector-obscura:0.2.9');
+  });
+
+  it('is null when no entry has agentBrowser', async () => {
+    const registry = await load([
+      { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9' },
+    ]);
+
+    expect(registry.getAgentBrowser()).toBeNull();
+  });
+
+  it('is null when the manifest is missing', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oasm-registry-'));
+    jest.spyOn(process, 'cwd').mockReturnValue(dir);
+    const registry = new ConnectorRegistryService();
+    await registry.onModuleInit();
+
+    expect(registry.getAgentBrowser()).toBeNull();
+  });
+
+  it.each([
+    ['not an object', 'mcp'],
+    ['another protocol', { ...agentBrowser, protocol: 'cdp' }],
+    ['tools not an array', { ...agentBrowser, tools: {} }],
+    ['no valid tool', { ...agentBrowser, tools: [{ name: 'x' }] }],
+  ])('ignores an agentBrowser with %s', async (_label, value) => {
+    const registry = await load([
+      { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9', agentBrowser: value },
+    ]);
+
+    expect(registry.getAgentBrowser()).toBeNull();
+  });
+
+  it('is null when the agentBrowser entry has no image', async () => {
+    const registry = await load([{ slug: 'screenshot', image: '', agentBrowser }]);
+
+    expect(registry.getAgentBrowser()).toBeNull();
+  });
+
+  it('drops malformed tools and read-only names that are not exposed tools', async () => {
+    const registry = await load([
+      {
+        slug: 'screenshot',
+        image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9',
+        agentBrowser: {
+          ...agentBrowser,
+          readOnly: ['browser_snapshot', 'browser_unknown', 42],
+          tools: [
+            navigate,
+            snapshot,
+            { name: 'no_schema', description: 'd' },
+            { name: 'array_schema', description: 'd', inputSchema: [] },
+            { name: 7, description: 'd', inputSchema: {} },
+            null,
+          ],
+        },
+      },
+    ]);
+
+    const browser = registry.getAgentBrowser();
+    expect(browser?.tools.map((t) => t.name)).toEqual(['browser_navigate', 'browser_snapshot']);
+    expect(browser?.readOnly).toEqual(new Set(['browser_snapshot']));
+  });
+
+  it('keeps only name, description and inputSchema of each tool', async () => {
+    const registry = await load([
+      {
+        slug: 'screenshot',
+        image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9',
+        agentBrowser: { ...agentBrowser, tools: [{ ...navigate, annotations: { title: 'x' } }] },
+      },
+    ]);
+
+    expect(registry.getAgentBrowser()?.tools).toEqual([navigate]);
+  });
+
+  it('uses the first entry when several declare agentBrowser', async () => {
+    const registry = await load([
+      { slug: 'a', image: 'ghcr.io/oasm-platform/connector-a:1', agentBrowser },
+      { slug: 'b', image: 'ghcr.io/oasm-platform/connector-b:1', agentBrowser },
+    ]);
+
+    expect(registry.getAgentBrowser()?.image).toBe('ghcr.io/oasm-platform/connector-a:1');
+  });
+
+  it('loads the synced manifest agent browser', async () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(__dirname, '..', '..', '..', 'resources', 'connectors', 'manifest.json'),
+        'utf-8',
+      ),
+    ) as { connectors: Record<string, unknown>[] };
+    delete process.env.CONNECTOR_IMAGE_REGISTRY;
+    const registry = await load(manifest.connectors);
+
+    const browser = registry.getAgentBrowser();
+    expect(browser).not.toBeNull();
+    const names = new Set(browser!.tools.map((t) => t.name));
+    expect(names.has('browser_navigate')).toBe(true);
+    for (const name of browser!.readOnly) expect(names.has(name)).toBe(true);
+    expect(browser!.readOnly.has('browser_evaluate')).toBe(false);
+  });
+});
+
 describe('ConnectorRegistryService.requiresConfig', () => {
   const registryWith = (configSchema?: Record<string, unknown>) => {
     const registry = new ConnectorRegistryService();

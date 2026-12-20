@@ -37,7 +37,29 @@ export interface ConnectorManifestEntry {
    * `connector.LoadConfig`), so the worker keeps it out of the container env.
    */
   configInband?: boolean;
+  /**
+   * Set on the one connector whose image also serves the agent browser (an
+   * MCP server on `port`). `tools` is the server's `tools/list` output.
+   */
+  agentBrowser?: {
+    protocol: 'mcp';
+    port: number;
+    readOnly: string[];
+    tools: AgentBrowserTool[];
+  };
   [key: string]: unknown;
+}
+
+export interface AgentBrowserTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface AgentBrowser {
+  image: string;
+  tools: AgentBrowserTool[];
+  readOnly: Set<string>;
 }
 
 export interface ConnectorManifest {
@@ -97,11 +119,47 @@ function parseResourceDefaults(entry: ConnectorManifestEntry): ResourceDefaults 
   return { cpu, memory, timeoutSeconds: timeout };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseAgentBrowserTool(value: unknown): AgentBrowserTool | null {
+  if (!isPlainObject(value)) return null;
+  const { name, description, inputSchema } = value;
+  if (typeof name !== 'string' || !name) return null;
+  if (typeof description !== 'string' || !isPlainObject(inputSchema)) return null;
+  return { name, description, inputSchema };
+}
+
+/**
+ * Lenient like `parseResourceDefaults`: malformed tools and read-only names
+ * that are not exposed tools are dropped; null when nothing usable is left.
+ */
+function parseAgentBrowser(entry: ConnectorManifestEntry): AgentBrowser | null {
+  const raw: unknown = entry.agentBrowser;
+  if (!isPlainObject(raw) || raw.protocol !== 'mcp' || !Array.isArray(raw.tools)) {
+    return null;
+  }
+  if (typeof entry.image !== 'string' || !entry.image) return null;
+  const tools = raw.tools
+    .map(parseAgentBrowserTool)
+    .filter((tool): tool is AgentBrowserTool => tool !== null);
+  if (tools.length === 0) return null;
+  const names = new Set(tools.map((tool) => tool.name));
+  const readOnly = new Set(
+    (Array.isArray(raw.readOnly) ? raw.readOnly : []).filter(
+      (name): name is string => typeof name === 'string' && names.has(name),
+    ),
+  );
+  return { image: entry.image, tools, readOnly };
+}
+
 @Injectable()
 export class ConnectorRegistryService implements OnModuleInit {
   private readonly logger = new Logger(ConnectorRegistryService.name);
   private readonly connectorsBySlug = new Map<string, ConnectorManifestEntry>();
   private readonly resourceDefaultsBySlug = new Map<string, ResourceDefaults>();
+  private agentBrowser: AgentBrowser | null = null;
 
   async onModuleInit(): Promise<void> {
     // Validated before the manifest is read: a bad value refuses to boot even
@@ -150,12 +208,37 @@ export class ConnectorRegistryService implements OnModuleInit {
           : raw;
       this.connectorsBySlug.set(entry.slug, entry);
       this.resourceDefaultsBySlug.set(entry.slug, parseResourceDefaults(entry));
+      if (entry.agentBrowser !== undefined) this.loadAgentBrowser(entry);
     }
 
     this.logger.log(
       `Connector registry loaded ${this.connectorsBySlug.size} connector(s) from manifest` +
         (imageRegistry ? `, images under ${imageRegistry}` : ''),
     );
+  }
+
+  private loadAgentBrowser(entry: ConnectorManifestEntry): void {
+    if (this.agentBrowser) {
+      this.logger.warn(
+        `Connector ${entry.slug} also declares agentBrowser — ignored, the first valid one is used.`,
+      );
+      return;
+    }
+    this.agentBrowser = parseAgentBrowser(entry);
+    if (!this.agentBrowser) {
+      this.logger.warn(
+        `Connector ${entry.slug} has an invalid agentBrowser — agent browser disabled.`,
+      );
+    }
+  }
+
+  /**
+   * The agent browser from the manifest entry that declares `agentBrowser`
+   * (found by that field, not by slug), with the registry-rewritten image.
+   * Null when no entry declares a valid one.
+   */
+  getAgentBrowser(): AgentBrowser | null {
+    return this.agentBrowser;
   }
 
   getConnector(slug: string): ConnectorManifestEntry | null {
