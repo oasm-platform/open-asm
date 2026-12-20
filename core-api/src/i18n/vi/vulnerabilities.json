@@ -124,6 +124,7 @@
   "create.submitting": "Đang thêm…",
   "create.created": "Đã thêm lỗ hổng",
   "create.merged": "Đã thêm vào lỗ hổng có sẵn",
+  "create.pendingMatch": "Đã có một lỗ hổng trùng khớp đang chờ duyệt; báo cáo của bạn đã được thêm vào đó",
   "create.previouslyRejected": "Một lỗ hổng trùng khớp đã bị từ chối trước đó; không có gì được thêm",
   "create.viewRejected": "Xem lỗ hổng",
   "create.failed": "Không thể thêm lỗ hổng",

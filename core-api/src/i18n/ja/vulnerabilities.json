@@ -124,6 +124,7 @@
   "create.submitting": "追加中…",
   "create.created": "脆弱性を追加しました",
   "create.merged": "既存の検出結果に追加しました",
+  "create.pendingMatch": "一致する検出結果がすでにレビュー待ちです。報告はその検出結果に追加されました",
   "create.previouslyRejected": "一致する検出結果は以前に却下されています。何も追加されませんでした",
   "create.viewRejected": "検出結果を表示",
   "create.failed": "脆弱性を追加できませんでした",

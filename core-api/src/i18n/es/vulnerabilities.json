@@ -125,6 +125,7 @@
   "create.submitting": "Añadiendo…",
   "create.created": "Vulnerabilidad añadida",
   "create.merged": "Añadida a un hallazgo existente",
+  "create.pendingMatch": "Ya hay un hallazgo coincidente pendiente de revisión; tu informe se añadió a él",
   "create.previouslyRejected": "Un hallazgo coincidente se rechazó antes; no se añadió nada",
   "create.viewRejected": "Ver hallazgo",
   "create.failed": "No se pudo añadir la vulnerabilidad",

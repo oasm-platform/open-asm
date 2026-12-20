@@ -295,6 +295,7 @@
   "toolRuleNotFound": "Regola dello strumento non trovata",
   "tooManyFailedApiKeyAttempts": "Troppi tentativi falliti con chiavi API",
   "tooManyManualVulnerabilities": "Troppe vulnerabilità create con questa chiave API, riprova più tardi",
+  "externalRefReused": "Questo externalRef è già stato usato per un altro riscontro; invia un externalRef univoco per ogni riscontro",
   "triggerNotFound": "Trigger \"{triggerId}\" non trovato",
   "unauthorized": "Non autorizzato",
   "unknownApiKeyPreset": "Preset della chiave API sconosciuto: {preset}",

@@ -124,6 +124,7 @@
   "create.submitting": "추가 중…",
   "create.created": "취약점을 추가했습니다",
   "create.merged": "기존 발견 사항에 추가했습니다",
+  "create.pendingMatch": "일치하는 발견 사항이 이미 검토 대기 중입니다. 보고 내용이 해당 항목에 추가되었습니다",
   "create.previouslyRejected": "일치하는 발견 사항이 이전에 거부되었습니다. 추가된 항목이 없습니다",
   "create.viewRejected": "발견 사항 보기",
   "create.failed": "취약점을 추가하지 못했습니다",

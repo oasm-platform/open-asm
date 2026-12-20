@@ -125,6 +125,7 @@
   "create.submitting": "Aggiunta in corso…",
   "create.created": "Vulnerabilità aggiunta",
   "create.merged": "Aggiunta a un risultato esistente",
+  "create.pendingMatch": "Un risultato corrispondente è già in attesa di revisione; la tua segnalazione è stata aggiunta ad esso",
   "create.previouslyRejected": "Un risultato corrispondente è stato rifiutato in precedenza; non è stato aggiunto nulla",
   "create.viewRejected": "Vedi risultato",
   "create.failed": "Impossibile aggiungere la vulnerabilità",

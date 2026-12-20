@@ -119,31 +119,44 @@ function SearchSelect({
 
 interface PickerProps extends TriggerProps {
   value?: string;
-  /** Label of a value picked before the dropdown opened (a pre-filled asset). */
-  initialLabel?: string;
+  /**
+   * Host name that came with a pre-filled `value` (a link's `?host=`). Only a
+   * search hint: the label shown is the host the API returns for `value`, so a
+   * link cannot show one name over another asset's id.
+   */
+  hostHint?: string;
   onChange: (assetId: string) => void;
 }
 
 /**
  * Host dropdown (the Hosts tab: `assets.id`, hosts without services
- * included). The list loads only while the dropdown is open.
+ * included). The list loads while the dropdown is open, and once to name a
+ * pre-filled value.
  */
-export function HostPicker({ value, initialLabel, onChange, ...triggerProps }: PickerProps) {
+export function HostPicker({ value, hostHint, onChange, ...triggerProps }: PickerProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [pickedLabel, setPickedLabel] = useState(initialLabel);
+  const [pickedLabel, setPickedLabel] = useState<string>();
   const debounced = useDebounce(search, SEARCH_DEBOUNCE_MS);
   const { data, isLoading } = useAssetsControllerGetHostAssets(
     { value: debounced || undefined, limit: PICKER_LIMIT },
     { query: { enabled: open } },
   );
+  const needsLookup = Boolean(value && hostHint && !pickedLabel);
+  const { data: lookup } = useAssetsControllerGetHostAssets(
+    { value: hostHint, limit: PICKER_LIMIT },
+    { query: { enabled: needsLookup } },
+  );
+  // Until the lookup names it (or when it cannot), the raw id is shown, never the hint
+  const selectedLabel =
+    pickedLabel ?? lookup?.data.find((asset) => asset.id === value)?.host ?? value;
 
   return (
     <SearchSelect
       {...triggerProps}
       value={value}
-      selectedLabel={pickedLabel}
+      selectedLabel={selectedLabel}
       placeholder={t('vulnerabilities.create.assetPlaceholder')}
       searchPlaceholder={t('vulnerabilities.create.assetSearch')}
       emptyText={t('vulnerabilities.create.noAssets')}

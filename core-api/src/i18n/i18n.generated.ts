@@ -2296,6 +2296,7 @@ export type I18nTranslations = {
         "toolRuleNotFound": string;
         "tooManyFailedApiKeyAttempts": string;
         "tooManyManualVulnerabilities": string;
+        "externalRefReused": string;
         "triggerNotFound": string;
         "unauthorized": string;
         "unknownApiKeyPreset": string;
@@ -4865,6 +4866,7 @@ export type I18nTranslations = {
         "create.submitting": string;
         "create.created": string;
         "create.merged": string;
+        "create.pendingMatch": string;
         "create.previouslyRejected": string;
         "create.viewRejected": string;
         "create.failed": string;

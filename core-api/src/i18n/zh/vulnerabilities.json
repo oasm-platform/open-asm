@@ -124,6 +124,7 @@
   "create.submitting": "正在添加…",
   "create.created": "已添加漏洞",
   "create.merged": "已添加到现有发现",
+  "create.pendingMatch": "已有匹配的发现正在等待审核；你的报告已添加到其中",
   "create.previouslyRejected": "匹配的发现此前已被拒绝；未添加任何内容",
   "create.viewRejected": "查看发现",
   "create.failed": "无法添加漏洞",

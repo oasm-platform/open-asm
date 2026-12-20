@@ -125,6 +125,7 @@
   "create.submitting": "Adding…",
   "create.created": "Vulnerability added",
   "create.merged": "Added to an existing finding",
+  "create.pendingMatch": "A matching finding is already waiting for review; your report was added to it",
   "create.previouslyRejected": "A matching finding was rejected before; nothing was added",
   "create.viewRejected": "View finding",
   "create.failed": "Could not add the vulnerability",

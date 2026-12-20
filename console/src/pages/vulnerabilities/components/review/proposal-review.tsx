@@ -131,13 +131,38 @@ const asStrings = (v: unknown): string[] =>
 /** Source kinds that carry submitted proof: the in-platform agent, MCP clients and API/console users. */
 const EVIDENCE_KINDS: ReadonlySet<string> = new Set(['ai_agent', 'external_agent', 'user']);
 
+const newestFirst = (a: VulnerabilitySourceDetailDto, b: VulnerabilitySourceDetailDto) =>
+  b.createdAt.localeCompare(a.createdAt);
+
+/** The source whose evidence the review shows: the newest one that carries some. */
+function evidenceSource(
+  sources: VulnerabilitySourceDetailDto[],
+): VulnerabilitySourceDetailDto | undefined {
+  return [...sources]
+    .filter((s) => EVIDENCE_KINDS.has(s.kind) && s.evidence)
+    .sort(newestFirst)[0];
+}
+
+const isIntake = (s: VulnerabilitySourceDetailDto) => s.channel === 'mcp' || s.channel === 'api';
+
+/**
+ * The REST/MCP source the proposal card names (client, API key, owner, ref).
+ * With several contributors it is the one whose evidence is shown, so the
+ * reviewer never reads one key's name beside another key's proof.
+ */
+export function pickIntakeSource(
+  sources: VulnerabilitySourceDetailDto[],
+): VulnerabilitySourceDetailDto | undefined {
+  const evidenceFrom = evidenceSource(sources);
+  if (evidenceFrom && isIntake(evidenceFrom)) return evidenceFrom;
+  return [...sources].filter(isIntake).sort(newestFirst)[0];
+}
+
 /** The submitted evidence: requests, responses, baseline and notes (latest source that has some). */
 export function readEvidence(
   sources: VulnerabilitySourceDetailDto[],
 ): Evidence | null {
-  const agent = [...sources]
-    .filter((s) => EVIDENCE_KINDS.has(s.kind) && s.evidence)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const agent = evidenceSource(sources);
   if (!agent?.evidence) return null;
   const e = agent.evidence as Record<string, unknown>;
   return {
@@ -470,8 +495,10 @@ export function ProposalReview({
   const pending = data.reviewStatus === 'pending_review';
   const sources = data.sources ?? [];
   const agentSource = sources.find((s) => s.kind === 'ai_agent');
-  const intakeSource = sources.find((s) => s.channel === 'mcp' || s.channel === 'api');
-  const proposedAt = agentSource?.createdAt ?? intakeSource?.createdAt ?? data.createdAt;
+  const intakeSource = pickIntakeSource(sources);
+  // First submission time: sources come oldest first
+  const proposedAt =
+    agentSource?.createdAt ?? sources.find(isIntake)?.createdAt ?? data.createdAt;
   const evidence = readEvidence(sources);
   const severity = (data.severity ?? 'info').toLowerCase();
   const slaDays =
