@@ -482,13 +482,48 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         return { mine: markOf('w-own'), completed: () => completed, seen };
       };
 
-      it('is ended at once when the holder mark is another instance\'s', async () => {
+      it('is ended at once for a stream registered later on another instance', async () => {
         const { completed } = await setup();
-        redis.get.mockResolvedValueOnce('other-instance:s9:1');
+        redis.get.mockResolvedValueOnce('other-instance:s9:9999999999999');
 
         await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(true);
         expect(completed()).toBe(true);
         expect(service.isAgentReady('w-own', 'ws-1')).toBe(false);
+      });
+
+      it('is kept, and its mark rewritten at once, for an older or unstamped foreign mark', async () => {
+        const { mine, completed } = await setup();
+        const stamp = Number(mine.split(':')[2]);
+        redis.get
+          .mockResolvedValueOnce(`other-instance:s9:${stamp - 1}`)
+          .mockResolvedValueOnce('3f0c9a3e-7b1d-4c2e-9a4f-1d2e3f4a5b6c');
+        for (let i = 0; i < 2; i++) {
+          await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(
+            false,
+          );
+        }
+        expect(completed()).toBe(false);
+        // The refresh (same rule, in Lua) puts our mark back without waiting 10 s
+        expect(redis.setUnlessNewerStamp).toHaveBeenCalledTimes(2);
+        expect(redis.setUnlessNewerStamp).toHaveBeenCalledWith(
+          'remote-execute:holder:w-own',
+          REMOTE_EXECUTE_HOLDER_TTL_S,
+          mine,
+          stamp,
+        );
+      });
+
+      it('breaks an equal registration time on the full mark value, like the Lua', async () => {
+        const { mine, completed } = await setup();
+        const [, , stamp] = mine.split(':');
+        // Instance tokens are hex UUIDs: '0' sorts before them, '~' after
+        redis.get.mockResolvedValueOnce(`0:s9:${stamp}`);
+        await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(false);
+        expect(completed()).toBe(false);
+
+        redis.get.mockResolvedValueOnce(`~:s9:${stamp}`);
+        await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(true);
+        expect(completed()).toBe(true);
       });
 
       it('is kept when the mark is ours, missing, unreadable or of another stream here', async () => {
@@ -517,7 +552,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
 
       it('gets no BROWSER_CLOSE: the close is fanned out to the holder', async () => {
         const { seen, completed } = await setup();
-        redis.get.mockResolvedValueOnce('other-instance:s9:1');
+        redis.get.mockResolvedValueOnce('other-instance:s9:9999999999999');
 
         await service.pushBrowserClose('w-own', key, 'ws-1');
 

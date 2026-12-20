@@ -21,6 +21,26 @@ export interface StreamEntry {
  * RedisService provides a wrapper around ioredis
  * to simplify publishing, subscribing, and key management.
  */
+/**
+ * How a mark `other` (shaped `<owner>:<id>:<stampMs>`) compares with ours,
+ * `value` with stamp `stampMs`: the rule of setUnlessNewerStamp's script, for
+ * code that decides without writing. Newer = a later stamp, or the same
+ * stamp and a greater value (byte order, as Lua compares these ASCII marks).
+ * Keep both in step: `stamped-mark.cases.json` is checked against each.
+ */
+export function compareStampedMark(
+  other: string,
+  value: string,
+  stampMs: number,
+): 'newer' | 'older' | 'unstamped' {
+  const match = /^[^:]+:[^:]+:(\d+)$/.exec(other);
+  if (!match) return 'unstamped';
+  const stamp = Number(match[1]);
+  return stamp > stampMs || (stamp === stampMs && other > value)
+    ? 'newer'
+    : 'older';
+}
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   /**

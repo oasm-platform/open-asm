@@ -1,0 +1,10 @@
+[
+  { "name": "foreign newer stamp", "other": "inst-b:s9:1700000000900", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": true },
+  { "name": "foreign older stamp", "other": "inst-b:s9:1700000000100", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": false },
+  { "name": "equal stamp, foreign value greater", "other": "inst-z:s9:1700000000500", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": true },
+  { "name": "equal stamp, foreign value smaller", "other": "inst-0:s9:1700000000500", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": false },
+  { "name": "equal stamp, same instance, greater stream id", "other": "inst-a:s2:1700000000500", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": true },
+  { "name": "equal stamp, uuid case: digit vs letter", "other": "9f0c9a3e-7b1d-4c2e-9a4f-1d2e3f4a5b6c:a1:1700000000500", "mine": "af0c9a3e-7b1d-4c2e-9a4f-1d2e3f4a5b6c:a1:1700000000500", "stamp": 1700000000500, "newer": false },
+  { "name": "unstamped (older core's plain token)", "other": "3f0c9a3e-7b1d-4c2e-9a4f-1d2e3f4a5b6c", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": false, "unstamped": true },
+  { "name": "unstamped (non-digit stamp)", "other": "inst-b:s9:17000x", "mine": "inst-a:s1:1700000000500", "stamp": 1700000000500, "newer": false, "unstamped": true }
+]

@@ -1,5 +1,19 @@
 import type { ConfigService } from '@nestjs/config';
-import { RedisService } from './redis.service';
+import { compareStampedMark, RedisService } from './redis.service';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+/** Shared with the check of the Lua script against a real Redis. */
+const stampedMarkCases = JSON.parse(
+  readFileSync(join(__dirname, 'stamped-mark.cases.json'), 'utf8'),
+) as Array<{
+  name: string;
+  other: string;
+  mine: string;
+  stamp: number;
+  newer: boolean;
+  unstamped?: boolean;
+}>;
 
 /**
  * The stream helpers are the one place where Redis's WIRE FORMAT is decoded,
@@ -282,6 +296,16 @@ describe('RedisService stream helpers', () => {
         'mine',
         'v',
         120,
+      );
+    });
+  });
+
+  describe('compareStampedMark', () => {
+    // The same table is run through setUnlessNewerStamp's Lua script against
+    // a real Redis (see the R5 report): a case "newer" there returns 0.
+    it.each(stampedMarkCases)('$name', ({ other, mine, stamp, newer, unstamped }) => {
+      expect(compareStampedMark(other, mine, stamp)).toBe(
+        unstamped ? 'unstamped' : newer ? 'newer' : 'older',
       );
     });
   });

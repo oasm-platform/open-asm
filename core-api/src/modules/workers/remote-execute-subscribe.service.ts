@@ -1,7 +1,10 @@
 import { WorkerScope, WorkerType } from '@/common/enums/enum';
 import { AgentConversation } from '@/modules/agents/entities/agent-conversation.entity';
 import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
-import { RedisService } from '@/services/redis/redis.service';
+import {
+  compareStampedMark,
+  RedisService,
+} from '@/services/redis/redis.service';
 import {
   Injectable,
   Logger,
@@ -364,6 +367,14 @@ export class RemoteExecuteSubscribeService
       current === mark.value ||
       current.split(':')[0] === this.instanceToken
     ) {
+      return false;
+    }
+    if (
+      compareStampedMark(current, mark.value, mark.registeredAt) !== 'newer'
+    ) {
+      // An older stream's mark, or an older core's: this stream is the live
+      // one, so put its mark back now rather than at the next refresh
+      void this.refreshHolder(workerId);
       return false;
     }
     this.logger.warn(
