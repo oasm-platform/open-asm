@@ -801,8 +801,14 @@ export class AgentsService {
     try {
       const conversations = await this.conversationRepository.find({
         where: { projectId, workspaceId },
-        select: ['id', 'createdBy'],
+        select: ['id', 'createdBy', 'workerId'],
       });
+      // Runs before the cascade: the pins still lead to the workers
+      await Promise.all(
+        conversations
+          .filter((c) => c.workerId)
+          .map((c) => this.browserTools.close(workspaceId, c.id)),
+      );
       const byUser = new Map<string, string[]>();
       for (const c of conversations) {
         byUser.set(c.createdBy, [...(byUser.get(c.createdBy) ?? []), c.id]);

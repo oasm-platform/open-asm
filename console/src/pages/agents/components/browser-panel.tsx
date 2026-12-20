@@ -7,18 +7,19 @@ import type { ToolCallEntry } from './tool-call-history-panel';
 import { useT } from '@/lib/i18n-dictionary';
 
 /**
- * The page after a browser command, as the run streams it
+ * The page after a browser action, as the run streams it
  * (`data-browser-screenshot`). Live only: nothing stores it, so a reload
  * shows the next one.
  */
 export interface LiveBrowserScreenshot {
   toolCallId: string;
+  /** The browser tool and its JSON arguments */
   command: string;
-  /** Base64 JPEG */
+  /** Base64 PNG (Obscura) or JPEG */
   image: string;
-  /** The browser session (`b-<id>`) the command ran in */
+  /** The browser session (`b-<id>`) the action ran in */
   browserSessionId?: string;
-  /** The subagent that ran the command; unset for the main agent */
+  /** The subagent that ran the action; unset for the main agent */
   subagent?: { id: string; name: string };
   /** When this page received it */
   receivedAt?: number;
@@ -54,24 +55,23 @@ export function mergeBrowserScreenshot(
   return next.filter((_, i) => i !== stalest);
 }
 
-const browserCommandOf = (entry: ToolCallEntry): string | null => {
-  if (entry.toolName !== 'execute_remote_command') return null;
-  const command = (entry.input as { command?: unknown } | undefined)?.command;
-  return typeof command === 'string' && /^browser(\s|$)/.test(command)
-    ? command
+/** A `browser_*` tool call as the live view labels it: the tool and its JSON arguments */
+const browserCommandOf = (entry: ToolCallEntry): string | null =>
+  entry.toolName.startsWith('browser_')
+    ? `${entry.toolName} ${JSON.stringify(entry.input ?? {})}`
     : null;
-};
 
-/** The session a browser command names with `-s`, if any */
-const sessionOfCommand = (command: string): string | undefined =>
-  /(?:^|\s)-s\s+(b-\S+)/.exec(command)?.[1];
+/** The data URL MIME of a base64 image, read from its first bytes */
+export const imageMimeOf = (base64: string): string =>
+  base64.startsWith('/9j/') ? 'image/jpeg' : 'image/png';
 
 const isRunning = (entry: ToolCallEntry): boolean =>
   entry.status === 'executing' || entry.status === 'pending';
 
 /**
- * A main agent browser command still running in the shown session, after
- * its screenshot, if any. Subagent commands are not in the chat.
+ * A main agent browser call still running after the shown picture, if any.
+ * The main agent has one browser, so every one of its calls is in this view;
+ * subagent calls are not in the chat.
  */
 function runningBrowserCommand(
   toolCalls: ToolCallEntry[],
@@ -81,34 +81,20 @@ function runningBrowserCommand(
   for (let i = toolCalls.length - 1; i >= 0; i--) {
     if (toolCalls[i].toolCallId === shown.toolCallId) return null;
     const command = browserCommandOf(toolCalls[i]);
-    if (!command || !isRunning(toolCalls[i])) continue;
-    // Without a known session, any of its commands may be the one
-    if (
-      !shown.browserSessionId ||
-      sessionOfCommand(command) === shown.browserSessionId
-    ) {
-      return command;
-    }
+    if (command && isRunning(toolCalls[i])) return command;
   }
   return null;
 }
 
-/** A main agent command opening a session no picture shows yet, if any */
+/** A running main agent browser call while no picture of its browser exists yet, if any */
 function openingBrowserCommand(
   toolCalls: ToolCallEntry[],
   views: LiveBrowserScreenshot[],
 ): string | null {
-  const shownIds = new Set(views.map((v) => v.toolCallId));
+  if (views.some((v) => !v.subagent)) return null;
   for (let i = toolCalls.length - 1; i >= 0; i--) {
     const command = browserCommandOf(toolCalls[i]);
-    if (
-      command &&
-      isRunning(toolCalls[i]) &&
-      !shownIds.has(toolCalls[i].toolCallId) &&
-      !sessionOfCommand(command)
-    ) {
-      return command;
-    }
+    if (command && isRunning(toolCalls[i])) return command;
   }
   return null;
 }
@@ -139,7 +125,7 @@ function BrowserView({
 }) {
   const t = useT();
   const src = useMemo(
-    () => `data:image/jpeg;base64,${shot.image}`,
+    () => `data:${imageMimeOf(shot.image)};base64,${shot.image}`,
     [shot.image],
   );
   const agent = shot.subagent?.name ?? t('agents.browser.mainAgent');
@@ -204,7 +190,7 @@ function BrowserView({
 /**
  * The Browser tab: a live view of every browser session in the
  * conversation, the main agent's and its subagents', in the order they
- * started. Each command's screenshot replaces its session's previous one.
+ * started. Each action's picture replaces its session's previous one.
  */
 export function BrowserPanel({
   screenshots,
@@ -213,7 +199,7 @@ export function BrowserPanel({
 }: {
   screenshots: LiveBrowserScreenshot[];
   toolCalls: ToolCallEntry[];
-  /** Scrolls the chat to the command that took the screenshot */
+  /** Scrolls the chat to the call that took the picture */
   onSelectToolCall?: (toolCallId: string) => void;
 }) {
   const t = useT();

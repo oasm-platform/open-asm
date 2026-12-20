@@ -7,7 +7,14 @@ import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums
 import { BrowserCallError } from '@/modules/remote-execute/remote-execute.service';
 
 import { agentToolWith } from '../agents.tools.testing';
-import { browserSessionKey, mcpResultForModel, wantsBrowser } from './browser.tools';
+import { FakeRedisServer } from '../run-control/fake-redis.testing';
+import {
+  BROWSER_RESULT_MAX_CHARS,
+  browserSessionKey,
+  mcpResultForModel,
+  wantsBrowser,
+} from './browser.tools';
+import { toolOutputKey } from './tool-output-store';
 import { UPSTREAM_PROXY_REFUSAL } from './helpers';
 import type { AgentFunctionBuildContext } from './types';
 
@@ -50,6 +57,8 @@ function setup(
     callBrowser?: jest.Mock;
     proxies?: boolean;
     guard?: jest.Mock;
+    membership?: jest.Mock;
+    redis?: object;
   } = {},
 ) {
   const callBrowser =
@@ -60,6 +69,11 @@ function setup(
   const evaluate =
     over.guard ?? jest.fn().mockResolvedValue({ action: 'default' });
   const hasEnabledProxies = jest.fn().mockResolvedValue(over.proxies ?? false);
+  const redis =
+    over.redis ??
+    Object.assign(new FakeRedisServer().connect(), {
+      setex: jest.fn().mockResolvedValue('OK'),
+    });
   const getAgentBrowser = jest.fn().mockReturnValue(
     'browser' in over
       ? over.browser
@@ -73,15 +87,18 @@ function setup(
     connectorRegistry: { getAgentBrowser },
     remoteExecuteService: { callBrowser, closeBrowser },
     workspacesService: {
-      getMembershipWithPermissions: jest
-        .fn()
-        .mockResolvedValue({ permissionKeys: over.permissionKeys ?? ['worker.write'] }),
+      getMembershipWithPermissions:
+        over.membership ??
+        jest
+          .fn()
+          .mockResolvedValue({ permissionKeys: over.permissionKeys ?? ['worker.write'] }),
     },
+    redisService: redis,
     approvals: { authorize },
     guard: { evaluate },
     proxyGate: { hasEnabledProxies },
   });
-  return { agentTool, callBrowser, closeBrowser, authorize, evaluate };
+  return { agentTool, callBrowser, closeBrowser, authorize, evaluate, redis };
 }
 
 const ctx = (over: Partial<AgentFunctionBuildContext> = {}): AgentFunctionBuildContext => ({
@@ -293,6 +310,72 @@ describe('AgentTool.getBrowserTools', () => {
         browserSessionId: browserSessionKey('c1'),
       },
     ]);
+  });
+});
+
+describe('browser tool output and retries', () => {
+  it('cuts a huge reply for the model and keeps the full text for read_tool_output', async () => {
+    const big = 'x'.repeat(BROWSER_RESULT_MAX_CHARS + 500);
+    const callBrowser = jest.fn().mockResolvedValue({ response: textResponse(big) });
+    const { agentTool, redis } = setup({ callBrowser });
+    const tools = await agentTool.getBrowserTools(ctx());
+    const result = (await run(tools.browser_snapshot, {})) as string;
+    expect(result.startsWith('x'.repeat(BROWSER_RESULT_MAX_CHARS) + '\n[truncated: 500 more characters')).toBe(true);
+    expect(result).toContain('max_chars');
+    const runId = /runId ([0-9a-f-]{36})/.exec(result)?.[1];
+    expect(runId).toBeDefined();
+    expect((redis as { setex: jest.Mock }).setex).toHaveBeenCalledWith(
+      toolOutputKey('c1', runId as string),
+      3600,
+      big,
+    );
+  });
+
+  it('still cuts the reply when the full text cannot be kept', async () => {
+    const big = 'y'.repeat(BROWSER_RESULT_MAX_CHARS * 2);
+    const callBrowser = jest.fn().mockResolvedValue({ response: textResponse(big) });
+    const redis = Object.assign(new FakeRedisServer().connect(), {
+      setex: jest.fn().mockRejectedValue(new Error('redis down')),
+    });
+    const { agentTool } = setup({ callBrowser, redis });
+    const tools = await agentTool.getBrowserTools(ctx());
+    const result = (await run(tools.browser_snapshot, {})) as string;
+    expect(result.length).toBeLessThan(BROWSER_RESULT_MAX_CHARS + 400);
+    expect(result).not.toContain('runId');
+  });
+
+  it('runs an action once per tool call id: a retry gets the stored result', async () => {
+    const { agentTool, callBrowser } = setup();
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
+    expect(callBrowser).toHaveBeenCalledTimes(1);
+    await run(tools.browser_click, { ref: 'e3' }, 'call-2');
+    expect(callBrowser).toHaveBeenCalledTimes(2);
+  });
+
+  it('repeats a read whatever its tool call id', async () => {
+    const { agentTool, callBrowser } = setup();
+    const tools = await agentTool.getBrowserTools(ctx());
+    await run(tools.browser_snapshot, {}, 'call-1');
+    await run(tools.browser_snapshot, {}, 'call-1');
+    expect(callBrowser).toHaveBeenCalledTimes(2);
+  });
+
+  it('still runs an action when Redis cannot check for a repeat', async () => {
+    const redis = {
+      cacheClient: { set: jest.fn().mockRejectedValue(new Error('redis down')) },
+      setex: jest.fn(),
+    };
+    const { agentTool, callBrowser } = setup({ redis });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_click, { ref: 'e3' })).toBe('ok');
+    expect(callBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no browser, without failing the turn, when the membership cannot be read', async () => {
+    const { agentTool } = setup({ membership: jest.fn().mockRejectedValue(new Error('db down')) });
+    await expect(agentTool.getBrowserTools(ctx())).resolves.toEqual({});
   });
 });
 

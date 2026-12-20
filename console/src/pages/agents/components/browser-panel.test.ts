@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_BROWSER_VIEWS,
+  imageMimeOf,
   mergeBrowserScreenshot,
   type LiveBrowserScreenshot,
 } from './browser-panel';
@@ -10,7 +11,7 @@ const shot = (
   extra: Partial<LiveBrowserScreenshot> = {},
 ): LiveBrowserScreenshot => ({
   toolCallId,
-  command: `browser ${toolCallId}`,
+  command: `browser_click {"ref":"${toolCallId}"}`,
   image: toolCallId,
   ...extra,
 });
@@ -61,5 +62,12 @@ describe('mergeBrowserScreenshot', () => {
     expect(next).toHaveLength(MAX_BROWSER_VIEWS);
     expect(next.map((v) => v.toolCallId)).not.toContain('v3');
     expect(next.at(-1)?.toolCallId).toBe('new');
+  });
+});
+
+describe('imageMimeOf', () => {
+  it('reads PNG and JPEG from the first bytes', () => {
+    expect(imageMimeOf('iVBORw0KGgo')).toBe('image/png');
+    expect(imageMimeOf('/9j/4AAQ')).toBe('image/jpeg');
   });
 });

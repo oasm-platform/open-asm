@@ -1,5 +1,5 @@
 import { firstMissingPermission } from '@/common/utils/permission-keys.util';
-import { ForbiddenException, Injectable, type Type } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, type Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { Tool } from 'ai';
 import type { EventEmitter } from 'node:events';
@@ -27,6 +27,7 @@ import { ConnectorTools } from './tools/connector.tools';
 import { ExplorationControlTools } from './tools/exploration-control.tools';
 import {
   deniedMessage,
+  errorMessage,
   stableStringify,
   UPSTREAM_PROXY_REFUSAL,
 } from './tools/helpers';
@@ -128,6 +129,8 @@ const mcpRequiredPermissions = (name: string): readonly string[] => [
   ...(TOOL_PERMISSIONS[name] ?? []),
   ...(MCP_EXTRA_PERMISSIONS[name] ?? []),
 ];
+
+const logger = new Logger('AgentTool');
 
 /** The browser runs a container on a worker, like a shell command. */
 const BROWSER_PERMISSIONS: readonly string[] = ['worker.write'];
@@ -323,15 +326,21 @@ export class AgentTool {
   ): Promise<Record<string, Tool>> {
     const built = this.moduleRef.get(BrowserTools).build(ctx);
     if (!built) return {};
-    if (
-      await this.permissionRefusal(
+    // Fails closed without failing the turn: the run just has no browser
+    let refused: string | null;
+    try {
+      refused = await this.permissionRefusal(
         BROWSER_PERMISSIONS,
         ctx.workspaceId,
         ctx.userId ?? '',
-      )
-    ) {
+      );
+    } catch (error) {
+      logger.warn(
+        `Browser tools left out, membership of ${ctx.userId ?? '?'} in workspace ${ctx.workspaceId} not read: ${errorMessage(error)}`,
+      );
       return {};
     }
+    if (refused) return {};
     const tools: Record<string, Tool> = {};
     for (const [name, toolDef] of Object.entries(built.tools)) {
       const readOnly = built.readOnly.has(name);

@@ -8,8 +8,11 @@ import {
   ConnectorRegistryService,
 } from '@/modules/connectors/connector-registry.service';
 import { RemoteExecuteService } from '@/modules/remote-execute/remote-execute.service';
+import { RedisService } from '@/services/redis/redis.service';
 
 import { errorMessage, stableStringify } from './helpers';
+import { runOncePerToolCall } from './idempotency';
+import { AGENT_TOOL_OUTPUT_TTL_SECONDS, toolOutputKey } from './tool-output-store';
 import type { AgentFunctionBuildContext, ToolCallOptions } from './types';
 
 const logger = new Logger('BrowserTools');
@@ -57,6 +60,13 @@ export function wantsBrowser(metadata: {
     (metadata.tools ?? []).includes(BROWSER_TOOL_GROUP)
   );
 }
+
+/**
+ * The most of one browser reply the model gets: enough for a snapshot and its
+ * refs, while one outerHTML or storage dump (MBs) cannot become the prompt
+ * that is resent on every step.
+ */
+export const BROWSER_RESULT_MAX_CHARS = 64 * 1024;
 
 /** What the model gets of a browser call. */
 export type BrowserToolResult = string | { error: string };
@@ -108,6 +118,7 @@ export class BrowserTools {
   constructor(
     readonly connectorRegistry: ConnectorRegistryService,
     readonly remoteExecuteService: RemoteExecuteService,
+    readonly redisService: RedisService,
   ) {}
 
   /**
@@ -157,8 +168,35 @@ export class BrowserTools {
       description: def.description,
       inputSchema: jsonSchema(def.inputSchema as Parameters<typeof jsonSchema>[0]),
       execute: (args: unknown, call?: Partial<ToolCallOptions>) =>
-        this.call(def.name, args, !readOnly, ctx, call),
+        readOnly
+          ? this.call(def.name, args, false, ctx, call)
+          : this.callOnce(def.name, args, ctx, call),
     });
+  }
+
+  /**
+   * An action runs once per tool call id: a retried id gets the stored
+   * result. Fails open (Redis down runs it): the page state is the agent's
+   * own, a repeated click is not a repeated shell command.
+   */
+  private async callOnce(
+    name: string,
+    args: unknown,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<BrowserToolResult> {
+    const outcome = await runOncePerToolCall(
+      this.redisService,
+      {
+        conversationId: ctx.conversationId,
+        toolCallId: call?.toolCallId,
+        fingerprint: `${name} ${stableStringify(args)}`,
+        scope: ctx.subagentId,
+        failOpen: true,
+      },
+      () => this.call(name, args, true, ctx, call),
+    );
+    return outcome.kind === 'refused' ? { error: outcome.message } : outcome.result;
   }
 
   private async call(
@@ -202,6 +240,42 @@ export class BrowserTools {
         browserSessionId: sessionKey,
       } satisfies BrowserScreenshotEvent);
     }
-    return mcpResultForModel(reply.response);
+    return this.capped(mcpResultForModel(reply.response), conversationId);
+  }
+
+  /**
+   * Cuts a reply at BROWSER_RESULT_MAX_CHARS. The full text is kept for
+   * read_tool_output like a command's stdout, when it can be.
+   */
+  private async capped(
+    result: BrowserToolResult,
+    conversationId: string,
+  ): Promise<BrowserToolResult> {
+    const text = typeof result === 'string' ? result : result.error;
+    if (text.length <= BROWSER_RESULT_MAX_CHARS) return result;
+    const runId = randomUUID();
+    let kept = false;
+    if (conversationId) {
+      try {
+        await this.redisService.setex(
+          toolOutputKey(conversationId, runId),
+          AGENT_TOOL_OUTPUT_TTL_SECONDS,
+          text,
+        );
+        kept = true;
+      } catch (error) {
+        logger.warn(`Browser output ${runId} not kept: ${errorMessage(error)}`);
+      }
+    }
+    const omitted = text.length - BROWSER_RESULT_MAX_CHARS;
+    const note = [
+      `[truncated: ${omitted} more characters`,
+      kept
+        ? `; the full text is kept for 1 hour as runId ${runId}, read it with read_tool_output if you have it`
+        : '',
+      '. Ask for less: max_chars on browser_snapshot / browser_markdown, limit on browser_links / browser_interactive_elements / browser_search, or a narrower selector or expression]',
+    ].join('');
+    const cut = `${text.slice(0, BROWSER_RESULT_MAX_CHARS)}\n${note}`;
+    return typeof result === 'string' ? cut : { error: cut };
   }
 }

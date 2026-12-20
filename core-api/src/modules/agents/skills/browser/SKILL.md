@@ -26,6 +26,8 @@ Use `retrieve_web_page` for a static page you only need to read. Use the browser
 
 Refs are opaque and expire: use only refs from the latest snapshot of the current page, never build one yourself, and re-snapshot when one is not found. Pass a CSS `selector` only when there is no ref.
 
+A reply over 64 KiB is cut with a `[truncated: ...]` note: ask for less (`max_chars`, `limit`, a narrower selector or expression) rather than dumping whole documents with `browser_evaluate`.
+
 For reading, `browser_markdown`, `browser_links`, `browser_search`, `browser_extract` and `browser_detect_forms` are cheaper than a full snapshot. `browser_network_requests` and `browser_console_messages` show what the page did; `browser_get_cookies` and `browser_storage_state` its session.
 
 ## Network

@@ -220,6 +220,26 @@ describe('AgentsService.forgetProjectConversations', () => {
     expect(approvals.forgetConversations).toHaveBeenCalledWith(['c2'], 'w1', 'u2');
   });
 
+  it('closes the main browser of each pinned chat of the project', async () => {
+    const close = jest.fn().mockResolvedValue(true);
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: {
+        find: jest.fn().mockResolvedValue([
+          { id: 'c1', createdBy: 'u1', workerId: 'wk1' },
+          { id: 'c2', createdBy: 'u2', workerId: null },
+        ]),
+      },
+      approvals: { forgetConversations: jest.fn() },
+      agentsMemories: { stmClear: jest.fn() },
+      browserTools: { close },
+    }) as AgentsService;
+
+    await service.forgetProjectConversations({ projectId: 'p1', workspaceId: 'w1' });
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledWith('w1', 'c1');
+  });
+
   it('never blocks the project delete', async () => {
     const service = Object.assign(Object.create(AgentsService.prototype), {
       conversationRepository: { find: jest.fn().mockRejectedValue(new Error('db down')) },
