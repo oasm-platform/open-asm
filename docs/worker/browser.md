@@ -66,7 +66,8 @@ One call has 55 s on the worker from receipt, container start included; core wai
 | Worker without the capability, or an older worker | `this worker does not support the browser; upgrade the worker` |
 | 8 sessions already live on the worker | `the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later` |
 | 4 sessions of the call's workspace already live on the worker | `this workspace already has 4 browsers open on this worker; close one with browser_close or wait for one to finish` |
-| 16 browser calls already in flight on the worker (running or waiting for their browser; separate from the slots of shell commands and tool runs) | `server busy` |
+| The call's browser already has one action running and two waiting (one page, one action at a time) | `too many browser actions are queued on this browser; wait for the previous ones to finish and retry` |
+| 16 browser calls already running on the worker (a call takes its slot only once its browser is free, so calls waiting for one browser never hold slots another needs; separate from the slots of shell commands and tool runs) | `server busy` |
 | Image not on the worker yet | `browser image is downloading, retry in a minute` |
 | Container could not be created or started (Docker error) | `the browser could not start: <error>` |
 | Container did not answer within 10 s of starting | `the browser did not start in time: ...` |

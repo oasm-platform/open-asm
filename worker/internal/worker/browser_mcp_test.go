@@ -410,6 +410,123 @@ func TestWorkspaceLimitAppliesToCallsWithoutWorkspace(t *testing.T) {
 	}
 }
 
+// blockTool makes the fake MCP hold every call of tool until the returned
+// release runs (also at cleanup), and reports each one that started.
+func blockTool(t *testing.T, srv *fakeMCP, tool string) (started <-chan struct{}, release func()) {
+	t.Helper()
+	gate, began := make(chan struct{}), make(chan struct{}, 64)
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	srv.mu.Lock()
+	srv.onTool = func(_ *http.Request, name string) {
+		if name == tool {
+			began <- struct{}{}
+			<-gate
+		}
+	}
+	srv.mu.Unlock()
+	return began, release
+}
+
+// waitUsers waits until key's session has n calls on it (running or queued).
+func waitUsers(t *testing.T, b *browserMCP, key string, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		b.mu.Lock()
+		s := b.sessions[key]
+		got := 0
+		if s != nil {
+			got = s.users
+		}
+		b.mu.Unlock()
+		if got == n {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("session %s never had %d calls on it", key, n)
+}
+
+// One call runs and two wait on a session; a fourth is refused at once,
+// before it takes anything, and the three still finish.
+func TestSessionQueueRefusesFourthCall(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, _, _ := newTestBrowserMCP(t, srv, false)
+	mustCall(t, b, "b-q", "browser_navigate", false)
+	started, release := blockTool(t, srv, "browser_wait_for")
+
+	errs := make(chan error, browserMaxCallsPerSession)
+	for range browserMaxCallsPerSession {
+		go func() {
+			_, _, err := b.Call(context.Background(), "ws-b-q", "b-q", testBrowserImage, toolCall("browser_wait_for"), false)
+			errs <- err
+		}()
+	}
+	<-started
+	waitUsers(t, b, "b-q", browserMaxCallsPerSession)
+
+	begin := time.Now()
+	_, _, err := b.Call(context.Background(), "ws-b-q", "b-q", testBrowserImage, toolCall("browser_snapshot"), false)
+	const want = "too many browser actions are queued on this browser; wait for the previous ones to finish and retry"
+	if err == nil || err.Error() != want {
+		t.Fatalf("fourth call: err = %v, want %q", err, want)
+	}
+	if d := time.Since(begin); d > time.Second {
+		t.Fatalf("fourth call took %s to be refused", d)
+	}
+	if n := len(b.callSlots); n != 1 {
+		t.Fatalf("%d call slots taken, want only the running call's", n)
+	}
+
+	release()
+	for range browserMaxCallsPerSession {
+		if err := <-errs; err != nil {
+			t.Fatalf("queued call: %v", err)
+		}
+	}
+}
+
+// Calls waiting for their session take no call slot, so one workspace
+// queueing on its browser cannot starve another workspace's browser.
+func TestQueuedCallsHoldNoCallSlot(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, _, _ := newTestBrowserMCP(t, srv, false)
+	b.callSlots = make(chan struct{}, 2)
+	mustCall(t, b, "b-busy", "browser_navigate", false)
+	started, _ := blockTool(t, srv, "browser_wait_for")
+	for range browserMaxCallsPerSession {
+		go func() {
+			_, _, _ = b.Call(context.Background(), "ws-b-busy", "b-busy", testBrowserImage, toolCall("browser_wait_for"), false)
+		}()
+	}
+	<-started
+	waitUsers(t, b, "b-busy", browserMaxCallsPerSession)
+
+	if _, _, err := b.Call(context.Background(), "ws-other", "b-other", testBrowserImage, toolCall("browser_navigate"), false); err != nil {
+		t.Fatalf("another workspace's browser while one session has calls queued: %v", err)
+	}
+}
+
+// With every call slot taken by running calls, the next one is refused as
+// busy instead of waiting.
+func TestCallSlotsBoundRunningCalls(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, _, _ := newTestBrowserMCP(t, srv, false)
+	b.callSlots = make(chan struct{}, 1)
+	mustCall(t, b, "b-1", "browser_navigate", false)
+	started, _ := blockTool(t, srv, "browser_wait_for")
+	go func() {
+		_, _, _ = b.Call(context.Background(), "ws-b-1", "b-1", testBrowserImage, toolCall("browser_wait_for"), false)
+	}()
+	<-started
+	_, _, err := b.Call(context.Background(), "ws-b-2", "b-2", testBrowserImage, toolCall("browser_navigate"), false)
+	if !errors.Is(err, errBrowserBusy) {
+		t.Fatalf("call with every slot taken: err = %v, want %v", err, errBrowserBusy)
+	}
+}
+
 func TestBrowserCloseToolEndsSession(t *testing.T) {
 	srv := newFakeMCP(t)
 	b, exec, _ := newTestBrowserMCP(t, srv, false)
@@ -630,7 +747,7 @@ func TestConcurrentFirstCallsShareSession(t *testing.T) {
 	srv := newFakeMCP(t)
 	b, exec, _ := newTestBrowserMCP(t, srv, false)
 	var wg sync.WaitGroup
-	for range 4 {
+	for range browserMaxCallsPerSession {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

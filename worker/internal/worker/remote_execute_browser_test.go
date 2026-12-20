@@ -212,23 +212,19 @@ func TestBrowserCallsDoNotTakeCommandSlots(t *testing.T) {
 	browser := &fakeBrowserCaller{block: make(chan struct{})}
 	t.Cleanup(func() { close(browser.block) })
 	var events []*workerspb.RemoteExecuteSubscribeResponse
-	for i := range browserCallSlots + 1 {
+	for i := range browserCallSlots {
 		events = append(events, &workerspb.RemoteExecuteSubscribeResponse{
 			Id: fmt.Sprintf("b%d", i), SessionId: fmt.Sprintf("bs%d", i), Type: call,
 			BrowserSession: fmt.Sprintf("b-%d", i), BrowserImage: &image, BrowserRequest: toolCall("browser_wait_for"),
 		})
 	}
 	events = append(events, &workerspb.RemoteExecuteSubscribeResponse{Id: "c1", SessionId: "s1", Type: cmd, Command: "echo slot-free"})
-	overflow := fmt.Sprintf("b%d", browserCallSlots)
 	srv := runScriptedStream(t, events, browser, t.TempDir(), func(s *streamWorkerServer) bool {
 		got := s.resultsFor("c1")
-		return len(s.resultsFor(overflow)) == 1 && len(got) > 0 &&
+		return len(browser.callLog()) == browserCallSlots && len(got) > 0 &&
 			got[len(got)-1].Type == workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_EXIT
 	})
 
-	if got := srv.resultsFor(overflow); len(got) != 1 || got[0].Type != workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR || string(got[0].Data) != "server busy" {
-		t.Fatalf("browser call over its slots: results = %v, want one ERROR \"server busy\"", got)
-	}
 	got := srv.resultsFor("c1")
 	if len(got) == 0 || got[len(got)-1].Type != workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_EXIT {
 		t.Fatalf("shell command with every browser slot taken: results = %v, want it to run to EXIT", got)

@@ -29,7 +29,14 @@ const (
 	// browser of a shared worker. Calls from an older core carry no
 	// workspace and share the "" bucket.
 	browserMaxSessionsPerWorkspace = 4
-	browserIdleTTL                 = 10 * time.Minute
+	// browserMaxCallsPerSession is one running call plus two waiting for the
+	// session (Obscura has one page state); more are refused at once.
+	browserMaxCallsPerSession = 3
+	// browserCallSlots bounds calls running at once on the worker. A call
+	// takes its slot only once it holds its session, so calls queued on one
+	// browser never take the slots another browser needs.
+	browserCallSlots = 16
+	browserIdleTTL   = 10 * time.Minute
 	// browserCallDeadline bounds one call from receipt: container start,
 	// readiness, the call and the live view. Core waits 60 s.
 	browserCallDeadline = 55 * time.Second
@@ -65,6 +72,8 @@ var (
 	// Same words as core's own cap on the result, so the model reads one text.
 	errBrowserTooBig  = errors.New("the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot")
 	errBrowserUnready = errors.New("the browser did not start in time")
+	errBrowserQueued  = errors.New("too many browser actions are queued on this browser; wait for the previous ones to finish and retry")
+	errBrowserBusy    = errors.New("server busy")
 )
 
 // browserClock is time as the session manager sees it; tests replace it.
@@ -109,6 +118,8 @@ type browserMCP struct {
 	client       *http.Client
 	port         int
 	log          prePullLogger // nil-safe
+	// callSlots holds one token per running call (browserCallSlots).
+	callSlots chan struct{}
 
 	mu       sync.Mutex
 	sessions map[string]*browserSession
@@ -149,9 +160,10 @@ func newBrowserMCP(exec browserExecutor, ownerID func() string, publicOnly bool)
 		clock:      realBrowserClock{},
 		// The session is on the connector network; a proxy in the worker's
 		// own environment must not reroute it.
-		client:   &http.Client{Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute}},
-		port:     browserMCPPort,
-		sessions: map[string]*browserSession{},
+		client:    &http.Client{Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute}},
+		port:      browserMCPPort,
+		sessions:  map[string]*browserSession{},
+		callSlots: make(chan struct{}, browserCallSlots),
 	}
 }
 
@@ -192,6 +204,12 @@ func (b *browserMCP) call(ctx context.Context, workspace, key, image string, bod
 		return nil, nil, context.Cause(ctx)
 	}
 	defer func() { <-s.lock }()
+	select {
+	case b.callSlots <- struct{}{}:
+	default:
+		return nil, nil, errBrowserBusy
+	}
+	defer func() { <-b.callSlots }()
 	if b.isGone(s) {
 		if s.openErr != nil {
 			return nil, nil, s.openErr
@@ -251,7 +269,9 @@ func (b *browserMCP) acquire(ctx context.Context, workspace, key, image string) 
 		return nil, errBrowserStopped
 	}
 	if s := b.sessions[key]; s != nil {
-		b.useLocked(s)
+		if err := b.useLocked(s); err != nil {
+			return nil, err
+		}
 		return s, nil
 	}
 	if len(b.sessions) >= browserMaxSessions {
@@ -283,18 +303,27 @@ func (b *browserMCP) existing(key string) (*browserSession, error) {
 		return nil, errBrowserStopped
 	}
 	s := b.sessions[key]
-	if s != nil {
-		b.useLocked(s)
+	if s == nil {
+		return nil, nil
+	}
+	if err := b.useLocked(s); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
 
-func (b *browserMCP) useLocked(s *browserSession) {
+// useLocked adds a call to s, or refuses it when s already has
+// browserMaxCallsPerSession (running and waiting).
+func (b *browserMCP) useLocked(s *browserSession) error {
+	if s.users >= browserMaxCallsPerSession {
+		return errBrowserQueued
+	}
 	s.users++
 	if s.idle != nil {
 		s.idle.Stop()
 		s.idle = nil
 	}
+	return nil
 }
 
 // release ends a call's use of s; the last one arms the idle timer.

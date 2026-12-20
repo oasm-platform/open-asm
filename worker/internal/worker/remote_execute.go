@@ -163,7 +163,6 @@ func (s *sessionSandbox) close() error {
 func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Client, workspaceRoot string, toolPath string, cmdSandbox agentCommandSandbox, proxy *agentProxy, browser browserCaller, events chan<- TuiEvent, runTool func(sessionID string, run *pb.ToolRun, send toolResultSender), cancelTool func(sessionID string) bool) {
 	log := NewTuiLogger(events, "RemoteExec")
 	remoteSem := make(chan struct{}, 16)
-	browserCallSem := make(chan struct{}, browserCallSlots)
 
 	// Sandboxed sessions live across stream reconnects and end on idle (see
 	// sandboxSessions); host sessions stay per stream, as before.
@@ -332,7 +331,7 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				}
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL:
-				startBrowserCall(ctx, handler, resp, browser, browserCallSem, log)
+				startBrowserCall(ctx, handler, resp, browser)
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CLOSE:
 				if browser != nil && resp.GetBrowserSession() != "" {
@@ -404,11 +403,6 @@ func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecut
 	}
 }
 
-// browserCallSlots bounds browser calls in flight (running or queued on a
-// session's lock). They have their own slots so they never take the ones
-// shell commands run on.
-const browserCallSlots = 16
-
 // browserCaller runs agent browser calls (browserMCP).
 type browserCaller interface {
 	Call(ctx context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error)
@@ -421,9 +415,11 @@ type browserResultSender interface {
 	SendImage(ctx context.Context, png []byte) error
 }
 
-// startBrowserCall runs one BROWSER_CALL in its own goroutine, holding a
-// browser call slot (browserCallSlots), never a shell command's.
-func startBrowserCall(ctx context.Context, handler *grpcclient.RemoteExecuteHandler, resp *pb.RemoteExecuteSubscribeResponse, browser browserCaller, browserCallSem chan struct{}, log *TuiLogger) {
+// startBrowserCall runs one BROWSER_CALL in its own goroutine, never in a
+// shell command's slot. The browser bounds its own calls (browserCallSlots
+// running, browserMaxCallsPerSession per session, the session caps), and a
+// call over a bound returns at once, so the goroutines stay bounded too.
+func startBrowserCall(ctx context.Context, handler *grpcclient.RemoteExecuteHandler, resp *pb.RemoteExecuteSubscribeResponse, browser browserCaller) {
 	sessionID, cmdID, workerID := resp.SessionId, resp.Id, resp.WorkerId
 	key := resp.GetBrowserSession()
 	switch {
@@ -437,16 +433,7 @@ func startBrowserCall(ctx context.Context, handler *grpcclient.RemoteExecuteHand
 	send := commandSender{h: handler, sessionID: sessionID, cmdID: cmdID}
 	image, body, liveView := resp.GetBrowserImage(), resp.GetBrowserRequest(), resp.GetBrowserLiveView()
 	workspace := resp.GetBrowserWorkspaceId()
-	select {
-	case browserCallSem <- struct{}{}:
-		go func() {
-			defer func() { <-browserCallSem }()
-			runBrowserCall(ctx, send, browser, workspace, key, image, body, liveView)
-		}()
-	default:
-		log.Warning("browser call concurrency limit reached")
-		_ = handler.SendErrorFor(ctx, sessionID, cmdID, workerID, "server busy")
-	}
+	go runBrowserCall(ctx, send, browser, workspace, key, image, body, liveView)
 }
 
 // runBrowserCall reports a call as STDOUT (the JSON-RPC response), IMAGE

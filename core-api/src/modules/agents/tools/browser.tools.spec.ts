@@ -298,6 +298,15 @@ describe('AgentTool.getBrowserTools', () => {
     });
   });
 
+  it("passes the worker's queue refusal to the model unchanged", async () => {
+    const queued =
+      'too many browser actions are queued on this browser; wait for the previous ones to finish and retry';
+    const callBrowser = jest.fn().mockRejectedValue(new BrowserCallError(queued));
+    const { agentTool } = setup({ callBrowser });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_click, { ref: 'e1' })).toEqual({ error: queued });
+  });
+
   it('sends the live view to the Browser panel and never to the model', async () => {
     const callBrowser = jest.fn().mockResolvedValue({ response: textResponse('clicked'), image: 'iVBOR' });
     const { agentTool } = setup({ callBrowser });
