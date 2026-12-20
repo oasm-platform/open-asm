@@ -3285,7 +3285,7 @@ export type CreateVulnerabilityDto = {
   tags?: string[];
   evidence?: CreateVulnerabilityEvidenceDto;
   /**
-   * Caller reference; idempotency key when combined with the API key
+   * Caller reference; idempotency key when combined with the API key. Must be unique per finding: a replay of the same finding returns the recorded one, the same ref on a different finding is a 409.
    * @maxLength 255
    */
   externalRef?: string;
@@ -36614,7 +36614,7 @@ export const useSearchControllerDeleteSearchHistory = <
 };
 
 /**
- * Records a finding by hand (pentest, bug bounty, audit). A browser session auto-approves; an API key submission stays pending review. Channel is derived from the principal and cannot be set in the body.
+ * Records a finding by hand (pentest, bug bounty, audit). It always waits in the review queue (pending review) and only counts as a finding once a reviewer approves it. Channel is derived from the principal and cannot be set in the body.
  * @summary Create a vulnerability manually
  */
 export const vulnerabilitiesControllerCreateVulnerability = (
