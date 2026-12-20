@@ -96,6 +96,26 @@ function projectOf(
   };
 }
 
+/** Capability checks or browser closes run at once when chats are deleted in bulk. */
+const CLOSE_BATCH = 20;
+
+/** `fn` over `items`, CLOSE_BATCH at a time; a call that rejects yields undefined. */
+async function inBatches<T, R>(
+  items: readonly T[],
+  fn: (item: T) => Promise<R>,
+): Promise<Array<R | undefined>> {
+  const out: Array<R | undefined> = [];
+  for (let i = 0; i < items.length; i += CLOSE_BATCH) {
+    const settled = await Promise.allSettled(
+      items.slice(i, i + CLOSE_BATCH).map(fn),
+    );
+    out.push(
+      ...settled.map((r) => (r.status === 'fulfilled' ? r.value : undefined)),
+    );
+  }
+  return out;
+}
+
 @Injectable()
 export class AgentsService {
   private readonly logger = new Logger(AgentsService.name);
@@ -755,12 +775,8 @@ export class AgentsService {
     });
     if (conversations.length === 0) return;
     const ids = conversations.map((c) => c.id);
-    // Before the rows go: the close finds each worker through the pin
-    await Promise.all(
-      conversations
-        .filter((c) => c.workerId)
-        .map((c) => this.browserTools.close(workspaceId, c.id)),
-    );
+    // Before the rows go
+    await this.closeMainBrowsers(conversations);
     // Only the chats read above: one created in between is left untouched
     await this.conversationRepository.delete({
       id: In(ids),
@@ -768,6 +784,37 @@ export class AgentsService {
       createdBy: userId,
     });
     await this.forgetConversations(ids, workspaceId, userId);
+  }
+
+  /**
+   * Closes the main agent's browser of chats deleted in bulk, from the pins
+   * read with the rows: one capability check per distinct worker, then one
+   * close per chat on it, CLOSE_BATCH at a time. Best effort: never throws.
+   */
+  private async closeMainBrowsers(
+    conversations: ReadonlyArray<Pick<AgentConversation, 'id' | 'workerId'>>,
+  ): Promise<void> {
+    const byWorker = new Map<string, string[]>();
+    for (const { id, workerId } of conversations) {
+      if (workerId) byWorker.set(workerId, [...(byWorker.get(workerId) ?? []), id]);
+    }
+    const workers = [...byWorker.keys()];
+    const capable = await inBatches(workers, (workerId) =>
+      this.workersService.supportsObscuraBrowser(workerId).catch((err) => {
+        this.logger.warn(
+          `Browsers on worker ${workerId} not closed: its browser support could not be read: ${String(err)}`,
+        );
+        return false;
+      }),
+    );
+    const closes = workers.flatMap((workerId, i) =>
+      capable[i] === true
+        ? (byWorker.get(workerId) ?? []).map((id) => ({ workerId, id }))
+        : [],
+    );
+    await inBatches(closes, ({ workerId, id }) =>
+      this.browserTools.closeOnWorker(workerId, id),
+    );
   }
 
   /** Clears what lives outside the rows of deleted chats; every step runs and a failure is logged. */
@@ -803,12 +850,8 @@ export class AgentsService {
         where: { projectId, workspaceId },
         select: ['id', 'createdBy', 'workerId'],
       });
-      // Runs before the cascade: the pins still lead to the workers
-      await Promise.all(
-        conversations
-          .filter((c) => c.workerId)
-          .map((c) => this.browserTools.close(workspaceId, c.id)),
-      );
+      // Runs before the cascade
+      await this.closeMainBrowsers(conversations);
       const byUser = new Map<string, string[]>();
       for (const c of conversations) {
         byUser.set(c.createdBy, [...(byUser.get(c.createdBy) ?? []), c.id]);

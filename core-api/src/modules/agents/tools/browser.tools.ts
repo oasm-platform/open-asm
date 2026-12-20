@@ -169,6 +169,25 @@ export class BrowserTools {
     }
   }
 
+  /**
+   * Best effort: stops the main agent's session of a conversation on a known
+   * worker, without looking up the pin (bulk deletes read the pins at once).
+   * The caller checks that the worker has the browser.
+   */
+  async closeOnWorker(workerId: string, conversationId: string): Promise<boolean> {
+    try {
+      return await this.remoteExecuteService.closeBrowser(
+        { workerId },
+        browserSessionKey(conversationId),
+      );
+    } catch (error) {
+      logger.warn(
+        `Browser session of conversation ${conversationId} not closed on worker ${workerId}: ${errorMessage(error)}`,
+      );
+      return false;
+    }
+  }
+
   private toTool(
     def: AgentBrowserTool,
     readOnly: boolean,

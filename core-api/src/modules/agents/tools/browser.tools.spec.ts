@@ -14,6 +14,7 @@ import { agentToolWith } from '../agents.tools.testing';
 import { FakeRedisServer } from '../run-control/fake-redis.testing';
 import {
   BROWSER_RESULT_MAX_CHARS,
+  BrowserTools,
   browserSessionKey,
   mcpResultForModel,
   wantsBrowser,
@@ -428,5 +429,21 @@ describe('AgentTool.closeBrowser', () => {
     const { agentTool, closeBrowser } = setup();
     closeBrowser.mockRejectedValue(new Error('db down'));
     await expect(agentTool.closeBrowser('w1', 'c1')).resolves.toBe(false);
+  });
+});
+
+describe('BrowserTools.closeOnWorker', () => {
+  const build = (closeBrowser: jest.Mock) =>
+    new BrowserTools({} as never, { closeBrowser } as never, {} as never);
+
+  it("closes the main agent's session on the given worker, with no pin lookup", async () => {
+    const closeBrowser = jest.fn().mockResolvedValue(true);
+    await expect(build(closeBrowser).closeOnWorker('wk1', 'c1')).resolves.toBe(true);
+    expect(closeBrowser).toHaveBeenCalledWith({ workerId: 'wk1' }, browserSessionKey('c1'));
+  });
+
+  it('never throws', async () => {
+    const closeBrowser = jest.fn().mockRejectedValue(new Error('redis down'));
+    await expect(build(closeBrowser).closeOnWorker('wk1', 'c1')).resolves.toBe(false);
   });
 });
