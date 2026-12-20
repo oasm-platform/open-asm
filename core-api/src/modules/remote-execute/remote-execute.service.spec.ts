@@ -1376,7 +1376,6 @@ describe('RemoteExecuteService', () => {
       expect(
         mockRemoteExecuteSubscribeService.pickConversationWorker,
       ).toHaveBeenCalledTimes(1);
-      // Never the last-writer-wins pin
     });
 
     it('forwards a call whose local stream another instance has taken over', async () => {
