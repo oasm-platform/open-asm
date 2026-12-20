@@ -569,6 +569,36 @@ func TestSessionBoundToItsWorkspace(t *testing.T) {
 	exec.waitCancels(t, 1)
 }
 
+// A session an older core opened (no workspace) is taken over by the first
+// workspace that calls or closes it after the upgrade; from then on it is
+// bound like any other.
+func TestUnboundSessionAdoptedByFirstWorkspace(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	mustCallIn(t, b, "", "b-old", "browser_navigate")
+	mustCallIn(t, b, "", "b-old2", "browser_navigate")
+
+	mustCallIn(t, b, "ws-a", "b-old", "browser_snapshot")
+	if _, _, err := b.Call(context.Background(), "ws-b", false, "b-old", testBrowserImage, toolCall("browser_snapshot"), false); !errors.Is(err, errBrowserForeign) {
+		t.Fatalf("another workspace after the adoption: err = %v, want the generic failure", err)
+	}
+	// An older core's call no longer reaches an adopted session
+	if _, _, err := b.Call(context.Background(), "", false, "b-old", testBrowserImage, toolCall("browser_snapshot"), false); !errors.Is(err, errBrowserForeign) {
+		t.Fatalf("empty workspace after the adoption: err = %v, want the generic failure", err)
+	}
+	b.Close("", "b-old")
+	if b.count() != 2 {
+		t.Fatalf("an empty-workspace close ended an adopted session (live=%d)", b.count())
+	}
+
+	// A close from a new core adopts and ends an unbound session
+	b.Close("ws-a", "b-old2")
+	exec.waitCancels(t, 1)
+	if b.count() != 1 {
+		t.Fatalf("live sessions = %d after closing the unbound one, want 1", b.count())
+	}
+}
+
 func mustCallIn(t *testing.T, b *browserMCP, workspace, key, tool string) {
 	t.Helper()
 	if _, _, err := b.Call(context.Background(), workspace, false, key, testBrowserImage, toolCall(tool), false); err != nil {

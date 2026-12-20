@@ -132,8 +132,9 @@ type browserMCP struct {
 
 type browserSession struct {
 	key, tag string
-	// workspace opened the session: it counts in that bucket, and only that
-	// workspace's calls and closes reach it.
+	// workspace opened the session (or adopted it, see ownedByLocked): it
+	// counts in that bucket, and only that workspace's calls and closes reach
+	// it. Guarded by browserMCP.mu.
 	workspace string
 	// lock is held by the call using the session (one at a time: Obscura
 	// has one page state) and by the removal of its container.
@@ -274,7 +275,7 @@ func (b *browserMCP) acquire(ctx context.Context, workspace string, ownWorker bo
 		return nil, errBrowserStopped
 	}
 	if s := b.sessions[key]; s != nil {
-		if s.workspace != workspace {
+		if !s.ownedByLocked(workspace) {
 			return nil, errBrowserForeign
 		}
 		if err := b.useLocked(s); err != nil {
@@ -314,7 +315,7 @@ func (b *browserMCP) existing(workspace, key string) (*browserSession, error) {
 	if s == nil {
 		return nil, nil
 	}
-	if s.workspace != workspace {
+	if !s.ownedByLocked(workspace) {
 		return nil, errBrowserForeign
 	}
 	if err := b.useLocked(s); err != nil {
@@ -636,9 +637,20 @@ func isBrowserCloseCall(body []byte) bool {
 func (b *browserMCP) Close(workspace, key string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s := b.sessions[key]; s != nil && s.workspace == workspace {
+	if s := b.sessions[key]; s != nil && s.ownedByLocked(workspace) {
 		b.endLocked(s)
 	}
+}
+
+// ownedByLocked reports whether workspace may use s. A session an older core
+// opened has no workspace: the first workspace that reaches it after the
+// upgrade takes it over (it moves to that workspace's bucket), so a running
+// browser survives the upgrade. Caller holds b.mu.
+func (s *browserSession) ownedByLocked(workspace string) bool {
+	if s.workspace == "" && workspace != "" {
+		s.workspace = workspace
+	}
+	return s.workspace == workspace
 }
 
 // Shutdown ends every session, refuses new calls and waits for the

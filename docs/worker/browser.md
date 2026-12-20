@@ -44,7 +44,7 @@ A session ends when:
 
 A worker runs at most 8 sessions. A shared global worker also runs at most 4 of one workspace (core sends the workspace with each call, and tells the worker whether it is that workspace's own worker; calls from an older core carry no workspace and share one bucket of 4), so one workspace cannot take every browser of a shared worker. On a workspace's own worker that workspace may use all 8. A new session over either limit is refused; another conversation's browser is never closed to make room, and a live session keeps answering at the limit. Each session container gets 1 CPU and 1 GiB of memory and runs outside the connector job budget.
 
-A session belongs to the workspace that opened it: a call naming its session key from another workspace is refused with the generic `the browser call failed on the worker`, and a close from another workspace is ignored (core sends the workspace with every call and close).
+A session belongs to the workspace that opened it: a call naming its session key from another workspace is refused with the generic `the browser call failed on the worker`, and a close from another workspace is ignored (core sends the workspace with every call and close). A session opened by an older core carries no workspace; after the upgrade the first call or close that names a workspace takes it over, and from then on it is bound to that workspace like any other (calls without a workspace are refused, closes without one ignored).
 
 ## Network
 
