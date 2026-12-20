@@ -35,7 +35,7 @@ export interface BrowserScreenshotEvent {
   /** Base64 image (PNG from Obscura) */
   image: string;
   /** The browser session (`b-<64 hex>`) the action ran in */
-  browserSessionId?: string;
+  browserSessionId: string;
   /** The subagent that ran the action; unset for the main agent */
   subagent?: { id: string; name: string };
 }

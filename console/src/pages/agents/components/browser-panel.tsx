@@ -15,10 +15,10 @@ export interface LiveBrowserScreenshot {
   toolCallId: string;
   /** The browser tool and its JSON arguments */
   command: string;
-  /** Base64 PNG (Obscura) or JPEG */
+  /** Base64 PNG (Obscura's live view) */
   image: string;
   /** The browser session (`b-<id>`) the action ran in */
-  browserSessionId?: string;
+  browserSessionId: string;
   /** The subagent that ran the action; unset for the main agent */
   subagent?: { id: string; name: string };
   /** When this page received it */
@@ -28,11 +28,6 @@ export interface LiveBrowserScreenshot {
 /** Sessions kept at once: a worker runs at most 8 browser sessions */
 export const MAX_BROWSER_VIEWS = 8;
 
-/** One view per browser session (or per agent, for a session it cannot tell) */
-const viewKey = (shot: LiveBrowserScreenshot): string =>
-  shot.browserSessionId ??
-  (shot.subagent ? `subagent:${shot.subagent.id}` : 'main');
-
 /**
  * The views with `shot` in place of its session's previous picture, or added
  * after the others. Past the cap, the view updated longest ago goes.
@@ -41,8 +36,9 @@ export function mergeBrowserScreenshot(
   views: LiveBrowserScreenshot[],
   shot: LiveBrowserScreenshot,
 ): LiveBrowserScreenshot[] {
-  const key = viewKey(shot);
-  const index = views.findIndex((v) => viewKey(v) === key);
+  const index = views.findIndex(
+    (v) => v.browserSessionId === shot.browserSessionId,
+  );
   const next =
     index >= 0
       ? views.map((v, i) => (i === index ? shot : v))
@@ -107,10 +103,6 @@ const browserCommandOf = (entry: ToolCallEntry): string | null =>
     ? `${entry.toolName} ${JSON.stringify(entry.input ?? {})}`
     : null;
 
-/** The data URL MIME of a base64 image, read from its first bytes */
-export const imageMimeOf = (base64: string): string =>
-  base64.startsWith('/9j/') ? 'image/jpeg' : 'image/png';
-
 const isRunning = (entry: ToolCallEntry): boolean =>
   entry.status === 'executing' || entry.status === 'pending';
 
@@ -171,7 +163,7 @@ function BrowserView({
 }) {
   const t = useT();
   const src = useMemo(
-    () => `data:${imageMimeOf(shot.image)};base64,${shot.image}`,
+    () => `data:image/png;base64,${shot.image}`,
     [shot.image],
   );
   const agent = shot.subagent?.name ?? t('agents.browser.mainAgent');
@@ -182,14 +174,12 @@ function BrowserView({
       meta={
         <span className="flex items-center gap-2">
           {running && <RunningLabel />}
-          {shot.browserSessionId && (
-            <code
-              className="font-mono text-[11px] text-muted-foreground"
-              title={shot.browserSessionId}
-            >
-              {shortSessionId(shot.browserSessionId)}
-            </code>
-          )}
+          <code
+            className="font-mono text-[11px] text-muted-foreground"
+            title={shot.browserSessionId}
+          >
+            {shortSessionId(shot.browserSessionId)}
+          </code>
         </span>
       }
     >
@@ -269,7 +259,7 @@ export function BrowserPanel({
       )}
       {screenshots.map((shot) => (
         <BrowserView
-          key={viewKey(shot)}
+          key={shot.browserSessionId}
           shot={shot}
           running={runningBrowserCommand(toolCalls, shot)}
           latest={

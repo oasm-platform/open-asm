@@ -537,9 +537,10 @@ describe('ChatSidePanel', () => {
     expect(
       screen.getByRole('img', { name: /Main agent after .*"e3"/ }),
     ).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo');
+    // Obscura's live view is always PNG: the bytes are not sniffed
     expect(
       screen.getByRole('img', { name: /webapp-tester after .*"e7"/ }),
-    ).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/SUB');
+    ).toHaveAttribute('src', 'data:image/png;base64,/9j/SUB');
     expect(screen.getByText('b-2')).toHaveAttribute('title', 'b-2');
     // Only the main agent's calls are in the chat
     expect(screen.getAllByRole('button', { name: 'Show in chat' })).toHaveLength(1);
