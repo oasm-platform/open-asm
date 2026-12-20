@@ -786,10 +786,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    *
    * The primitive idempotency needs on a transport that delivers at-least-once:
    * exactly one caller observes `true` for a given key, whoever gets there
-   * first, with no read-then-write race.
+   * first, with no read-then-write race. With `ttlSeconds` the key expires.
    */
-  public async setIfAbsent(key: string, value: string): Promise<boolean> {
-    const result = await this.client.set(key, value, 'NX');
+  public async setIfAbsent(
+    key: string,
+    value: string,
+    ttlSeconds?: number,
+  ): Promise<boolean> {
+    const result =
+      ttlSeconds === undefined
+        ? await this.client.set(key, value, 'NX')
+        : await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
     return result === 'OK';
   }
 

@@ -50,6 +50,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     setWithExpiry: jest.fn().mockResolvedValue('OK'),
     deleteIfEquals: jest.fn().mockResolvedValue(true),
     refreshIfOwned: jest.fn().mockResolvedValue(true),
+    setIfAbsent: jest.fn().mockResolvedValue(true),
     del: jest.fn().mockResolvedValue(1),
     publish: jest.fn().mockResolvedValue(1),
     subscribe: jest.fn().mockResolvedValue(undefined),
@@ -72,6 +73,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     jest.clearAllMocks();
     redis.get.mockResolvedValue(null);
     redis.refreshIfOwned.mockResolvedValue(true);
+    redis.setIfAbsent.mockResolvedValue(true);
     connectorRegistry.getAgentBrowser.mockImplementation(() => ({ image: 'img:1' }));
     service = new RemoteExecuteSubscribeService(
       workersService as any,
@@ -577,6 +579,27 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         await expect(service.forwardBrowserCall(call)).resolves.toBe(false);
       });
 
+      it('are abandoned by the caller only when it wins the claim', async () => {
+        await expect(service.abandonForwardedBrowserCall('call-9')).resolves.toBe(
+          true,
+        );
+        expect(redis.setIfAbsent).toHaveBeenCalledWith(
+          'remote-execute:browser-call:call-9',
+          'abandoned',
+          120,
+        );
+        // The holder accepted it first
+        redis.setIfAbsent.mockResolvedValueOnce(false);
+        await expect(service.abandonForwardedBrowserCall('call-9')).resolves.toBe(
+          false,
+        );
+        // Unknown: never claim the call was not sent
+        redis.setIfAbsent.mockRejectedValueOnce(new Error('redis down'));
+        await expect(service.abandonForwardedBrowserCall('call-9')).resolves.toBe(
+          false,
+        );
+      });
+
       it('only the holder instance pushes a forwarded call; others and other channels drop it', async () => {
         await service.forwardBrowserCall(call);
         const message = redis.publish.mock.calls[0][1] as string;
@@ -602,9 +625,11 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         const seen: any[] = [];
         reg.observable.subscribe((e) => seen.push(e));
         onMessage('other-channel', message);
+        await new Promise((r) => setImmediate(r));
         expect(seen).toHaveLength(0);
 
         onMessage(REMOTE_EXECUTE_BROWSER_CALL_CHANNEL, message);
+        await new Promise((r) => setImmediate(r));
         expect(seen).toEqual([
           {
             id: 'call-9',
@@ -639,7 +664,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         )?.[1] as (ch: string, msg: string) => void;
         const seen: any[] = [];
         holder.registerWorker(w).observable.subscribe((e) => seen.push(e));
-        const deliver = (fields: object) =>
+        const deliver = async (fields: object) => {
           onMessage(
             REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
             JSON.stringify({
@@ -654,6 +679,9 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
               ...fields,
             }),
           );
+          // The handler claims the call in Redis before it pushes
+          await new Promise((r) => setImmediate(r));
+        };
         return { holder, seen, deliver };
       };
 
@@ -661,7 +689,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         const { holder, seen, deliver } = await holderWith(
           worker('w-own', 'ws-2', WorkerScope.WORKSPACE),
         );
-        deliver({});
+        await deliver({});
         expect(seen).toHaveLength(0);
         holder.onModuleDestroy();
       });
@@ -670,7 +698,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         const { holder, seen, deliver } = await holderWith(
           worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
         );
-        deliver({ image: 'attacker/obscura:evil' });
+        await deliver({ image: 'attacker/obscura:evil' });
         expect(seen).toHaveLength(1);
         expect(seen[0].browserImage).toBe('img:1');
         holder.onModuleDestroy();
@@ -684,10 +712,10 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           redis.publish.mock.calls.filter(
             ([ch]) => ch === 'remote-execute:results:call-9',
           );
-        deliver({ workspaceId: 'ws-2' });
+        await deliver({ workspaceId: 'ws-2' });
         expect(acks()).toHaveLength(0);
 
-        deliver({});
+        await deliver({});
         expect(seen).toHaveLength(1);
         await new Promise((r) => setImmediate(r));
         expect(acks()).toHaveLength(1);
@@ -699,12 +727,62 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         holder.onModuleDestroy();
       });
 
+      it('are claimed as accepted before the push, and dropped when the caller gave up first', async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        await deliver({});
+        expect(redis.setIfAbsent).toHaveBeenCalledWith(
+          'remote-execute:browser-call:call-9',
+          'accepted',
+          120,
+        );
+        expect(seen).toHaveLength(1);
+
+        // The caller's receipt wait already claimed it as abandoned
+        redis.setIfAbsent.mockResolvedValueOnce(false);
+        redis.publish.mockClear();
+        await deliver({ id: 'call-10' });
+        expect(seen).toHaveLength(1);
+        expect(redis.publish).not.toHaveBeenCalled();
+        holder.onModuleDestroy();
+      });
+
+      it('are not pushed when the claim cannot be written', async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        redis.setIfAbsent.mockRejectedValueOnce(new Error('redis down'));
+        await deliver({});
+        expect(seen).toHaveLength(0);
+        expect(redis.publish).not.toHaveBeenCalled();
+        holder.onModuleDestroy();
+      });
+
+      it('give the claim back when the stream went away during the claim', async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        redis.setIfAbsent.mockImplementationOnce(() => {
+          holder.disconnectWorker('w-own');
+          return Promise.resolve(true);
+        });
+        await deliver({});
+        expect(seen).toHaveLength(0);
+        // The caller's receipt wait can then report it as never sent
+        expect(redis.deleteIfEquals).toHaveBeenCalledWith(
+          'remote-execute:browser-call:call-9',
+          'accepted',
+        );
+        holder.onModuleDestroy();
+      });
+
       it('are dropped when this instance has no agent browser in its manifest', async () => {
         connectorRegistry.getAgentBrowser.mockReturnValue(null as never);
         const { holder, seen, deliver } = await holderWith(
           worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
         );
-        deliver({});
+        await deliver({});
         expect(seen).toHaveLength(0);
         holder.onModuleDestroy();
       });

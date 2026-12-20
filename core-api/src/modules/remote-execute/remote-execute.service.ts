@@ -102,10 +102,12 @@ interface CollectOptions {
   /** Core stopped waiting (timeout/abort) before the worker finished. */
   onGiveUp?: (pushed: RemoteExecuteCommand) => void;
   /**
-   * Stop after this long without a REMOTE_EXECUTE_ACCEPTED receipt (or any
-   * result) and report `notDelivered`.
+   * After `timeoutMs` without a REMOTE_EXECUTE_ACCEPTED receipt (or any
+   * result), `abandon` settles the call; only when it wins does the wait end
+   * with `notDelivered`. Otherwise (the holder accepted it, or unknown) the
+   * wait goes on to the normal timeout.
    */
-  receiptTimeoutMs?: number;
+  receipt?: { timeoutMs: number; abandon: () => Promise<boolean> };
 }
 
 enum ResultEventType {
@@ -297,7 +299,15 @@ export class RemoteExecuteService {
         abortSignal: opts.abortSignal,
         maxOutputChars: BROWSER_RESPONSE_MAX_CHARS,
         // Only the holder instance can tell whether a forwarded call went out
-        receiptTimeoutMs: pick.remote ? BROWSER_RECEIPT_TIMEOUT_MS : undefined,
+        receipt: pick.remote
+          ? {
+              timeoutMs: BROWSER_RECEIPT_TIMEOUT_MS,
+              abandon: () =>
+                this.remoteExecuteSubscribeService.abandonForwardedBrowserCall(
+                  id,
+                ),
+            }
+          : undefined,
         onPushed: pick.pin
           ? () =>
               this.remoteExecuteSubscribeService.pinConversationWorker(
@@ -391,7 +401,7 @@ export class RemoteExecuteService {
       maxOutputChars = REMOTE_OUTPUT_MAX_CHARS,
       onPushed,
       onGiveUp,
-      receiptTimeoutMs,
+      receipt,
     }: CollectOptions = {},
   ): Promise<RemoteCommandResult> {
     const channel = `remote-execute:results:${sessionId}`;
@@ -579,20 +589,28 @@ export class RemoteExecuteService {
       }
       if (abortSignal?.aborted) onAbort();
       abortSignal?.addEventListener('abort', onAbort, { once: true });
-      if (receiptTimeoutMs !== undefined) {
+      if (receipt) {
         receiptTimer = setTimeout(() => {
           if (resolved || received) return;
-          resolved = true;
-          notDelivered = true;
-          this.logger.warn(
-            `[waitForResult] No receipt for ${sessionId} after ${receiptTimeoutMs}ms`,
-          );
-          this.remoteExecuteSubscribeService.removeSession(sessionId);
-          this.redisService.unsubscribe(channel).catch((err) => {
-            this.logger.warn(`Failed to unsubscribe without receipt: ${err}`);
-          });
-          resolve();
-        }, receiptTimeoutMs);
+          void receipt
+            .abandon()
+            .catch(() => false)
+            .then((won) => {
+              if (!won || resolved) return;
+              resolved = true;
+              notDelivered = true;
+              this.logger.warn(
+                `[waitForResult] No receipt for ${sessionId} after ${receipt.timeoutMs}ms`,
+              );
+              this.remoteExecuteSubscribeService.removeSession(sessionId);
+              this.redisService.unsubscribe(channel).catch((err) => {
+                this.logger.warn(
+                  `Failed to unsubscribe without receipt: ${err}`,
+                );
+              });
+              resolve();
+            });
+        }, receipt.timeoutMs);
       }
       timer = setTimeout(() => {
         if (!resolved) {

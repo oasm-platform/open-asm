@@ -73,6 +73,13 @@ export const REMOTE_EXECUTE_BROWSER_CALL_CHANNEL = 'remote-execute:browser-call'
  * once it pushed a forwarded browser call: not output, and no proto event.
  */
 export const REMOTE_EXECUTE_ACCEPTED = 'accepted';
+/**
+ * Settles a forwarded call once: the holder sets it to `accepted` before it
+ * pushes, the caller to `abandoned` when the receipt is late. Whoever sets it
+ * first decides whether the call ran.
+ */
+const forwardedCallKey = (id: string) => `remote-execute:browser-call:${id}`;
+const FORWARDED_CALL_CLAIM_TTL_S = 120;
 
 /**
  * `remote-execute:holder:<workerId>` names the instance holding that worker's
@@ -250,7 +257,7 @@ export class RemoteExecuteSubscribeService
       REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
       (channel, message) => {
         if (channel === REMOTE_EXECUTE_BROWSER_CALL_CHANNEL) {
-          this.handleBrowserCallMessage(message);
+          void this.handleBrowserCallMessage(message);
         }
       },
     );
@@ -642,7 +649,27 @@ export class RemoteExecuteSubscribeService
     return true;
   }
 
-  private handleBrowserCallMessage(message: string): void {
+  /**
+   * The caller gives up on a forwarded call without a receipt. True only
+   * when it settled the call first, so the holder will never push it; false
+   * when the holder accepted it, or when Redis cannot tell.
+   */
+  async abandonForwardedBrowserCall(id: string): Promise<boolean> {
+    try {
+      return await this.redisService.setIfAbsent(
+        forwardedCallKey(id),
+        'abandoned',
+        FORWARDED_CALL_CLAIM_TTL_S,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Cannot settle forwarded browser call ${id}: ${String(err)}`,
+      );
+      return false;
+    }
+  }
+
+  private async handleBrowserCallMessage(message: string): Promise<void> {
     let event: Partial<ForwardedBrowserCall>;
     try {
       event = JSON.parse(message) as Partial<ForwardedBrowserCall>;
@@ -674,6 +701,21 @@ export class RemoteExecuteSubscribeService
       );
       return;
     }
+    let claimed: boolean;
+    try {
+      claimed = await this.redisService.setIfAbsent(
+        forwardedCallKey(id),
+        'accepted',
+        FORWARDED_CALL_CLAIM_TTL_S,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Dropping forwarded browser call ${id}: cannot claim it (${String(err)})`,
+      );
+      return;
+    }
+    // The caller already reported it as never sent
+    if (!claimed) return;
     const pushed = this.pushBrowserCall({
       workerId,
       id,
@@ -683,7 +725,17 @@ export class RemoteExecuteSubscribeService
       liveView: liveView === true,
       workspaceId,
     });
-    if (!pushed) return;
+    if (!pushed) {
+      // The stream went away during the claim: let the caller settle it
+      await this.redisService
+        .deleteIfEquals(forwardedCallKey(id), 'accepted')
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `Failed to release forwarded browser call ${id}: ${String(err)}`,
+          );
+        });
+      return;
+    }
     // The caller waits briefly for this: without it the call never reached
     // the worker, so its retry may run it again.
     this.redisService

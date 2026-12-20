@@ -267,5 +267,10 @@ describe('RedisService stream helpers', () => {
       await expect(service.setIfAbsent('k', '1')).resolves.toBe(true);
       await expect(service.setIfAbsent('k', '1')).resolves.toBe(false);
     });
+
+    it('sets the expiry in the same SET when given a TTL', async () => {
+      await expect(service.setIfAbsent('k', 'v', 120)).resolves.toBe(true);
+      expect(client.set).toHaveBeenCalledWith('k', 'v', 'EX', 120, 'NX');
+    });
   });
 });

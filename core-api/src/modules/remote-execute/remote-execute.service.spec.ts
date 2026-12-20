@@ -33,6 +33,7 @@ describe('RemoteExecuteService', () => {
     workerSupportsBrowser: jest.Mock;
     pushBrowserCall: jest.Mock;
     forwardBrowserCall: jest.Mock;
+    abandonForwardedBrowserCall: jest.Mock;
     pushBrowserClose: jest.Mock;
   };
 
@@ -53,6 +54,7 @@ describe('RemoteExecuteService', () => {
       workerSupportsBrowser: jest.fn(),
       pushBrowserCall: jest.fn(),
       forwardBrowserCall: jest.fn(),
+      abandonForwardedBrowserCall: jest.fn().mockResolvedValue(true),
       pushBrowserClose: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -1228,6 +1230,43 @@ describe('RemoteExecuteService', () => {
         expect(
           mockRemoteExecuteSubscribeService.removeSession,
         ).toHaveBeenCalledWith(pushedId);
+        // Settled once, in Redis: the holder can no longer push it
+        expect(
+          mockRemoteExecuteSubscribeService.abandonForwardedBrowserCall,
+        ).toHaveBeenCalledWith(pushedId);
+      });
+
+      it('keeps waiting without a receipt when the holder claimed the call first', async () => {
+        mockRemoteExecuteSubscribeService.abandonForwardedBrowserCall.mockResolvedValue(
+          false,
+        );
+        const promise = service.callBrowser(opts);
+        await jest.advanceTimersByTimeAsync(5_000);
+        expect(mockRedisService.unsubscribe).not.toHaveBeenCalled();
+        reply(1, JSON.stringify(response));
+        reply(3);
+
+        await expect(promise).resolves.toEqual({ response });
+      });
+
+      it('times out as "page state unknown" when the holder claimed the call and nothing came', async () => {
+        mockRemoteExecuteSubscribeService.abandonForwardedBrowserCall.mockResolvedValue(
+          false,
+        );
+        const settled = service.callBrowser(opts).catch((err: unknown) => err);
+        await jest.advanceTimersByTimeAsync(BROWSER_CALL_TIMEOUT_MS);
+
+        expect((await settled as Error).message).toBe(BROWSER_CALL_TIMEOUT_MESSAGE);
+      });
+
+      it('keeps waiting when the claim itself fails', async () => {
+        mockRemoteExecuteSubscribeService.abandonForwardedBrowserCall.mockRejectedValue(
+          new Error('redis down'),
+        );
+        const settled = service.callBrowser(opts).catch((err: unknown) => err);
+        await jest.advanceTimersByTimeAsync(BROWSER_CALL_TIMEOUT_MS);
+
+        expect((await settled as Error).message).toBe(BROWSER_CALL_TIMEOUT_MESSAGE);
       });
 
       it('times out with the usual text when an accepted call gets no result', async () => {
