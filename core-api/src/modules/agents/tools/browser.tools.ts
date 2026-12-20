@@ -174,10 +174,14 @@ export class BrowserTools {
    * worker, without looking up the pin (bulk deletes read the pins at once).
    * The caller checks that the worker has the browser.
    */
-  async closeOnWorker(workerId: string, conversationId: string): Promise<boolean> {
+  async closeOnWorker(
+    workerId: string,
+    workspaceId: string,
+    conversationId: string,
+  ): Promise<boolean> {
     try {
       return await this.remoteExecuteService.closeBrowser(
-        { workerId },
+        { workerId, workspaceId },
         browserSessionKey(conversationId),
       );
     } catch (error) {

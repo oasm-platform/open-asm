@@ -188,9 +188,9 @@ describe('AgentsService closes the browsers of chats deleted in bulk', () => {
     // The worker without the browser and the unpinned chat get no close
     expect(closeOnWorker.mock.calls).toEqual(
       expect.arrayContaining([
-        ['wk1', 'c1'],
-        ['wk1', 'c2'],
-        ['wk2', 'c5'],
+        ['wk1', 'w1', 'c1'],
+        ['wk1', 'w1', 'c2'],
+        ['wk2', 'w1', 'c5'],
       ]),
     );
     expect(closeOnWorker).toHaveBeenCalledTimes(3);
@@ -248,7 +248,7 @@ describe('AgentsService closes the browsers of chats deleted in bulk', () => {
 
     expect(supportsObscuraBrowser).toHaveBeenCalledTimes(3);
     expect(closeOnWorker).toHaveBeenCalledTimes(3);
-    expect(closeOnWorker).toHaveBeenCalledWith('wk2', 'c5');
+    expect(closeOnWorker).toHaveBeenCalledWith('wk2', 'w1', 'c5');
     expect(close).not.toHaveBeenCalled();
   });
 });

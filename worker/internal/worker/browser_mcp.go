@@ -74,6 +74,9 @@ var (
 	errBrowserUnready = errors.New("the browser did not start in time")
 	errBrowserQueued  = errors.New("too many browser actions are queued on this browser; wait for the previous ones to finish and retry")
 	errBrowserBusy    = errors.New("server busy")
+	// A session of another workspace: as generic as core's own fallback, so
+	// the caller learns nothing about it.
+	errBrowserForeign = errors.New("the browser call failed on the worker")
 )
 
 // browserClock is time as the session manager sees it; tests replace it.
@@ -129,7 +132,8 @@ type browserMCP struct {
 
 type browserSession struct {
 	key, tag string
-	// workspace is the bucket the session counts in (set at creation).
+	// workspace opened the session: it counts in that bucket, and only that
+	// workspace's calls and closes reach it.
 	workspace string
 	// lock is held by the call using the session (one at a time: Obscura
 	// has one page state) and by the removal of its container.
@@ -257,7 +261,7 @@ func (b *browserMCP) call(ctx context.Context, workspace, key, image string, bod
 // acquire returns key's session, creating it (and taking a slot of the worker
 // and of workspace) if absent.
 func (b *browserMCP) acquire(ctx context.Context, workspace, key, image string) (*browserSession, error) {
-	if s, err := b.existing(key); s != nil || err != nil {
+	if s, err := b.existing(workspace, key); s != nil || err != nil {
 		return s, err
 	}
 	if !b.imageReady(ctx, image) {
@@ -269,6 +273,9 @@ func (b *browserMCP) acquire(ctx context.Context, workspace, key, image string) 
 		return nil, errBrowserStopped
 	}
 	if s := b.sessions[key]; s != nil {
+		if s.workspace != workspace {
+			return nil, errBrowserForeign
+		}
 		if err := b.useLocked(s); err != nil {
 			return nil, err
 		}
@@ -296,7 +303,7 @@ func (b *browserMCP) workspaceCountLocked(workspace string) int {
 	return n
 }
 
-func (b *browserMCP) existing(key string) (*browserSession, error) {
+func (b *browserMCP) existing(workspace, key string) (*browserSession, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.stopped {
@@ -305,6 +312,9 @@ func (b *browserMCP) existing(key string) (*browserSession, error) {
 	s := b.sessions[key]
 	if s == nil {
 		return nil, nil
+	}
+	if s.workspace != workspace {
+		return nil, errBrowserForeign
 	}
 	if err := b.useLocked(s); err != nil {
 		return nil, err
@@ -620,12 +630,12 @@ func isBrowserCloseCall(body []byte) bool {
 	return json.Unmarshal(body, &msg) == nil && msg.Method == "tools/call" && msg.Params.Name == "browser_close"
 }
 
-// Close ends key's session (BROWSER_CLOSE); the container is removed in the
-// background.
-func (b *browserMCP) Close(key string) {
+// Close ends key's session (BROWSER_CLOSE) when workspace opened it; the
+// container is removed in the background.
+func (b *browserMCP) Close(workspace, key string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if s := b.sessions[key]; s != nil {
+	if s := b.sessions[key]; s != nil && s.workspace == workspace {
 		b.endLocked(s)
 	}
 }

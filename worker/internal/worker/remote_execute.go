@@ -335,7 +335,7 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CLOSE:
 				if browser != nil && resp.GetBrowserSession() != "" {
-					browser.Close(resp.GetBrowserSession())
+					browser.Close(resp.GetBrowserWorkspaceId(), resp.GetBrowserSession())
 				}
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_PING:
@@ -406,7 +406,7 @@ func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecut
 // browserCaller runs agent browser calls (browserMCP).
 type browserCaller interface {
 	Call(ctx context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error)
-	Close(key string)
+	Close(workspace, key string)
 }
 
 // browserResultSender is what a browser call reports its result through.

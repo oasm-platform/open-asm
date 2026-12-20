@@ -1456,8 +1456,10 @@ type RemoteExecuteSubscribeResponse struct {
 	// BROWSER_CALL only: send a screenshot of the page as an IMAGE result after
 	// the call.
 	BrowserLiveView bool `protobuf:"varint,11,opt,name=browser_live_view,json=browserLiveView,proto3" json:"browser_live_view,omitempty"`
-	// BROWSER_CALL only: the agent's workspace. The worker caps live browsers
-	// per workspace with it; empty (older core) shares one bucket.
+	// BROWSER_CALL / BROWSER_CLOSE: the agent's workspace. The worker caps
+	// live browsers per workspace with it (empty, from an older core, shares one
+	// bucket), and a session answers calls and closes of the workspace that
+	// opened it only.
 	BrowserWorkspaceId string `protobuf:"bytes,12,opt,name=browser_workspace_id,json=browserWorkspaceId,proto3" json:"browser_workspace_id,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache

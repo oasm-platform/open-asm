@@ -71,9 +71,13 @@ export interface BrowserCallResult {
   image?: string;
 }
 
-/** Where a browser session lives: a known worker, or a conversation's. */
+/**
+ * Where a browser session lives: a known worker, or a conversation's. The
+ * workspace goes to the worker, which closes only a session that workspace
+ * opened.
+ */
 export type BrowserCloseTarget =
-  | { workerId: string }
+  | { workerId: string; workspaceId: string }
   | { conversationId: string; workspaceId: string };
 
 export interface ToolRunWaitOptions {
@@ -348,6 +352,7 @@ export class RemoteExecuteService {
       await this.remoteExecuteSubscribeService.pushBrowserClose(
         workerId,
         sessionKey,
+        target.workspaceId,
       );
       return true;
     } catch (err) {

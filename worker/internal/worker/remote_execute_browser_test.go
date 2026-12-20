@@ -95,10 +95,10 @@ func (f *fakeBrowserCaller) Call(_ context.Context, workspace, key, image string
 	return []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`), png, nil
 }
 
-func (f *fakeBrowserCaller) Close(key string) {
+func (f *fakeBrowserCaller) Close(workspace, key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.closed = append(f.closed, key)
+	f.closed = append(f.closed, workspace+" "+key)
 }
 
 func (f *fakeBrowserCaller) callLog() []string {
@@ -169,7 +169,7 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 		{Id: "c2", SessionId: "s1", Type: call, BrowserSession: "b-fail", BrowserImage: &image, BrowserRequest: toolCall("browser_click")},
 		{Id: "c3", SessionId: "s1", Type: call, BrowserSession: "", BrowserRequest: toolCall("browser_click")},
 		{Id: "c4", SessionId: "s-browser-line", Type: cmd, Command: "browser open https://example.com"},
-		{Id: "c5", SessionId: "s1", Type: closeEv, BrowserSession: "b-1"},
+		{Id: "c5", SessionId: "s1", Type: closeEv, BrowserSession: "b-1", BrowserWorkspaceId: "ws-1"},
 	}
 	srv := runScriptedStream(t, events, browser, root, func(s *streamWorkerServer) bool {
 		return len(s.resultsFor("c1")) == 3 && len(s.resultsFor("c2")) == 1 && len(s.resultsFor("c3")) == 1 &&
@@ -193,8 +193,8 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "s-browser-line")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a refused browser line created a session dir: %v", err)
 	}
-	if got := browser.closes(); !slices.Equal(got, []string{"b-1"}) {
-		t.Fatalf("closed %v, want b-1", got)
+	if got := browser.closes(); !slices.Equal(got, []string{"ws-1 b-1"}) {
+		t.Fatalf("closed %v, want b-1 of ws-1", got)
 	}
 	if got := browser.callLog(); !slices.Contains(got, "ws-1 b-1 "+image+" "+string(toolCall("browser_click"))) {
 		t.Fatalf("calls %q: want b-1 called with workspace ws-1", got)

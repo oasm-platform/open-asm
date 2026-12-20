@@ -776,7 +776,7 @@ export class AgentsService {
     if (conversations.length === 0) return;
     const ids = conversations.map((c) => c.id);
     // Before the rows go
-    await this.closeMainBrowsers(conversations);
+    await this.closeMainBrowsers(workspaceId, conversations);
     // Only the chats read above: one created in between is left untouched
     await this.conversationRepository.delete({
       id: In(ids),
@@ -792,6 +792,7 @@ export class AgentsService {
    * close per chat on it, CLOSE_BATCH at a time. Best effort: never throws.
    */
   private async closeMainBrowsers(
+    workspaceId: string,
     conversations: ReadonlyArray<Pick<AgentConversation, 'id' | 'workerId'>>,
   ): Promise<void> {
     const byWorker = new Map<string, string[]>();
@@ -813,7 +814,7 @@ export class AgentsService {
         : [],
     );
     await inBatches(closes, ({ workerId, id }) =>
-      this.browserTools.closeOnWorker(workerId, id),
+      this.browserTools.closeOnWorker(workerId, workspaceId, id),
     );
   }
 
@@ -851,7 +852,7 @@ export class AgentsService {
         select: ['id', 'createdBy', 'workerId'],
       });
       // Runs before the cascade
-      await this.closeMainBrowsers(conversations);
+      await this.closeMainBrowsers(workspaceId, conversations);
       const byUser = new Map<string, string[]>();
       for (const c of conversations) {
         byUser.set(c.createdBy, [...(byUser.get(c.createdBy) ?? []), c.id]);

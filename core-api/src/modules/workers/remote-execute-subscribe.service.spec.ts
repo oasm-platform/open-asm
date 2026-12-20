@@ -604,7 +604,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     it('pushes a BROWSER_CLOSE with the key only when this instance holds the stream', async () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
 
-      await service.pushBrowserClose('w-own', key);
+      await service.pushBrowserClose('w-own', key, 'ws-1');
 
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({
@@ -612,17 +612,19 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         type: 7,
         command: '',
         browserSession: key,
+        // The worker closes only a session of this workspace
+        browserWorkspaceId: 'ws-1',
       });
       expect(seen[0].id).toEqual(expect.any(String));
       expect(redis.publish).not.toHaveBeenCalled();
     });
 
     it('fans the close out on Redis when another instance holds the stream', async () => {
-      await service.pushBrowserClose('w-remote', key);
+      await service.pushBrowserClose('w-remote', key, 'ws-1');
 
       expect(redis.publish).toHaveBeenCalledWith(
         REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
-        JSON.stringify({ workerId: 'w-remote', sessionKey: key }),
+        JSON.stringify({ workerId: 'w-remote', sessionKey: key, workspaceId: 'ws-1' }),
       );
     });
 
@@ -641,7 +643,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       );
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
       const msg = (workerId: string) =>
-        JSON.stringify({ workerId, sessionKey: key });
+        JSON.stringify({ workerId, sessionKey: key, workspaceId: 'ws-1' });
 
       onMessage('other-channel', msg('w-own'));
       onMessage(REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL, msg('w-elsewhere'));
@@ -650,7 +652,11 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
 
       onMessage(REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL, msg('w-own'));
       expect(seen).toHaveLength(1);
-      expect(seen[0]).toMatchObject({ type: 7, browserSession: key });
+      expect(seen[0]).toMatchObject({
+        type: 7,
+        browserSession: key,
+        browserWorkspaceId: 'ws-1',
+      });
       // Delivered, not republished
       expect(redis.publish).not.toHaveBeenCalled();
     });

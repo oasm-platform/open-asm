@@ -44,6 +44,8 @@ A session ends when:
 
 A worker runs at most 8 sessions, and at most 4 of one workspace (core sends the workspace with each call; calls from an older core carry none and share one bucket of 4), so one workspace cannot take every browser of a shared worker. A new session over either limit is refused; another conversation's browser is never closed to make room, and a live session keeps answering at the limit. Each session container gets 1 CPU and 1 GiB of memory and runs outside the connector job budget.
 
+A session belongs to the workspace that opened it: a call naming its session key from another workspace is refused with the generic `the browser call failed on the worker`, and a close from another workspace is ignored (core sends the workspace with every call and close).
+
 ## Network
 
 The container sits on the internal connector network with no route out except the worker egress proxy. The adapter in the container holds the egress credential and gives Obscura a credential-free SOCKS relay, so neither Obscura nor page JavaScript can read it. The MCP endpoint needs a per-session bearer token (32 random bytes) that only the worker knows.
@@ -77,6 +79,7 @@ One call has 55 s on the worker from receipt, container start included; core wai
 | Obscura's reply over 16 MiB (the worker sends this text; core uses the same words if a result it collects passes 16 MiB) | `the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot` |
 | Worker shutting down | `the worker is shutting down` |
 | Upstream proxy enabled in the workspace | `This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.` |
+| The session key belongs to a session another workspace opened | `the browser call failed on the worker` (generic on purpose) |
 | Obscura reports a tool error | Obscura's own text |
 
 A timeout does not mean the action did not happen, which is why both timeout texts ask for a snapshot first.

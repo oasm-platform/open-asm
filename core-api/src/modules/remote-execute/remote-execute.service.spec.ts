@@ -1380,12 +1380,12 @@ describe('RemoteExecuteService', () => {
     const key = `b-${'d'.repeat(64)}`;
 
     it('sends BROWSER_CLOSE to the given worker', async () => {
-      await expect(service.closeBrowser({ workerId: 'wk-1' }, key)).resolves.toBe(
+      await expect(service.closeBrowser({ workerId: 'wk-1', workspaceId: 'ws-1' }, key)).resolves.toBe(
         true,
       );
       expect(
         mockRemoteExecuteSubscribeService.pushBrowserClose,
-      ).toHaveBeenCalledWith('wk-1', key);
+      ).toHaveBeenCalledWith('wk-1', key, 'ws-1');
     });
 
     it("sends BROWSER_CLOSE to the conversation's pinned worker without picking or pinning", async () => {
@@ -1407,7 +1407,7 @@ describe('RemoteExecuteService', () => {
       ).toHaveBeenCalledWith('conv-1', 'ws-1');
       expect(
         mockRemoteExecuteSubscribeService.pushBrowserClose,
-      ).toHaveBeenCalledWith('wk-2', key);
+      ).toHaveBeenCalledWith('wk-2', key, 'ws-1');
       expect(
         mockRemoteExecuteSubscribeService.pickConversationWorker,
       ).not.toHaveBeenCalled();
@@ -1436,7 +1436,7 @@ describe('RemoteExecuteService', () => {
       ).toHaveBeenCalledTimes(1);
       expect(
         mockRemoteExecuteSubscribeService.pushBrowserClose,
-      ).toHaveBeenCalledWith('wk-remote', key);
+      ).toHaveBeenCalledWith('wk-remote', key, 'ws');
     });
 
     it('sends nothing when the conversation has no pin, or a pin without the browser', async () => {
@@ -1465,7 +1465,7 @@ describe('RemoteExecuteService', () => {
       mockRemoteExecuteSubscribeService.pushBrowserClose.mockRejectedValue(
         new Error('redis down'),
       );
-      await expect(service.closeBrowser({ workerId: 'wk-1' }, key)).resolves.toBe(
+      await expect(service.closeBrowser({ workerId: 'wk-1', workspaceId: 'ws-1' }, key)).resolves.toBe(
         false,
       );
     });

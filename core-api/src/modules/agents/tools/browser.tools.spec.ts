@@ -447,12 +447,15 @@ describe('BrowserTools.closeOnWorker', () => {
 
   it("closes the main agent's session on the given worker, with no pin lookup", async () => {
     const closeBrowser = jest.fn().mockResolvedValue(true);
-    await expect(build(closeBrowser).closeOnWorker('wk1', 'c1')).resolves.toBe(true);
-    expect(closeBrowser).toHaveBeenCalledWith({ workerId: 'wk1' }, browserSessionKey('c1'));
+    await expect(build(closeBrowser).closeOnWorker('wk1', 'w1', 'c1')).resolves.toBe(true);
+    expect(closeBrowser).toHaveBeenCalledWith(
+      { workerId: 'wk1', workspaceId: 'w1' },
+      browserSessionKey('c1'),
+    );
   });
 
   it('never throws', async () => {
     const closeBrowser = jest.fn().mockRejectedValue(new Error('redis down'));
-    await expect(build(closeBrowser).closeOnWorker('wk1', 'c1')).resolves.toBe(false);
+    await expect(build(closeBrowser).closeOnWorker('wk1', 'w1', 'c1')).resolves.toBe(false);
   });
 });

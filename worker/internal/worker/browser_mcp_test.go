@@ -389,7 +389,7 @@ func TestWorkspaceLimitRefusesFifthOfOneWorkspace(t *testing.T) {
 		t.Fatalf("ws-b refused while ws-a is at its cap: %v", err)
 	}
 	// Closing one frees the workspace's slot.
-	b.Close("b-a0")
+	b.Close("ws-a", "b-a0")
 	if err := call("ws-a", "b-a-fifth"); err != nil {
 		t.Fatalf("ws-a after a close: %v", err)
 	}
@@ -527,6 +527,39 @@ func TestCallSlotsBoundRunningCalls(t *testing.T) {
 	}
 }
 
+// A session belongs to the workspace that opened it: a call or close from
+// another workspace gets nothing from it, and learns nothing about it.
+func TestSessionBoundToItsWorkspace(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	if _, _, err := b.Call(context.Background(), "ws-a", "b-x", testBrowserImage, toolCall("browser_navigate"), false); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := b.Call(context.Background(), "ws-b", "b-x", testBrowserImage, toolCall("browser_snapshot"), false)
+	if err == nil || err.Error() != "the browser call failed on the worker" {
+		t.Fatalf("call from another workspace: err = %v, want the generic failure", err)
+	}
+	if got := srv.tools(); slices.Contains(got, "browser_snapshot") {
+		t.Fatalf("another workspace's call reached the session: %v", got)
+	}
+	b.Close("ws-b", "b-x")
+	if b.count() != 1 || len(exec.cancels()) != 0 {
+		t.Fatalf("a close from another workspace ended the session (live=%d cancels=%v)", b.count(), exec.cancels())
+	}
+
+	mustCallIn(t, b, "ws-a", "b-x", "browser_snapshot")
+	b.Close("ws-a", "b-x")
+	exec.waitCancels(t, 1)
+}
+
+func mustCallIn(t *testing.T, b *browserMCP, workspace, key, tool string) {
+	t.Helper()
+	if _, _, err := b.Call(context.Background(), workspace, key, testBrowserImage, toolCall(tool), false); err != nil {
+		t.Fatalf("%s %s %s: %v", workspace, key, tool, err)
+	}
+}
+
 func TestBrowserCloseToolEndsSession(t *testing.T) {
 	srv := newFakeMCP(t)
 	b, exec, _ := newTestBrowserMCP(t, srv, false)
@@ -575,7 +608,7 @@ func TestDeadContainerEndsSession(t *testing.T) {
 	mustCall(t, b, "b-a", "browser_navigate", false)
 	srv.kill(specToken(t, exec.submitted()[0]))
 
-	_, _, err := b.Call(context.Background(), "ws-test", "b-a", testBrowserImage, toolCall("browser_snapshot"), false)
+	_, _, err := b.Call(context.Background(), "ws-b-a", "b-a", testBrowserImage, toolCall("browser_snapshot"), false)
 	if err == nil || err.Error() != "browser session ended" {
 		t.Fatalf("call to a dead container: err = %v, want %q", err, "browser session ended")
 	}
@@ -709,7 +742,7 @@ func TestRequestsUseBearerAndNoProxy(t *testing.T) {
 		}
 	}
 
-	_, _, err := b.Call(context.Background(), "ws-test", "b-a", testBrowserImage, toolCall("big"), false)
+	_, _, err := b.Call(context.Background(), "ws-b-a", "b-a", testBrowserImage, toolCall("big"), false)
 	if err == nil || err.Error() != "the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot" {
 		t.Fatalf("oversized response: err = %v", err)
 	}
@@ -766,8 +799,8 @@ func TestCloseAndShutdownRemoveContainers(t *testing.T) {
 	mustCall(t, b, "b-a", "browser_navigate", false)
 	mustCall(t, b, "b-b", "browser_navigate", false)
 
-	b.Close("b-a")
-	b.Close("b-unknown")
+	b.Close("ws-b-a", "b-a")
+	b.Close("ws-b-a", "b-unknown")
 	if b.count() != 1 {
 		t.Fatalf("live sessions = %d after Close, want 1", b.count())
 	}
@@ -869,7 +902,7 @@ func TestTimeoutDuringCallKeepsSession(t *testing.T) {
 			<-r.Context().Done()
 		}
 	}
-	_, _, err := b.Call(context.Background(), "ws-test", "b-a", testBrowserImage, toolCall("browser_wait_for"), true)
+	_, _, err := b.Call(context.Background(), "ws-b-a", "b-a", testBrowserImage, toolCall("browser_wait_for"), true)
 	if err == nil || err.Error() != errBrowserTimeout.Error() {
 		t.Fatalf("err = %v, want the timeout text", err)
 	}

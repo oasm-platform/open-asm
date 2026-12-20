@@ -56,6 +56,8 @@ export const REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL =
 interface BrowserCloseEvent {
   workerId: string;
   sessionKey: string;
+  /** The worker closes only a session this workspace opened. */
+  workspaceId: string;
 }
 
 /**
@@ -650,19 +652,27 @@ export class RemoteExecuteSubscribeService
    * REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL and that instance pushes it
    * ("broadcast, holder acts", as WorkerStreamRegistry does for cancels).
    */
-  async pushBrowserClose(workerId: string, sessionKey: string): Promise<void> {
-    if (this.deliverBrowserClose(workerId, sessionKey)) return;
+  async pushBrowserClose(
+    workerId: string,
+    sessionKey: string,
+    workspaceId: string,
+  ): Promise<void> {
+    if (this.deliverBrowserClose(workerId, sessionKey, workspaceId)) return;
     this.logger.warn(
       `Worker ${workerId} has no stream on this instance: fanning out the browser close`,
     );
-    const event: BrowserCloseEvent = { workerId, sessionKey };
+    const event: BrowserCloseEvent = { workerId, sessionKey, workspaceId };
     await this.redisService.publish(
       REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
       JSON.stringify(event),
     );
   }
 
-  private deliverBrowserClose(workerId: string, sessionKey: string): boolean {
+  private deliverBrowserClose(
+    workerId: string,
+    sessionKey: string,
+    workspaceId: string,
+  ): boolean {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) return false;
     subject.next({
@@ -672,6 +682,7 @@ export class RemoteExecuteSubscribeService
       sessionId: '',
       command: '',
       browserSession: sessionKey,
+      browserWorkspaceId: workspaceId,
     });
     return true;
   }
@@ -684,9 +695,19 @@ export class RemoteExecuteSubscribeService
       this.logger.warn('Discarding a malformed browser close event');
       return;
     }
-    if (!event?.workerId || !event.sessionKey) return;
+    if (
+      !event?.workerId ||
+      !event.sessionKey ||
+      typeof event.workspaceId !== 'string'
+    ) {
+      return;
+    }
     // Every other instance drops it: only the stream holder delivers.
-    this.deliverBrowserClose(event.workerId, event.sessionKey);
+    this.deliverBrowserClose(
+      event.workerId,
+      event.sessionKey,
+      event.workspaceId,
+    );
   }
 
   /**
