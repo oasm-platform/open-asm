@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { jsonSchema, tool, type Tool } from 'ai';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -7,7 +7,11 @@ import {
   type AgentBrowserTool,
   ConnectorRegistryService,
 } from '@/modules/connectors/connector-registry.service';
-import { RemoteExecuteService } from '@/modules/remote-execute/remote-execute.service';
+import {
+  BROWSER_UNSUPPORTED_MESSAGE,
+  BrowserCallError,
+  RemoteExecuteService,
+} from '@/modules/remote-execute/remote-execute.service';
 import { RedisService } from '@/services/redis/redis.service';
 
 import { errorMessage, stableStringify } from './helpers';
@@ -67,6 +71,12 @@ export function wantsBrowser(metadata: {
  * that is resent on every step.
  */
 export const BROWSER_RESULT_MAX_CHARS = 64 * 1024;
+
+/** A call that failed before any worker got it: nothing can have happened. */
+const neverSent = (error: unknown): boolean =>
+  error instanceof ServiceUnavailableException ||
+  (error instanceof BrowserCallError &&
+    error.message === BROWSER_UNSUPPORTED_MESSAGE);
 
 /** What the model gets of a browser call. */
 export type BrowserToolResult = string | { error: string };
@@ -177,7 +187,8 @@ export class BrowserTools {
   /**
    * An action runs once per tool call id: a retried id gets the stored
    * result. Fails open (Redis down runs it): the page state is the agent's
-   * own, a repeated click is not a repeated shell command.
+   * own, a repeated click is not a repeated shell command. A call no worker
+   * got is not kept, so its retry runs.
    */
   private async callOnce(
     name: string,
@@ -185,6 +196,7 @@ export class BrowserTools {
     ctx: AgentFunctionBuildContext,
     call?: Partial<ToolCallOptions>,
   ): Promise<BrowserToolResult> {
+    let sent = false;
     const outcome = await runOncePerToolCall(
       this.redisService,
       {
@@ -193,8 +205,12 @@ export class BrowserTools {
         fingerprint: `${name} ${stableStringify(args)}`,
         scope: ctx.subagentId,
         failOpen: true,
+        store: () => sent,
       },
-      () => this.call(name, args, true, ctx, call),
+      () =>
+        this.call(name, args, true, ctx, call, () => {
+          sent = true;
+        }),
     );
     return outcome.kind === 'refused' ? { error: outcome.message } : outcome.result;
   }
@@ -205,6 +221,8 @@ export class BrowserTools {
     liveView: boolean,
     ctx: AgentFunctionBuildContext,
     call?: Partial<ToolCallOptions>,
+    /** Called once a worker may have received the call */
+    onSent?: () => void,
   ): Promise<BrowserToolResult> {
     const conversationId = ctx.conversationId ?? '';
     // Read at call time, like the connector images: a manifest reload applies
@@ -229,9 +247,11 @@ export class BrowserTools {
         abortSignal: call?.abortSignal,
       });
     } catch (error) {
+      if (!neverSent(error)) onSent?.();
       // BrowserCallError texts are written for the model; so is "no worker"
       return { error: errorMessage(error) };
     }
+    onSent?.();
     if (reply.image) {
       ctx.emitter?.emit('browser-screenshot', {
         toolCallId: call?.toolCallId ?? '',

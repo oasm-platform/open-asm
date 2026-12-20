@@ -550,6 +550,22 @@ describe('ChatSidePanel', () => {
     expect(screen.getByText('Running')).toBeInTheDocument();
   });
 
+  it('ignores an external MCP tool whose name only starts with browser_', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        messages={[
+          browserCall('b1', 'browser_click', { ref: 'e3' }, 'output-available'),
+          browserCall('e1', 'browser_fetch_page', { url: 'https://x.test' }, 'input-available'),
+        ]}
+        browserScreenshots={[liveShot]}
+      />,
+    );
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.queryByText(/browser_fetch_page/)).toBeNull();
+  });
+
   it("shows the main agent's first browser call before its browser has a picture", async () => {
     const user = userEvent.setup();
     const subagentShot: LiveBrowserScreenshot = {

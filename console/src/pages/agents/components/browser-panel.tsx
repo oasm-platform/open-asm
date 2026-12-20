@@ -55,9 +55,55 @@ export function mergeBrowserScreenshot(
   return next.filter((_, i) => i !== stalest);
 }
 
-/** A `browser_*` tool call as the live view labels it: the tool and its JSON arguments */
+/**
+ * The agent browser's tools: the `agentBrowser.tools` of the connector
+ * manifest (Obscura's MCP tools; browser-panel.test.ts checks the two
+ * match). A name prefix would also catch an external MCP server named
+ * "browser" (its tools are `<server>_<tool>`); on an exact clash the
+ * built-in tool wins on the server, so an exact name is the agent browser.
+ */
+export const AGENT_BROWSER_TOOLS: ReadonlySet<string> = new Set([
+  'browser_back',
+  'browser_clear_cookies',
+  'browser_click',
+  'browser_close',
+  'browser_console_messages',
+  'browser_count',
+  'browser_detect_forms',
+  'browser_evaluate',
+  'browser_extract',
+  'browser_fill',
+  'browser_fill_form',
+  'browser_forward',
+  'browser_get_attribute',
+  'browser_get_cookies',
+  'browser_interactive_elements',
+  'browser_links',
+  'browser_markdown',
+  'browser_navigate',
+  'browser_network_requests',
+  'browser_press_key',
+  'browser_reload',
+  'browser_scroll',
+  'browser_search',
+  'browser_select_option',
+  'browser_set_cookie',
+  'browser_set_storage_state',
+  'browser_snapshot',
+  'browser_storage_state',
+  'browser_tab_close',
+  'browser_tab_list',
+  'browser_tab_new',
+  'browser_tab_switch',
+  'browser_type',
+  'browser_wait_for',
+  'browser_wait_for_function',
+  'browser_wait_for_text',
+]);
+
+/** An agent browser call as the live view labels it: the tool and its JSON arguments */
 const browserCommandOf = (entry: ToolCallEntry): string | null =>
-  entry.toolName.startsWith('browser_')
+  AGENT_BROWSER_TOOLS.has(entry.toolName)
     ? `${entry.toolName} ${JSON.stringify(entry.input ?? {})}`
     : null;
 

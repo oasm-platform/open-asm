@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_BROWSER_TOOLS,
   MAX_BROWSER_VIEWS,
   imageMimeOf,
   mergeBrowserScreenshot,
@@ -69,5 +72,20 @@ describe('imageMimeOf', () => {
   it('reads PNG and JPEG from the first bytes', () => {
     expect(imageMimeOf('iVBORw0KGgo')).toBe('image/png');
     expect(imageMimeOf('/9j/4AAQ')).toBe('image/jpeg');
+  });
+});
+
+describe('AGENT_BROWSER_TOOLS', () => {
+  it("lists exactly the agent browser's tools of the connector manifest", () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        resolve(__dirname, '../../../../../core-api/resources/connectors/manifest.json'),
+        'utf8',
+      ),
+    ) as { connectors: { agentBrowser?: { tools: { name: string }[] } }[] };
+    const browser = manifest.connectors.find((c) => c.agentBrowser)?.agentBrowser;
+    expect([...AGENT_BROWSER_TOOLS].sort()).toEqual(
+      (browser?.tools ?? []).map((t) => t.name).sort(),
+    );
   });
 });

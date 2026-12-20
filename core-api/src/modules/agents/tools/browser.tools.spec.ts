@@ -4,7 +4,11 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
-import { BrowserCallError } from '@/modules/remote-execute/remote-execute.service';
+import {
+  BROWSER_CALL_TIMEOUT_MESSAGE,
+  BROWSER_UNSUPPORTED_MESSAGE,
+  BrowserCallError,
+} from '@/modules/remote-execute/remote-execute.service';
 
 import { agentToolWith } from '../agents.tools.testing';
 import { FakeRedisServer } from '../run-control/fake-redis.testing';
@@ -352,6 +356,37 @@ describe('browser tool output and retries', () => {
     expect(callBrowser).toHaveBeenCalledTimes(1);
     await run(tools.browser_click, { ref: 'e3' }, 'call-2');
     expect(callBrowser).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs a retried action again when no worker got the first try', async () => {
+    const callBrowser = jest
+      .fn()
+      .mockRejectedValueOnce(new ServiceUnavailableException('No available worker for remote execution'))
+      .mockRejectedValueOnce(new BrowserCallError(BROWSER_UNSUPPORTED_MESSAGE))
+      .mockResolvedValue({ response: textResponse('ok') });
+    const { agentTool } = setup({ callBrowser });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+      error: 'No available worker for remote execution',
+    });
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+      error: BROWSER_UNSUPPORTED_MESSAGE,
+    });
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
+    expect(callBrowser).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the result of an action a worker may have run, even a failed one', async () => {
+    const callBrowser = jest
+      .fn()
+      .mockRejectedValue(new BrowserCallError(BROWSER_CALL_TIMEOUT_MESSAGE));
+    const { agentTool } = setup({ callBrowser });
+    const tools = await agentTool.getBrowserTools(ctx());
+    await run(tools.browser_click, { ref: 'e3' }, 'call-1');
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+      error: BROWSER_CALL_TIMEOUT_MESSAGE,
+    });
+    expect(callBrowser).toHaveBeenCalledTimes(1);
   });
 
   it('repeats a read whatever its tool call id', async () => {
