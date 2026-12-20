@@ -20,13 +20,15 @@ The image is pulled like the other preinstalled connector images (in the backgro
 
 The agent gets one `browser_*` tool per Obscura MCP tool: the names, descriptions and argument schemas are Obscura's own, read from the connector manifest (`agentBrowser.tools`). 36 tools are exposed; `browser_screenshot` and `browser_pdf` are not, because page images never go to the model.
 
-- Agent mode only, in a conversation, for a member with `worker.write`. The main agent always has them; a subagent has them when its definition lists the skill `browser` or the token `browser` in `tools:` (built-ins: `auto`, `pentest`, `webapp-tester`).
+- Agent mode only, in a conversation, for a member with `worker.write`. If that membership check cannot be read while a turn's tools are built, the turn goes on without the browser tools. The main agent always has them; a subagent has them when its definition lists the skill `browser` or the token `browser` in `tools:` (built-ins: `auto`, `pentest`, `webapp-tester`).
 - **Read-only tools run without approval:** `browser_snapshot`, `browser_markdown`, `browser_links`, `browser_interactive_elements`, `browser_detect_forms`, `browser_get_attribute`, `browser_count`, `browser_search`, `browser_extract`, `browser_tab_list`, `browser_network_requests`, `browser_console_messages`, `browser_get_cookies`, `browser_storage_state`, `browser_wait_for`, `browser_wait_for_text` (the manifest's `agentBrowser.readOnly`; Obscura sets no MCP annotations, so this list is ours).
 - **Every other tool is an action** and goes through the approval flow like a shell command: asked in Manual mode, passed in Auto mode; a subagent cannot wait for a prompt, so a call that would need one is refused there. This includes `browser_navigate`, `browser_click`, `browser_fill`, `browser_evaluate`, `browser_wait_for_function`, `browser_set_cookie`, `browser_set_storage_state` and `browser_close`. A run without approvals (a custom subagent outside Auto mode) gets only the read-only tools.
 - **Scope check.** The `url` of `browser_navigate` and `browser_tab_new` is checked against the conversation's scope: an excluded host is refused, a host outside the scope asks for approval. Where the page goes afterwards (redirects, clicks, form submits, `browser_evaluate`) is not checked; the egress policy below is the boundary.
 - **Upstream proxies.** In a workspace with an enabled upstream proxy every browser tool is refused, read-only ones included, like the agent's other network tools.
 
-The model reads only the text Obscura returns. The `browser` skill tells it how to work with refs: navigate, snapshot, act on a ref, snapshot again after the page changes.
+The model reads only the text Obscura returns, at most 64 KiB per call. A longer reply is cut there and ends with a `[truncated: ...]` note that tells the model how to ask for less (`max_chars` on `browser_snapshot` / `browser_markdown`, `limit` on `browser_links` / `browser_interactive_elements` / `browser_search`, a narrower selector or expression). When Redis is up the full text is kept for 1 hour and the note gives its `runId` for `read_tool_output`.
+
+An action runs once per tool call id: a retried call with the same id and arguments gets the stored result instead of clicking or submitting again. If Redis is down the action still runs (no duplicate check). The `browser` skill tells it how to work with refs: navigate, snapshot, act on a ref, snapshot again after the page changes.
 
 ## Sessions
 
@@ -37,7 +39,7 @@ A session ends when:
 - the agent calls `browser_close` (Obscura answers, then the container is removed);
 - it has been idle for 10 minutes;
 - the subagent run that owns it ends (its browser is closed at the end of the run);
-- the conversation is deleted (the main agent's browser);
+- the conversation is deleted, or the project it belongs to (the main agent's browser);
 - the worker shuts down; containers left by a killed worker are removed by the startup orphan reconcile.
 
 A worker runs at most 8 sessions. A new session over that limit is refused; another conversation's browser is never closed to make room. Each session container gets 1 CPU and 1 GiB of memory and runs outside the connector job budget.

@@ -3,6 +3,10 @@
 - Status: Accepted
 - Date: 2026-12-19
 - Issue: #984 (related: #832, #974)
+- Updated 2026-12-20: the Obscura connector moved from `screenshot/obscura/` to
+  `obscura/` in oasm-connectors; it still forces `socks5h`, in job mode
+  (`obscura/adapter.go`) and in agent browser session mode. Paths below are as
+  of the decision.
 
 ## Context
 
