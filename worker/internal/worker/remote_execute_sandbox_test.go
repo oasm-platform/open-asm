@@ -133,28 +133,13 @@ func TestExecuteRemoteCommand_SandboxExecErrorIsErrorResult(t *testing.T) {
 	}
 }
 
-// The agent browser is the browser_* tools now: an old "browser ..." line
-// must be refused with a pointer to them, on the host and in a sandbox,
-// without ever running.
-func TestExecuteRemoteCommandRefusesBrowserLines(t *testing.T) {
+func TestLoggableCommandDropsBrowserArguments(t *testing.T) {
 	for _, cmd := range []string{"browser", "browser open https://example.com", "browser fill @e1 secret"} {
-		for name, sb := range map[string]*sessionSandbox{
-			"host":    {sessionID: "s1", rootPath: t.TempDir()},
-			"sandbox": {sessionID: "s1", container: &fakeSandbox{out: []string{"ran"}}},
-		} {
-			t.Run(name+"/"+cmd, func(t *testing.T) {
-				rec := &recordingSender{}
-				executeRemoteCommand(context.Background(), rec, "s1", cmd, sb, nil, "", nil, false)
-				if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "browser_* tools") {
-					t.Fatalf("errs = %q, want the browser tools refusal", rec.errs)
-				}
-				if len(rec.stdout) != 0 || len(rec.exits) != 0 {
-					t.Fatalf("the command ran: stdout %q exits %v", rec.stdout, rec.exits)
-				}
-			})
+		if !isBrowserLine(cmd) || loggableCommand(cmd) != "browser" {
+			t.Fatalf("%q: isBrowserLine=%t loggableCommand=%q", cmd, isBrowserLine(cmd), loggableCommand(cmd))
 		}
 	}
-	if got := loggableCommand("browser fill @e1 secret"); got != "browser" {
-		t.Fatalf("loggableCommand = %q, want the arguments dropped", got)
+	if isBrowserLine("browsers") || loggableCommand("ls -la") != "ls -la" {
+		t.Fatal("a non-browser command was treated as one")
 	}
 }

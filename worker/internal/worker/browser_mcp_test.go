@@ -1,0 +1,631 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"oasm-worker/internal/execution"
+	"oasm-worker/internal/runtime"
+)
+
+// fakeBrowserClock is a manual clock: timers fire only from Advance.
+type fakeBrowserClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []*fakeBrowserTimer
+}
+
+type fakeBrowserTimer struct {
+	c       *fakeBrowserClock
+	at      time.Time
+	f       func()
+	stopped bool
+}
+
+func newFakeBrowserClock() *fakeBrowserClock {
+	return &fakeBrowserClock{now: time.Unix(1_800_000_000, 0)}
+}
+
+func (c *fakeBrowserClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeBrowserClock) AfterFunc(d time.Duration, f func()) browserTimer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &fakeBrowserTimer{c: c, at: c.now.Add(d), f: f}
+	c.timers = append(c.timers, t)
+	return t
+}
+
+func (t *fakeBrowserTimer) Stop() bool {
+	t.c.mu.Lock()
+	defer t.c.mu.Unlock()
+	was := !t.stopped
+	t.stopped = true
+	return was
+}
+
+// Advance moves the clock and runs every timer now due, earliest first.
+func (c *fakeBrowserClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	var due []*fakeBrowserTimer
+	for _, t := range c.timers {
+		if !t.stopped && !t.at.After(c.now) {
+			t.stopped = true
+			due = append(due, t)
+		}
+	}
+	c.mu.Unlock()
+	sort.SliceStable(due, func(i, j int) bool { return due[i].at.Before(due[j].at) })
+	for _, t := range due {
+		t.f()
+	}
+}
+
+// fakeBrowserExec stands in for the execution manager: every container
+// "listens" on 127.0.0.1, where the fake MCP server is.
+type fakeBrowserExec struct {
+	mu        sync.Mutex
+	specs     []execution.JobSpec
+	cancelled []string
+	onSubmit  func()
+}
+
+func (f *fakeBrowserExec) Submit(_ context.Context, spec execution.JobSpec) (string, error) {
+	f.mu.Lock()
+	f.specs = append(f.specs, spec)
+	id := "exec-" + strconv.Itoa(len(f.specs))
+	hook := f.onSubmit
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return id, nil
+}
+
+func (f *fakeBrowserExec) Inspect(context.Context, string) (runtime.InspectResult, error) {
+	return runtime.InspectResult{Running: true, Addr: "127.0.0.1"}, nil
+}
+
+func (f *fakeBrowserExec) Cancel(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancelled = append(f.cancelled, id)
+	return nil
+}
+
+func (f *fakeBrowserExec) submitted() []execution.JobSpec {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.specs)
+}
+
+func (f *fakeBrowserExec) cancels() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.cancelled)
+}
+
+// waitCancels waits for the asynchronous container removals.
+func (f *fakeBrowserExec) waitCancels(t *testing.T, n int) []string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(f.cancels()) < n && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := f.cancels()
+	if len(got) != n {
+		t.Fatalf("cancelled %v, want %d container(s)", got, n)
+	}
+	return got
+}
+
+type fakeMCPRequest struct {
+	auth, contentType, accept string
+	method, tool              string
+}
+
+// fakeMCP stands in for "obscura mcp --http" in every session container.
+type fakeMCP struct {
+	port int
+	srv  *httptest.Server
+
+	mu   sync.Mutex
+	reqs []fakeMCPRequest
+	// dead tokens get their connection dropped: the container is gone.
+	dead map[string]bool
+	// onTool runs before a tools/call is answered.
+	onTool func(r *http.Request, name string)
+	// onInit runs before initialize is answered.
+	onInit func(r *http.Request)
+}
+
+var fakeLivePNG = []byte("\x89PNG\r\n\x1a\nlive-view")
+
+func newFakeMCP(t *testing.T) *fakeMCP {
+	t.Helper()
+	f := &fakeMCP{dead: map[string]bool{}}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	_, port, _ := net.SplitHostPort(f.srv.Listener.Addr().String())
+	f.port, _ = strconv.Atoi(port)
+	return f
+}
+
+func (f *fakeMCP) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/mcp" || r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	auth := r.Header.Get("Authorization")
+	f.mu.Lock()
+	dead := f.dead[strings.TrimPrefix(auth, "Bearer ")]
+	f.mu.Unlock()
+	if dead {
+		if hj, ok := w.(http.Hijacker); ok {
+			if c, _, err := hj.Hijack(); err == nil {
+				_ = c.Close()
+			}
+		}
+		return
+	}
+	var msg struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	body, _ := io.ReadAll(r.Body)
+	_ = json.Unmarshal(body, &msg)
+	f.mu.Lock()
+	f.reqs = append(f.reqs, fakeMCPRequest{auth: auth, contentType: r.Header.Get("Content-Type"), accept: r.Header.Get("Accept"), method: msg.Method, tool: msg.Params.Name})
+	onTool, onInit := f.onTool, f.onInit
+	f.mu.Unlock()
+	if !strings.HasPrefix(auth, "Bearer ") {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	switch msg.Method {
+	case "initialize":
+		if onInit != nil {
+			onInit(r)
+		}
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"obscura"}}}`, msg.ID)
+	case "notifications/initialized":
+		w.WriteHeader(http.StatusAccepted)
+	case "tools/call":
+		if onTool != nil {
+			onTool(r, msg.Params.Name)
+		}
+		switch msg.Params.Name {
+		case "browser_screenshot":
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"image","mimeType":"image/png","data":%q}]}}`, msg.ID, base64.StdEncoding.EncodeToString(fakeLivePNG))
+		case "big":
+			_, _ = w.Write(bytes.Repeat([]byte(" "), browserMaxResponse+1))
+		default:
+			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"ok %s"}]}}`, msg.ID, msg.Params.Name)
+		}
+	default:
+		http.Error(w, "unknown method", http.StatusBadRequest)
+	}
+}
+
+func (f *fakeMCP) requests() []fakeMCPRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.reqs)
+}
+
+func (f *fakeMCP) kill(token string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dead[token] = true
+}
+
+func (f *fakeMCP) tools() []string {
+	var out []string
+	for _, r := range f.requests() {
+		if r.method == "tools/call" {
+			out = append(out, r.tool)
+		}
+	}
+	return out
+}
+
+const testBrowserImage = "ghcr.io/oasm-platform/connector-obscura:0.2.9"
+
+func newTestBrowserMCP(t *testing.T, srv *fakeMCP, publicOnly bool) (*browserMCP, *fakeBrowserExec, *fakeBrowserClock) {
+	t.Helper()
+	exec := &fakeBrowserExec{}
+	clock := newFakeBrowserClock()
+	b := newBrowserMCP(exec, func() string { return "owner-1" }, publicOnly)
+	b.clock = clock
+	b.port = srv.port
+	t.Cleanup(b.Shutdown)
+	return b, exec, clock
+}
+
+func toolCall(name string) []byte {
+	return []byte(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"` + name + `","arguments":{}}}`)
+}
+
+func specToken(t *testing.T, spec execution.JobSpec) string {
+	t.Helper()
+	for _, kv := range spec.Env {
+		if v, ok := strings.CutPrefix(kv, "OBSCURA_MCP_TOKEN="); ok {
+			return v
+		}
+	}
+	t.Fatalf("spec has no OBSCURA_MCP_TOKEN: %v", spec.Env)
+	return ""
+}
+
+func mustCall(t *testing.T, b *browserMCP, key, tool string, liveView bool) ([]byte, []byte) {
+	t.Helper()
+	resp, png, err := b.Call(context.Background(), key, testBrowserImage, toolCall(tool), liveView)
+	if err != nil {
+		t.Fatalf("%s %s: %v", key, tool, err)
+	}
+	return resp, png
+}
+
+func TestCallOpensOneContainerPerKey(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+
+	resp, _ := mustCall(t, b, "b-a", "browser_navigate", false)
+	if !strings.Contains(string(resp), "ok browser_navigate") {
+		t.Fatalf("response = %s", resp)
+	}
+	mustCall(t, b, "b-b", "browser_snapshot", false)
+	mustCall(t, b, "b-a", "browser_click", false)
+
+	specs := exec.submitted()
+	if len(specs) != 2 {
+		t.Fatalf("submitted %d containers, want one per key", len(specs))
+	}
+	ta, tb := specToken(t, specs[0]), specToken(t, specs[1])
+	if ta == tb || len(ta) != 64 {
+		t.Fatalf("tokens %q and %q: want two distinct 64-hex tokens", ta, tb)
+	}
+	var byTool = map[string]string{}
+	for _, r := range srv.requests() {
+		if r.method == "tools/call" {
+			byTool[r.tool] = strings.TrimPrefix(r.auth, "Bearer ")
+		}
+	}
+	if byTool["browser_navigate"] != ta || byTool["browser_click"] != ta || byTool["browser_snapshot"] != tb {
+		t.Fatalf("calls went to the wrong session: %v (a=%s b=%s)", byTool, ta, tb)
+	}
+	// initialize + notifications/initialized once per session.
+	var inits, notes int
+	for _, r := range srv.requests() {
+		switch r.method {
+		case "initialize":
+			inits++
+		case "notifications/initialized":
+			notes++
+		}
+	}
+	if inits != 2 || notes != 2 {
+		t.Fatalf("initialize=%d initialized=%d, want 2 each", inits, notes)
+	}
+	if b.count() != 2 {
+		t.Fatalf("live sessions = %d, want 2", b.count())
+	}
+}
+
+func TestLimitRefusesNinth(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	for i := range browserMaxSessions {
+		mustCall(t, b, fmt.Sprintf("b-%d", i), "browser_navigate", false)
+	}
+	_, _, err := b.Call(context.Background(), "b-ninth", testBrowserImage, toolCall("browser_navigate"), false)
+	const want = "the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later"
+	if err == nil || err.Error() != want {
+		t.Fatalf("ninth session: err = %v, want %q", err, want)
+	}
+	if n := len(exec.submitted()); n != browserMaxSessions {
+		t.Fatalf("submitted %d containers, want %d", n, browserMaxSessions)
+	}
+	if c := exec.cancels(); len(c) != 0 {
+		t.Fatalf("a live browser was evicted: %v", c)
+	}
+	// A live session still answers at the limit.
+	mustCall(t, b, "b-3", "browser_snapshot", false)
+}
+
+func TestBrowserCloseToolEndsSession(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	mustCall(t, b, "b-a", "browser_navigate", false)
+
+	resp, png := mustCall(t, b, "b-a", "browser_close", true)
+	if !strings.Contains(string(resp), "ok browser_close") || png != nil {
+		t.Fatalf("browser_close: resp=%s png=%d bytes", resp, len(png))
+	}
+	if b.count() != 0 {
+		t.Fatalf("live sessions = %d after browser_close, want 0", b.count())
+	}
+	if got := exec.waitCancels(t, 1); got[0] != "exec-1" {
+		t.Fatalf("cancelled %v, want exec-1", got)
+	}
+	if slices.Contains(srv.tools(), "browser_screenshot") {
+		t.Fatal("live view taken of a closed browser")
+	}
+	mustCall(t, b, "b-a", "browser_navigate", false)
+	if n := len(exec.submitted()); n != 2 {
+		t.Fatalf("submitted %d containers, want a new one after browser_close", n)
+	}
+}
+
+func TestIdleTTLCloses(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, clock := newTestBrowserMCP(t, srv, false)
+	mustCall(t, b, "b-a", "browser_navigate", false)
+
+	clock.Advance(browserIdleTTL - time.Second)
+	mustCall(t, b, "b-a", "browser_snapshot", false) // resets the idle timer
+	clock.Advance(browserIdleTTL - time.Second)
+	if b.count() != 1 || len(exec.cancels()) != 0 {
+		t.Fatalf("session closed before its idle TTL: sessions=%d cancels=%v", b.count(), exec.cancels())
+	}
+	clock.Advance(time.Second)
+	if b.count() != 0 {
+		t.Fatalf("live sessions = %d after the idle TTL, want 0", b.count())
+	}
+	exec.waitCancels(t, 1)
+}
+
+func TestDeadContainerEndsSession(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	mustCall(t, b, "b-a", "browser_navigate", false)
+	srv.kill(specToken(t, exec.submitted()[0]))
+
+	_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("browser_snapshot"), false)
+	if err == nil || err.Error() != "browser session ended" {
+		t.Fatalf("call to a dead container: err = %v, want %q", err, "browser session ended")
+	}
+	if b.count() != 0 {
+		t.Fatalf("live sessions = %d, want the dead one dropped", b.count())
+	}
+	exec.waitCancels(t, 1)
+
+	mustCall(t, b, "b-a", "browser_snapshot", false)
+	if n := len(exec.submitted()); n != 2 {
+		t.Fatalf("submitted %d containers, want a new one after the session ended", n)
+	}
+}
+
+func TestColdImageRetryable(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	var pulls []string
+	b.imagePresent = func(context.Context, string) (bool, error) { return false, nil }
+	b.pullImage = func(ref string) { pulls = append(pulls, ref) }
+
+	_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("browser_navigate"), false)
+	if err == nil || err.Error() != "browser image is downloading, retry in a minute" {
+		t.Fatalf("cold image: err = %v", err)
+	}
+	if !slices.Equal(pulls, []string{testBrowserImage}) {
+		t.Fatalf("pulls = %v, want one background pull of %s", pulls, testBrowserImage)
+	}
+	if len(exec.submitted()) != 0 || b.count() != 0 {
+		t.Fatalf("cold image used a slot: submits=%d sessions=%d", len(exec.submitted()), b.count())
+	}
+
+	b.imagePresent = func(context.Context, string) (bool, error) { return true, nil }
+	mustCall(t, b, "b-a", "browser_navigate", false)
+	if len(pulls) != 1 {
+		t.Fatalf("pulled again with the image present: %v", pulls)
+	}
+}
+
+func TestDeadlineCoversStart(t *testing.T) {
+	t.Run("slow start", func(t *testing.T) {
+		srv := newFakeMCP(t)
+		b, exec, clock := newTestBrowserMCP(t, srv, false)
+		// Creating the container ate 50 s of the call's 55 s.
+		exec.onSubmit = func() { clock.Advance(50 * time.Second) }
+		initSeen := make(chan struct{}, 1)
+		srv.onInit = func(r *http.Request) {
+			initSeen <- struct{}{}
+			<-r.Context().Done() // Obscura never answers
+		}
+		errc := make(chan error, 1)
+		go func() {
+			_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("browser_navigate"), false)
+			errc <- err
+		}()
+		select {
+		case <-initSeen:
+		case <-time.After(5 * time.Second):
+			t.Fatal("readiness probe never reached the session")
+		}
+		clock.Advance(5 * time.Second)
+		var err error
+		select {
+		case err = <-errc:
+		case <-time.After(5 * time.Second):
+			t.Fatal("call did not end at the 55 s deadline")
+		}
+		const want = "timed out; the page state is unknown — take a snapshot before retrying"
+		if err == nil || err.Error() != want {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
+		if b.count() != 0 {
+			t.Fatalf("live sessions = %d, want the half-started one dropped", b.count())
+		}
+		exec.waitCancels(t, 1)
+	})
+
+	t.Run("live view skipped near the deadline", func(t *testing.T) {
+		srv := newFakeMCP(t)
+		b, _, clock := newTestBrowserMCP(t, srv, false)
+		srv.onTool = func(_ *http.Request, name string) {
+			if name == "browser_click" {
+				clock.Advance(51 * time.Second) // 4 s left
+			}
+		}
+		resp, png := mustCall(t, b, "b-a", "browser_click", true)
+		if !strings.Contains(string(resp), "ok browser_click") {
+			t.Fatalf("response = %s", resp)
+		}
+		if png != nil || slices.Contains(srv.tools(), "browser_screenshot") {
+			t.Fatal("live view taken with less than 5 s left")
+		}
+	})
+}
+
+func TestLiveViewOnlyWhenAsked(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, _, _ := newTestBrowserMCP(t, srv, false)
+
+	_, png := mustCall(t, b, "b-a", "browser_navigate", false)
+	if png != nil || slices.Contains(srv.tools(), "browser_screenshot") {
+		t.Fatal("live view taken without browser_live_view")
+	}
+	_, png = mustCall(t, b, "b-a", "browser_click", true)
+	if !bytes.Equal(png, fakeLivePNG) {
+		t.Fatalf("live view = %q, want the decoded PNG", png)
+	}
+	if got := srv.tools(); !slices.Equal(got, []string{"browser_navigate", "browser_click", "browser_screenshot"}) {
+		t.Fatalf("tool calls = %v", got)
+	}
+}
+
+func TestRequestsUseBearerAndNoProxy(t *testing.T) {
+	// A proxy in the worker's own environment must not reroute the session.
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+
+	tr, ok := b.client.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Fatalf("session transport = %T with a proxy func, want Proxy: nil", b.client.Transport)
+	}
+	mustCall(t, b, "b-a", "browser_navigate", true)
+	token := specToken(t, exec.submitted()[0])
+	for _, r := range srv.requests() {
+		if r.auth != "Bearer "+token {
+			t.Errorf("%s %s: Authorization = %q", r.method, r.tool, r.auth)
+		}
+		if r.contentType != "application/json" || r.accept != "application/json, text/event-stream" {
+			t.Errorf("%s: Content-Type=%q Accept=%q", r.method, r.contentType, r.accept)
+		}
+	}
+
+	_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("big"), false)
+	if err == nil || !strings.Contains(err.Error(), "16 MiB") {
+		t.Fatalf("oversized response: err = %v", err)
+	}
+}
+
+func TestSandboxedIsPublicOnly(t *testing.T) {
+	for _, publicOnly := range []bool{true, false} {
+		srv := newFakeMCP(t)
+		b, exec, _ := newTestBrowserMCP(t, srv, publicOnly)
+		mustCall(t, b, "b-a", "browser_navigate", false)
+		spec := exec.submitted()[0]
+		if spec.PublicOnly != publicOnly {
+			t.Errorf("sandboxed=%t: PublicOnly = %t", publicOnly, spec.PublicOnly)
+		}
+		if spec.Image != testBrowserImage || !spec.Exclusive || !spec.NoConnector || spec.Lane != execution.AgentLane ||
+			spec.ProxyEnv != "ALL_PROXY" || spec.DirectEgress || spec.WorkerID != "owner-1" {
+			t.Errorf("spec image=%q exclusive=%t noConnector=%t lane=%q proxyEnv=%q direct=%t owner=%q",
+				spec.Image, spec.Exclusive, spec.NoConnector, spec.Lane, spec.ProxyEnv, spec.DirectEgress, spec.WorkerID)
+		}
+		if !slices.Contains(spec.Env, "OASM_OBSCURA_MODE=session") {
+			t.Errorf("env %v lacks OASM_OBSCURA_MODE=session", spec.Env)
+		}
+		if spec.Limits[execution.JobCPUKey] != "1" || spec.Limits[execution.JobMemoryKey] != "1Gi" {
+			t.Errorf("limits = %v, want 1 CPU / 1Gi", spec.Limits)
+		}
+		// The key is the session's only handle: only a hash leaves the worker.
+		if tag := spec.Labels[browserSessionLabel]; tag == "" || strings.Contains(tag, "b-a") || spec.JobID != tag {
+			t.Errorf("label %q, JobID %q", tag, spec.JobID)
+		}
+	}
+}
+
+// Concurrent first calls of one key share one container.
+func TestConcurrentFirstCallsShareSession(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			mustCall(t, b, "b-a", "browser_snapshot", false)
+		}()
+	}
+	wg.Wait()
+	if n := len(exec.submitted()); n != 1 {
+		t.Fatalf("submitted %d containers for one key", n)
+	}
+}
+
+func TestCloseAndShutdownRemoveContainers(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	mustCall(t, b, "b-a", "browser_navigate", false)
+	mustCall(t, b, "b-b", "browser_navigate", false)
+
+	b.Close("b-a")
+	b.Close("b-unknown")
+	if b.count() != 1 {
+		t.Fatalf("live sessions = %d after Close, want 1", b.count())
+	}
+	exec.waitCancels(t, 1)
+
+	b.Shutdown()
+	if got := exec.cancels(); len(got) != 2 {
+		t.Fatalf("after Shutdown cancelled %v, want both containers", got)
+	}
+	if _, _, err := b.Call(context.Background(), "b-c", testBrowserImage, toolCall("browser_navigate"), false); err == nil {
+		t.Fatal("Call after Shutdown succeeded")
+	}
+}
+
+// A session whose callers all gave up before it started holds no slot.
+func TestAbandonedSessionFreesSlot(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, _ := newTestBrowserMCP(t, srv, false)
+	s, err := b.acquire(context.Background(), "b-a", testBrowserImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.release(s)
+	if b.count() != 0 {
+		t.Fatalf("live sessions = %d, want the unopened one dropped", b.count())
+	}
+	mustCall(t, b, "b-a", "browser_navigate", false)
+	if b.count() != 1 || len(exec.submitted()) != 1 {
+		t.Fatalf("sessions=%d submits=%d after a real call", b.count(), len(exec.submitted()))
+	}
+}

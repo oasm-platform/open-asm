@@ -164,3 +164,14 @@ func TestUpstreamAddrPolicy(t *testing.T) {
 		t.Fatalf("an invalid allowlist must be logged, got %q", logged)
 	}
 }
+
+func TestAgentBrowserCapable(t *testing.T) {
+	for _, c := range []struct {
+		manager, confined, want bool
+	}{{true, true, true}, {true, false, false}, {false, true, false}, {false, false, false}} {
+		got, why := agentBrowserCapable(c.manager, c.confined)
+		if got != c.want || (got == (why != "")) {
+			t.Errorf("manager=%t confined=%t: capable=%t why=%q", c.manager, c.confined, got, why)
+		}
+	}
+}

@@ -64,9 +64,10 @@ func (c *Client) Join(ctx context.Context) error {
 	// (result_categories.go); without it core keeps those jobs away.
 	singleDataFromFindings := true
 	req.SingleDataFromFindings = &singleDataFromFindings
-	// This build runs agent browser calls in an Obscura session container;
-	// without it core sends this worker no BROWSER_CALL.
-	obscuraBrowser := true
+	// Agent browser calls run in Obscura session containers, which only a
+	// worker with Docker, the egress proxy and an internal connector network
+	// can hold; without it core sends this worker no BROWSER_CALL.
+	obscuraBrowser := c.obscuraBrowser.Load()
 	req.ObscuraBrowser = &obscuraBrowser
 
 	// Core requeues this worker's IN_PROGRESS jobs that the list leaves out.
@@ -129,3 +130,7 @@ func (c *Client) joined() {
 // workspace upstream proxies. Set it once, before Connect: core routes proxy
 // workspaces' jobs here on the strength of it.
 func (c *Client) SetUpstreamProxy(capable bool) { c.upstreamProxy.Store(capable) }
+
+// SetObscuraBrowser records whether this worker can run agent browser
+// session containers. Set it once, before Connect.
+func (c *Client) SetObscuraBrowser(capable bool) { c.obscuraBrowser.Store(capable) }

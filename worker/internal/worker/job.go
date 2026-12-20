@@ -43,8 +43,8 @@ var (
 //
 // core-api correlates a cancellation by jobId — it owns no execution id — so the
 // mapping lives here, in the bridge map, which every in-flight execution is
-// registered in. Connector (container) jobs only: a legacy in-process job has no
-// bridge entry, so cancelling one is a no-op and it ends on its own.
+// registered in. A job that never got a container (refused for a missing image
+// or engine) has no bridge entry, so cancelling it is a no-op.
 func findExecutionByJob(jobID string) (string, bool) {
 	bridgeMu.Lock()
 	defer bridgeMu.Unlock()
@@ -229,8 +229,8 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		if mgr != nil {
 			return processConnectorJob(ctx, job, grpcClient, events, mgr, proxy, releaseSem, startTime, category)
 		}
-		// The Docker runtime failed at startup (logged there); the legacy path
-		// would only report a missing command and hide that cause.
+		// The Docker runtime failed at startup (logged there): report that
+		// cause, not the generic no-image refusal below.
 		msg := fmt.Sprintf("container engine unavailable on this worker, cannot run %s: check the worker startup log for the Docker error (on native Linux, usually a docker.sock group mismatch)", img)
 		Emit(events, TuiEvent{
 			Type:     EventJobCompleted,
@@ -245,7 +245,10 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 
 	// Every tool, screenshot included, runs as a connector (job.Image): a job
 	// without one comes from a core-api older than this worker.
-	msg := fmt.Sprintf("unsupported built-in tool %q: every tool runs as a connector now; upgrade core-api", firstWord(cmdStr))
+	msg := "job has no connector image: every tool runs as a connector now; upgrade core-api"
+	if tool := firstWord(cmdStr); tool != "" {
+		msg = fmt.Sprintf("unsupported built-in tool %q: every tool runs as a connector now; upgrade core-api", tool)
+	}
 	Emit(events, TuiEvent{
 		Type:     EventJobCompleted,
 		JobID:    job.Id,

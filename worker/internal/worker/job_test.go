@@ -503,6 +503,17 @@ func TestProcessJobLegacyBranchRejectsUnsupportedBuiltin(t *testing.T) {
 			}
 		})
 	}
+	t.Run("no command", func(t *testing.T) {
+		client, jobsSrv, _ := newWorkerTestSetup(t)
+		jobsSrv.nextFn = func() (*pb.Job, error) {
+			return &pb.Job{Id: "job-leg-2", Category: "screenshot"}, nil
+		}
+		processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 64), nil, nil, nil)
+		results := jobsSrv.getResults()
+		if len(results) != 1 || !results[0].isError || !strings.Contains(results[0].raw, "job has no connector image") {
+			t.Fatalf("expected a missing-image error, got %+v", results)
+		}
+	})
 }
 
 // A connector job reaching a worker whose Docker runtime failed to start must

@@ -32,8 +32,8 @@ var (
 )
 
 // connectorResourceHeadroom is the share of the node's CPU/RAM the worker will
-// reserve for connector containers. The rest is left for the worker itself, its
-// legacy (in-process) tool jobs and the OS. Admission then uses each container's
+// reserve for connector containers. The rest is left for the worker itself,
+// agent host commands and the OS. Admission then uses each container's
 // declared manifest limit as its request, so a burst of memory-heavy images
 // (e.g. nuclei 4GiB) cannot exhaust RAM.
 const connectorResourceHeadroom = 0.8
@@ -143,6 +143,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// prePull pulls core's preinstalled images after each join (nil
 		// without Docker).
 		prePull *prePuller
+		// agentBrowser runs agent browser sessions; browserCall is it as the
+		// remote execute handler sees it, untyped nil when unavailable.
+		agentBrowser *browserMCP
+		browserCall  browserCaller
 	)
 
 	semaphore := make(chan struct{}, cfg.MaxConcurrency)
@@ -237,7 +241,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					}
 					hadJob, usedAsync := processJob(sc, j, grpcClient, events, mgr, proxy, releaseSem)
 					if !usedAsync {
-						releaseSem() // Legacy: release at return
+						releaseSem() // refused before a container started
 					}
 					// Connector path: semaphore released by completion handler asynchronously.
 					select {
@@ -336,7 +340,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					runAgentTool(runCtx, sessionID, grpcClient.OwnerID(), run, events, mgr, proxy, send)
 				}()
 			}
-			go startRemoteExecuteHandler(sessionCtx, grpcClient, workspaceRoot, toolPath, cmdSandbox, agentEgress, events, runTool, toolRuns.cancel)
+			go startRemoteExecuteHandler(sessionCtx, grpcClient, workspaceRoot, toolPath, cmdSandbox, agentEgress, browserCall, events, runTool, toolRuns.cancel)
 			return sessionCtx, sessionCancel
 		},
 		startPoller: func(sessionCtx context.Context) context.CancelFunc {
@@ -367,7 +371,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// CLI workers may not have Docker installed — they run built-in tools only.
 	if cfg.Mode == "node" {
 		// Start connector gRPC server for Docker connectors.
-		// Non-fatal: worker can still operate legacy path without connector server.
+		// Non-fatal: agent commands still run; connector jobs need the server.
 		proxy = connector.NewProxy()
 		proxy.SetLogger(log)
 		// Port containers dial back on: the configured one, or the OS-assigned
@@ -405,9 +409,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		}
 
 		// Construct Docker runtime + execution manager for connector (image-based) jobs.
-		// ponytail: when legacy command path retires, limit moves into Manager and semaphore dies.
-		// Manager maxConcurrency=0 (unlimited) — the worker semaphore at :145 is the SOLE
-		// concurrency gate for both legacy and connector paths.
+		// Manager maxConcurrency=0 (unlimited): the worker's job semaphore is the
+		// sole concurrency gate for registry jobs.
 		var mgrInit *execution.Manager
 		if proxy != nil {
 			// ConnectorAddr is an explicit override for the address containers use to reach
@@ -583,6 +586,20 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	} else {
 		log.Info("upstream proxies unsupported on this worker: %s", reason)
 	}
+	// Before Connect: Join advertises it and no browser call arrives earlier.
+	if ok, why := agentBrowserCapable(mgr != nil, upstreamRT != nil && upstreamRT.CanRouteUpstream()); ok {
+		agentBrowser = newBrowserMCP(mgr, grpcClient.OwnerID, cfg.AgentSandbox)
+		agentBrowser.log = log
+		agentBrowser.imagePresent = upstreamRT.ImagePresent
+		if prePull != nil {
+			agentBrowser.pullImage = func(ref string) { prePull.Pull([]string{ref}) }
+		}
+		browserCall = agentBrowser
+		log.Success("agent browser sessions run in Obscura containers")
+	} else {
+		log.Info("agent browser unavailable on this worker: %s", why)
+	}
+	grpcClient.SetObscuraBrowser(agentBrowser != nil)
 
 	var telemetryManager telemetry.Manager
 	if mgr != nil {
@@ -624,8 +641,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	grpcClient.SetStreamCancelHandler(func(jobID, reason string) {
 		execID, running := findExecutionByJob(jobID)
 		if !running {
-			// Already finished, or it is a legacy in-process job with no
-			// container to stop. Either way there is nothing to do.
+			// Already finished, or refused before a container started.
+			// Either way there is nothing to do.
 			log.Info("cancel for job %s: no running container execution (reason=%s)", jobID, reason)
 			return
 		}
@@ -694,6 +711,9 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		cleanupCtx, cancelCleanup := newDetachedCleanupContext()
 		agentSandbox.CloseAll(cleanupCtx)
 		cancelCleanup()
+	}
+	if agentBrowser != nil {
+		agentBrowser.Shutdown()
 	}
 	log.Info("All jobs finished")
 

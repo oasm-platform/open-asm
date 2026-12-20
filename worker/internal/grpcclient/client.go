@@ -90,6 +90,8 @@ type Client struct {
 	agentSandbox atomic.Bool
 	// upstreamProxy is advertised on Join (JoinRequest.upstream_proxy).
 	upstreamProxy atomic.Bool
+	// obscuraBrowser is advertised on Join (JoinRequest.obscura_browser).
+	obscuraBrowser atomic.Bool
 
 	// preinstalledImages is the last JoinResponse.preinstalled_images, handed
 	// to onJoined after each successful join. Guarded by mu.

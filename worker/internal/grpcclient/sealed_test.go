@@ -73,21 +73,24 @@ func TestJoinAdvertisesSingleDataFromFindings(t *testing.T) {
 	}
 }
 
-// This build runs agent browser calls in an Obscura session container; core
-// sends BROWSER_CALL events only to workers that say so on Join.
+// Core sends BROWSER_CALL events only to workers that say on Join they can
+// run Obscura session containers; the flag follows SetObscuraBrowser.
 func TestJoinAdvertisesObscuraBrowser(t *testing.T) {
-	srv := newTestServerWithLogger(t, &recordingLogger{})
-	var sent *bool
-	srv.workersSrv.joinFn = func(_ context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error) {
-		sent = req.ObscuraBrowser
-		return &workers.JoinResponse{WorkerId: "w-1", WorkerToken: "tok-1"}, nil
-	}
+	for _, capable := range []bool{true, false} {
+		srv := newTestServerWithLogger(t, &recordingLogger{})
+		var sent *bool
+		srv.workersSrv.joinFn = func(_ context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error) {
+			sent = req.ObscuraBrowser
+			return &workers.JoinResponse{WorkerId: "w-1", WorkerToken: "tok-1"}, nil
+		}
+		srv.client.SetObscuraBrowser(capable)
 
-	if err := srv.client.Join(context.Background()); err != nil {
-		t.Fatalf("Join: %v", err)
-	}
-	if sent == nil || !*sent {
-		t.Fatalf("JoinRequest.ObscuraBrowser = %v, want true", sent)
+		if err := srv.client.Join(context.Background()); err != nil {
+			t.Fatalf("Join: %v", err)
+		}
+		if sent == nil || *sent != capable {
+			t.Fatalf("capable=%t: JoinRequest.ObscuraBrowser = %v", capable, sent)
+		}
 	}
 }
 
