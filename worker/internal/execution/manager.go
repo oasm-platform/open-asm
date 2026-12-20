@@ -463,7 +463,6 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			PublicOnly:     spec.PublicOnly,
 			Lane:           spec.Lane,
 			Exclusive:      spec.Exclusive,
-			Entrypoint:     spec.Entrypoint,
 			Env:            spec.Env,
 			Labels:         spec.Labels,
 			ProxyEnv:       spec.ProxyEnv,

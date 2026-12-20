@@ -786,7 +786,7 @@ func checkProxyOnlyEnv(spec JobSpec) error {
 	for _, kv := range spec.Env {
 		k, _, _ := strings.Cut(kv, "=")
 		switch strings.ToUpper(k) {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "OBSCURA_PROXY", strings.ToUpper(spec.ProxyEnv):
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", strings.ToUpper(spec.ProxyEnv):
 			return fmt.Errorf("proxy-only container: env %s is set by the runtime only", k)
 		}
 	}
@@ -866,10 +866,6 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		Env:   env,
 	}
 	config.Labels = labels
-	if len(spec.Entrypoint) > 0 {
-		// Replaces the image's command too: an empty Cmd keeps none of it.
-		config.Entrypoint, config.Cmd = spec.Entrypoint, []string{}
-	}
 
 	inspect, pulled, err := d.ensureImage(ctx, spec)
 	if err != nil {

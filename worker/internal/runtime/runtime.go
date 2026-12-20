@@ -79,8 +79,6 @@ type JobSpec struct {
 	// egress proxy credential. Requires Exclusive, so the container never
 	// returns to the warm pool.
 	NoConnector bool
-	// Entrypoint, when set, replaces the image's entrypoint and command.
-	Entrypoint []string
 	// Env is added to the container env.
 	Env []string
 	// Labels are added to the container labels; they never replace the

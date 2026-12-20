@@ -26,10 +26,9 @@ func browserSessionSpec() JobSpec {
 	return JobSpec{
 		Tool: "browser", Image: "ghcr.io/oasm-platform/connector-obscura:0.2.9",
 		ConnectorToken: "exec-tok", WorkerID: "owner-1", Exclusive: true,
-		Entrypoint: []string{"/obscura", "serve", "--port", "9222"},
-		Env:        []string{"OBSCURA_CDP_TOKEN=cdp-tok"},
-		Labels:     map[string]string{"oasm.browser-session": "b-1", "oasm.worker": "owner-1", "oasm-managed": "false"},
-		ProxyEnv:   "OBSCURA_PROXY", NoConnector: true,
+		Env:      []string{"OASM_OBSCURA_MODE=session"},
+		Labels:   map[string]string{"oasm.browser-session": "b-1", "oasm.worker": "owner-1", "oasm-managed": "false"},
+		ProxyEnv: "ALL_PROXY", NoConnector: true,
 	}
 }
 
@@ -51,21 +50,22 @@ func TestCreateProxyEnvIsTheOnlyProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := envMap(got.Env)
-	if env["OBSCURA_PROXY"] != "socks5h://oasm:exec-tok@10.0.0.2:26277" {
-		t.Errorf("OBSCURA_PROXY = %q", env["OBSCURA_PROXY"])
+	if env["ALL_PROXY"] != "socks5h://oasm:exec-tok@10.0.0.2:26277" {
+		t.Errorf("ALL_PROXY = %q", env["ALL_PROXY"])
 	}
 	// No bypass list: NO_PROXY would let a page reach the worker's own
 	// ports (gRPC, egress) directly on the connector network.
 	for k := range env {
-		if strings.Contains(strings.ToLower(k), "proxy") && k != "OBSCURA_PROXY" && k != "WORKER_EGRESS_PROXY" {
+		if strings.Contains(strings.ToLower(k), "proxy") && k != "ALL_PROXY" && k != "WORKER_EGRESS_PROXY" {
 			t.Errorf("container env sets %s=%q", k, env[k])
 		}
 	}
-	if env["OBSCURA_CDP_TOKEN"] != "cdp-tok" {
+	if env["OASM_OBSCURA_MODE"] != "session" {
 		t.Errorf("extra env missing: %v", got.Env)
 	}
-	if !slices.Equal(got.Entrypoint, []string{"/obscura", "serve", "--port", "9222"}) || len(got.Cmd) != 0 {
-		t.Errorf("entrypoint = %q cmd = %q", got.Entrypoint, got.Cmd)
+	// The image's own entrypoint (the session adapter) runs unchanged
+	if got.Entrypoint != nil || got.Cmd != nil {
+		t.Errorf("entrypoint = %q cmd = %q, want the image's", got.Entrypoint, got.Cmd)
 	}
 	for _, arg := range append(got.Entrypoint, got.Cmd...) {
 		if strings.Contains(arg, "socks5h") || strings.Contains(arg, "exec-tok") {
@@ -97,8 +97,8 @@ func TestCreateNoConnectorOmitsGatewayEnv(t *testing.T) {
 			t.Errorf("session container env sets %s=%q", k, v)
 		}
 	}
-	if env["OBSCURA_PROXY"] != "socks5h://oasm:exec-tok@10.0.0.2:26277" {
-		t.Errorf("OBSCURA_PROXY = %q", env["OBSCURA_PROXY"])
+	if env["ALL_PROXY"] != "socks5h://oasm:exec-tok@10.0.0.2:26277" {
+		t.Errorf("ALL_PROXY = %q", env["ALL_PROXY"])
 	}
 }
 
@@ -171,7 +171,7 @@ func TestObscuraSessions_StartupSweepRemovesLabelled(t *testing.T) {
 // Extra env must not smuggle a second proxy or a bypass list into a
 // proxy-only container.
 func TestCreateProxyEnvRejectsProxyKeysInEnv(t *testing.T) {
-	for _, kv := range []string{"NO_PROXY=10.0.0.2", "no_proxy=*", "HTTP_PROXY=http://x", "https_proxy=http://x", "All_Proxy=socks5://x", "OBSCURA_PROXY=socks5h://x"} {
+	for _, kv := range []string{"NO_PROXY=10.0.0.2", "no_proxy=*", "HTTP_PROXY=http://x", "https_proxy=http://x", "All_Proxy=socks5://x"} {
 		engine := newFakeDockerEngine()
 		r := confinedRuntime(t, engine)
 		spec := browserSessionSpec()

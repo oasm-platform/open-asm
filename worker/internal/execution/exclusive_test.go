@@ -57,17 +57,16 @@ func TestSubmitPassesContainerOverrides(t *testing.T) {
 	m := NewManager(rt, 0)
 	spec := JobSpec{
 		Tool: "browser", Image: "img:x", Lane: AgentLane, Exclusive: true,
-		Entrypoint: []string{"/obscura", "serve"},
-		Env:        []string{"A=1"},
-		Labels:     map[string]string{"oasm.browser-session": "b-1"},
-		ProxyEnv:   "OBSCURA_PROXY",
+		Env:      []string{"A=1"},
+		Labels:   map[string]string{"oasm.browser-session": "b-1"},
+		ProxyEnv: "ALL_PROXY",
 	}
 	if _, err := m.Submit(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
 	got := rt.CreateSpecs[0]
-	if !got.Exclusive || !slices.Equal(got.Entrypoint, spec.Entrypoint) || !slices.Equal(got.Env, spec.Env) ||
-		got.Labels["oasm.browser-session"] != "b-1" || got.ProxyEnv != "OBSCURA_PROXY" || got.Lane != AgentLane {
+	if !got.Exclusive || !slices.Equal(got.Env, spec.Env) ||
+		got.Labels["oasm.browser-session"] != "b-1" || got.ProxyEnv != "ALL_PROXY" || got.Lane != AgentLane {
 		t.Fatalf("runtime spec = %+v", got)
 	}
 }
