@@ -201,8 +201,10 @@ func TestImagePresent(t *testing.T) {
 	}
 }
 
-// A browser session runs "obscura serve" alone as PID 1 (it does not fork),
-// so it never wants the daemon's init. Connector containers keep the daemon
+// A browser session's PID 1 must be the connector's session adapter (it runs
+// "obscura mcp" plus the egress relay and, as PID 1, sweeps the processes
+// that left obscura's group), so it never gets the daemon's init, which
+// would take PID 1. Connector containers keep the daemon
 // default (Init unset): on a daemon with "init": true, docker-init reaps the
 // orphans a cancelled clone leaves in a warm-pool container.
 func TestCreateInitOnlyDisabledForBrowserSessions(t *testing.T) {

@@ -908,8 +908,11 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	applyDefaultIsolation(hostConfig)
 	// Connector containers keep the daemon's "init" default: docker-init
 	// reaps what a cancelled child leaves (a timed-out clone's git helpers)
-	// in a warm-pool container. A browser session runs "obscura serve" alone
-	// as PID 1, which forks nothing, so it needs no init.
+	// in a warm-pool container. A browser session's PID 1 is the connector's
+	// session adapter (it runs "obscura mcp" plus the egress relay), and it
+	// must stay PID 1: only then does it sweep the processes that left
+	// obscura's process group when the session ends. An init would take PID 1
+	// and turn that sweep off.
 	if spec.NoConnector {
 		noInit := false
 		hostConfig.Init = &noInit
