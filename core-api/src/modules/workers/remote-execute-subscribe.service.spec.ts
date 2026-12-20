@@ -290,12 +290,30 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         browserLiveView: true,
         browserImage: 'img:1',
         browserWorkspaceId: 'ws-1',
+        browserWorkspaceWorker: true,
       });
       // The worker's reply for the call is accepted from it only
       expect(service.isResultFromAssignedWorker('call-1', 'w-own')).toBe(true);
       expect(service.isResultFromAssignedWorker('call-1', 'w-other')).toBe(
         false,
       );
+    });
+
+    it('marks a call to a shared global worker as not the workspace\'s own', () => {
+      const seen = connect(worker('w-global', null, WorkerScope.CLOUD), {
+        sandboxed: true,
+      });
+      service.pushBrowserCall({
+        workerId: 'w-global',
+        id: 'call-2',
+        sessionKey: key,
+        image: 'img:1',
+        body: Buffer.from('{}'),
+        liveView: false,
+        workspaceId: 'ws-1',
+      });
+      // The worker then applies its per-workspace browser cap
+      expect(seen[0]).toMatchObject({ browserWorkspaceWorker: false });
     });
 
     it('returns false when the worker stream is not on this instance', () => {
@@ -532,6 +550,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
             browserLiveView: true,
             browserImage: 'img:1',
             browserWorkspaceId: 'ws-1',
+            browserWorkspaceWorker: true,
           },
         ]);
         expect(holder.isResultFromAssignedWorker('call-9', 'w-x')).toBe(false);

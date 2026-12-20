@@ -177,6 +177,10 @@ message RemoteExecuteSubscribeResponse {
   // bucket), and a session answers calls and closes of the workspace that
   // opened it only.
   string browser_workspace_id             = 12;
+  // BROWSER_CALL only: the worker belongs to the call's workspace (not a
+  // shared global worker), so the per-workspace browser cap does not apply.
+  // Absent = shared: the cap applies.
+  bool browser_workspace_worker           = 13;
 }
 
 message RemoteExecuteResultStream {

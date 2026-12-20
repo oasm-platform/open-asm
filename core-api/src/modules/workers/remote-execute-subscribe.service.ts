@@ -34,8 +34,10 @@ export interface RemoteExecuteCommand {
   browserRequest?: Buffer;
   /** BROWSER_CALL only: send a screenshot of the page as an IMAGE result. */
   browserLiveView?: boolean;
-  /** BROWSER_CALL only: the agent's workspace; the worker caps browsers per workspace. */
+  /** BROWSER_CALL / BROWSER_CLOSE: the agent's workspace (per-workspace cap, session binding). */
   browserWorkspaceId?: string;
+  /** BROWSER_CALL only: the workspace's own worker (no per-workspace cap). */
+  browserWorkspaceWorker?: boolean;
 }
 
 /** Per-command options of an agent COMMAND push. */
@@ -468,6 +470,12 @@ export class RemoteExecuteSubscribeService
     return isGlobalWorker(connected) || connected.workspaceId === workspaceId;
   }
 
+  /** A connected worker that is not a shared global one. */
+  private isWorkspaceWorker(workerId: string): boolean {
+    const connected = this.workerScope.get(workerId);
+    return connected !== undefined && !isGlobalWorker(connected);
+  }
+
   /** Prefers the workspace's own workers; falls back to a global one. */
   private getNextAvailableWorker(workspaceId: string): string | null {
     return this.availableWorkers(workspaceId)[0] ?? null;
@@ -561,6 +569,9 @@ export class RemoteExecuteSubscribeService
       browserLiveView: call.liveView,
       browserImage: call.image,
       browserWorkspaceId: call.workspaceId,
+      // A shared global worker caps browsers per workspace; a workspace's
+      // own worker gives that workspace all of them.
+      browserWorkspaceWorker: this.isWorkspaceWorker(call.workerId),
     });
     return true;
   }

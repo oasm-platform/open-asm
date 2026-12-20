@@ -77,9 +77,9 @@ type fakeBrowserCaller struct {
 	block chan struct{}
 }
 
-func (f *fakeBrowserCaller) Call(_ context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
+func (f *fakeBrowserCaller) Call(_ context.Context, workspace string, ownWorker bool, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, workspace+" "+key+" "+image+" "+string(body))
+	f.calls = append(f.calls, fmt.Sprintf("%s own=%t %s %s %s", workspace, ownWorker, key, image, body))
 	block := f.block
 	f.mu.Unlock()
 	if block != nil {
@@ -165,7 +165,7 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 	browser := &fakeBrowserCaller{}
 	root := t.TempDir()
 	events := []*workerspb.RemoteExecuteSubscribeResponse{
-		{Id: "c1", SessionId: "s1", Type: call, BrowserSession: "b-1", BrowserImage: &image, BrowserRequest: toolCall("browser_click"), BrowserLiveView: true, BrowserWorkspaceId: "ws-1"},
+		{Id: "c1", SessionId: "s1", Type: call, BrowserSession: "b-1", BrowserImage: &image, BrowserRequest: toolCall("browser_click"), BrowserLiveView: true, BrowserWorkspaceId: "ws-1", BrowserWorkspaceWorker: true},
 		{Id: "c2", SessionId: "s1", Type: call, BrowserSession: "b-fail", BrowserImage: &image, BrowserRequest: toolCall("browser_click")},
 		{Id: "c3", SessionId: "s1", Type: call, BrowserSession: "", BrowserRequest: toolCall("browser_click")},
 		{Id: "c4", SessionId: "s-browser-line", Type: cmd, Command: "browser open https://example.com"},
@@ -196,8 +196,8 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 	if got := browser.closes(); !slices.Equal(got, []string{"ws-1 b-1"}) {
 		t.Fatalf("closed %v, want b-1 of ws-1", got)
 	}
-	if got := browser.callLog(); !slices.Contains(got, "ws-1 b-1 "+image+" "+string(toolCall("browser_click"))) {
-		t.Fatalf("calls %q: want b-1 called with workspace ws-1", got)
+	if got := browser.callLog(); !slices.Contains(got, "ws-1 own=true b-1 "+image+" "+string(toolCall("browser_click"))) {
+		t.Fatalf("calls %q: want b-1 called with workspace ws-1 on its own worker", got)
 	}
 }
 

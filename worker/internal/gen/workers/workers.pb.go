@@ -1461,8 +1461,12 @@ type RemoteExecuteSubscribeResponse struct {
 	// bucket), and a session answers calls and closes of the workspace that
 	// opened it only.
 	BrowserWorkspaceId string `protobuf:"bytes,12,opt,name=browser_workspace_id,json=browserWorkspaceId,proto3" json:"browser_workspace_id,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// BROWSER_CALL only: the worker belongs to the call's workspace (not a
+	// shared global worker), so the per-workspace browser cap does not apply.
+	// Absent = shared: the cap applies.
+	BrowserWorkspaceWorker bool `protobuf:"varint,13,opt,name=browser_workspace_worker,json=browserWorkspaceWorker,proto3" json:"browser_workspace_worker,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *RemoteExecuteSubscribeResponse) Reset() {
@@ -1577,6 +1581,13 @@ func (x *RemoteExecuteSubscribeResponse) GetBrowserWorkspaceId() string {
 		return x.BrowserWorkspaceId
 	}
 	return ""
+}
+
+func (x *RemoteExecuteSubscribeResponse) GetBrowserWorkspaceWorker() bool {
+	if x != nil {
+		return x.BrowserWorkspaceWorker
+	}
+	return false
 }
 
 type RemoteExecuteResultStream struct {
@@ -3374,7 +3385,7 @@ const file_workers_proto_rawDesc = "" +
 	"\rdirect_egress\x18\b \x01(\bR\fdirectEgressB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"\x94\x04\n" +
+	"\x10_timeout_seconds\"\xce\x04\n" +
 	"\x1eRemoteExecuteSubscribeResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12<\n" +
@@ -3389,7 +3400,8 @@ const file_workers_proto_rawDesc = "" +
 	"\x0fbrowser_request\x18\n" +
 	" \x01(\fR\x0ebrowserRequest\x12*\n" +
 	"\x11browser_live_view\x18\v \x01(\bR\x0fbrowserLiveView\x120\n" +
-	"\x14browser_workspace_id\x18\f \x01(\tR\x12browserWorkspaceIdB\v\n" +
+	"\x14browser_workspace_id\x18\f \x01(\tR\x12browserWorkspaceId\x128\n" +
+	"\x18browser_workspace_worker\x18\r \x01(\bR\x16browserWorkspaceWorkerB\v\n" +
 	"\t_tool_runB\x10\n" +
 	"\x0e_browser_image\"\xb6\x01\n" +
 	"\x19RemoteExecuteResultStream\x12\x0e\n" +

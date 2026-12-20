@@ -14,7 +14,7 @@ Use `retrieve_web_page` for a static page you only need to read. Use the browser
 - You have one browser of your own: the main agent one per conversation, each subagent run its own. Nobody else drives it, and its cookies and storage are yours alone.
 - It starts with your first browser call (the first call can take a few seconds) and keeps its state between calls.
 - It ends after 10 minutes without calls, when the worker restarts, or when you call `browser_close` (a subagent's browser also closes when the run ends). The next call then starts a blank browser: logins are gone.
-- A worker runs at most 8 browsers, at most 4 of them for one workspace (your subagents' browsers count too). When a limit is reached the call says so: call `browser_close` on yours when you are done, or retry later.
+- A worker runs at most 8 browsers; a shared worker gives one workspace at most 4 of them (your subagents' browsers count too). When a limit is reached the call says so: call `browser_close` on yours when you are done, or retry later.
 - Tabs (`browser_tab_new`, `browser_tab_switch`) live in your browser; treat them as one user. For a second identity, save the first with `browser_storage_state` and restore it later with `browser_set_storage_state`, or dispatch a subagent with its own browser.
 
 ## The loop

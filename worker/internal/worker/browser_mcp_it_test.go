@@ -108,7 +108,7 @@ func TestBrowserMCP_Integration(t *testing.T) {
 		nextID++
 		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": nextID, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
 		start := time.Now()
-		resp, png, err := b.Call(ctx, "ws-it", key, browserMCPITImage, body, liveView)
+		resp, png, err := b.Call(ctx, "ws-it", false, key, browserMCPITImage, body, liveView)
 		if err != nil {
 			t.Fatalf("%s: worker error: %v", tool, err)
 		}

@@ -180,24 +180,25 @@ func browserSessionTag(key string) string {
 
 // Call forwards one JSON-RPC message to key's session, starting it from image
 // first if needed, and returns the response body and, when liveView asks for
-// it and time allows, a PNG of the page. A new session counts against
-// workspace's cap as well as the worker's.
-func (b *browserMCP) Call(ctx context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
+// it and time allows, a PNG of the page. A new session counts against the
+// worker's cap and, unless ownWorker (this worker belongs to workspace, so
+// nobody else shares it), against workspace's cap too.
+func (b *browserMCP) Call(ctx context.Context, workspace string, ownWorker bool, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
 	deadline := b.clock.Now().Add(browserCallDeadline)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timer := b.clock.AfterFunc(browserCallDeadline, func() { cancel(errBrowserTimeout) })
 	defer timer.Stop()
 
-	resp, png, err := b.call(ctx, workspace, key, image, body, liveView, deadline)
+	resp, png, err := b.call(ctx, workspace, ownWorker, key, image, body, liveView, deadline)
 	if err != nil && errors.Is(context.Cause(ctx), errBrowserTimeout) {
 		return nil, nil, errBrowserTimeout
 	}
 	return resp, png, err
 }
 
-func (b *browserMCP) call(ctx context.Context, workspace, key, image string, body []byte, liveView bool, deadline time.Time) ([]byte, []byte, error) {
-	s, err := b.acquire(ctx, workspace, key, image)
+func (b *browserMCP) call(ctx context.Context, workspace string, ownWorker bool, key, image string, body []byte, liveView bool, deadline time.Time) ([]byte, []byte, error) {
+	s, err := b.acquire(ctx, workspace, ownWorker, key, image)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -260,7 +261,7 @@ func (b *browserMCP) call(ctx context.Context, workspace, key, image string, bod
 
 // acquire returns key's session, creating it (and taking a slot of the worker
 // and of workspace) if absent.
-func (b *browserMCP) acquire(ctx context.Context, workspace, key, image string) (*browserSession, error) {
+func (b *browserMCP) acquire(ctx context.Context, workspace string, ownWorker bool, key, image string) (*browserSession, error) {
 	if s, err := b.existing(workspace, key); s != nil || err != nil {
 		return s, err
 	}
@@ -284,7 +285,7 @@ func (b *browserMCP) acquire(ctx context.Context, workspace, key, image string) 
 	if len(b.sessions) >= browserMaxSessions {
 		return nil, errBrowserLimit
 	}
-	if b.workspaceCountLocked(workspace) >= browserMaxSessionsPerWorkspace {
+	if !ownWorker && b.workspaceCountLocked(workspace) >= browserMaxSessionsPerWorkspace {
 		return nil, errBrowserWorkspaceLimit
 	}
 	sctx, cancel := context.WithCancel(context.Background())

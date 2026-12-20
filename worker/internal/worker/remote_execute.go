@@ -405,7 +405,7 @@ func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecut
 
 // browserCaller runs agent browser calls (browserMCP).
 type browserCaller interface {
-	Call(ctx context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error)
+	Call(ctx context.Context, workspace string, ownWorker bool, key, image string, body []byte, liveView bool) ([]byte, []byte, error)
 	Close(workspace, key string)
 }
 
@@ -433,13 +433,13 @@ func startBrowserCall(ctx context.Context, handler *grpcclient.RemoteExecuteHand
 	send := commandSender{h: handler, sessionID: sessionID, cmdID: cmdID}
 	image, body, liveView := resp.GetBrowserImage(), resp.GetBrowserRequest(), resp.GetBrowserLiveView()
 	workspace := resp.GetBrowserWorkspaceId()
-	go runBrowserCall(ctx, send, browser, workspace, key, image, body, liveView)
+	go runBrowserCall(ctx, send, browser, workspace, resp.GetBrowserWorkspaceWorker(), key, image, body, liveView)
 }
 
 // runBrowserCall reports a call as STDOUT (the JSON-RPC response), IMAGE
 // (the live view, if any) and EXIT 0, or as one ERROR.
-func runBrowserCall(ctx context.Context, send browserResultSender, browser browserCaller, workspace, key, image string, body []byte, liveView bool) {
-	resp, png, err := browser.Call(ctx, workspace, key, image, body, liveView)
+func runBrowserCall(ctx context.Context, send browserResultSender, browser browserCaller, workspace string, ownWorker bool, key, image string, body []byte, liveView bool) {
+	resp, png, err := browser.Call(ctx, workspace, ownWorker, key, image, body, liveView)
 	if err != nil {
 		_ = send.SendError(ctx, err.Error())
 		return

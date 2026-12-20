@@ -42,7 +42,7 @@ A session ends when:
 - the conversation is deleted, or the project it belongs to (the main agent's browser);
 - the worker shuts down; containers left by a killed worker are removed by the startup orphan reconcile.
 
-A worker runs at most 8 sessions, and at most 4 of one workspace (core sends the workspace with each call; calls from an older core carry none and share one bucket of 4), so one workspace cannot take every browser of a shared worker. A new session over either limit is refused; another conversation's browser is never closed to make room, and a live session keeps answering at the limit. Each session container gets 1 CPU and 1 GiB of memory and runs outside the connector job budget.
+A worker runs at most 8 sessions. A shared global worker also runs at most 4 of one workspace (core sends the workspace with each call, and tells the worker whether it is that workspace's own worker; calls from an older core carry no workspace and share one bucket of 4), so one workspace cannot take every browser of a shared worker. On a workspace's own worker that workspace may use all 8. A new session over either limit is refused; another conversation's browser is never closed to make room, and a live session keeps answering at the limit. Each session container gets 1 CPU and 1 GiB of memory and runs outside the connector job budget.
 
 A session belongs to the workspace that opened it: a call naming its session key from another workspace is refused with the generic `the browser call failed on the worker`, and a close from another workspace is ignored (core sends the workspace with every call and close).
 
@@ -67,7 +67,7 @@ One call has 55 s on the worker from receipt, container start included; core wai
 |---|---|
 | Worker without the capability, or an older worker | `this worker does not support the browser; upgrade the worker` |
 | 8 sessions already live on the worker | `the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later` |
-| 4 sessions of the call's workspace already live on the worker | `this workspace already has 4 browsers open on this worker; close one with browser_close or wait for one to finish` |
+| 4 sessions of the call's workspace already live on a shared global worker | `this workspace already has 4 browsers open on this worker; close one with browser_close or wait for one to finish` |
 | The call's browser already has one action running and two waiting (one page, one action at a time) | `too many browser actions are queued on this browser; wait for the previous ones to finish and retry` |
 | 16 browser calls already running on the worker (a call takes its slot only once its browser is free, so calls waiting for one browser never hold slots another needs; separate from the slots of shell commands and tool runs) | `server busy` |
 | Image not on the worker yet | `browser image is downloading, retry in a minute` |
