@@ -28,7 +28,7 @@ The agent gets one `browser_*` tool per Obscura MCP tool: the names, description
 
 The model reads only the text Obscura returns, at most 64 KiB per call. A longer reply is cut there and ends with a `[truncated: ...]` note that tells the model how to ask for less (`max_chars` on `browser_snapshot` / `browser_markdown`, `limit` on `browser_links` / `browser_interactive_elements` / `browser_search`, a narrower selector or expression). When Redis is up the full text is kept for 1 hour and the note gives its `runId` for `read_tool_output`.
 
-An action runs once per tool call id: a retried call with the same id and arguments gets the stored result instead of clicking or submitting again. If Redis is down the action still runs (no duplicate check). The `browser` skill tells it how to work with refs: navigate, snapshot, act on a ref, snapshot again after the page changes.
+An action runs once per tool call id: a retried call with the same id and arguments gets the stored result instead of clicking or submitting again. If Redis is down the action still runs (no duplicate check). A call that never reached a worker (no worker available, or the worker does not support the browser) is not stored, so its retry runs. The `browser` skill tells it how to work with refs: navigate, snapshot, act on a ref, snapshot again after the page changes.
 
 ## Sessions
 
@@ -55,7 +55,7 @@ The container sits on the internal connector network with no route out except th
 
 ## Live view
 
-After every action (a tool not on the read-only list), the worker takes a screenshot of the page and core shows it in the conversation's **Browser** panel, one view per session (main agent or subagent). It is never sent to the model and never stored; after a reload the panel fills again with the next action. The picture is dropped when less than 5 s of the call's budget is left or the screenshot fails; the call itself still succeeds.
+After every action (a tool not on the read-only list) except `browser_close`, which ends the session, the worker takes a screenshot of the page and core shows it in the conversation's **Browser** panel, one view per session (main agent or subagent). It is never sent to the model and never stored; after a reload the panel fills again with the next action. The picture is dropped when less than 5 s of the call's budget is left or the screenshot fails; the call itself still succeeds.
 
 ## Limits and failures
 
@@ -66,11 +66,12 @@ One call has 55 s on the worker from receipt, container start included; core wai
 | Worker without the capability, or an older worker | `this worker does not support the browser; upgrade the worker` |
 | 8 sessions already live on the worker | `the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later` |
 | Image not on the worker yet | `browser image is downloading, retry in a minute` |
+| Container could not be created or started (Docker error) | `the browser could not start: <error>` |
 | Container did not answer within 10 s of starting | `the browser did not start in time: ...` |
 | Call ran out of time on the worker | `timed out; the page state is unknown — take a snapshot before retrying` |
 | Core waited 60 s without a result | `the browser call timed out; the page state is unknown — take a snapshot before retrying` |
 | Container died (crash, out of memory, removed) | `browser session ended` (the next call starts a new, blank browser) |
-| Response over 16 MiB | `the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot` |
+| Obscura's reply over 16 MiB (the worker sends this text; core uses the same words if a result it collects passes 16 MiB) | `the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot` |
 | Worker shutting down | `the worker is shutting down` |
 | Upstream proxy enabled in the workspace | `This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.` |
 | Obscura reports a tool error | Obscura's own text |

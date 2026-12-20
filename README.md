@@ -78,7 +78,7 @@ AI Studio is the security agent built into OASM. It works on your workspace data
 - **Connectors.** Scanners installed in the workspace are tools the agent can run directly, and the Connectors page shows which ones it has. Large outputs are paged instead of flooding the context.
 - **Skills.** Built-in playbooks for reconnaissance, web app testing, network service testing, exploit verification, vulnerability analysis, command execution, browser use and web research — plus skills you write for your workspace.
 - **Custom agents.** Define `@name` agents with their own prompt, model, tool allowlist and skills, kept personal or shared with the workspace.
-- **Approvals.** Manual asks for every new command, Plan asks once for the whole plan, Auto runs without asking.
+- **Approvals.** Manual asks before each command or tool call that changes something (an identical command approved earlier in the chat, or a tool you allowed for the chat, runs without asking); Auto runs without asking. Built-in safety checks and workspace tool rules apply in both modes.
 - **Web and MCP.** The agent can read web pages for CVE and advisory context, and call tools from external MCP servers you connect.
 - **Memory.** Short-term notes per conversation and long-term notes shared across the workspace.
 - **Runs that outlive the tab.** Close the page and the run keeps going; come back to see its progress, or stop it at any time.
