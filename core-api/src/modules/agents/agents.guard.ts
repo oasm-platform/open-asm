@@ -9,6 +9,7 @@ import { AgentToolRule } from './entities/agent-tool-rule.entity';
 import { AgentToolRuleAction } from './enums/agent.enums';
 import { matchBuiltinDeny } from './guard/command-deny';
 import {
+  browserUrlTarget,
   entriesFor,
   hostsInCommand,
   parseScopeTarget,
@@ -60,6 +61,19 @@ const URL_ARGUMENTS: Record<string, (input: Record<string, unknown>) => unknown>
 };
 
 const RULES_TTL_MS = 30_000;
+
+/** A target as named by the call, and what it parsed to (null = no host we can place in scope). */
+interface ScopeCandidate {
+  target: ScopeTarget | null;
+  raw: unknown;
+}
+
+const LABEL_MAX = 200;
+const labelOf = (raw: unknown): string => {
+  const text = String(raw);
+  if (!text) return '(empty)';
+  return text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX)}…` : text;
+};
 
 /**
  * The approval-meta part of a verdict: `ask` forces the prompt (even in AUTO)
@@ -145,14 +159,20 @@ export class AgentsGuardService {
     return { action: 'default' };
   }
 
-  /** Hosts a call names outside a structured target field: its URL, or those read from its command. */
-  private hintedHosts(tool: string, input: Record<string, unknown>, command: string | null): ScopeTarget[] {
-    const url = URL_ARGUMENTS[tool]?.(input);
-    if (typeof url === 'string') {
-      const target = parseScopeTarget(url);
-      return target ? [target] : [];
+  /**
+   * Hosts a call names outside a structured target field: its URL, or those
+   * read from its command. A URL the browser would load no http(s) host from
+   * is kept as a null target (out of scope), so it cannot slip through as
+   * "names no host".
+   */
+  private hintedHosts(tool: string, input: Record<string, unknown>, command: string | null): ScopeCandidate[] {
+    const urlArgument = URL_ARGUMENTS[tool];
+    if (urlArgument) {
+      const url = urlArgument(input);
+      if (url === undefined || url === null) return [];
+      return [{ target: browserUrlTarget(url), raw: url }];
     }
-    return command ? hostsInCommand(command) : [];
+    return command ? hostsInCommand(command).map((target) => ({ target, raw: target.value })) : [];
   }
 
   /**
@@ -163,23 +183,22 @@ export class AgentsGuardService {
   private async checkScope(
     call: GuardCall,
     structured: unknown[] | undefined,
-    hinted: ScopeTarget[],
+    hinted: ScopeCandidate[],
   ): Promise<GuardVerdict | null> {
-    const raw = structured ?? [];
-    const targets = structured
-      ? raw.map((t) => (typeof t === 'string' ? parseScopeTarget(t) : null))
+    const candidates: ScopeCandidate[] = structured
+      ? structured.map((raw) => ({ target: typeof raw === 'string' ? parseScopeTarget(raw) : null, raw }))
       : hinted;
-    if (targets.length === 0) return null;
+    if (candidates.length === 0) return null;
     const scope = await this.scopeOf(
       call.workspaceId,
       call.conversationId,
-      targets.flatMap((t) => (t ? [t.value] : [])),
+      candidates.flatMap(({ target }) => (target ? [target.value] : [])),
     );
     const blocked: string[] = [];
     const outside: string[] = [];
-    targets.forEach((t, i) => {
+    candidates.forEach(({ target: t, raw }) => {
       const verdict = t ? scopeVerdict(t, scope.entries, scope.known) : 'outside';
-      const label = t?.value ?? String(raw[i]);
+      const label = t?.value ?? labelOf(raw);
       if (verdict === 'blocked') blocked.push(label);
       else if (verdict === 'outside') outside.push(label);
     });

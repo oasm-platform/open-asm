@@ -68,6 +68,28 @@ export function parseScopeTarget(raw: string): ScopeTarget | null {
     : null;
 }
 
+/**
+ * The host a browser loads for `raw`, read with the WHATWG URL parser the
+ * browser itself uses, so `https:evil.com`, `https://%65vil.com`, a tab in
+ * the host, `\` read as `/` and IDN (→ punycode) resolve to the host it
+ * really loads. Null when it would load no http(s) host: the caller must
+ * treat that as out of scope, never as "no target".
+ */
+export function browserUrlTarget(raw: unknown): ScopeTarget | null {
+  if (typeof raw !== 'string') return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
+  // `*` is a glob in scope entries; a host spelled with it must not match one
+  if (!host || host.includes('*')) return null;
+  return parseScopeTarget(host);
+}
+
 const globCache = new Map<string, RegExp>();
 /** Whole-string match where `*` is any run of characters. */
 export function globMatch(pattern: string, value: string): boolean {
