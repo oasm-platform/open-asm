@@ -83,4 +83,4 @@ Scan worker nodes: join/identity, liveness, listing, the gRPC channels a worker 
 
 ## Testing
 
-Colocated specs: `workers.service`, `workers.controller`, `worker-stream.controller`, `worker-stream-registry`, `remote-execute-subscribe`, `alive-stream-manager`, `worker-join-key`, `worker-telemetry`, `redis-worker-telemetry.store`.
+Colocated specs: `workers.service`, `workers.controller`, `worker-stream.controller`, `worker-stream-registry`, `remote-execute-subscribe`, `remote-execute-subscribe.pin-sql` (generated SQL of pin updates, no database), `alive-stream-manager`, `worker-join-key`, `worker-telemetry`, `redis-worker-telemetry.store`.
