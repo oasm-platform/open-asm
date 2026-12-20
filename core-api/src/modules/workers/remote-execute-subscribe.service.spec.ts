@@ -1288,6 +1288,8 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       service.pickConversationWorker('c1', 'ws-1'),
     ).resolves.toBeNull();
     expect(qb.set).toHaveBeenCalledWith({ workerId: null });
+    // Only the pin it checked: one another call claimed meanwhile stays
+    expect(qb.where).toHaveBeenCalledWith([{ id: 'c1', workerId: 'w-foreign' }]);
     expect(qb.execute).toHaveBeenCalled();
   });
 

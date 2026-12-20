@@ -1092,7 +1092,7 @@ export class RemoteExecuteSubscribeService
       this.getNextAvailableWorker(workspaceId);
     if (!workerId) {
       if (pinned && !pinInScope) {
-        await this.writeConversationPin(conversationId, null);
+        await this.clearConversationPin(conversationId, pinned);
       }
       return null;
     }
@@ -1114,15 +1114,10 @@ export class RemoteExecuteSubscribeService
     workerId: string,
     replaces?: string,
   ): Promise<boolean> {
-    const result = await this.conversationRepo
-      .createQueryBuilder()
-      .update(AgentConversation)
-      .set({ workerId })
-      .where([
-        { id: conversationId, workerId: IsNull() },
-        ...(replaces ? [{ id: conversationId, workerId: replaces }] : []),
-      ])
-      .execute();
+    const result = await this.conversationPinUpdate(conversationId, workerId, [
+      null,
+      ...(replaces ? [replaces] : []),
+    ]).execute();
     if (!result.affected) return false;
     void this.cacheConversationWorker(conversationId, workerId);
     this.logger.log(
@@ -1131,16 +1126,37 @@ export class RemoteExecuteSubscribeService
     return true;
   }
 
-  private async writeConversationPin(
+  /** Clears the pin only while it is still `pinned`, the one checked. */
+  private async clearConversationPin(
+    conversationId: string,
+    pinned: string,
+  ): Promise<void> {
+    await this.conversationPinUpdate(conversationId, null, [pinned]).execute();
+  }
+
+  /**
+   * `UPDATE agent_conversations SET workerId` for the conversation, only
+   * while its pin is one of `current` (null = no pin). Never without that
+   * condition: concurrent pins on other instances must not be overwritten.
+   */
+  conversationPinUpdate(
     conversationId: string,
     workerId: string | null,
-  ): Promise<void> {
-    await this.conversationRepo
+    current: Array<string | null>,
+  ) {
+    if (!conversationId || current.length === 0) {
+      throw new Error('a conversation pin update needs its current value');
+    }
+    return this.conversationRepo
       .createQueryBuilder()
       .update(AgentConversation)
       .set({ workerId: workerId as string })
-      .where('id = :id', { id: conversationId })
-      .execute();
+      .where(
+        current.map((pin) => ({
+          id: conversationId,
+          workerId: pin === null ? IsNull() : pin,
+        })),
+      );
   }
 
   removeSession(sessionId: string): void {
