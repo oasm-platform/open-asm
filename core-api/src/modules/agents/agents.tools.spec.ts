@@ -1,5 +1,5 @@
 import { ForbiddenError, UnauthenticatedError } from '@/common/errors/domain.errors';
-import { WorkerType } from '@/common/enums/enum';
+import { Severity, WorkerType } from '@/common/enums/enum';
 import type { Tool } from 'ai';
 import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -7,8 +7,15 @@ import { EventEmitter } from 'node:events';
 import { withoutDisabledTools } from './agents.config';
 import { AgentsMcpService, getMcpToolMetadata } from './agents.mcp';
 import type { AgentsService } from './agents.service';
-import { AgentTool, MCP_TOOLS, READ_ONLY_TOOLS } from './agents.tools';
+import {
+  AgentTool,
+  BUILTIN_TOOL_CLASSES,
+  MCP_TOOLS,
+  MCP_WRITE_TOOLS,
+  READ_ONLY_TOOLS,
+} from './agents.tools';
 import { agentFunctionWith, agentToolWith } from './agents.tools.testing';
+import { agentFunctionsOf } from './tools/agent-function';
 import { ConnectorTools, pageToolOutput } from './tools/connector.tools';
 import { _resetValidatorCache } from '@/modules/tools/validators/tool-config-profiles.validator';
 import { currentToolName, isRenamedToolName, stableStringify } from './tools/helpers';
@@ -1131,6 +1138,107 @@ describe('AgentTool MCP permission ceiling', () => {
       });
     },
   );
+});
+
+describe('AgentTool MCP write tools', () => {
+  const callOptions = { toolCallId: 'call-1' };
+  const allowWrite = () => Promise.resolve(['vulnerability.write']);
+  const input = {
+    assetId: '00000000-0000-4000-8000-000000000001',
+    name: 'SQL injection in search',
+    severity: Severity.HIGH,
+    evidence: {
+      requests: ["GET /search?q=1'"],
+      responses: ['500 syntax error at or near'],
+      baseline: 'GET /search?q=1 returned 200',
+    },
+    externalRef: 'run-7',
+  };
+
+  function writeTools(
+    permissionCeiling: () => Promise<string[]>,
+    permissions: string[] = ['vulnerability.write'],
+  ) {
+    const createManual = jest.fn().mockResolvedValue({
+      status: 'created',
+      vulnerabilityId: 'v-1',
+      reviewStatus: 'pending_review',
+    });
+    const agentTool = agentToolWith({ vulnerabilityIntakeService: { createManual } });
+    const tools = agentTool.getMcpTools('w1', permissionCeiling, {
+      apiKeyId: 'key-1',
+      userId: 'u-1',
+      permissions,
+      clientName: () => 'claude-code 2.1.0',
+    });
+    return { tools, createManual };
+  }
+
+  const run = (tools: Record<string, Tool>) =>
+    (
+      tools.create_vulnerability as unknown as {
+        execute: (input: unknown, options: unknown) => Promise<unknown>;
+      }
+    ).execute(input, callOptions);
+
+  it('allowlists create_vulnerability as the only MCP write', () => {
+    expect([...MCP_WRITE_TOOLS]).toEqual(['create_vulnerability']);
+    const writes = BUILTIN_TOOL_CLASSES.flatMap((cls) =>
+      agentFunctionsOf(cls)
+        .filter((entry) => entry.options.mcpWrite)
+        .map((entry) => entry.options.name),
+    );
+    expect(writes).toEqual(['create_vulnerability']);
+  });
+
+  it('shows it to a key whose ceiling holds vulnerability.write', () => {
+    expect(writeTools(allowWrite).tools).toHaveProperty('create_vulnerability');
+  });
+
+  it('hides it from a key without vulnerability.write, and without a caller', () => {
+    expect(writeTools(allowWrite, ['vulnerability.read']).tools).not.toHaveProperty(
+      'create_vulnerability',
+    );
+    expect(agentToolWith().getMcpTools('w1', allowWrite)).not.toHaveProperty(
+      'create_vulnerability',
+    );
+  });
+
+  it('is never offered to a chat run', () => {
+    const chat = agentToolWith({
+      connectorRegistry: { getAgentConnectors: () => [] },
+    }).getTools('w1', 'u1', AgentMode.AGENT, undefined, 'c1');
+    expect(chat).not.toHaveProperty('create_vulnerability');
+  });
+
+  it('records the finding over MCP with the key, owner and client name', async () => {
+    const { tools, createManual } = writeTools(allowWrite);
+
+    await expect(run(tools)).resolves.toMatchObject({
+      status: 'created',
+      vulnerabilityId: 'v-1',
+    });
+    expect(createManual).toHaveBeenCalledWith(
+      expect.objectContaining({ assetId: input.assetId, externalRef: 'run-7' }),
+      {
+        workspaceId: 'w1',
+        actorUserId: 'u-1',
+        channel: 'mcp',
+        apiKeyId: 'key-1',
+        clientName: 'claude-code 2.1.0',
+      },
+    );
+  });
+
+  it.each([
+    ['revoked', () => Promise.reject(new UnauthenticatedError('Invalid API key'))],
+    ['downgraded', () => Promise.resolve(['vulnerability.read'])],
+  ])('refuses the call once the key is %s, without recording', async (_label, ceiling) => {
+    const { tools, createManual } = writeTools(ceiling);
+
+    await expect(run(tools)).resolves.toHaveProperty('error');
+    expect(createManual).not.toHaveBeenCalled();
+  });
 });
 
 describe('renamed tools', () => {

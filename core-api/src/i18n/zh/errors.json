@@ -295,6 +295,8 @@
   "toolRequiresConfigurationProfileInlineConfig": "工具“{name}”需要配置档案或内联配置。",
   "toolRuleNotFound": "未找到工具规则",
   "tooManyFailedApiKeyAttempts": "API 密钥验证失败次数过多",
+  "tooManyManualVulnerabilities": "使用此 API 密钥创建的漏洞过多，请稍后重试",
+  "externalRefReused": "此 externalRef 已用于另一个漏洞；请为每个漏洞发送唯一的 externalRef",
   "triggerNotFound": "未找到触发器“{triggerId}”",
   "unauthorized": "未授权",
   "unknownApiKeyPreset": "未知的 API 密钥预设：{preset}",

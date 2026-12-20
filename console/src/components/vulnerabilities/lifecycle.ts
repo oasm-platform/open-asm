@@ -1,6 +1,7 @@
 import type {
   DismissReason,
   VulnerabilityDismissalInfoDto,
+  VulnerabilitySourceChannel,
   VulnerabilitySourceSummaryDto,
 } from '@/services/apis/gen/queries';
 import { t } from '@/lib/i18n-dictionary';
@@ -40,6 +41,14 @@ export const DISCOVERED_BY_LABELS: Record<string, string> = {
   manual: 'vulnerabilities.discoveredBy.manual',
 };
 
+export const SOURCE_CHANNEL_LABELS: Record<VulnerabilitySourceChannel, string> = {
+  scanner: 'vulnerabilities.channel.scanner',
+  agent: 'vulnerabilities.channel.agent',
+  console: 'vulnerabilities.channel.console',
+  api: 'vulnerabilities.channel.api',
+  mcp: 'vulnerabilities.channel.mcp',
+};
+
 /** Translated label of `value` in one of the maps above; unknown values show as-is. */
 export function labelOf(map: Record<string, string>, value: string): string {
   const key = map[value];
@@ -72,7 +81,8 @@ const unique = (values: (string | null | undefined)[]) => [
 
 /**
  * One line naming how the finding was found:
- * "nuclei", "AI · pentest + sqlmap", "nuclei · AI verified", "Manual".
+ * "nuclei", "AI · pentest + sqlmap", "AI · claude-code 2.1.0 (MCP)",
+ * "nuclei · AI verified", "Manual".
  */
 export function sourceSummaryLabel({
   sources,
@@ -80,14 +90,19 @@ export function sourceSummaryLabel({
   reviewStatus,
   fallbackToolName,
 }: {
-  sources?: Pick<VulnerabilitySourceSummaryDto, 'kind' | 'toolName' | 'agentName'>[] | null;
+  sources?: Pick<VulnerabilitySourceSummaryDto, 'kind' | 'toolName' | 'agentName' | 'clientName'>[] | null;
   discoveredBy?: string | null;
   reviewStatus?: string | null;
   fallbackToolName?: string | null;
 }): string {
   const list = sources ?? [];
   const tools = unique(list.filter((s) => s.kind === 'tool').map((s) => s.toolName));
-  const agents = unique(list.filter((s) => s.kind === 'ai_agent').map((s) => s.agentName));
+  const agents = unique([
+    ...list.filter((s) => s.kind === 'ai_agent').map((s) => s.agentName),
+    ...list
+      .filter((s) => s.kind === 'external_agent')
+      .map((s) => (s.clientName ? `${s.clientName} (MCP)` : 'MCP')),
+  ]);
   const hasAgent = list.some((s) => s.kind === 'ai_agent');
   const toolText = (tools.length ? tools : unique([fallbackToolName])).join(', ');
 

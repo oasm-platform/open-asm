@@ -295,6 +295,8 @@
   "toolRequiresConfigurationProfileInlineConfig": "Tool \"{name}\" requires a configuration profile or inline config.",
   "toolRuleNotFound": "Tool rule not found",
   "tooManyFailedApiKeyAttempts": "Too many failed API key attempts",
+  "tooManyManualVulnerabilities": "Too many vulnerabilities created with this API key, try again later",
+  "externalRefReused": "This externalRef was already used for a different finding; send a unique externalRef per finding",
   "triggerNotFound": "Trigger \"{triggerId}\" not found",
   "unauthorized": "Unauthorized",
   "unknownApiKeyPreset": "Unknown API key preset: {preset}",

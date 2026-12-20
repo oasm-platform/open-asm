@@ -295,6 +295,8 @@
   "toolRequiresConfigurationProfileInlineConfig": "Инструменту \"{name}\" требуется профиль конфигурации или встроенная конфигурация.",
   "toolRuleNotFound": "Правило инструмента не найдено",
   "tooManyFailedApiKeyAttempts": "Слишком много неудачных попыток с API-ключом",
+  "tooManyManualVulnerabilities": "С этим API-ключом создано слишком много уязвимостей, повторите попытку позже",
+  "externalRefReused": "Этот externalRef уже использован для другой находки; передавайте уникальный externalRef для каждой находки",
   "triggerNotFound": "Триггер \"{triggerId}\" не найден",
   "unauthorized": "Требуется авторизация",
   "unknownApiKeyPreset": "Неизвестный набор API-ключа: {preset}",
