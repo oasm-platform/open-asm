@@ -22,6 +22,7 @@ import {
 } from './tools/agent-function';
 import { ArtifactTools } from './tools/artifact.tools';
 import { AttackSurfaceQueryTools } from './tools/attack-surface-query.tools';
+import { BrowserTools } from './tools/browser.tools';
 import { ConnectorTools } from './tools/connector.tools';
 import { ExplorationControlTools } from './tools/exploration-control.tools';
 import {
@@ -127,6 +128,9 @@ const mcpRequiredPermissions = (name: string): readonly string[] => [
   ...(TOOL_PERMISSIONS[name] ?? []),
   ...(MCP_EXTRA_PERMISSIONS[name] ?? []),
 ];
+
+/** The browser runs a container on a worker, like a shell command. */
+const BROWSER_PERMISSIONS: readonly string[] = ['worker.write'];
 
 /** Returned when an MCP call finds its API key revoked or its owner removed. */
 const MCP_KEY_REFUSAL =
@@ -303,6 +307,62 @@ export class AgentTool {
       subagentId,
       exploration,
     });
+  }
+
+  /**
+   * The agent browser's tools (`BrowserTools`) for a run, behind the gates of
+   * a `worker.write`, `networkEgress` function. Tools that change page state
+   * go through the guard and an approval with the tool name and its JSON
+   * arguments; the manifest's read-only tools pass without a prompt. Without
+   * `approval` (a read-only subagent) only the read-only ones are offered.
+   * None in Ask mode, without the manifest's browser, or for a member who
+   * lacks `worker.write` now (re-checked on every call).
+   */
+  async getBrowserTools(
+    ctx: AgentFunctionBuildContext,
+  ): Promise<Record<string, Tool>> {
+    const built = this.moduleRef.get(BrowserTools).build(ctx);
+    if (!built) return {};
+    if (
+      await this.permissionRefusal(
+        BROWSER_PERMISSIONS,
+        ctx.workspaceId,
+        ctx.userId ?? '',
+      )
+    ) {
+      return {};
+    }
+    const tools: Record<string, Tool> = {};
+    for (const [name, toolDef] of Object.entries(built.tools)) {
+      const readOnly = built.readOnly.has(name);
+      if (!readOnly && !ctx.approval) continue;
+      tools[name] = this.gate(
+        toolDef,
+        {
+          method: name,
+          options: {
+            name,
+            description: '',
+            permissions: BROWSER_PERMISSIONS,
+            readOnly,
+            networkEgress: true,
+          },
+        },
+        ctx,
+      );
+    }
+    return tools;
+  }
+
+  /** Stops an agent's browser session; best effort, never throws. */
+  closeBrowser(
+    workspaceId: string,
+    conversationId: string,
+    subagentRunId?: string,
+  ): Promise<boolean> {
+    return this.moduleRef
+      .get(BrowserTools)
+      .close(workspaceId, conversationId, subagentRunId);
   }
 
   /** The functions of `classes` the run offers, each behind its gates. */

@@ -75,6 +75,7 @@ import { AgentLLMConfig } from './entities/agent-llm-config.entity';
 import { AgentMCPConfig } from './entities/agent-mcp-config.entity';
 import { AgentMessage } from './entities/agent-message.entity';
 import { AgentMessageToolCall } from './entities/tool-call.entity';
+import { BrowserTools } from './tools/browser.tools';
 import {
   type FetchedModel,
   getLLMProviderConfig,
@@ -123,6 +124,7 @@ export class AgentsService {
     private readonly modelsCatalog: AgentsModelsCatalogService,
     private readonly subagents: AgentsSubagentsService,
     private readonly workflow: AgentsWorkflowService,
+    private readonly browserTools: BrowserTools,
   ) {}
 
   private async getDefaultLLMConfigId(
@@ -734,6 +736,10 @@ export class AgentsService {
       throw new NotFoundError('Conversation not found');
     }
 
+    // Before the row goes: the close finds the worker through its pin
+    if (conversation.workerId) {
+      await this.browserTools.close(workspaceId, id);
+    }
     await this.conversationRepository.remove(conversation);
     // The row is gone: a failing cleanup must not fail the delete or skip the rest
     await this.forgetConversations([id], workspaceId, userId);
@@ -745,10 +751,16 @@ export class AgentsService {
   ): Promise<void> {
     const conversations = await this.conversationRepository.find({
       where: { workspaceId, createdBy: userId },
-      select: ['id'],
+      select: ['id', 'workerId'],
     });
     if (conversations.length === 0) return;
     const ids = conversations.map((c) => c.id);
+    // Before the rows go: the close finds each worker through the pin
+    await Promise.all(
+      conversations
+        .filter((c) => c.workerId)
+        .map((c) => this.browserTools.close(workspaceId, c.id)),
+    );
     // Only the chats read above: one created in between is left untouched
     await this.conversationRepository.delete({
       id: In(ids),

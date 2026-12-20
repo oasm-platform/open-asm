@@ -106,4 +106,30 @@ describe('AgentsGuardService.evaluate', () => {
       action: 'default',
     });
   });
+
+  it('checks the URL a browser tool loads like the hosts of a command', async () => {
+    await expect(call('browser_navigate', { url: 'https://app.acme.io/login' })).resolves.toEqual({
+      action: 'default',
+    });
+    await expect(call('browser_navigate', { url: 'https://evil.com/' })).resolves.toMatchObject({
+      action: 'ask',
+      policy: { source: 'scope', reason: 'evil.com may be outside the workspace targets' },
+    });
+    await expect(call('browser_tab_new', { url: 'http://evil.com' })).resolves.toMatchObject({ action: 'ask' });
+    // A new blank tab and the other tools name no host
+    await expect(call('browser_tab_new', {})).resolves.toEqual({ action: 'default' });
+    await expect(call('browser_click', { ref: 'https://evil.com' })).resolves.toEqual({ action: 'default' });
+  });
+
+  it('refuses a browser URL excluded from the project scope', async () => {
+    projectId = 'p1';
+    projectRules = [
+      { mode: 'include', type: 'hostname', value: '*.shop.io', resolved: null },
+      { mode: 'exclude', type: 'hostname', value: 'admin.shop.io', resolved: null },
+    ];
+    await expect(call('browser_navigate', { url: 'https://admin.shop.io/' })).resolves.toMatchObject({
+      action: 'deny',
+      policy: { reason: "admin.shop.io is excluded from the project's scope" },
+    });
+  });
 });

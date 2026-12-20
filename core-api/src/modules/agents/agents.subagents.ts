@@ -40,7 +40,7 @@ import {
 import { AgentFunction, buildAgentFunctions } from './tools/agent-function';
 import { currentToolName } from './tools/helpers';
 import { redactSensitiveOutput } from './tools/sensitive-output';
-import type { BrowserScreenshotEvent } from './tools/remote-execute.tool';
+import { type BrowserScreenshotEvent, wantsBrowser } from './tools/browser.tools';
 import type { AgentFunctionContext } from './tools/types';
 import type { AgentDefinitionResponseDto } from './dto/agent-definition.dto';
 import type {
@@ -943,6 +943,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
     this.runs.set(job.id, cancel);
     // Known once the conversation is loaded; the failure path needs it too
     let workspaceOfRun: string | undefined;
+    let browserOffered = false;
     const heartbeat = setInterval(() => {
       this.updateReturning<{ id: string }>(
         `UPDATE agent_subagents SET "updatedAt" = now() WHERE id = $1 AND status = $2 RETURNING id`,
@@ -1015,7 +1016,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       const approval: ApprovalSettings | undefined = allowWrite
         ? { userId, mode: AgentApprovalMode.AUTO, unattended: true }
         : undefined;
-      // The pages its browser commands load go to the conversation's Browser
+      // The pages its browser actions load go to the conversation's Browser
       // panel, labelled with this run. Nothing here waits on the user: the
       // tools are auto-allowed or never offered.
       const toolEvents = new EventEmitter();
@@ -1046,6 +1047,22 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
             }
           : undefined,
       );
+      // Its own browser session (closed when the run ends), for a definition
+      // that asks for the browser; read-only tools only without approval
+      const browserTools = wantsBrowser(overrides)
+        ? await this.agentTool.getBrowserTools({
+            workspaceId,
+            userId,
+            mode: AgentMode.AGENT,
+            emitter: toolEvents,
+            conversationId: conversation.id,
+            approval,
+            projectId: conversation.projectId,
+            agentName: job.name,
+            subagentId: job.id,
+          })
+        : {};
+      browserOffered = Object.keys(browserTools).length > 0;
       // The skills the definition declares, offered as the main agent's are:
       // listed in the prompt, loaded on demand with load_skill
       const skills = await this.skills.resolveSkills(
@@ -1068,6 +1085,7 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
               .filter((t) => allTools[t])
               .map((t) => [t, allTools[t]]),
           ),
+          ...browserTools,
           ...Object.fromEntries(
             requested
               .filter((t) => t.startsWith('stm_') && t in stmTools)
@@ -1349,6 +1367,14 @@ export class AgentsSubagentsService implements OnModuleInit, OnModuleDestroy {
       clearInterval(heartbeat);
       this.runs.delete(job.id);
       this.notify(job.conversationId);
+      // Each run has its own browser: nothing reuses it after the run
+      if (browserOffered && workspaceOfRun) {
+        void this.agentTool.closeBrowser(
+          workspaceOfRun,
+          job.conversationId,
+          job.id,
+        );
+      }
     }
   }
 

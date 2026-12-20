@@ -1,0 +1,314 @@
+import { ServiceUnavailableException } from '@nestjs/common';
+import { asSchema, type Tool } from 'ai';
+import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+
+import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
+import { BrowserCallError } from '@/modules/remote-execute/remote-execute.service';
+
+import { agentToolWith } from '../agents.tools.testing';
+import { browserSessionKey, mcpResultForModel, wantsBrowser } from './browser.tools';
+import { UPSTREAM_PROXY_REFUSAL } from './helpers';
+import type { AgentFunctionBuildContext } from './types';
+
+const navigate = {
+  name: 'browser_navigate',
+  description: 'Navigate to a URL',
+  inputSchema: {
+    type: 'object',
+    properties: { url: { type: 'string' } },
+    required: ['url'],
+  },
+};
+const snapshot = {
+  name: 'browser_snapshot',
+  description: 'Accessibility snapshot of the page',
+  inputSchema: { type: 'object', properties: {} },
+};
+const click = {
+  name: 'browser_click',
+  description: 'Click an element by ref',
+  inputSchema: { type: 'object', properties: { ref: { type: 'string' } } },
+};
+
+const IMAGE = 'ghcr.io/oasm-platform/connector-obscura:0.2.9';
+
+const textResponse = (text: string, extra: object = {}) => ({
+  jsonrpc: '2.0',
+  id: 'x',
+  result: { content: [{ type: 'text', text }], ...extra },
+});
+
+type Execute = (args: unknown, call: unknown) => Promise<unknown>;
+const run = (t: Tool, args: unknown, toolCallId = 't1') =>
+  (t.execute as Execute)(args, { toolCallId, messages: [] });
+
+function setup(
+  over: {
+    browser?: unknown;
+    permissionKeys?: string[];
+    callBrowser?: jest.Mock;
+    proxies?: boolean;
+    guard?: jest.Mock;
+  } = {},
+) {
+  const callBrowser =
+    over.callBrowser ??
+    jest.fn().mockResolvedValue({ response: textResponse('ok') });
+  const closeBrowser = jest.fn().mockResolvedValue(true);
+  const authorize = jest.fn().mockResolvedValue({ allowed: true });
+  const evaluate =
+    over.guard ?? jest.fn().mockResolvedValue({ action: 'default' });
+  const hasEnabledProxies = jest.fn().mockResolvedValue(over.proxies ?? false);
+  const getAgentBrowser = jest.fn().mockReturnValue(
+    'browser' in over
+      ? over.browser
+      : {
+          image: IMAGE,
+          tools: [navigate, snapshot, click],
+          readOnly: new Set(['browser_snapshot']),
+        },
+  );
+  const agentTool = agentToolWith({
+    connectorRegistry: { getAgentBrowser },
+    remoteExecuteService: { callBrowser, closeBrowser },
+    workspacesService: {
+      getMembershipWithPermissions: jest
+        .fn()
+        .mockResolvedValue({ permissionKeys: over.permissionKeys ?? ['worker.write'] }),
+    },
+    approvals: { authorize },
+    guard: { evaluate },
+    proxyGate: { hasEnabledProxies },
+  });
+  return { agentTool, callBrowser, closeBrowser, authorize, evaluate };
+}
+
+const ctx = (over: Partial<AgentFunctionBuildContext> = {}): AgentFunctionBuildContext => ({
+  workspaceId: 'w1',
+  userId: 'u1',
+  mode: AgentMode.AGENT,
+  conversationId: 'c1',
+  approval: { userId: 'u1', mode: AgentApprovalMode.MANUAL },
+  ...over,
+});
+
+describe('browserSessionKey', () => {
+  it('is b- and the sha256 of the conversation and the run', () => {
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+    expect(browserSessionKey('c1')).toBe(`b-${sha('c1:main')}`);
+    expect(browserSessionKey('c1', 'r1')).toBe(`b-${sha('c1:r1')}`);
+    expect(browserSessionKey('c1')).toMatch(/^b-[0-9a-f]{64}$/);
+  });
+});
+
+describe('wantsBrowser', () => {
+  it('is true for the browser skill or the browser tools token', () => {
+    expect(wantsBrowser({ skills: ['recon', 'browser'] })).toBe(true);
+    expect(wantsBrowser({ tools: ['browser'] })).toBe(true);
+    expect(wantsBrowser({ skills: ['recon'], tools: ['execute_remote_command'] })).toBe(false);
+    expect(wantsBrowser({})).toBe(false);
+  });
+});
+
+describe('mcpResultForModel', () => {
+  it('returns the text blocks and never an image', () => {
+    expect(
+      mcpResultForModel({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          content: [
+            { type: 'text', text: 'a' },
+            { type: 'image', data: 'iVBOR', mimeType: 'image/png' },
+            { type: 'text', text: 'b' },
+          ],
+        },
+      }),
+    ).toBe('a\nb');
+  });
+
+  it('turns isError and a JSON-RPC error into a tool error', () => {
+    expect(mcpResultForModel(textResponse('no such ref e9', { isError: true }))).toEqual({
+      error: 'no such ref e9',
+    });
+    expect(
+      mcpResultForModel({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'unknown tool' } }),
+    ).toEqual({ error: 'unknown tool' });
+    expect(mcpResultForModel('nope')).toEqual({ error: expect.any(String) });
+  });
+});
+
+describe('AgentTool.getBrowserTools', () => {
+  it('offers one tool per manifest tool with its name, description and schema', async () => {
+    const { agentTool } = setup();
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(Object.keys(tools)).toEqual(['browser_navigate', 'browser_snapshot', 'browser_click']);
+    expect(tools.browser_navigate.description).toBe('Navigate to a URL');
+    expect(await asSchema(tools.browser_navigate.inputSchema).jsonSchema).toEqual(navigate.inputSchema);
+  });
+
+  it('offers none without the manifest browser, outside Agent mode or without worker.write', async () => {
+    expect(await setup({ browser: null }).agentTool.getBrowserTools(ctx())).toEqual({});
+    expect(await setup().agentTool.getBrowserTools(ctx({ mode: AgentMode.ASK }))).toEqual({});
+    expect(
+      await setup({ permissionKeys: ['worker.read'] }).agentTool.getBrowserTools(ctx()),
+    ).toEqual({});
+    expect(await setup().agentTool.getBrowserTools(ctx({ conversationId: '' }))).toEqual({});
+  });
+
+  it('asks approval for an action with the tool name and its JSON arguments', async () => {
+    const { agentTool, authorize, callBrowser } = setup();
+    const tools = await agentTool.getBrowserTools(ctx());
+    await run(tools.browser_click, { ref: 'e3' });
+    expect(authorize).toHaveBeenCalledWith(
+      'browser_click {"ref":"e3"}',
+      't1',
+      expect.objectContaining({ conversationId: 'c1', workspaceId: 'w1' }),
+      undefined,
+      expect.objectContaining({ tool: 'browser_click', readOnly: false }),
+      undefined,
+    );
+    expect(callBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call the browser when the user rejects the action', async () => {
+    const { agentTool, authorize, callBrowser } = setup();
+    authorize.mockResolvedValue({ allowed: false });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_click, { ref: 'e3' })).toEqual({
+      error: expect.any(String),
+    });
+    expect(callBrowser).not.toHaveBeenCalled();
+  });
+
+  it('lets a read-only tool pass without a prompt', async () => {
+    const { agentTool, authorize } = setup();
+    const tools = await agentTool.getBrowserTools(ctx());
+    await run(tools.browser_snapshot, {});
+    expect(authorize).toHaveBeenCalledWith(
+      expect.any(String),
+      't1',
+      expect.anything(),
+      undefined,
+      expect.objectContaining({ readOnly: true }),
+      undefined,
+    );
+  });
+
+  it('gives a run without approval settings only the read-only tools, ungated', async () => {
+    const { agentTool, authorize, callBrowser } = setup();
+    const tools = await agentTool.getBrowserTools(ctx({ approval: undefined, subagentId: 'r1' }));
+    expect(Object.keys(tools)).toEqual(['browser_snapshot']);
+    await run(tools.browser_snapshot, {});
+    expect(authorize).not.toHaveBeenCalled();
+    expect(callBrowser).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: browserSessionKey('c1', 'r1'), liveView: false }),
+    );
+  });
+
+  it('runs the guard on the call and refuses what it denies', async () => {
+    const guard = jest.fn().mockResolvedValue({
+      action: 'deny',
+      message: 'Not executed: evil.com is excluded',
+      policy: { decision: 'deny', source: 'scope', reason: 'x' },
+    });
+    const { agentTool, callBrowser } = setup({ guard });
+    const tools = await agentTool.getBrowserTools(ctx());
+    const result = await run(tools.browser_navigate, { url: 'https://evil.com' });
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'browser_navigate', input: { url: 'https://evil.com' } }),
+    );
+    expect(result).toMatchObject({ error: 'Not executed: evil.com is excluded' });
+    expect(callBrowser).not.toHaveBeenCalled();
+  });
+
+  it('refuses every browser tool while the workspace has an upstream proxy', async () => {
+    const { agentTool, callBrowser } = setup({ proxies: true });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_snapshot, {})).toEqual({ error: UPSTREAM_PROXY_REFUSAL });
+    expect(await run(tools.browser_navigate, { url: 'https://acme.io' })).toEqual({
+      error: UPSTREAM_PROXY_REFUSAL,
+    });
+    expect(callBrowser).not.toHaveBeenCalled();
+  });
+
+  it("sends a tools/call to the agent's session and returns Obscura's text", async () => {
+    const { agentTool, callBrowser } = setup();
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_navigate, { url: 'https://acme.io' })).toBe('ok');
+    expect(callBrowser).toHaveBeenCalledWith({
+      workspaceId: 'w1',
+      conversationId: 'c1',
+      sessionKey: browserSessionKey('c1'),
+      body: {
+        jsonrpc: '2.0',
+        id: expect.any(String),
+        method: 'tools/call',
+        params: { name: 'browser_navigate', arguments: { url: 'https://acme.io' } },
+      },
+      liveView: true,
+      image: IMAGE,
+      abortSignal: undefined,
+    });
+  });
+
+  it("returns Obscura's error text when the tool fails", async () => {
+    const callBrowser = jest
+      .fn()
+      .mockResolvedValue({ response: textResponse('Element e9 not found', { isError: true }) });
+    const { agentTool } = setup({ callBrowser });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_click, { ref: 'e9' })).toEqual({ error: 'Element e9 not found' });
+  });
+
+  it('returns the worker refusal or the missing worker as a tool error', async () => {
+    const limit = "the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later";
+    const callBrowser = jest
+      .fn()
+      .mockRejectedValueOnce(new BrowserCallError(limit))
+      .mockRejectedValueOnce(new ServiceUnavailableException('No available worker for remote execution'));
+    const { agentTool } = setup({ callBrowser });
+    const tools = await agentTool.getBrowserTools(ctx());
+    expect(await run(tools.browser_snapshot, {})).toEqual({ error: limit });
+    expect(await run(tools.browser_snapshot, {})).toEqual({
+      error: 'No available worker for remote execution',
+    });
+  });
+
+  it('sends the live view to the Browser panel and never to the model', async () => {
+    const callBrowser = jest.fn().mockResolvedValue({ response: textResponse('clicked'), image: 'iVBOR' });
+    const { agentTool } = setup({ callBrowser });
+    const emitter = new EventEmitter();
+    const shots: unknown[] = [];
+    emitter.on('browser-screenshot', (shot) => shots.push(shot));
+    const tools = await agentTool.getBrowserTools(ctx({ emitter }));
+    const result = await run(tools.browser_click, { ref: 'e3' }, 'call-9');
+    expect(result).toBe('clicked');
+    expect(shots).toEqual([
+      {
+        toolCallId: 'call-9',
+        command: 'browser_click {"ref":"e3"}',
+        image: 'iVBOR',
+        browserSessionId: browserSessionKey('c1'),
+      },
+    ]);
+  });
+});
+
+describe('AgentTool.closeBrowser', () => {
+  it("closes the run's session on the conversation's worker", async () => {
+    const { agentTool, closeBrowser } = setup();
+    await expect(agentTool.closeBrowser('w1', 'c1', 'r1')).resolves.toBe(true);
+    expect(closeBrowser).toHaveBeenCalledWith(
+      { conversationId: 'c1', workspaceId: 'w1' },
+      browserSessionKey('c1', 'r1'),
+    );
+  });
+
+  it('never throws', async () => {
+    const { agentTool, closeBrowser } = setup();
+    closeBrowser.mockRejectedValue(new Error('db down'));
+    await expect(agentTool.closeBrowser('w1', 'c1')).resolves.toBe(false);
+  });
+});

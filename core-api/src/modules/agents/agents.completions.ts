@@ -69,7 +69,7 @@ import {
 } from './shared/conversation-metadata';
 import { DEFAULT_MAX_STEPS, stepLimit } from './shared/step-limit';
 import { streamTimeouts } from './shared/stream-timeouts';
-import type { BrowserScreenshotEvent } from './tools/remote-execute.tool';
+import type { BrowserScreenshotEvent } from './tools/browser.tools';
 import { redactSensitiveOutput } from './tools/sensitive-output';
 import {
   addSteps,
@@ -2335,6 +2335,18 @@ export class AgentsCompletionsService {
     // Set by the continuation loop: ties results read by a tool to its iteration
     const subagentHooks: { onResultRead?: (id: string) => void } = {};
 
+    // Obscura's browser_* tools, Agent mode only; its live view goes out on
+    // the emitter like the other browser pages
+    const browserTools = await this.agentTool.getBrowserTools({
+      workspaceId,
+      userId,
+      mode: agentMode,
+      emitter: todosEmitter,
+      conversationId: conversation.id,
+      approval,
+      projectId: conversation.projectId,
+    });
+
     // Get tools for the current agent mode
     const tools = {
       // Built-in tools below take precedence over colliding external names.
@@ -2351,6 +2363,7 @@ export class AgentsCompletionsService {
         undefined,
         isAgentMode ? { role: 'chat' } : undefined,
       ) as ToolSet),
+      ...(browserTools as ToolSet),
       // The todo list is the main agent's context, never a gate on its tools
       ...(isAgentMode
         ? (this.agentTool.getTodoTools(

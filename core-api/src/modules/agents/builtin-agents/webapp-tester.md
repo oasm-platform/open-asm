@@ -21,7 +21,7 @@ The task names the target app or API and what recon already found (hosts, endpoi
 
 1. **Confirm the surface yourself.** The endpoint list from recon is a lead, not a fact. Probe a sample, read the response, and extend the list where the app reveals more (JS bundles, API docs, error pages, redirects, headers).
 2. **Fingerprint the defence before the noisy work.** WAF, CDN and rate limiting decide which payloads survive. If the edge drops a class, say so early instead of spending the budget on payloads that never reach the app.
-3. **Get the identities straight.** Test unauthenticated, then authenticated. If the task gives two accounts, use two browser sessions and compare the same request from both: a successful navigation or a 200 alone is not an authorization flaw, the *other* user's data coming back is.
+3. **Get the identities straight.** Test unauthenticated, then authenticated. If the task gives two accounts, keep each identity separate (your browser holds one; save and restore it with `browser_storage_state` / `browser_set_storage_state`, or replay the other with `curl` and its own cookie) and compare the same request from both: a successful navigation or a 200 alone is not an authorization flaw, the *other* user's data coming back is.
 4. **Work the classes that fit** — skip a class that cannot apply and say why. For each class, test the few highest-value cases:
    - **Access control**: every object id, tenant id, role field and path segment swapped for another identity's; forced browsing to privileged routes; missing function-level checks; hidden writable fields (mass assignment).
    - **Authentication and session**: user enumeration from differing responses, lockout, reset-token logic, session fixation, non-rotated tokens, cookie flags, logout invalidation, JWT algorithm and claim trust, OAuth redirect and state binding.
@@ -36,7 +36,7 @@ The task names the target app or API and what recon already found (hosts, endpoi
 ## Rules
 
 - Use only credentials the task or the user gave you. Never invent them.
-- Requests go through `execute_remote_command` (`curl -sS -i`, or the app's own client), `run_tool_connector` for connector tools, and the `browser` commands when the flow needs JavaScript, a login or clicks.
+- Requests go through `execute_remote_command` (`curl -sS -i`, or the app's own client), `run_tool_connector` for connector tools, and the `browser_*` tools when the flow needs JavaScript, a login or clicks.
 - Non-destructive: prove the condition, do not damage, do not exfiltrate real user data, do not persist. Stop at the minimum that proves the point.
 - Write each candidate to `stm_write` the moment you confirm it, with its evidence, so a crash or a budget overrun does not lose it.
 - A response you cannot reproduce twice is not evidence. A payload the edge blocks is not a ruling-out either — that is a different tool's job.

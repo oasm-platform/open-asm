@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { AgentMode } from '@/modules/agents/enums/agent.enums';
-import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { RemoteExecuteService } from '@/modules/remote-execute/remote-execute.service';
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import { RedisService } from '@/services/redis/redis.service';
@@ -25,32 +24,6 @@ import type { AgentFunctionContext } from './types';
 const STDERR_MAX_CHARS = 4 * 1024;
 
 const logger = new Logger('RemoteExecuteTools');
-
-/** The page after a browser command, for the user's Browser panel. */
-export interface BrowserScreenshotEvent {
-  toolCallId: string;
-  command: string;
-  /** Base64 JPEG */
-  image: string;
-  /** The browser session (`b-<id>`) the command ran in */
-  browserSessionId?: string;
-  /** The subagent that ran the command; unset for the main agent */
-  subagent?: { id: string; name: string };
-}
-
-/**
- * The browser session a command ran in: the one it names with `-s`, or the
- * one `browser open` started (the first line of its output).
- */
-export function browserSessionOf(
-  command: string,
-  stdout: string,
-): string | undefined {
-  return (
-    /(?:^|\s)-s\s+(b-[0-9a-f]{32})(?=\s|$)/.exec(command)?.[1] ??
-    /^session: (b-[0-9a-f]{32})\r?$/m.exec(stdout)?.[1]
-  );
-}
 
 const inputSchema = z.object({
   command: z.string().min(1).describe('Shell command to execute'),
@@ -81,7 +54,6 @@ export class RemoteExecuteTools {
     readonly remoteExecuteService: RemoteExecuteService,
     readonly redisService: RedisService,
     readonly workspacesService: WorkspacesService,
-    readonly connectorRegistry: ConnectorRegistryService,
   ) {}
 
   /**
@@ -91,8 +63,8 @@ export class RemoteExecuteTools {
   @AgentFunction({
     name: 'execute_remote_command',
     description: [
-      "Run a shell command on this conversation's worker: OS utilities such as dig, curl, ping, whois, and browser commands (command starting with 'browser ').",
-      'The screenshot connector runs only in scan jobs and cannot be called here; to show the user a page, run browser open <url>.',
+      "Run a shell command on this conversation's worker: OS utilities such as dig, curl, ping and whois.",
+      'There is no browser command: drive a page with the browser_* tools (browser_navigate, browser_snapshot, ...) when this run has them. The screenshot connector runs only in scan jobs and cannot be called here.',
       'Connector tools (type=connector, such as subfinder, httpx and naabu) do not run here: use run_tool_connector for them (screenshot is a connector too, but scan jobs only, see above).',
       'Params: command (required shell command string).',
       'Output: stdout (first 8KB), stderr, exitCode, error, timedOut, truncated, totalLines.',
@@ -194,7 +166,8 @@ export class RemoteExecuteTools {
       ? await this.interceptTlsFor(workspaceId)
       : false;
     onPush();
-    const { image, ...result } = await this.remoteExecuteService.waitForResult(
+    const { image: staleImage, ...result } =
+      await this.remoteExecuteService.waitForResult(
       command,
       sessionId,
       conversationId,
@@ -205,18 +178,12 @@ export class RemoteExecuteTools {
       },
       ctx.abortSignal,
       httpLogWriter,
-      { interceptTls, ...this.browserImageFor(command) },
+      { interceptTls },
     );
-    // A browser command comes back with the page as a JPEG: a live view
-    // for the user's Browser panel, never stored nor shown to the model
-    if (image) {
-      const browserSessionId = browserSessionOf(command, result.stdout);
-      emitter?.emit('browser-screenshot', {
-        toolCallId,
-        command,
-        image,
-        ...(browserSessionId ? { browserSessionId } : {}),
-      } satisfies BrowserScreenshotEvent);
+    // An older worker may still answer a `browser` line with a page image:
+    // images never reach the model
+    if (staleImage) {
+      logger.debug(`Dropped the image a worker sent with command ${sessionId}`);
     }
     // The live terminal already streamed everything; the model gets the
     // first page, since the result is resent on every later step
@@ -237,17 +204,6 @@ export class RemoteExecuteTools {
         ? { stderrTruncated: true }
         : {}),
     };
-  }
-
-  /**
-   * A browser command carries the screenshot connector's image: the worker's
-   * Obscura backend runs it. Read at send time so a manifest reload (registry
-   * prefix) applies; with no connector the worker uses Chromium.
-   */
-  private browserImageFor(command: string): { browserImage?: string } {
-    if (command !== 'browser' && !command.startsWith('browser ')) return {};
-    const image = this.connectorRegistry.getConnector('screenshot')?.image;
-    return image ? { browserImage: image } : {};
   }
 
   /**

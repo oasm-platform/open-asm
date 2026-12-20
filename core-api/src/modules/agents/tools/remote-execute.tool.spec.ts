@@ -5,42 +5,13 @@ import { agentFunctionWith } from '../agents.tools.testing';
 import { FakeRedisServer } from '../run-control/fake-redis.testing';
 import type { AgentFunctionBuildContext } from './types';
 import { toolIdempotencyKey } from './idempotency';
-import { RemoteExecuteTools, browserSessionOf } from './remote-execute.tool';
+import { RemoteExecuteTools } from './remote-execute.tool';
 
 /** A Redis stand-in with the idempotency record's commands, plus the legacy mocks */
 const redisWith = (extra: object = {}) =>
   Object.assign(new FakeRedisServer().connect(), { setex: jest.fn() }, extra);
 
-const SESSION = `b-${'0123456789abcdef'.repeat(2)}`;
-
-describe('browserSessionOf', () => {
-  it('reads the session a command names with -s', () => {
-    expect(browserSessionOf(`browser -s ${SESSION} click @e3`, '')).toBe(
-      SESSION,
-    );
-    expect(
-      browserSessionOf(`browser --timeout 5000 -s ${SESSION} snapshot -i`, ''),
-    ).toBe(SESSION);
-  });
-
-  it('reads the session browser open started from its output', () => {
-    expect(
-      browserSessionOf(
-        'browser open https://example.com',
-        `session: ${SESSION}\r\ntitle: Example`,
-      ),
-    ).toBe(SESSION);
-  });
-
-  it('ignores a CSS -s and anything that is not a session id', () => {
-    expect(
-      browserSessionOf('browser snapshot -s #main', 'session: b-123'),
-    ).toBeUndefined();
-    expect(browserSessionOf('curl -s https://example.com', '')).toBeUndefined();
-  });
-});
-
-describe('remoteExecuteTool browser screenshots', () => {
+describe('remoteExecuteTool images', () => {
   const run = async (command: string, stdout: string) => {
     const emitter = new EventEmitter();
     const shots: unknown[] = [];
@@ -61,7 +32,6 @@ describe('remoteExecuteTool browser screenshots', () => {
           }),
         },
         redisService: redisWith(),
-        connectorRegistry: { getConnector: jest.fn().mockReturnValue(null) },
       },
       {
         workspaceId: 'w1',
@@ -76,21 +46,12 @@ describe('remoteExecuteTool browser screenshots', () => {
     return { shots, result };
   };
 
-  it('labels the page with the session the command ran in', async () => {
-    const { shots, result } = await run(
-      'browser open https://example.com',
-      `session: ${SESSION}\ntitle: Example`,
-    );
-    expect(shots).toEqual([
-      {
-        toolCallId: 't1',
-        command: 'browser open https://example.com',
-        image: '/9j/4AAQ',
-        browserSessionId: SESSION,
-      },
-    ]);
-    // The picture is for the user only
+  // An older worker still answers a browser line with a page image
+  it('sends an image a worker returns neither to the Browser panel nor to the model', async () => {
+    const { shots, result } = await run('browser open https://example.com', 'title: Example');
+    expect(shots).toEqual([]);
     expect(result).not.toHaveProperty('image');
+    expect(result).toMatchObject({ stdout: 'title: Example', exitCode: 0 });
   });
 });
 
@@ -168,70 +129,6 @@ describe('remoteExecuteTool TLS interception flag', () => {
   it('tells the model that intercepted TLS details are not the target’s', () => {
     const tool = agentFunctionWith(RemoteExecuteTools, 'execute_remote_command', {});
     expect(tool.description).toContain('OASM_TLS_INTERCEPTED=1');
-  });
-});
-
-describe('remoteExecuteTool browser image', () => {
-  const run = async (command: string, getConnector: jest.Mock) => {
-    const waitForResult = jest.fn().mockResolvedValue({
-      stdout: 'ok',
-      stderr: '',
-      exitCode: 0,
-      timedOut: false,
-    });
-    const tool = agentFunctionWith(
-      RemoteExecuteTools,
-      'execute_remote_command',
-      {
-        approvals: { authorize: jest.fn().mockResolvedValue({ allowed: true }) },
-        guard: { evaluate: jest.fn().mockResolvedValue({ action: 'default' }) },
-        remoteExecuteService: { waitForResult },
-        redisService: redisWith(),
-        connectorRegistry: { getConnector },
-      },
-      {
-        workspaceId: 'w1',
-        approval: { userId: 'u1', mode: AgentApprovalMode.AUTO },
-      },
-    );
-    const result = (await (
-      tool.execute as (input: unknown, options: unknown) => Promise<unknown>
-    )({ command }, { toolCallId: 't1' })) as { exitCode: number | null };
-    return { result, opts: waitForResult.mock.calls[0][8] as object };
-  };
-
-  it('sends the screenshot connector image with a browser command', async () => {
-    const getConnector = jest
-      .fn()
-      .mockReturnValue({ image: 'ghcr.io/x/connector-obscura:1' });
-    const { opts } = await run('browser open https://example.com', getConnector);
-    expect(getConnector).toHaveBeenCalledWith('screenshot');
-    expect(opts).toEqual({
-      interceptTls: false,
-      browserImage: 'ghcr.io/x/connector-obscura:1',
-    });
-  });
-
-  it('sends the image with a bare browser command', async () => {
-    const getConnector = jest.fn().mockReturnValue({ image: 'img:1' });
-    const { opts } = await run('browser', getConnector);
-    expect(opts).toEqual({ interceptTls: false, browserImage: 'img:1' });
-  });
-
-  it('sends no image with any other command', async () => {
-    const getConnector = jest.fn().mockReturnValue({ image: 'img:1' });
-    const { opts } = await run('browserx --help', getConnector);
-    expect(opts).toEqual({ interceptTls: false });
-  });
-
-  // An older or unsynced manifest: the worker falls back to Chromium
-  it('leaves the image unset when the connector is missing', async () => {
-    const { result, opts } = await run(
-      'browser open https://example.com',
-      jest.fn().mockReturnValue(null),
-    );
-    expect(result.exitCode).toBe(0);
-    expect(opts).toEqual({ interceptTls: false });
   });
 });
 

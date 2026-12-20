@@ -14,6 +14,7 @@ import {
   parseScopeTarget,
   scopeVerdict,
   type ScopeEntry,
+  type ScopeTarget,
 } from './guard/target-scope';
 import { matchToolRule } from './guard/tool-rules';
 import { stableStringify } from './tools/helpers';
@@ -45,6 +46,17 @@ export interface GuardCall {
 const STRUCTURED_TARGETS: Record<string, (input: Record<string, unknown>) => unknown[]> = {
   run_tool_connector: (i) => [i.target],
   dispatch_subagent: (i) => (Array.isArray(i.targets) ? (i.targets as unknown[]) : []),
+};
+
+/**
+ * Browser tools whose input names the URL to load. Checked like the hosts of
+ * a shell command (outside scope asks, excluded is refused): a page follows
+ * redirects and links to other hosts anyway, so this is a check of intent,
+ * the egress policy is the boundary.
+ */
+const URL_ARGUMENTS: Record<string, (input: Record<string, unknown>) => unknown> = {
+  browser_navigate: (i) => i.url,
+  browser_tab_new: (i) => i.url,
 };
 
 const RULES_TTL_MS = 30_000;
@@ -112,7 +124,7 @@ export class AgentsGuardService {
     }
 
     const structured = STRUCTURED_TARGETS[call.tool]?.(input);
-    const scope = await this.checkScope(call, structured, command);
+    const scope = await this.checkScope(call, structured, this.hintedHosts(call.tool, input, command));
     if (scope) {
       if (scope.action !== 'ask' || rule?.action !== AgentToolRuleAction.ALLOW) {
         return scope;
@@ -133,21 +145,30 @@ export class AgentsGuardService {
     return { action: 'default' };
   }
 
+  /** Hosts a call names outside a structured target field: its URL, or those read from its command. */
+  private hintedHosts(tool: string, input: Record<string, unknown>, command: string | null): ScopeTarget[] {
+    const url = URL_ARGUMENTS[tool]?.(input);
+    if (typeof url === 'string') {
+      const target = parseScopeTarget(url);
+      return target ? [target] : [];
+    }
+    return command ? hostsInCommand(command) : [];
+  }
+
   /**
    * Structured targets outside scope are refused; hosts read from a shell
-   * command (best effort) ask instead, even in AUTO. Excluded ones are refused.
+   * command or a browser URL (best effort) ask instead, even in AUTO.
+   * Excluded ones are refused.
    */
   private async checkScope(
     call: GuardCall,
     structured: unknown[] | undefined,
-    command: string | null,
+    hinted: ScopeTarget[],
   ): Promise<GuardVerdict | null> {
     const raw = structured ?? [];
     const targets = structured
       ? raw.map((t) => (typeof t === 'string' ? parseScopeTarget(t) : null))
-      : command
-        ? hostsInCommand(command)
-        : [];
+      : hinted;
     if (targets.length === 0) return null;
     const scope = await this.scopeOf(
       call.workspaceId,

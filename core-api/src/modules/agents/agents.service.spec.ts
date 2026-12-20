@@ -111,6 +111,58 @@ describe('AgentsService.deleteConversation', () => {
   });
 });
 
+describe('AgentsService closes the browser of a deleted chat', () => {
+  it("closes the main agent's browser before the row and its pin go", async () => {
+    const order: string[] = [];
+    const close = jest.fn(() => {
+      order.push('close');
+      return Promise.resolve(true);
+    });
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: {
+        findOne: jest.fn().mockResolvedValue({ id: 'c1', workerId: 'wk1' }),
+        remove: jest.fn(() => {
+          order.push('remove');
+          return Promise.resolve();
+        }),
+      },
+      approvals: { forgetConversations: jest.fn() },
+      agentsMemories: { stmClear: jest.fn() },
+      browserTools: { close },
+      logger: { warn: jest.fn() },
+    }) as AgentsService;
+
+    await service.deleteConversation('c1', 'w1', 'u1');
+
+    expect(close).toHaveBeenCalledWith('w1', 'c1');
+    expect(order).toEqual(['close', 'remove']);
+  });
+
+  it('closes only the pinned chats when deleting them all', async () => {
+    const close = jest.fn().mockResolvedValue(true);
+    const del = jest.fn();
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: {
+        find: jest.fn().mockResolvedValue([
+          { id: 'c1', workerId: 'wk1' },
+          { id: 'c2', workerId: null },
+        ]),
+        delete: del,
+      },
+      approvals: { forgetConversations: jest.fn() },
+      agentsMemories: { stmClear: jest.fn() },
+      browserTools: { close },
+      logger: { warn: jest.fn() },
+    }) as AgentsService;
+
+    await service.deleteAllConversations('w1', 'u1');
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledWith('w1', 'c1');
+    expect(close.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0]);
+  });
+});
+
 describe('AgentsService.deleteAllConversations', () => {
   it('deletes only the chats it read, so one created meanwhile survives', async () => {
     const del = jest.fn();
