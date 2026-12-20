@@ -105,6 +105,10 @@ describe('ConnectorRegistryService.getAgentBrowser', () => {
   let dir: string;
   const originalRegistry = process.env.CONNECTOR_IMAGE_REGISTRY;
 
+  beforeEach(() => {
+    delete process.env.CONNECTOR_IMAGE_REGISTRY;
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -126,7 +130,6 @@ describe('ConnectorRegistryService.getAgentBrowser', () => {
   };
 
   it('returns the image, tools and read-only set of the entry that has agentBrowser', async () => {
-    delete process.env.CONNECTOR_IMAGE_REGISTRY;
     const registry = await load([
       { slug: 'httpx', image: 'ghcr.io/oasm-platform/connector-httpx:1.7.1' },
       { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9', agentBrowser },
@@ -139,7 +142,6 @@ describe('ConnectorRegistryService.getAgentBrowser', () => {
   });
 
   it('does not depend on the slug', async () => {
-    delete process.env.CONNECTOR_IMAGE_REGISTRY;
     const registry = await load([
       { slug: 'screenshot', image: 'ghcr.io/oasm-platform/connector-shot:1' },
       { slug: 'obscura', image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9', agentBrowser },
@@ -246,7 +248,6 @@ describe('ConnectorRegistryService.getAgentBrowser', () => {
         'utf-8',
       ),
     ) as { connectors: Record<string, unknown>[] };
-    delete process.env.CONNECTOR_IMAGE_REGISTRY;
     const registry = await load(manifest.connectors);
 
     const browser = registry.getAgentBrowser();

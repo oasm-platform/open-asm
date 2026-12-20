@@ -15,7 +15,7 @@ In-memory catalogue of scanner connectors (container images the worker runs), lo
   - `getConnector(slug)` / `getAllConnectors()`: raw manifest entries, keyed by `slug`.
   - `getAgentConnectors()`: entries with `agentTool === true` **and** a non-empty `image`.
   - `getPreinstalledImages()`: distinct non-empty images of the `preinstalled` entries, in manifest order. `workers` returns them on gRPC Join (`JoinResponse.preinstalled_images`) for the worker's background pre-pull.
-  - `getAgentBrowser()`: `{ image, tools: AgentBrowserTool[], readOnly: Set<string> }` or `null`, from the entry that declares `agentBrowser` (found by that field, not by slug; today the `screenshot` entry, image `connector-obscura`). `tools` (`name`, `description`, `inputSchema` only) is the Obscura MCP `tools/list` output; `readOnly` names the tools that do not change page state.
+  - `getAgentBrowser()`: `{ image, tools: readonly AgentBrowserTool[], readOnly: ReadonlySet<string> }` or `null`, from the entry that declares `agentBrowser` (found by that field, not by slug; today the `screenshot` entry, image `connector-obscura`). `tools` (`name`, `description`, `inputSchema` only) is the Obscura MCP `tools/list` output; `readOnly` names the tools that do not change page state.
   - `getResourceDefaults(slug)`: `{ cpu, memory, timeoutSeconds }`, never null.
   - `getConnectorSchema(slug)` / `getEffectiveSchema(slug)`: `configSchema` only (`source` is `'configSchema'` or `null`).
   - `requiresConfig(slug)`: true only when the `configSchema` has a non-empty `required` list. The one rule for "needs a profile or inline config to run", used by `jobs-registry` (`createNewJob` fail-fast) and `projects/project-workflows.service.ts`. A schema of only optional fields does not require one.

@@ -58,8 +58,8 @@ export interface AgentBrowserTool {
 
 export interface AgentBrowser {
   image: string;
-  tools: AgentBrowserTool[];
-  readOnly: Set<string>;
+  tools: readonly AgentBrowserTool[];
+  readOnly: ReadonlySet<string>;
 }
 
 export interface ConnectorManifest {
@@ -227,7 +227,7 @@ export class ConnectorRegistryService implements OnModuleInit {
     this.agentBrowser = parseAgentBrowser(entry);
     if (!this.agentBrowser) {
       this.logger.warn(
-        `Connector ${entry.slug} has an invalid agentBrowser — agent browser disabled.`,
+        `Connector ${entry.slug} has an invalid agentBrowser — ignored.`,
       );
     }
   }
