@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { nanoid } from 'nanoid';
@@ -38,8 +39,20 @@ export interface RemoteCommandOptions {
   interceptTls?: boolean;
 }
 
-const REMOTE_EXECUTE_EVENT_BROWSER_CALL = 6;
+export const REMOTE_EXECUTE_EVENT_BROWSER_CALL = 6;
 const REMOTE_EXECUTE_EVENT_BROWSER_CLOSE = 7;
+
+/**
+ * Redis channel carrying BROWSER_CLOSE for a worker whose stream another
+ * instance holds; only the holder pushes it.
+ */
+export const REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL =
+  'remote-execute:browser-close';
+
+interface BrowserCloseEvent {
+  workerId: string;
+  sessionKey: string;
+}
 
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
 export interface ToolRunPayload {
@@ -119,7 +132,9 @@ export interface WorkerRegistration {
 }
 
 @Injectable()
-export class RemoteExecuteSubscribeService implements OnModuleDestroy {
+export class RemoteExecuteSubscribeService
+  implements OnModuleInit, OnModuleDestroy
+{
   private readonly logger = new Logger(RemoteExecuteSubscribeService.name);
 
   private readonly workers = new Map<
@@ -150,6 +165,18 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     private readonly conversationRepo: Repository<AgentConversation>,
     private readonly redisService: RedisService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    // RedisService fans every message to every callback: keep to our channel.
+    await this.redisService.subscribe(
+      REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
+      (channel, message) => {
+        if (channel === REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL) {
+          this.handleBrowserCloseMessage(message);
+        }
+      },
+    );
+  }
 
   registerWorker(
     worker: WorkerInstance,
@@ -405,8 +432,25 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     return true;
   }
 
-  /** Tells the worker to stop a browser session. No reply comes back. */
-  pushBrowserClose(workerId: string, sessionKey: string): boolean {
+  /**
+   * Tells the worker to stop a browser session. No reply comes back. When
+   * another instance holds the worker's stream the close is fanned out on
+   * REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL and that instance pushes it
+   * ("broadcast, holder acts", as WorkerStreamRegistry does for cancels).
+   */
+  async pushBrowserClose(workerId: string, sessionKey: string): Promise<void> {
+    if (this.deliverBrowserClose(workerId, sessionKey)) return;
+    this.logger.warn(
+      `Worker ${workerId} has no stream on this instance: fanning out the browser close`,
+    );
+    const event: BrowserCloseEvent = { workerId, sessionKey };
+    await this.redisService.publish(
+      REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
+      JSON.stringify(event),
+    );
+  }
+
+  private deliverBrowserClose(workerId: string, sessionKey: string): boolean {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) return false;
     subject.next({
@@ -418,6 +462,45 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       browserSession: sessionKey,
     });
     return true;
+  }
+
+  private handleBrowserCloseMessage(message: string): void {
+    let event: Partial<BrowserCloseEvent>;
+    try {
+      event = JSON.parse(message) as Partial<BrowserCloseEvent>;
+    } catch {
+      this.logger.warn('Discarding a malformed browser close event');
+      return;
+    }
+    if (!event?.workerId || !event.sessionKey) return;
+    // Every other instance drops it: only the stream holder delivers.
+    this.deliverBrowserClose(event.workerId, event.sessionKey);
+  }
+
+  /**
+   * The worker the conversation is pinned to (Redis, then Postgres), with no
+   * fallback: a browser session lives only on the worker that served it.
+   * Null when unpinned or the pin is not an agent worker of the workspace.
+   */
+  async findConversationPin(
+    conversationId: string,
+    workspaceId: string,
+  ): Promise<string | null> {
+    const cached = await this.getCachedConversationWorker(conversationId);
+    const pinned =
+      cached ??
+      (
+        await this.conversationRepo.findOne({
+          where: { id: conversationId },
+          select: ['id', 'workerId'],
+        })
+      )?.workerId;
+    if (!pinned) return null;
+    const inScope = await this.workersService.isAgentWorkerForWorkspace(
+      pinned,
+      workspaceId,
+    );
+    return inScope ? pinned : null;
   }
 
   /**
@@ -663,5 +746,8 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     this.sessionWorkerMap.clear();
     this.toolRunWorkerMap.clear();
     this.resultWorkerMap.clear();
+    void this.redisService
+      .unsubscribe(REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL)
+      .catch(() => undefined);
   }
 }

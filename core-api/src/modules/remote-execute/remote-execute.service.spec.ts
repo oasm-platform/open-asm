@@ -25,6 +25,7 @@ describe('RemoteExecuteService', () => {
     removeSession: jest.Mock;
     pickConversationWorker: jest.Mock;
     pinConversationWorker: jest.Mock;
+    findConversationPin: jest.Mock;
     workerSupportsBrowser: jest.Mock;
     pushBrowserCall: jest.Mock;
     pushBrowserClose: jest.Mock;
@@ -42,10 +43,11 @@ describe('RemoteExecuteService', () => {
       pushCancelToolRun: jest.fn(),
       removeSession: jest.fn(),
       pickConversationWorker: jest.fn(),
+      findConversationPin: jest.fn(),
       pinConversationWorker: jest.fn().mockResolvedValue(undefined),
       workerSupportsBrowser: jest.fn(),
       pushBrowserCall: jest.fn(),
-      pushBrowserClose: jest.fn(),
+      pushBrowserClose: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -1139,8 +1141,7 @@ describe('RemoteExecuteService', () => {
       await expect(promise).resolves.toEqual({ response });
     });
 
-    it('takes the result from Redis, published by the instance the worker answered', async () => {
-      // Only the Redis channel carries the result: nothing local resolves it.
+    it('reads the reply from Redis messages that carry proto enum names', async () => {
       const promise = service.callBrowser(opts);
       await new Promise((r) => setTimeout(r, 10));
       cb!(
@@ -1262,6 +1263,15 @@ describe('RemoteExecuteService', () => {
       );
     });
 
+    it('reports a response over the 16 MiB cap as too large', async () => {
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, 'x'.repeat(16 * 1024 * 1024 + 1));
+      reply(3);
+
+      await expect(promise).rejects.toThrow(/too large/);
+    });
+
     it('rejects a reply that is not JSON', async () => {
       const promise = service.callBrowser(opts);
       await new Promise((r) => setTimeout(r, 10));
@@ -1276,8 +1286,6 @@ describe('RemoteExecuteService', () => {
     const key = `b-${'d'.repeat(64)}`;
 
     it('sends BROWSER_CLOSE to the given worker', async () => {
-      mockRemoteExecuteSubscribeService.pushBrowserClose.mockReturnValue(true);
-
       await expect(service.closeBrowser({ workerId: 'wk-1' }, key)).resolves.toBe(
         true,
       );
@@ -1286,14 +1294,13 @@ describe('RemoteExecuteService', () => {
       ).toHaveBeenCalledWith('wk-1', key);
     });
 
-    it("sends BROWSER_CLOSE to the conversation's worker without pinning it", async () => {
-      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
-        { workerId: 'wk-2', pin: true },
+    it("sends BROWSER_CLOSE to the conversation's pinned worker without picking or pinning", async () => {
+      mockRemoteExecuteSubscribeService.findConversationPin.mockResolvedValue(
+        'wk-2',
       );
       mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
         true,
       );
-      mockRemoteExecuteSubscribeService.pushBrowserClose.mockReturnValue(true);
 
       await expect(
         service.closeBrowser(
@@ -1302,23 +1309,52 @@ describe('RemoteExecuteService', () => {
         ),
       ).resolves.toBe(true);
       expect(
+        mockRemoteExecuteSubscribeService.findConversationPin,
+      ).toHaveBeenCalledWith('conv-1', 'ws-1');
+      expect(
         mockRemoteExecuteSubscribeService.pushBrowserClose,
       ).toHaveBeenCalledWith('wk-2', key);
+      expect(
+        mockRemoteExecuteSubscribeService.pickConversationWorker,
+      ).not.toHaveBeenCalled();
       expect(
         mockRemoteExecuteSubscribeService.pinConversationWorker,
       ).not.toHaveBeenCalled();
     });
 
-    it('sends nothing when the conversation has no worker, or one without the browser', async () => {
-      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValueOnce(
+    it('pinned worker not local → no close sent to a fallback worker', async () => {
+      // The pin is on another instance; a local fallback would be picked by
+      // pickConversationWorker but holds no such session.
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-local-fallback', pin: false },
+      );
+      mockRemoteExecuteSubscribeService.findConversationPin.mockResolvedValue(
+        'wk-remote',
+      );
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        true,
+      );
+
+      await service.closeBrowser({ conversationId: 'c', workspaceId: 'ws' }, key);
+
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserClose,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserClose,
+      ).toHaveBeenCalledWith('wk-remote', key);
+    });
+
+    it('sends nothing when the conversation has no pin, or a pin without the browser', async () => {
+      mockRemoteExecuteSubscribeService.findConversationPin.mockResolvedValueOnce(
         null,
       );
       await expect(
         service.closeBrowser({ conversationId: 'c', workspaceId: 'ws' }, key),
       ).resolves.toBe(false);
 
-      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValueOnce(
-        { workerId: 'old', pin: false },
+      mockRemoteExecuteSubscribeService.findConversationPin.mockResolvedValueOnce(
+        'old',
       );
       mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValueOnce(
         false,
@@ -1329,6 +1365,15 @@ describe('RemoteExecuteService', () => {
       expect(
         mockRemoteExecuteSubscribeService.pushBrowserClose,
       ).not.toHaveBeenCalled();
+    });
+
+    it('resolves false when the close cannot be fanned out', async () => {
+      mockRemoteExecuteSubscribeService.pushBrowserClose.mockRejectedValue(
+        new Error('redis down'),
+      );
+      await expect(service.closeBrowser({ workerId: 'wk-1' }, key)).resolves.toBe(
+        false,
+      );
     });
   });
 });

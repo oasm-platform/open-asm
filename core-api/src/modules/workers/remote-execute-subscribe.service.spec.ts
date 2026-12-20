@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { WorkerScope, WorkerType } from '@/common/enums/enum';
 import {
+  REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
   REMOTE_EXECUTE_PING_INTERVAL_MS,
   RemoteExecuteSubscribeService,
 } from './remote-execute-subscribe.service';
@@ -44,6 +45,8 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     setex: jest.fn().mockResolvedValue('OK'),
     del: jest.fn().mockResolvedValue(1),
     publish: jest.fn().mockResolvedValue(1),
+    subscribe: jest.fn().mockResolvedValue(undefined),
+    unsubscribe: jest.fn().mockResolvedValue(undefined),
   };
   let service: RemoteExecuteSubscribeService;
 
@@ -246,11 +249,10 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       expect(service.isResultFromAssignedWorker('call-1', 'w-any')).toBe(true);
     });
 
-    it('pushes a BROWSER_CLOSE with the key only', () => {
+    it('pushes a BROWSER_CLOSE with the key only when this instance holds the stream', async () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
 
-      expect(service.pushBrowserClose('w-own', key)).toBe(true);
-      expect(service.pushBrowserClose('w-gone', key)).toBe(false);
+      await service.pushBrowserClose('w-own', key);
 
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatchObject({
@@ -260,6 +262,99 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         browserSession: key,
       });
       expect(seen[0].id).toEqual(expect.any(String));
+      expect(redis.publish).not.toHaveBeenCalled();
+    });
+
+    it('fans the close out on Redis when another instance holds the stream', async () => {
+      await service.pushBrowserClose('w-remote', key);
+
+      expect(redis.publish).toHaveBeenCalledWith(
+        REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
+        JSON.stringify({ workerId: 'w-remote', sessionKey: key }),
+      );
+    });
+
+    it('the holder instance pushes a fanned-out close; others and other channels drop it', async () => {
+      let onMessage: (ch: string, msg: string) => void = () => undefined;
+      redis.subscribe.mockImplementationOnce(
+        (_ch: string, cb: (ch: string, msg: string) => void) => {
+          onMessage = cb;
+          return Promise.resolve();
+        },
+      );
+      await service.onModuleInit();
+      expect(redis.subscribe).toHaveBeenCalledWith(
+        REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
+        expect.any(Function),
+      );
+      const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+      const msg = (workerId: string) =>
+        JSON.stringify({ workerId, sessionKey: key });
+
+      onMessage('other-channel', msg('w-own'));
+      onMessage(REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL, msg('w-elsewhere'));
+      onMessage(REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL, 'not json');
+      expect(seen).toHaveLength(0);
+
+      onMessage(REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL, msg('w-own'));
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ type: 7, browserSession: key });
+      // Delivered, not republished
+      expect(redis.publish).not.toHaveBeenCalled();
+    });
+
+    it('an instance that never pushed the call accepts its result (empty resultWorkerMap)', () => {
+      // The call was pushed by another instance; the worker's RemoteExecuteResult
+      // landed here, which republishes it to Redis for the waiting instance.
+      expect(service.isResultFromAssignedWorker('call-elsewhere', 'w-any')).toBe(
+        true,
+      );
+    });
+
+    describe('findConversationPin', () => {
+      it('returns the Redis pin, never a fallback worker', async () => {
+        connect(worker('w-local', 'ws-1', WorkerScope.WORKSPACE));
+        redis.get.mockResolvedValue('w-remote');
+        workersService.isAgentWorkerForWorkspace.mockResolvedValueOnce(true);
+
+        await expect(service.findConversationPin('c1', 'ws-1')).resolves.toBe(
+          'w-remote',
+        );
+        expect(conversationRepo.findOne).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the Postgres pin, and to null when unpinned', async () => {
+        conversationRepo.findOne.mockResolvedValueOnce({
+          id: 'c1',
+          workerId: 'w-pg',
+        });
+        workersService.isAgentWorkerForWorkspace.mockResolvedValueOnce(true);
+        await expect(service.findConversationPin('c1', 'ws-1')).resolves.toBe(
+          'w-pg',
+        );
+
+        connect(worker('w-local', 'ws-1', WorkerScope.WORKSPACE));
+        conversationRepo.findOne.mockResolvedValueOnce({
+          id: 'c1',
+          workerId: null,
+        });
+        await expect(
+          service.findConversationPin('c1', 'ws-1'),
+        ).resolves.toBeNull();
+      });
+
+      it('ignores a pin that is not an agent worker of the workspace', async () => {
+        redis.get.mockResolvedValue('w-foreign');
+        workersService.isAgentWorkerForWorkspace.mockResolvedValueOnce(false);
+
+        await expect(
+          service.findConversationPin('c1', 'ws-1'),
+        ).resolves.toBeNull();
+        expect(workersService.isAgentWorkerForWorkspace).toHaveBeenCalledWith(
+          'w-foreign',
+          'ws-1',
+        );
+      });
     });
 
     it('asks the workers service, uncached, whether the worker runs the browser', async () => {

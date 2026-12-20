@@ -8,6 +8,7 @@ import { RedisService } from '@/services/redis/redis.service';
 import {
   type RemoteCommandOptions,
   type RemoteExecuteCommand,
+  REMOTE_EXECUTE_EVENT_BROWSER_CALL,
   RemoteExecuteSubscribeService,
   type ToolRunPayload,
 } from '@/modules/workers/remote-execute-subscribe.service';
@@ -257,8 +258,13 @@ export class RemoteExecuteService {
             body,
             opts.liveView,
           )
-            ? // type 6 = REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL
-              { id, workerId, type: 6, sessionId: id, command: '' }
+            ? {
+                id,
+                workerId,
+                type: REMOTE_EXECUTE_EVENT_BROWSER_CALL,
+                sessionId: id,
+                command: '',
+              }
             : null,
         ),
       BROWSER_CALL_TIMEOUT_MS,
@@ -283,6 +289,11 @@ export class RemoteExecuteService {
     if (result.timedOut) {
       throw new BrowserCallError(BROWSER_CALL_TIMEOUT_MESSAGE);
     }
+    if (result.stdoutTruncated) {
+      throw new BrowserCallError(
+        'the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot',
+      );
+    }
     let response: unknown;
     try {
       response = JSON.parse(result.stdout);
@@ -295,9 +306,11 @@ export class RemoteExecuteService {
   }
 
   /**
-   * Tells the worker holding the session to stop it. Best effort: false when
-   * nothing was sent (no worker, one without the browser, or its stream is on
-   * another instance). Never pins a conversation.
+   * Tells the worker holding the session to stop it, on whichever instance
+   * holds its stream. For a conversation only its pin is used, never a
+   * fallback worker, which could not hold the session. Best effort: false when
+   * nothing was sent (no pin, a pin without the browser, or the Redis fan-out
+   * failed). Never pins a conversation.
    */
   async closeBrowser(
     target: BrowserCloseTarget,
@@ -307,13 +320,13 @@ export class RemoteExecuteService {
     if ('workerId' in target) {
       workerId = target.workerId;
     } else {
-      const pick =
-        await this.remoteExecuteSubscribeService.pickConversationWorker(
+      const pinned =
+        await this.remoteExecuteSubscribeService.findConversationPin(
           target.conversationId,
           target.workspaceId,
         );
-      if (!pick) return false;
-      workerId = pick.workerId;
+      if (!pinned) return false;
+      workerId = pinned;
       if (
         !(await this.remoteExecuteSubscribeService.workerSupportsBrowser(
           workerId,
@@ -322,10 +335,18 @@ export class RemoteExecuteService {
         return false;
       }
     }
-    return this.remoteExecuteSubscribeService.pushBrowserClose(
-      workerId,
-      sessionKey,
-    );
+    try {
+      await this.remoteExecuteSubscribeService.pushBrowserClose(
+        workerId,
+        sessionKey,
+      );
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `Failed to close browser session on worker ${workerId}: ${String(err)}`,
+      );
+      return false;
+    }
   }
 
   private async collectResults(
