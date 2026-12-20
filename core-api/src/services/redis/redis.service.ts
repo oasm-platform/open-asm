@@ -794,6 +794,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Deletes `key` only while it still holds `value`, atomically: a mark that
+   * another owner has since overwritten is left alone.
+   */
+  public async deleteIfEquals(key: string, value: string): Promise<boolean> {
+    const deleted = await this.client.eval(
+      "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+      1,
+      key,
+      value,
+    );
+    return deleted === 1;
+  }
+
+  /**
    * Delete key from Redis
    *
    * @param key - Redis key name

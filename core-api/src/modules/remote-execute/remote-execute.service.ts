@@ -6,6 +6,7 @@ import {
 import { randomUUID } from 'crypto';
 import { RedisService } from '@/services/redis/redis.service';
 import {
+  type BrowserCallPush,
   type RemoteCommandOptions,
   type RemoteExecuteCommand,
   REMOTE_EXECUTE_EVENT_BROWSER_CALL,
@@ -227,11 +228,14 @@ export class RemoteExecuteService {
    * worker-side ERROR, a timeout, an abort or a reply that is not JSON.
    */
   async callBrowser(opts: BrowserCallOptions): Promise<BrowserCallResult> {
-    // An unpinned conversation must not land on an older worker while one with the browser is online
+    // An unpinned conversation must not land on an older worker while one with
+    // the browser is online; a pin another instance holds gets the call
+    // forwarded, since its session (page, tabs, refs) lives only there.
     const pick = await this.remoteExecuteSubscribeService.pickConversationWorker(
       opts.conversationId,
       opts.workspaceId,
       (id) => this.remoteExecuteSubscribeService.workerSupportsBrowser(id),
+      { allowRemote: true },
     );
     if (!pick) {
       throw new ServiceUnavailableException(
@@ -246,30 +250,32 @@ export class RemoteExecuteService {
     }
 
     const id = randomUUID();
-    const body = Buffer.from(JSON.stringify(opts.body), 'utf8');
+    const call: BrowserCallPush = {
+      workerId,
+      id,
+      sessionKey: opts.sessionKey,
+      image: opts.image,
+      body: Buffer.from(JSON.stringify(opts.body), 'utf8'),
+      liveView: opts.liveView,
+      workspaceId: opts.workspaceId,
+    };
     const result = await this.collectResults(
       id,
       'browser',
-      () =>
-        Promise.resolve(
-          this.remoteExecuteSubscribeService.pushBrowserCall(
-            workerId,
-            id,
-            opts.sessionKey,
-            opts.image,
-            body,
-            opts.liveView,
-            opts.workspaceId,
-          )
-            ? {
-                id,
-                workerId,
-                type: REMOTE_EXECUTE_EVENT_BROWSER_CALL,
-                sessionId: id,
-                command: '',
-              }
-            : null,
-        ),
+      async () => {
+        const sent = pick.remote
+          ? await this.remoteExecuteSubscribeService.forwardBrowserCall(call)
+          : this.remoteExecuteSubscribeService.pushBrowserCall(call);
+        return sent
+          ? {
+              id,
+              workerId,
+              type: REMOTE_EXECUTE_EVENT_BROWSER_CALL,
+              sessionId: id,
+              command: '',
+            }
+          : null;
+      },
       BROWSER_CALL_TIMEOUT_MS,
       {
         abortSignal: opts.abortSignal,

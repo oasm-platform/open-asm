@@ -80,7 +80,7 @@ One call has 55 s on the worker from receipt, container start included; core wai
 
 A timeout does not mean the action did not happen, which is why both timeout texts ask for a snapshot first.
 
-Known gap: when the conversation's pinned worker is not reachable from the core instance serving the call, the call can run on another worker of the workspace, which starts a new, blank browser there. That browser is not closed by core and ends on its idle timeout.
+With several core instances, a call that reaches an instance other than the one holding the pinned worker's stream is forwarded to that instance over Redis, so it still reaches the agent's browser; if no instance takes it, the call ends with the 60 s timeout text above. Only when the pinned worker is offline (no core instance holds its stream) does the call run on another worker of the workspace, which starts a new, blank browser there. That browser is not closed by core and ends on its idle timeout.
 
 ## Removed
 

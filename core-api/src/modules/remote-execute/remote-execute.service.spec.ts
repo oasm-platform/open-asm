@@ -28,6 +28,7 @@ describe('RemoteExecuteService', () => {
     findConversationPin: jest.Mock;
     workerSupportsBrowser: jest.Mock;
     pushBrowserCall: jest.Mock;
+    forwardBrowserCall: jest.Mock;
     pushBrowserClose: jest.Mock;
   };
 
@@ -47,6 +48,7 @@ describe('RemoteExecuteService', () => {
       pinConversationWorker: jest.fn().mockResolvedValue(undefined),
       workerSupportsBrowser: jest.fn(),
       pushBrowserCall: jest.fn(),
+      forwardBrowserCall: jest.fn(),
       pushBrowserClose: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -1091,7 +1093,7 @@ describe('RemoteExecuteService', () => {
         true,
       );
       mockRemoteExecuteSubscribeService.pushBrowserCall.mockImplementation(
-        (_w: string, id: string) => {
+        ({ id }: { id: string }) => {
           pushedId = id;
           return true;
         },
@@ -1100,7 +1102,7 @@ describe('RemoteExecuteService', () => {
 
     it('subscribes before pushing, then returns the parsed JSON-RPC response and the live view', async () => {
       mockRemoteExecuteSubscribeService.pushBrowserCall.mockImplementation(
-        (_w: string, id: string) => {
+        ({ id }: { id: string }) => {
           // The result channel already exists when the call reaches the worker
           expect(subscribedChannel).toBe(`remote-execute:results:${id}`);
           pushedId = id;
@@ -1114,22 +1116,93 @@ describe('RemoteExecuteService', () => {
       reply(3);
 
       await expect(promise).resolves.toEqual({ response, image: 'iVBORw0K' });
-      const [workerId, id, sessionKey, image, sent, liveView, workspaceId] =
+      const [pushed] =
         mockRemoteExecuteSubscribeService.pushBrowserCall.mock.calls[0];
-      // The worker caps live browsers per workspace with it
-      expect([workerId, sessionKey, image, liveView, workspaceId]).toEqual([
-        'wk-1',
-        key,
-        opts.image,
-        true,
-        'ws-1',
-      ]);
-      expect(id).toEqual(expect.any(String));
-      expect(JSON.parse((sent as Buffer).toString('utf8'))).toEqual(body);
+      // The worker caps live browsers per workspace with workspaceId
+      expect(pushed).toEqual({
+        workerId: 'wk-1',
+        id: expect.any(String),
+        sessionKey: key,
+        image: opts.image,
+        body: expect.any(Buffer),
+        liveView: true,
+        workspaceId: 'ws-1',
+      });
+      expect(JSON.parse((pushed.body as Buffer).toString('utf8'))).toEqual(body);
+      // Browser calls (only) may go to a pin another core instance holds
       expect(
         mockRemoteExecuteSubscribeService.pickConversationWorker,
-      ).toHaveBeenCalledWith('conv-1', 'ws-1', expect.any(Function));
+      ).toHaveBeenCalledWith('conv-1', 'ws-1', expect.any(Function), {
+        allowRemote: true,
+      });
+      expect(
+        mockRemoteExecuteSubscribeService.forwardBrowserCall,
+      ).not.toHaveBeenCalled();
       expect(mockRedisService.unsubscribe).toHaveBeenCalledWith(channel());
+    });
+
+    it("forwards the call to the core instance holding the pinned worker's stream", async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-far', pin: false, remote: true },
+      );
+      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockImplementation(
+        ({ id }: { id: string }) => {
+          expect(subscribedChannel).toBe(`remote-execute:results:${id}`);
+          pushedId = id;
+          return Promise.resolve(true);
+        },
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      // The holder pushed it; the worker's results come back over Redis
+      reply(1, JSON.stringify(response));
+      reply(3);
+
+      await expect(promise).resolves.toEqual({ response });
+      expect(
+        mockRemoteExecuteSubscribeService.forwardBrowserCall,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workerId: 'wk-far',
+          sessionKey: key,
+          workspaceId: 'ws-1',
+        }),
+      );
+      // Not served by a local worker, and the pin stays as it is
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserCall,
+      ).not.toHaveBeenCalled();
+      expect(
+        mockRemoteExecuteSubscribeService.pinConversationWorker,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('times out with the usual text when no instance acts on a forwarded call', async () => {
+      jest.useFakeTimers();
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-far', pin: false, remote: true },
+      );
+      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockResolvedValue(
+        true,
+      );
+      const settled = service.callBrowser(opts).catch((err: unknown) => err);
+      await jest.advanceTimersByTimeAsync(BROWSER_CALL_TIMEOUT_MS);
+
+      const err = await settled;
+      expect(err).toBeInstanceOf(BrowserCallError);
+      expect((err as Error).message).toBe(BROWSER_CALL_TIMEOUT_MESSAGE);
+    });
+
+    it('throws ServiceUnavailable when a forwarded call cannot be published', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-far', pin: false, remote: true },
+      );
+      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockResolvedValue(
+        false,
+      );
+      await expect(service.callBrowser(opts)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
     });
 
     it('accepts a response split over several STDOUT events, without an image', async () => {

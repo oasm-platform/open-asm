@@ -1,7 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { WorkerScope, WorkerType } from '@/common/enums/enum';
 import {
+  REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
   REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
+  REMOTE_EXECUTE_HOLDER_REFRESH_MS,
+  REMOTE_EXECUTE_HOLDER_TTL_S,
   REMOTE_EXECUTE_PING_INTERVAL_MS,
   RemoteExecuteSubscribeService,
 } from './remote-execute-subscribe.service';
@@ -43,6 +46,8 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
   const redis = {
     get: jest.fn().mockResolvedValue(null),
     setex: jest.fn().mockResolvedValue('OK'),
+    setWithExpiry: jest.fn().mockResolvedValue('OK'),
+    deleteIfEquals: jest.fn().mockResolvedValue(true),
     del: jest.fn().mockResolvedValue(1),
     publish: jest.fn().mockResolvedValue(1),
     subscribe: jest.fn().mockResolvedValue(undefined),
@@ -257,15 +262,15 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       const body = Buffer.from('{"jsonrpc":"2.0","id":1}');
 
       expect(
-        service.pushBrowserCall(
-          'w-own',
-          'call-1',
-          key,
-          'img:1',
+        service.pushBrowserCall({
+          workerId: 'w-own',
+          id: 'call-1',
+          sessionKey: key,
+          image: 'img:1',
           body,
-          true,
-          'ws-1',
-        ),
+          liveView: true,
+          workspaceId: 'ws-1',
+        }),
       ).toBe(true);
 
       expect(seen[0]).toEqual({
@@ -289,16 +294,242 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
 
     it('returns false when the worker stream is not on this instance', () => {
       expect(
-        service.pushBrowserCall(
-          'w-gone',
-          'call-1',
-          key,
-          'img:1',
-          Buffer.from('{}'),
-          false,
-        ),
+        service.pushBrowserCall({
+          workerId: 'w-gone',
+          id: 'call-1',
+          sessionKey: key,
+          image: 'img:1',
+          body: Buffer.from('{}'),
+          liveView: false,
+          workspaceId: 'ws-1',
+        }),
       ).toBe(false);
       expect(service.isResultFromAssignedWorker('call-1', 'w-any')).toBe(true);
+    });
+
+    describe('a pinned worker whose stream another core instance holds', () => {
+      const holderKey = (w: string) => `remote-execute:holder:${w}`;
+      const redisHolds = (values: Record<string, string>) =>
+        redis.get.mockImplementation((k: string) =>
+          Promise.resolve(values[k] ?? null),
+        );
+      const pickBrowser = () =>
+        service.pickConversationWorker('c1', 'ws-1', undefined, {
+          allowRemote: true,
+        });
+
+      beforeEach(() => {
+        // A local worker exists: the old code would serve the call from it
+        connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+        workersService.isAgentWorkerForWorkspace.mockResolvedValue(true);
+      });
+      afterEach(() => {
+        workersService.isAgentWorkerForWorkspace.mockResolvedValue(false);
+      });
+
+      it('picks the Redis pin as remote and keeps its cache entry', async () => {
+        redisHolds({
+          'agent:conv:worker:c1': 'w-far',
+          [holderKey('w-far')]: 'another-instance',
+        });
+
+        await expect(pickBrowser()).resolves.toEqual({
+          workerId: 'w-far',
+          pin: false,
+          remote: true,
+        });
+        expect(redis.del).not.toHaveBeenCalledWith('agent:conv:worker:c1');
+      });
+
+      it('picks the Postgres pin as remote', async () => {
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redisHolds({ [holderKey('w-far')]: 'another-instance' });
+
+        await expect(pickBrowser()).resolves.toEqual({
+          workerId: 'w-far',
+          pin: false,
+          remote: true,
+        });
+      });
+
+      it('leaves command and tool-run routing as it was (no allowRemote)', async () => {
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redisHolds({ [holderKey('w-far')]: 'another-instance' });
+
+        await expect(service.pickConversationWorker('c1', 'ws-1')).resolves.toEqual(
+          { workerId: 'w-own', pin: false },
+        );
+      });
+
+      it('falls back to a local worker when no instance holds the pin', async () => {
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redisHolds({});
+
+        await expect(pickBrowser()).resolves.toEqual({
+          workerId: 'w-own',
+          pin: false,
+        });
+      });
+
+      it('falls back when the holder cannot be read', async () => {
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redis.get.mockRejectedValue(new Error('redis down'));
+
+        await expect(pickBrowser()).resolves.toEqual({
+          workerId: 'w-own',
+          pin: false,
+        });
+      });
+
+      it('never forwards to a pin outside the workspace', async () => {
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redisHolds({ [holderKey('w-far')]: 'another-instance' });
+        workersService.isAgentWorkerForWorkspace.mockResolvedValue(false);
+
+        await expect(pickBrowser()).resolves.toEqual({
+          workerId: 'w-own',
+          pin: true,
+        });
+      });
+
+      it("reads its own leftover holder mark as offline, not as another instance's", async () => {
+        const reg = service.registerWorker(
+          worker('w-far', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        reg.observable.subscribe();
+        await new Promise((r) => setImmediate(r));
+        const ownToken = redis.setWithExpiry.mock.calls.find(
+          ([k]) => k === holderKey('w-far'),
+        )?.[2] as string;
+        expect(ownToken).toEqual(expect.any(String));
+        service.disconnectWorker('w-far');
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redisHolds({ [holderKey('w-far')]: ownToken });
+
+        await expect(pickBrowser()).resolves.toEqual({
+          workerId: 'w-own',
+          pin: false,
+        });
+      });
+    });
+
+    describe('stream holder mark', () => {
+      it('is written while this instance holds the stream and removed (if still ours) on disconnect', async () => {
+        const reg = service.registerWorker(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        reg.observable.subscribe();
+        await new Promise((r) => setImmediate(r));
+        expect(redis.setWithExpiry).toHaveBeenCalledWith(
+          'remote-execute:holder:w-own',
+          REMOTE_EXECUTE_HOLDER_TTL_S,
+          expect.any(String),
+        );
+        const token = redis.setWithExpiry.mock.calls[0][2] as string;
+
+        service.disconnectWorker('w-own');
+        await new Promise((r) => setImmediate(r));
+        expect(redis.deleteIfEquals).toHaveBeenCalledWith(
+          'remote-execute:holder:w-own',
+          token,
+        );
+      });
+
+      it('is refreshed while the stream stays open', async () => {
+        jest.useFakeTimers();
+        try {
+          await service.onModuleInit();
+          connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+          await jest.advanceTimersByTimeAsync(0);
+          const writes = () =>
+            redis.setWithExpiry.mock.calls.filter(
+              ([k]) => k === 'remote-execute:holder:w-own',
+            ).length;
+          expect(writes()).toBe(1);
+          await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
+          expect(writes()).toBe(2);
+          expect(REMOTE_EXECUTE_HOLDER_REFRESH_MS * 2).toBeLessThan(
+            REMOTE_EXECUTE_HOLDER_TTL_S * 1000,
+          );
+        } finally {
+          service.onModuleDestroy();
+          jest.useRealTimers();
+        }
+      });
+    });
+
+    describe('forwarded browser calls', () => {
+      const call = {
+        workerId: 'w-own',
+        id: 'call-9',
+        sessionKey: key,
+        image: 'img:1',
+        body: Buffer.from('{"jsonrpc":"2.0","id":9}'),
+        liveView: true,
+        workspaceId: 'ws-1',
+      };
+
+      it('are published for the holder instance and recorded for the result check', async () => {
+        await expect(service.forwardBrowserCall(call)).resolves.toBe(true);
+
+        expect(redis.publish).toHaveBeenCalledWith(
+          REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+          expect.any(String),
+        );
+        // A result this instance receives must still come from that worker
+        expect(service.isResultFromAssignedWorker('call-9', 'w-own')).toBe(true);
+        expect(service.isResultFromAssignedWorker('call-9', 'w-x')).toBe(false);
+      });
+
+      it('resolves false when the publish fails', async () => {
+        redis.publish.mockRejectedValueOnce(new Error('redis down'));
+        await expect(service.forwardBrowserCall(call)).resolves.toBe(false);
+      });
+
+      it('only the holder instance pushes a forwarded call; others and other channels drop it', async () => {
+        await service.forwardBrowserCall(call);
+        const message = redis.publish.mock.calls[0][1] as string;
+        const holder = new RemoteExecuteSubscribeService(
+          workersService as any,
+          conversationRepo as any,
+          redis as any,
+        );
+        redis.subscribe.mockClear();
+        await holder.onModuleInit();
+        const onMessage = redis.subscribe.mock.calls.find(
+          ([ch]) => ch === REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+        )?.[1] as (ch: string, msg: string) => void;
+        expect(onMessage).toEqual(expect.any(Function));
+
+        // Not holding the stream (yet), garbage, another channel: nothing
+        onMessage(REMOTE_EXECUTE_BROWSER_CALL_CHANNEL, message);
+        onMessage(REMOTE_EXECUTE_BROWSER_CALL_CHANNEL, 'not json');
+        const reg = holder.registerWorker(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        const seen: any[] = [];
+        reg.observable.subscribe((e) => seen.push(e));
+        onMessage('other-channel', message);
+        expect(seen).toHaveLength(0);
+
+        onMessage(REMOTE_EXECUTE_BROWSER_CALL_CHANNEL, message);
+        expect(seen).toEqual([
+          {
+            id: 'call-9',
+            workerId: 'w-own',
+            type: 6,
+            sessionId: 'call-9',
+            command: '',
+            browserSession: key,
+            browserRequest: call.body,
+            browserLiveView: true,
+            browserImage: 'img:1',
+            browserWorkspaceId: 'ws-1',
+          },
+        ]);
+        expect(holder.isResultFromAssignedWorker('call-9', 'w-x')).toBe(false);
+        holder.onModuleDestroy();
+      });
     });
 
     it('pushes a BROWSER_CLOSE with the key only when this instance holds the stream', async () => {

@@ -8,6 +8,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'crypto';
 import { nanoid } from 'nanoid';
 import { finalize, ReplaySubject } from 'rxjs';
 import { Repository } from 'typeorm';
@@ -56,6 +57,43 @@ interface BrowserCloseEvent {
   sessionKey: string;
 }
 
+/**
+ * Redis channel carrying a BROWSER_CALL for a worker whose stream another
+ * instance holds; only the holder pushes it. The worker's results come back
+ * on `remote-execute:results:<id>` like any call's.
+ */
+export const REMOTE_EXECUTE_BROWSER_CALL_CHANNEL = 'remote-execute:browser-call';
+
+/**
+ * `remote-execute:holder:<workerId>` names the instance holding that worker's
+ * RemoteExecuteSubscribe stream (a per-process token), refreshed while the
+ * stream is open. Only browser calls read it: their session lives on the
+ * pinned worker, so they are forwarded to its holder instead of opening a
+ * blank browser on a local fallback.
+ */
+export const REMOTE_EXECUTE_HOLDER_TTL_S = 30;
+export const REMOTE_EXECUTE_HOLDER_REFRESH_MS = 10_000;
+const holderKey = (workerId: string) => `remote-execute:holder:${workerId}`;
+
+/** A forwarded call's result check on the holder outlives core's 60 s wait. */
+const FORWARDED_CALL_RESULT_TTL_MS = 70_000;
+
+/** One agent browser call for a worker (proto BROWSER_CALL). */
+export interface BrowserCallPush {
+  workerId: string;
+  /** Per-call id, also the event's session id and result channel. */
+  id: string;
+  sessionKey: string;
+  image: string;
+  /** One JSON-RPC message for the session's MCP endpoint. */
+  body: Buffer;
+  liveView: boolean;
+  workspaceId: string;
+}
+
+/** A BrowserCallPush on the wire (body as base64). */
+type ForwardedBrowserCall = Omit<BrowserCallPush, 'body'> & { body: string };
+
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
 export interface ToolRunPayload {
   tool: string;
@@ -74,6 +112,16 @@ export interface ConversationWorkerPick {
   workerId: string;
   /** Persist it as the conversation's pin once the push succeeded. */
   pin: boolean;
+  /**
+   * The pin's stream is held by another core instance: forward the call
+   * there (only with `allowRemote`).
+   */
+  remote?: true;
+}
+
+export interface PickConversationWorkerOptions {
+  /** Return a pin held by another instance as `remote` instead of a local fallback. */
+  allowRemote?: boolean;
 }
 
 export interface RegisterWorkerOptions {
@@ -161,6 +209,10 @@ export class RemoteExecuteSubscribeService
    */
   private readonly workerScope = new Map<string, ConnectedWorker>();
 
+  /** This process in `remote-execute:holder:*` marks. */
+  private readonly instanceToken = randomUUID();
+  private holderRefresh?: NodeJS.Timeout;
+
   constructor(
     private readonly workersService: WorkersService,
     @InjectRepository(AgentConversation)
@@ -178,6 +230,65 @@ export class RemoteExecuteSubscribeService
         }
       },
     );
+    await this.redisService.subscribe(
+      REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+      (channel, message) => {
+        if (channel === REMOTE_EXECUTE_BROWSER_CALL_CHANNEL) {
+          this.handleBrowserCallMessage(message);
+        }
+      },
+    );
+    this.holderRefresh = setInterval(() => {
+      for (const workerId of this.workers.keys()) {
+        if (this.isWorkerAlive(workerId)) void this.markHolder(workerId);
+      }
+    }, REMOTE_EXECUTE_HOLDER_REFRESH_MS);
+    this.holderRefresh.unref();
+  }
+
+  private async markHolder(workerId: string): Promise<void> {
+    try {
+      await this.redisService.setWithExpiry(
+        holderKey(workerId),
+        REMOTE_EXECUTE_HOLDER_TTL_S,
+        this.instanceToken,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to mark this instance as the stream holder of worker ${workerId}: ${String(err)}`,
+      );
+    }
+  }
+
+  /** Leaves a mark a newer holder (another instance) has written. */
+  private async releaseHolder(workerId: string): Promise<void> {
+    try {
+      await this.redisService.deleteIfEquals(
+        holderKey(workerId),
+        this.instanceToken,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to clear the stream holder mark of worker ${workerId}: ${String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * Another live instance holds the worker's stream. A Redis error, no mark,
+   * or this instance's own leftover mark all read as "nobody": the caller
+   * then falls back to a local worker, as before.
+   */
+  private async heldElsewhere(workerId: string): Promise<boolean> {
+    try {
+      const holder = await this.redisService.get(holderKey(workerId));
+      return holder !== null && holder !== this.instanceToken;
+    } catch (err) {
+      this.logger.warn(
+        `Failed to read the stream holder of worker ${workerId}: ${String(err)}`,
+      );
+      return false;
+    }
   }
 
   registerWorker(
@@ -211,6 +322,7 @@ export class RemoteExecuteSubscribeService
 
     const subject = new ReplaySubject<RemoteExecuteCommand>(1);
     this.workers.set(worker.id, subject);
+    void this.markHolder(worker.id);
 
     const workerId = worker.id;
     const cleanup = () => {
@@ -219,6 +331,7 @@ export class RemoteExecuteSubscribeService
         this.handleWorkerDisconnect(workerId);
         this.workers.delete(workerId);
         this.workerScope.delete(workerId);
+        void this.releaseHolder(workerId);
         this.logger.log(`Worker ${workerId} disconnected, cleaned up`);
       } else {
         this.logger.verbose(
@@ -419,34 +532,97 @@ export class RemoteExecuteSubscribeService
    * session never share a result channel. False when the worker's stream is
    * not on this instance.
    */
-  pushBrowserCall(
-    workerId: string,
-    id: string,
-    sessionKey: string,
-    image: string,
-    body: Buffer,
-    liveView: boolean,
-    workspaceId: string,
-  ): boolean {
-    const subject = this.workers.get(workerId);
+  pushBrowserCall(call: BrowserCallPush): boolean {
+    const subject = this.workers.get(call.workerId);
     if (!subject || subject.closed) {
-      this.logger.warn(`Worker ${workerId} is not subscribed or stream closed`);
+      this.logger.warn(
+        `Worker ${call.workerId} is not subscribed or stream closed`,
+      );
       return false;
     }
-    this.resultWorkerMap.set(id, workerId);
+    this.resultWorkerMap.set(call.id, call.workerId);
     subject.next({
-      id,
-      workerId,
+      id: call.id,
+      workerId: call.workerId,
       type: REMOTE_EXECUTE_EVENT_BROWSER_CALL,
-      sessionId: id,
+      sessionId: call.id,
       command: '',
-      browserSession: sessionKey,
-      browserRequest: body,
-      browserLiveView: liveView,
-      browserImage: image,
-      browserWorkspaceId: workspaceId,
+      browserSession: call.sessionKey,
+      browserRequest: call.body,
+      browserLiveView: call.liveView,
+      browserImage: call.image,
+      browserWorkspaceId: call.workspaceId,
     });
     return true;
+  }
+
+  /**
+   * Sends a browser call to the instance holding the worker's stream
+   * ("broadcast, holder acts", like the close). True once published: whether
+   * anyone acts shows only in the results, so a call nobody pushes ends in
+   * the caller's timeout. False when the publish failed.
+   */
+  async forwardBrowserCall(call: BrowserCallPush): Promise<boolean> {
+    const message: ForwardedBrowserCall = {
+      ...call,
+      body: call.body.toString('base64'),
+    };
+    try {
+      await this.redisService.publish(
+        REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+        JSON.stringify(message),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to forward a browser call to worker ${call.workerId}: ${String(err)}`,
+      );
+      return false;
+    }
+    // A result that lands on this instance must still come from that worker
+    this.resultWorkerMap.set(call.id, call.workerId);
+    return true;
+  }
+
+  private handleBrowserCallMessage(message: string): void {
+    let event: Partial<ForwardedBrowserCall>;
+    try {
+      event = JSON.parse(message) as Partial<ForwardedBrowserCall>;
+    } catch {
+      this.logger.warn('Discarding a malformed forwarded browser call');
+      return;
+    }
+    const { workerId, id, sessionKey, image, body, liveView, workspaceId } =
+      event ?? {};
+    if (
+      typeof workerId !== 'string' ||
+      typeof id !== 'string' ||
+      typeof sessionKey !== 'string' ||
+      typeof image !== 'string' ||
+      typeof body !== 'string' ||
+      typeof workspaceId !== 'string' ||
+      !id ||
+      !sessionKey
+    ) {
+      return;
+    }
+    // Every other instance drops it: only the stream holder delivers.
+    if (!this.isWorkerAlive(workerId)) return;
+    this.pushBrowserCall({
+      workerId,
+      id,
+      sessionKey,
+      image,
+      body: Buffer.from(body, 'base64'),
+      liveView: liveView === true,
+      workspaceId,
+    });
+    // The caller's instance collects the results and clears its own entry;
+    // this one would otherwise keep the call's until the worker disconnects.
+    setTimeout(() => {
+      if (this.resultWorkerMap.get(id) === workerId) {
+        this.resultWorkerMap.delete(id);
+      }
+    }, FORWARDED_CALL_RESULT_TTL_MS).unref();
   }
 
   /**
@@ -628,16 +804,30 @@ export class RemoteExecuteSubscribeService
    * this push only. `accept` ranks fallbacks only (a pin always wins): the
    * first available worker it accepts is used, else the usual pick, so a
    * capability check can still refuse with its own message.
+   * With `allowRemote` (browser calls only) an in-scope pin whose stream
+   * another instance holds is returned as `remote` instead of a fallback.
    */
   async pickConversationWorker(
     conversationId: string,
     workspaceId: string,
     accept?: (workerId: string) => Promise<boolean>,
+    { allowRemote = false }: PickConversationWorkerOptions = {},
   ): Promise<ConversationWorkerPick | null> {
+    const remotePin = async (workerId: string) =>
+      allowRemote &&
+      (await this.heldElsewhere(workerId)) &&
+      (await this.workersService.isAgentWorkerForWorkspace(
+        workerId,
+        workspaceId,
+      ));
+
     const cachedWorkerId =
       await this.getCachedConversationWorker(conversationId);
     if (cachedWorkerId && this.canServe(cachedWorkerId, workspaceId)) {
       return { workerId: cachedWorkerId, pin: false };
+    }
+    if (cachedWorkerId && (await remotePin(cachedWorkerId))) {
+      return { workerId: cachedWorkerId, pin: false, remote: true };
     }
     if (cachedWorkerId) {
       await this.deleteCachedConversationWorker(conversationId);
@@ -651,6 +841,9 @@ export class RemoteExecuteSubscribeService
     if (pinned && this.canServe(pinned, workspaceId)) {
       void this.cacheConversationWorker(conversationId, pinned);
       return { workerId: pinned, pin: false };
+    }
+    if (pinned && (await remotePin(pinned))) {
+      return { workerId: pinned, pin: false, remote: true };
     }
 
     const pinInScope =
@@ -760,6 +953,10 @@ export class RemoteExecuteSubscribeService
   }
 
   onModuleDestroy() {
+    clearInterval(this.holderRefresh);
+    for (const workerId of this.workers.keys()) {
+      void this.releaseHolder(workerId);
+    }
     for (const subject of this.workers.values()) {
       subject.complete();
     }
