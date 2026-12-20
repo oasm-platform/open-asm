@@ -9,6 +9,7 @@ import {
   type BrowserCallPush,
   type RemoteCommandOptions,
   type RemoteExecuteCommand,
+  REMOTE_EXECUTE_ACCEPTED,
   REMOTE_EXECUTE_EVENT_BROWSER_CALL,
   RemoteExecuteSubscribeService,
   type ToolRunPayload,
@@ -28,6 +29,8 @@ export interface RemoteCommandResult {
   stdoutTruncated: boolean;
   /** Base64 image the worker sent with the result: a browser call's live view. */
   image?: string;
+  /** No receipt within `receiptTimeoutMs`: the call never reached a worker. */
+  notDelivered?: boolean;
 }
 
 /** Default cap on the stdout/stderr kept in memory per call. */
@@ -40,6 +43,10 @@ const BROWSER_RESPONSE_MAX_CHARS = 16 * 1024 * 1024;
 
 export const BROWSER_UNSUPPORTED_MESSAGE =
   'this worker does not support the browser; upgrade the worker';
+export const BROWSER_NOT_DELIVERED_MESSAGE =
+  "the browser's worker did not answer; retry the action";
+/** How long a forwarded browser call waits for the holder's receipt. */
+const BROWSER_RECEIPT_TIMEOUT_MS = 2_000;
 export const BROWSER_CALL_TIMEOUT_MESSAGE =
   'the browser call timed out; the page state is unknown — take a snapshot before retrying';
 
@@ -94,6 +101,11 @@ interface CollectOptions {
   onPushed?: () => Promise<void>;
   /** Core stopped waiting (timeout/abort) before the worker finished. */
   onGiveUp?: (pushed: RemoteExecuteCommand) => void;
+  /**
+   * Stop after this long without a REMOTE_EXECUTE_ACCEPTED receipt (or any
+   * result) and report `notDelivered`.
+   */
+  receiptTimeoutMs?: number;
 }
 
 enum ResultEventType {
@@ -284,6 +296,8 @@ export class RemoteExecuteService {
       {
         abortSignal: opts.abortSignal,
         maxOutputChars: BROWSER_RESPONSE_MAX_CHARS,
+        // Only the holder instance can tell whether a forwarded call went out
+        receiptTimeoutMs: pick.remote ? BROWSER_RECEIPT_TIMEOUT_MS : undefined,
         onPushed: pick.pin
           ? () =>
               this.remoteExecuteSubscribeService.pinConversationWorker(
@@ -294,6 +308,9 @@ export class RemoteExecuteService {
       },
     );
 
+    if (result.notDelivered) {
+      throw new BrowserCallError(BROWSER_NOT_DELIVERED_MESSAGE);
+    }
     if (result.error !== null) {
       throw new BrowserCallError(
         result.error || 'the browser call failed on the worker',
@@ -374,6 +391,7 @@ export class RemoteExecuteService {
       maxOutputChars = REMOTE_OUTPUT_MAX_CHARS,
       onPushed,
       onGiveUp,
+      receiptTimeoutMs,
     }: CollectOptions = {},
   ): Promise<RemoteCommandResult> {
     const channel = `remote-execute:results:${sessionId}`;
@@ -393,6 +411,7 @@ export class RemoteExecuteService {
       return data.length > room ? kept + data.slice(0, room) : kept + data;
     };
     let resolved = false;
+    let received = false;
     let waitResolve: (() => void) | null = null;
 
     this.logger.debug(`[waitForResult] Subscribing to channel: ${channel}`);
@@ -413,6 +432,9 @@ export class RemoteExecuteService {
           data: string;
           exitCode: number;
         };
+
+        received = true;
+        if (parsed.type === REMOTE_EXECUTE_ACCEPTED) return;
 
         const normalizedType = RemoteExecuteService.normalizeEventType(
           parsed.type,
@@ -541,6 +563,8 @@ export class RemoteExecuteService {
     );
 
     let timer: NodeJS.Timeout | undefined;
+    let receiptTimer: NodeJS.Timeout | undefined;
+    let notDelivered = false;
     let aborted = false;
     const onAbort = () => {
       aborted = true;
@@ -555,6 +579,21 @@ export class RemoteExecuteService {
       }
       if (abortSignal?.aborted) onAbort();
       abortSignal?.addEventListener('abort', onAbort, { once: true });
+      if (receiptTimeoutMs !== undefined) {
+        receiptTimer = setTimeout(() => {
+          if (resolved || received) return;
+          resolved = true;
+          notDelivered = true;
+          this.logger.warn(
+            `[waitForResult] No receipt for ${sessionId} after ${receiptTimeoutMs}ms`,
+          );
+          this.remoteExecuteSubscribeService.removeSession(sessionId);
+          this.redisService.unsubscribe(channel).catch((err) => {
+            this.logger.warn(`Failed to unsubscribe without receipt: ${err}`);
+          });
+          resolve();
+        }, receiptTimeoutMs);
+      }
       timer = setTimeout(() => {
         if (!resolved) {
           resolved = true;
@@ -571,6 +610,7 @@ export class RemoteExecuteService {
       }, timeoutMs);
     });
     clearTimeout(timer);
+    clearTimeout(receiptTimer);
     abortSignal?.removeEventListener('abort', onAbort);
     if (aborted && !resolved) {
       resolved = true;
@@ -596,9 +636,10 @@ export class RemoteExecuteService {
       stderr,
       exitCode: exitEvent?.exitCode ?? null,
       error: errorEvent?.data ?? (aborted ? 'Cancelled by user' : null),
-      timedOut: isTimedOut && !aborted,
+      timedOut: isTimedOut && !aborted && !notDelivered,
       stdoutTruncated,
       ...(image ? { image } : {}),
+      ...(notDelivered ? { notDelivered } : {}),
     };
   }
 }

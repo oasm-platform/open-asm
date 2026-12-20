@@ -8,6 +8,7 @@ import {
   ConnectorRegistryService,
 } from '@/modules/connectors/connector-registry.service';
 import {
+  BROWSER_NOT_DELIVERED_MESSAGE,
   BROWSER_UNSUPPORTED_MESSAGE,
   BrowserCallError,
   RemoteExecuteService,
@@ -76,7 +77,8 @@ export const BROWSER_RESULT_MAX_CHARS = 64 * 1024;
 const neverSent = (error: unknown): boolean =>
   error instanceof ServiceUnavailableException ||
   (error instanceof BrowserCallError &&
-    error.message === BROWSER_UNSUPPORTED_MESSAGE);
+    (error.message === BROWSER_UNSUPPORTED_MESSAGE ||
+      error.message === BROWSER_NOT_DELIVERED_MESSAGE));
 
 /** What the model gets of a browser call. */
 export type BrowserToolResult = string | { error: string };

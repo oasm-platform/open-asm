@@ -2,6 +2,7 @@
 import { WorkerScope, WorkerType } from '@/common/enums/enum';
 import {
   REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+  REMOTE_EXECUTE_ACCEPTED,
   REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
   REMOTE_EXECUTE_HOLDER_REFRESH_MS,
   REMOTE_EXECUTE_HOLDER_TTL_S,
@@ -666,6 +667,29 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         deliver({ image: 'attacker/obscura:evil' });
         expect(seen).toHaveLength(1);
         expect(seen[0].browserImage).toBe('img:1');
+        holder.onModuleDestroy();
+      });
+
+      it('are acknowledged to the caller once pushed, and only then', async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        const acks = () =>
+          redis.publish.mock.calls.filter(
+            ([ch]) => ch === 'remote-execute:results:call-9',
+          );
+        deliver({ workspaceId: 'ws-2' });
+        expect(acks()).toHaveLength(0);
+
+        deliver({});
+        expect(seen).toHaveLength(1);
+        await new Promise((r) => setImmediate(r));
+        expect(acks()).toHaveLength(1);
+        expect(JSON.parse(acks()[0][1] as string)).toEqual({
+          id: 'call-9',
+          sessionId: 'call-9',
+          type: REMOTE_EXECUTE_ACCEPTED,
+        });
         holder.onModuleDestroy();
       });
 

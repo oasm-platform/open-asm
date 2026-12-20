@@ -2,10 +2,14 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { RedisService } from '@/services/redis/redis.service';
-import { RemoteExecuteSubscribeService } from '@/modules/workers/remote-execute-subscribe.service';
+import {
+  REMOTE_EXECUTE_ACCEPTED,
+  RemoteExecuteSubscribeService,
+} from '@/modules/workers/remote-execute-subscribe.service';
 import {
   BROWSER_CALL_TIMEOUT_MESSAGE,
   BROWSER_CALL_TIMEOUT_MS,
+  BROWSER_NOT_DELIVERED_MESSAGE,
   BrowserCallError,
   RemoteExecuteService,
 } from './remote-execute.service';
@@ -1074,6 +1078,11 @@ describe('RemoteExecuteService', () => {
     const channel = () => `remote-execute:results:${pushedId}`;
     const reply = (type: number, data = '') =>
       cb!(channel(), JSON.stringify({ id: pushedId, sessionId: pushedId, type, data, exitCode: 0 }));
+    const accept = () =>
+      cb!(
+        channel(),
+        JSON.stringify({ id: pushedId, sessionId: pushedId, type: REMOTE_EXECUTE_ACCEPTED }),
+      );
 
     beforeEach(() => {
       cb = undefined;
@@ -1177,20 +1186,83 @@ describe('RemoteExecuteService', () => {
       ).not.toHaveBeenCalled();
     });
 
-    it('times out with the usual text when no instance acts on a forwarded call', async () => {
-      jest.useFakeTimers();
-      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
-        { workerId: 'wk-far', pin: false, remote: true },
-      );
-      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockResolvedValue(
-        true,
-      );
-      const settled = service.callBrowser(opts).catch((err: unknown) => err);
-      await jest.advanceTimersByTimeAsync(BROWSER_CALL_TIMEOUT_MS);
+    describe('receipt of a forwarded call', () => {
+      beforeEach(() => {
+        jest.useFakeTimers();
+        mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+          { workerId: 'wk-far', pin: false, remote: true },
+        );
+        mockRemoteExecuteSubscribeService.forwardBrowserCall.mockImplementation(
+          ({ id }: { id: string }) => {
+            pushedId = id;
+            return Promise.resolve(true);
+          },
+        );
+      });
+      afterEach(() => jest.useRealTimers());
 
-      const err = await settled;
-      expect(err).toBeInstanceOf(BrowserCallError);
-      expect((err as Error).message).toBe(BROWSER_CALL_TIMEOUT_MESSAGE);
+      it('waits past the receipt window for the result once the holder accepted the call', async () => {
+        const promise = service.callBrowser(opts);
+        await jest.advanceTimersByTimeAsync(0);
+        accept();
+        await jest.advanceTimersByTimeAsync(5_000);
+        reply(1, JSON.stringify(response));
+        reply(3);
+
+        await expect(promise).resolves.toEqual({ response });
+      });
+
+      it('reports a call no holder accepted within 2 s as not sent', async () => {
+        const settled = service.callBrowser(opts).catch((err: unknown) => err);
+        await jest.advanceTimersByTimeAsync(1_999);
+        expect(mockRedisService.unsubscribe).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(1);
+
+        const err = await settled;
+        expect(err).toBeInstanceOf(BrowserCallError);
+        expect((err as Error).message).toBe(BROWSER_NOT_DELIVERED_MESSAGE);
+        expect(BROWSER_NOT_DELIVERED_MESSAGE).toBe(
+          "the browser's worker did not answer; retry the action",
+        );
+        expect(mockRedisService.unsubscribe).toHaveBeenCalledWith(channel());
+        expect(
+          mockRemoteExecuteSubscribeService.removeSession,
+        ).toHaveBeenCalledWith(pushedId);
+      });
+
+      it('times out with the usual text when an accepted call gets no result', async () => {
+        const settled = service.callBrowser(opts).catch((err: unknown) => err);
+        await jest.advanceTimersByTimeAsync(0);
+        accept();
+        await jest.advanceTimersByTimeAsync(BROWSER_CALL_TIMEOUT_MS);
+
+        const err = await settled;
+        expect(err).toBeInstanceOf(BrowserCallError);
+        expect((err as Error).message).toBe(BROWSER_CALL_TIMEOUT_MESSAGE);
+      });
+
+      it('takes a result that comes before the receipt as the receipt', async () => {
+        const promise = service.callBrowser(opts);
+        await jest.advanceTimersByTimeAsync(0);
+        reply(1, JSON.stringify(response));
+        await jest.advanceTimersByTimeAsync(3_000);
+        reply(3);
+
+        await expect(promise).resolves.toEqual({ response });
+      });
+    });
+
+    it('waits for no receipt from a worker it pushed to itself', async () => {
+      jest.useFakeTimers();
+      try {
+        const promise = service.callBrowser(opts);
+        await jest.advanceTimersByTimeAsync(5_000);
+        reply(1, JSON.stringify(response));
+        reply(3);
+        await expect(promise).resolves.toEqual({ response });
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('throws ServiceUnavailable when a forwarded call cannot be published', async () => {

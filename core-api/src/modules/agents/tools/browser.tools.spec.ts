@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { AgentApprovalMode, AgentMode } from '@/modules/agents/enums/agent.enums';
 import {
   BROWSER_CALL_TIMEOUT_MESSAGE,
+  BROWSER_NOT_DELIVERED_MESSAGE,
   BROWSER_UNSUPPORTED_MESSAGE,
   BrowserCallError,
 } from '@/modules/remote-execute/remote-execute.service';
@@ -373,6 +374,7 @@ describe('browser tool output and retries', () => {
       .fn()
       .mockRejectedValueOnce(new ServiceUnavailableException('No available worker for remote execution'))
       .mockRejectedValueOnce(new BrowserCallError(BROWSER_UNSUPPORTED_MESSAGE))
+      .mockRejectedValueOnce(new BrowserCallError(BROWSER_NOT_DELIVERED_MESSAGE))
       .mockResolvedValue({ response: textResponse('ok') });
     const { agentTool } = setup({ callBrowser });
     const tools = await agentTool.getBrowserTools(ctx());
@@ -382,8 +384,12 @@ describe('browser tool output and retries', () => {
     expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
       error: BROWSER_UNSUPPORTED_MESSAGE,
     });
+    // A forwarded call no core instance accepted never reached the worker
+    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+      error: BROWSER_NOT_DELIVERED_MESSAGE,
+    });
     expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
-    expect(callBrowser).toHaveBeenCalledTimes(3);
+    expect(callBrowser).toHaveBeenCalledTimes(4);
   });
 
   it('keeps the result of an action a worker may have run, even a failed one', async () => {

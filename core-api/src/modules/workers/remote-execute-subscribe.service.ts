@@ -68,6 +68,11 @@ interface BrowserCloseEvent {
  * on `remote-execute:results:<id>` like any call's.
  */
 export const REMOTE_EXECUTE_BROWSER_CALL_CHANNEL = 'remote-execute:browser-call';
+/**
+ * Type of the receipt the holder publishes on `remote-execute:results:<id>`
+ * once it pushed a forwarded browser call: not output, and no proto event.
+ */
+export const REMOTE_EXECUTE_ACCEPTED = 'accepted';
 
 /**
  * `remote-execute:holder:<workerId>` names the instance holding that worker's
@@ -669,7 +674,7 @@ export class RemoteExecuteSubscribeService
       );
       return;
     }
-    this.pushBrowserCall({
+    const pushed = this.pushBrowserCall({
       workerId,
       id,
       sessionKey,
@@ -678,6 +683,19 @@ export class RemoteExecuteSubscribeService
       liveView: liveView === true,
       workspaceId,
     });
+    if (!pushed) return;
+    // The caller waits briefly for this: without it the call never reached
+    // the worker, so its retry may run it again.
+    this.redisService
+      .publish(
+        `remote-execute:results:${id}`,
+        JSON.stringify({ id, sessionId: id, type: REMOTE_EXECUTE_ACCEPTED }),
+      )
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `Failed to acknowledge forwarded browser call ${id}: ${String(err)}`,
+        );
+      });
     // The caller's instance collects the results and clears its own entry;
     // this one would otherwise keep the call's until the worker disconnects.
     setTimeout(() => {

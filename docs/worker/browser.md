@@ -74,6 +74,7 @@ One call has 55 s on the worker from receipt, container start included; core wai
 | Container could not be created or started (Docker error) | `the browser could not start: <error>` |
 | Container did not answer within 10 s of starting | `the browser did not start in time: ...` |
 | Call ran out of time on the worker | `timed out; the page state is unknown — take a snapshot before retrying` |
+| A forwarded call was not confirmed by the core instance holding the worker within 2 s (core) | `the browser's worker did not answer; retry the action` |
 | Core waited 60 s without a result | `the browser call timed out; the page state is unknown — take a snapshot before retrying` |
 | Container died (crash, out of memory, removed) | `browser session ended` (the next call starts a new, blank browser) |
 | Obscura's reply over 16 MiB (the worker sends this text; core uses the same words if a result it collects passes 16 MiB) | `the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot` |
@@ -84,7 +85,7 @@ One call has 55 s on the worker from receipt, container start included; core wai
 
 A timeout does not mean the action did not happen, which is why both timeout texts ask for a snapshot first.
 
-With several core instances, a call that reaches an instance other than the one holding the pinned worker's stream is forwarded to that instance over Redis, so it still reaches the agent's browser; if no instance takes it, the call ends with the 60 s timeout text above. Only when the pinned worker is offline (no core instance holds its stream) does the call run on another worker of the workspace, which starts a new, blank browser there. That browser is not closed by core and ends on its idle timeout.
+With several core instances, a call that reaches an instance other than the one holding the pinned worker's stream is forwarded to that instance over Redis, so it still reaches the agent's browser. The holding instance confirms it within 2 s; without that confirmation the call is treated as never sent and ends with `the browser's worker did not answer; retry the action` (a retry runs it again). A confirmed call that gets no result ends with the 60 s timeout text above. Only when the pinned worker is offline (no core instance holds its stream) does the call run on another worker of the workspace, which starts a new, blank browser there. That browser is not closed by core and ends on its idle timeout.
 
 ## Removed
 
