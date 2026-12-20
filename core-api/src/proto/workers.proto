@@ -131,7 +131,9 @@ enum RemoteExecuteSubscribeEventType {
   // An AI agent calls one tool of its Obscura browser session: the worker
   // forwards browser_request to the session (browser_session, started from
   // browser_image if absent) and answers with the JSON-RPC response as
-  // STDOUT, the live view as IMAGE when browser_live_view, then EXIT.
+  // STDOUT, the live view as IMAGE when browser_live_view, then EXIT. A
+  // worker-side failure (browser limit, timeout, session ended, ...) is an
+  // ERROR result whose data is the model-readable text, with no EXIT.
   // Sent only to workers that joined with obscura_browser.
   REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL  = 6;
   // The agent's conversation ended: the worker stops the browser_session
