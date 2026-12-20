@@ -45,7 +45,7 @@ If the egress listener dies after startup, the capability stays advertised, but 
 
 - **Built-in tools** (none today): they run on the worker host, outside the egress proxy. Jobs are failed with the tool name. `subfinder`, `httpx`, `naabu` and `screenshot` are connectors on the `oasm-connectors` network, so they are routed like any other connector.
 - **`egress: direct` connectors** (`nmap`, `rustscan`): they bypass the egress proxy. Jobs are failed with the tool name.
-- **Agent network tools**: `run_tool_connector`, `execute_remote_command` (host and sandboxed, `browser` commands included on both browser backends) and `retrieve_web_page` are refused while the workspace has an enabled proxy.
+- **Agent network tools**: `run_tool_connector`, `execute_remote_command` (host and sandboxed) and `retrieve_web_page` are refused while the workspace has an enabled proxy.
 - **core-api's own egress**: LLM providers, external MCP servers and search providers are not routed through workspace proxies.
 
 ## Known limitations

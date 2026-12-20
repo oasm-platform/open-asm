@@ -80,16 +80,6 @@ func (c commandSender) SendError(ctx context.Context, errMsg string) error {
 	return c.h.SendResultFor(ctx, c.sessionID, c.cmdID, pb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR, []byte(errMsg), 0)
 }
 
-func (c commandSender) SendImage(ctx context.Context, jpeg []byte) error {
-	return c.h.SendResultFor(ctx, c.sessionID, c.cmdID, pb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_IMAGE, jpeg, 0)
-}
-
-// browserResultSender also delivers a browser command's screenshot.
-type browserResultSender interface {
-	remoteResultSender
-	SendImage(ctx context.Context, jpeg []byte) error
-}
-
 type sessionSandbox struct {
 	sessionID string
 	rootPath  string              // host session dir; empty when containerized
@@ -165,7 +155,7 @@ func (s *sessionSandbox) close() error {
 // runs agent commands on the host; non-nil runs them through it (see
 // selectCommandSandbox). proxy (nil = direct egress) only applies to host
 // commands: the sandbox cannot reach the egress listener.
-func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Client, workspaceRoot string, toolPath string, cmdSandbox agentCommandSandbox, proxy *agentProxy, browsers *agentBrowsers, events chan<- TuiEvent, runTool func(sessionID string, run *pb.ToolRun, send toolResultSender), cancelTool func(sessionID string) bool) {
+func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Client, workspaceRoot string, toolPath string, cmdSandbox agentCommandSandbox, proxy *agentProxy, events chan<- TuiEvent, runTool func(sessionID string, run *pb.ToolRun, send toolResultSender), cancelTool func(sessionID string) bool) {
 	log := NewTuiLogger(events, "RemoteExec")
 	remoteSem := make(chan struct{}, 16)
 
@@ -270,13 +260,6 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				if sessionID == "" || command == "" {
 					log.Warning("Empty session or command field")
 					_ = handler.SendError(ctx, "empty session or command")
-					continue
-				}
-
-				// Browser commands run in the worker's agent Chromium, never
-				// in a shell, so they need neither a session dir nor a sandbox.
-				if line, ok := browserCommandLine(command); ok {
-					startBrowserCommand(ctx, handler, resp, line, browsers, remoteSem, events)
 					continue
 				}
 
@@ -401,41 +384,28 @@ func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecut
 	}
 }
 
-// startBrowserCommand runs one "browser ..." COMMAND event. It holds a
-// remoteSem slot like a shell command, but no session dir or sandbox.
-func startBrowserCommand(ctx context.Context, handler *grpcclient.RemoteExecuteHandler, resp *pb.RemoteExecuteSubscribeResponse, line string, browsers *agentBrowsers, remoteSem chan struct{}, events chan<- TuiEvent) {
-	sessionID := resp.SessionId
-	send := commandSender{h: handler, sessionID: sessionID, cmdID: resp.Id}
-	Emit(events, TuiEvent{Type: EventSessionCommand, SessionID: sessionID, SessionCommand: loggableCommand(resp.Command)})
-	select {
-	case remoteSem <- struct{}{}:
-		go func() {
-			defer func() { <-remoteSem }()
-			executeBrowserCommand(ctx, send, sessionID, line, resp.GetBrowserImage(), browsers, events)
-		}()
-	default:
-		NewTuiLogger(events, "RemoteExec").Warning("remote exec concurrency limit reached")
-		_ = send.SendError(ctx, "server busy")
-	}
+// isBrowserLine reports a command in the old "browser ..." form.
+func isBrowserLine(command string) bool {
+	return command == "browser" || strings.HasPrefix(command, "browser ")
 }
 
-// browserCommandLine reports whether command is a browser command and
-// returns the text after "browser ". Recognised before any shell wrapping,
-// like the legacy built-in "screenshot " command (jobs without an image).
-func browserCommandLine(command string) (string, bool) {
-	if command == "browser" {
-		return "", true
+// loggableCommand drops an old browser line's arguments, which may hold
+// credentials ("browser fill ..."), before it reaches logs or the TUI.
+func loggableCommand(command string) string {
+	if isBrowserLine(command) {
+		return "browser"
 	}
-	return strings.CutPrefix(command, "browser ")
+	return command
 }
 
 func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool) {
 	log := NewTuiLogger(events, "RemoteExec")
 	log.Info("Executing in session %s: %s", sessionID, loggableCommand(command))
 
-	// startBrowserCommand takes these before here; a shell must never see one.
-	if _, ok := browserCommandLine(command); ok {
-		_ = handler.SendError(ctx, "browser commands do not run in a shell")
+	// The agent browser used to be a "browser ..." command; an old core (or
+	// a model repeating it) must get a pointer to the tools, not a shell.
+	if isBrowserLine(command) {
+		_ = handler.SendError(ctx, "browser is not a shell command: the agent browser is the browser_* tools now")
 		return
 	}
 
@@ -511,45 +481,6 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 		log.Success("Command completed: %s", command)
 	}
 
-	_ = handler.SendExit(ctx, exitCode)
-}
-
-// executeBrowserCommand runs a "browser ..." command in the session's browser
-// (the worker's agent Chromium, or the session's Obscura container) and
-// reports it like a shell command: stdout, then EXIT 0 or 1. On a sandboxed
-// (shared) worker sessions reach only public addresses
-// (agentBrowsers.publicOnly). image is the Obscura image core sent with the
-// command; WORKER_BROWSER_IMAGE, when set, overrides it (agentBrowsers.backendFor).
-func executeBrowserCommand(ctx context.Context, handler browserResultSender, sessionID, line, image string, browsers *agentBrowsers, events chan<- TuiEvent) {
-	log := NewTuiLogger(events, "RemoteExec")
-	if browsers == nil {
-		_ = handler.SendError(ctx, "browser is not available on this worker")
-		return
-	}
-	r, err := browsers.runWithScreenshot(ctx, line, image)
-	if err != nil {
-		log.ErrorE("Browser unavailable", err)
-		_ = handler.SendError(ctx, err.Error())
-		return
-	}
-	out := r.out
-	if !strings.HasSuffix(out, "\n") {
-		out += "\n"
-	}
-	if err := handler.SendStdout(ctx, []byte(out)); err != nil {
-		return
-	}
-	Emit(events, TuiEvent{Type: EventSessionOutput, SessionID: sessionID, SessionOutput: out, SessionStream: "stdout"})
-	if r.shot != nil {
-		// Before EXIT: core stops collecting a command's results at its exit.
-		if err := handler.SendImage(ctx, r.shot); err != nil {
-			log.ErrorE("Failed to send browser screenshot", err)
-		}
-	}
-	exitCode := int32(0)
-	if r.failed {
-		exitCode = 1
-	}
 	_ = handler.SendExit(ctx, exitCode)
 }
 

@@ -1,6 +1,6 @@
 # Screenshot Connector
 
-Scan screenshots come from the preinstalled `screenshot` connector. It renders one web URL in the Obscura headless browser (0.2.9) and returns a JPEG of the page. It used to be a built-in tool that the worker ran with its own Chromium; that code is no longer used for scan jobs.
+Scan screenshots come from the preinstalled `screenshot` connector. It renders one web URL in the Obscura headless browser (0.2.9) and returns a JPEG of the page. It used to be a built-in tool that the worker ran with its own Chromium; that code and Chromium are removed from the worker.
 
 - Image: `ghcr.io/oasm-platform/connector-obscura:0.2.9` (source: `screenshot/obscura` in `oasm-connectors`). `CONNECTOR_IMAGE_REGISTRY` on core-api rewrites the `ghcr.io/oasm-platform/` prefix for a mirror.
 - Manifest: slug `screenshot`, `preinstalled: true` (every workspace has it, it cannot be uninstalled), `agentTool: false`, `egress: proxy`. Defaults: 500m CPU, 512Mi memory, 60 s timeout.

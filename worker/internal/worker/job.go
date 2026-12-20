@@ -15,8 +15,6 @@ import (
 	connectorpb "oasm-worker/internal/gen/connector"
 	pb "oasm-worker/internal/gen/jobs_registry"
 
-	"github.com/go-rod/rod"
-
 	"oasm-worker/internal/connector"
 	"oasm-worker/internal/execution"
 	"oasm-worker/internal/grpcclient"
@@ -206,7 +204,7 @@ func splitLogChunk(chunk []byte) []string {
 // The caller owns the claim: the poll loop claims a batch up front so it can
 // fill every free concurrency slot with a single round-trip, and passing the
 // job in keeps this function free of any transport concern.
-func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, getBrowser func() (*rod.Browser, error), events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
+func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
 	if job == nil || job.GetId() == "" {
 		return false, false
 	}
@@ -245,180 +243,9 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// The legacy built-in path (jobs without an image, today only the old
-	// "screenshot" command) runs on the worker host, outside the egress
-	// proxy, so it can never be routed upstream. The flag alone decides here:
-	// core sets upstream_required exactly when it delivers proxies, and these
-	// jobs never carry sealed secrets.
-	if job.GetUpstreamRequired() {
-		msg := upstreamRefusal(job)
-		Emit(events, TuiEvent{
-			Type:     EventJobCompleted,
-			JobID:    job.Id,
-			Success:  false,
-			ErrorMsg: msg,
-			Duration: time.Since(startTime),
-		})
-		submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
-		return true, false
-	}
-
-	// Legacy path: command-based execution (screenshot only).
-	activeJobsMu.Lock()
-	activeJobs[job.Id] = struct{}{}
-	activeJobsMu.Unlock()
-
-	var completed bool
-	defer func() {
-		activeJobsMu.Lock()
-		delete(activeJobs, job.Id)
-		activeJobsMu.Unlock()
-		if !completed {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  true,
-				Duration: time.Since(startTime),
-			})
-		}
-	}()
-
-	if cmdStr == "" {
-		completed = true
-		Emit(events, TuiEvent{
-			Type:     EventJobCompleted,
-			JobID:    job.Id,
-			Success:  false,
-			ErrorMsg: "No command provided by Core",
-			Duration: time.Since(startTime),
-		})
-		submitCategoryError(ctx, grpcClient, events, job.Id, category, "No command provided by Core")
-		return true, false
-	}
-
-	NewTuiLogger(events, "Jobs").Info("[%s] Executing: %s (category: %s)", job.Id, cmdStr, category)
-
-	if after, ok := strings.CutPrefix(cmdStr, "screenshot "); ok {
-		url := strings.TrimSpace(after)
-
-		browser, err := getBrowser()
-		if err != nil {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:          EventActivity,
-				Source:        "Jobs",
-				ActivityLevel: "warning",
-				Message:       fmt.Sprintf("Screenshot failed (browser init): %v", err),
-			})
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: fmt.Sprintf("Screenshot error (browser init): %v", err),
-				Duration: time.Since(startTime),
-			})
-			submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("Screenshot error (browser init): %v", err))
-			return true, false
-		}
-		base64Image, err := TakeScreenshotBase64(ctx, browser, url)
-		if err != nil {
-			// A page that will not render is the TARGET's condition, not the
-			// tool's failure, so this must not fail the job. Report an empty
-			// screenshot and let it complete: core's screenshot adapter returns
-			// early on an empty image, so nothing is written. The reason stays
-			// on the worker's activity log for diagnosis.
-			completed = true
-			Emit(events, TuiEvent{
-				Type:          EventActivity,
-				Source:        "Jobs",
-				ActivityLevel: "warning",
-				Message:       fmt.Sprintf("Screenshot skipped (%s): %s", formatURL(url), trimRodStack(err.Error())),
-			})
-
-			emptyPayload, marshalErr := emptyScreenshotPayload(url)
-			if marshalErr != nil {
-				Emit(events, TuiEvent{
-					Type:     EventJobCompleted,
-					JobID:    job.Id,
-					Success:  false,
-					ErrorMsg: fmt.Sprintf("Screenshot error: %v", marshalErr),
-					Duration: time.Since(startTime),
-				})
-				submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("Screenshot error: %v", marshalErr))
-				return true, false
-			}
-
-			if submitErr := submitCategoryResult(ctx, grpcClient, job.Id, category, false, emptyPayload); submitErr != nil {
-				// Reporting the empty result is an infrastructure concern — if
-				// the submission itself fails the job genuinely did not finish.
-				NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit empty screenshot result", job.Id), submitErr)
-				Emit(events, TuiEvent{
-					Type:     EventJobCompleted,
-					JobID:    job.Id,
-					Success:  false,
-					ErrorMsg: submitErr.Error(),
-					Duration: time.Since(startTime),
-				})
-				return true, false
-			}
-
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  true,
-				Duration: time.Since(startTime),
-			})
-			return true, false
-		}
-
-		resultData := struct {
-			Screenshot string `json:"screenshot"`
-			URL        string `json:"url"`
-		}{
-			Screenshot: base64Image,
-			URL:        formatURL(url),
-		}
-
-		jsonBytes, err := json.Marshal(resultData)
-		if err != nil {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:          EventActivity,
-				Source:        "Jobs",
-				ActivityLevel: "error",
-				Message:       fmt.Sprintf("JSON marshal failed: %v", err),
-			})
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: fmt.Sprintf("JSON error: %v", err),
-				Duration: time.Since(startTime),
-			})
-			submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("JSON error: %v", err))
-			return true, false
-		}
-
-		if submitErr := submitCategoryResult(ctx, grpcClient, job.Id, category, false, string(jsonBytes)); submitErr != nil {
-			completed = true
-			NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit screenshot result", job.Id), submitErr)
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: submitErr.Error(),
-				Duration: time.Since(startTime),
-			})
-			return true, false
-		}
-		return true, false
-	}
-
-	// subfinder, httpx and naabu run as connectors (job.Image); screenshot is
-	// the only built-in left, so any other command is a core/worker mismatch.
-	completed = true
-	msg := fmt.Sprintf("unsupported built-in tool %q: subfinder, httpx and naabu run as connectors now; upgrade core-api", firstWord(cmdStr))
+	// Every tool, screenshot included, runs as a connector (job.Image): a job
+	// without one comes from a core-api older than this worker.
+	msg := fmt.Sprintf("unsupported built-in tool %q: every tool runs as a connector now; upgrade core-api", firstWord(cmdStr))
 	Emit(events, TuiEvent{
 		Type:     EventJobCompleted,
 		JobID:    job.Id,

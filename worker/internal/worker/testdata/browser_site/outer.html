@@ -1,5 +1,0 @@
-<!doctype html><html><head><title>Outer</title></head><body style="margin:10px">
-<p>outer clicks: <span id="oc">0</span></p>
-<iframe id="inner" src="inner.html" title="inner" width="300" height="150" style="margin-left:60px;border:5px solid #888;padding:3px"></iframe>
-<script>document.addEventListener('click', () => { const c = document.getElementById('oc'); c.textContent = String(Number(c.textContent) + 1); });</script>
-</body></html>

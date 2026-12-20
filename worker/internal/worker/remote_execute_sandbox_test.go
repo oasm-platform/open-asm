@@ -16,23 +16,12 @@ type recordingSender struct {
 	stdout []string
 	exits  []int32
 	errs   []string
-	images [][]byte
-	order  []string // event kinds as sent: stdout, image, exit, error
-}
-
-func (r *recordingSender) SendImage(_ context.Context, b []byte) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.images = append(r.images, b)
-	r.order = append(r.order, "image")
-	return nil
 }
 
 func (r *recordingSender) SendStdout(_ context.Context, b []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stdout = append(r.stdout, string(b))
-	r.order = append(r.order, "stdout")
 	return nil
 }
 
@@ -40,7 +29,6 @@ func (r *recordingSender) SendExit(_ context.Context, c int32) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.exits = append(r.exits, c)
-	r.order = append(r.order, "exit")
 	return nil
 }
 
@@ -48,7 +36,6 @@ func (r *recordingSender) SendError(_ context.Context, m string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.errs = append(r.errs, m)
-	r.order = append(r.order, "error")
 	return nil
 }
 
@@ -143,5 +130,31 @@ func TestExecuteRemoteCommand_SandboxExecErrorIsErrorResult(t *testing.T) {
 
 	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "boom") || len(rec.exits) != 0 {
 		t.Fatalf("want a single ERROR result, got errs=%v exits=%v", rec.errs, rec.exits)
+	}
+}
+
+// The agent browser is the browser_* tools now: an old "browser ..." line
+// must be refused with a pointer to them, on the host and in a sandbox,
+// without ever running.
+func TestExecuteRemoteCommandRefusesBrowserLines(t *testing.T) {
+	for _, cmd := range []string{"browser", "browser open https://example.com", "browser fill @e1 secret"} {
+		for name, sb := range map[string]*sessionSandbox{
+			"host":    {sessionID: "s1", rootPath: t.TempDir()},
+			"sandbox": {sessionID: "s1", container: &fakeSandbox{out: []string{"ran"}}},
+		} {
+			t.Run(name+"/"+cmd, func(t *testing.T) {
+				rec := &recordingSender{}
+				executeRemoteCommand(context.Background(), rec, "s1", cmd, sb, nil, "", nil, false)
+				if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "browser_* tools") {
+					t.Fatalf("errs = %q, want the browser tools refusal", rec.errs)
+				}
+				if len(rec.stdout) != 0 || len(rec.exits) != 0 {
+					t.Fatalf("the command ran: stdout %q exits %v", rec.stdout, rec.exits)
+				}
+			})
+		}
+	}
+	if got := loggableCommand("browser fill @e1 secret"); got != "browser" {
+		t.Fatalf("loggableCommand = %q, want the arguments dropped", got)
 	}
 }

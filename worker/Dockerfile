@@ -35,11 +35,11 @@ ENV APP_VERSION=$APP_VERSION
 
 WORKDIR /app
 
-# Install ca-certificates for TLS, bash, chromium for browser tasks
+# ca-certificates for TLS, bash and network tools for agent commands. No
+# browser: screenshots and the agent browser run in the Obscura connector.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     bash \
-    chromium \
     curl \
     iputils-ping \
     dnsutils \

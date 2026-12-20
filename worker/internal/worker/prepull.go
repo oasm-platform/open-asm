@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"slices"
 	"sync"
 )
 
@@ -100,13 +99,4 @@ func (p *prePuller) pull(ref string) {
 	case pulled:
 		p.log.Info("pre-pulled connector image %s", ref)
 	}
-}
-
-// prePullImages is the pre-pull list of a join: core's preinstalled images,
-// plus WORKER_BROWSER_IMAGE (dev only) when set, which core does not know.
-func prePullImages(core []string, browserImage string) []string {
-	if browserImage == "" {
-		return core
-	}
-	return append(slices.Clone(core), browserImage)
 }

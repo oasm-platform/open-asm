@@ -22,7 +22,7 @@ Notes for operators moving an existing install to a new release. Read the sectio
 **After you upgrade**
 
 - Tool sync converts the `screenshot` row in place on the first boot of core. It keeps its id, so workflows, pipelines and stored screenshots stay. Pending screenshot jobs are given the web URL as their connector input; a job whose service never had a successful HTTP probe gets `http://<host>` on port 80, `https://<host>` on 443 and `https://<host>:<port>` otherwise.
-- **Agent browser.** `WORKER_BROWSER_BACKEND` (`chromium` by default, or `obscura`) picks where agent `browser` sessions run. Nothing changes unless you set it. See [Agent Browser](worker/browser.md#backends).
+- **Agent browser.** The worker no longer contains Chromium or the `browser ...` command. `WORKER_BROWSER_BACKEND` and `WORKER_BROWSER_IMAGE` are no longer read; remove them from `worker/.env`. See [Agent Browser](worker/browser.md).
 
 ## subfinder, httpx and naabu become connectors
 

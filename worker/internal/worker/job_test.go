@@ -273,7 +273,7 @@ func TestProcessJobConnectorBranch(t *testing.T) {
 	releaseCh := make(chan struct{}, 1)
 	releaseSem := func() { releaseCh <- struct{}{} }
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, mgr, proxy, releaseSem)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
 
 	if !hadJob {
 		t.Fatal("expected hadJob=true")
@@ -315,7 +315,7 @@ func TestProcessJobConnectorBranch(t *testing.T) {
 	}
 
 	// Verify no shell commands were executed (no legacy exec).
-	// The connector path should not touch getBrowser or toolPath.
+	// The connector path should not touch toolPath.
 }
 
 func TestProcessConnectorJobSendsExecuteJob(t *testing.T) {
@@ -355,7 +355,7 @@ func TestProcessConnectorJobSendsExecuteJob(t *testing.T) {
 	releaseCh := make(chan struct{}, 1)
 	releaseSem := func() { releaseCh <- struct{}{} }
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, mgr, proxy, releaseSem)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
 	if !hadJob || !usedAsync {
 		t.Fatalf("expected (true, true), got (%v, %v)", hadJob, usedAsync)
 	}
@@ -477,38 +477,31 @@ func TestHandleConnectorResultReportsError(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 
-// Only screenshot is still a built-in: any other command must fail loudly
-// instead of running on the host.
+// No tool is built in any more, screenshot included: a job without an image
+// must fail loudly instead of running anything on the host.
 func TestProcessJobLegacyBranchRejectsUnsupportedBuiltin(t *testing.T) {
-	client, jobsSrv, _ := newWorkerTestSetup(t)
-	events := make(chan TuiEvent, 64)
+	for _, cmd := range []string{"naabu -version", "screenshot https://example.com"} {
+		t.Run(cmd, func(t *testing.T) {
+			client, jobsSrv, _ := newWorkerTestSetup(t)
+			events := make(chan TuiEvent, 64)
 
-	jobsSrv.nextFn = func() (*pb.Job, error) {
-		return &pb.Job{
-			Id:      "job-leg-1",
-			Command: strPtr("naabu -version"),
-		}, nil
-	}
+			jobsSrv.nextFn = func() (*pb.Job, error) {
+				return &pb.Job{Id: "job-leg-1", Category: "screenshot", Command: strPtr(cmd)}, nil
+			}
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, nil, nil, nil)
+			hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, nil, nil, nil)
 
-	if !hadJob {
-		t.Fatal("expected hadJob=true")
-	}
-	if usedAsync {
-		t.Fatal("expected usedAsync=false for legacy path")
-	}
-
-	// Verify no Docker runtime calls were made.
-	results := jobsSrv.getResults()
-	if len(results) != 1 {
-		t.Fatalf("expected 1 result submission, got %d", len(results))
-	}
-	if results[0].jobID != "job-leg-1" {
-		t.Fatalf("expected jobID 'job-leg-1', got %q", results[0].jobID)
-	}
-	if !results[0].isError || !strings.Contains(results[0].raw, "unsupported built-in tool") {
-		t.Fatalf("expected an unsupported built-in tool error, got isError=%v raw=%q", results[0].isError, results[0].raw)
+			if !hadJob || usedAsync {
+				t.Fatalf("expected hadJob=true usedAsync=false, got %v %v", hadJob, usedAsync)
+			}
+			results := jobsSrv.getResults()
+			if len(results) != 1 || results[0].jobID != "job-leg-1" {
+				t.Fatalf("expected 1 result for job-leg-1, got %+v", results)
+			}
+			if !results[0].isError || !strings.Contains(results[0].raw, "unsupported built-in tool") {
+				t.Fatalf("expected an unsupported built-in tool error, got isError=%v raw=%q", results[0].isError, results[0].raw)
+			}
+		})
 	}
 }
 
@@ -522,7 +515,7 @@ func TestProcessJobConnectorWithoutRuntime(t *testing.T) {
 		return &pb.Job{Id: "job-nort-1", Image: "ghcr.io/oasm-platform/connector-nuclei:3.11.1"}, nil
 	}
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, nil, nil, nil)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, nil, nil, nil)
 
 	if !hadJob || usedAsync {
 		t.Fatalf("expected hadJob=true usedAsync=false, got %v %v", hadJob, usedAsync)
@@ -544,7 +537,7 @@ func TestProcessJobNoJob(t *testing.T) {
 		return nil, nil
 	}
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, nil, nil, nil)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, nil, nil, nil)
 
 	if hadJob {
 		t.Fatal("expected hadJob=false when no job")
@@ -582,7 +575,7 @@ func TestProcessJobConnectorSubmitError(t *testing.T) {
 		}, nil
 	}
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, mgr, proxy, nil)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, nil)
 
 	if !hadJob {
 		t.Fatal("expected hadJob=true (job was pulled)")
@@ -641,7 +634,7 @@ func TestProcessJobOpensSealedSecrets(t *testing.T) {
 
 	proxy := connector.NewProxy()
 	released := make(chan struct{}, 1)
-	processJob(context.Background(), pullJob(t, client), client, nil, make(chan TuiEvent, 64),
+	processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 64),
 		execution.NewManager(fakeRT, 0), proxy, func() { released <- struct{}{} })
 	// End the drain now instead of leaving it waiting for a connector on the
 	// shared worker globals the next test resets.
@@ -691,7 +684,7 @@ func TestProcessJobConnectorCompletionReleasesSemaphore(t *testing.T) {
 	releaseCh := make(chan struct{}, 1)
 	releaseSem := func() { releaseCh <- struct{}{} }
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, mgr, proxy, releaseSem)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
 	if !hadJob || !usedAsync {
 		t.Fatalf("expected (true, true), got (%v, %v)", hadJob, usedAsync)
 	}
