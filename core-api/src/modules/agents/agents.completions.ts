@@ -1692,7 +1692,8 @@ export class AgentsCompletionsService {
       };
       todosEmitter.on('remote-execute-output', onRemoteExecuteOutput);
 
-      // The page after each browser command, for the live Browser panel.
+      // The page after each browser action (a browser_* tool not in the
+      // manifest's readOnly list), for the live Browser panel.
       // Transient: never part of the saved message.
       const onBrowserScreenshot = (data: BrowserScreenshotEvent) => {
         if (controllerClosed) return;
@@ -1747,7 +1748,7 @@ export class AgentsCompletionsService {
           } as unknown as UIMessageChunk);
         },
       );
-      // ...and the pages their browser commands load, for the same panel
+      // ...and the pages after their browser_* actions, for the same panel
       const unsubscribeSubagentScreenshots =
         this.subagents.subscribeScreenshots(
           conversationId,
