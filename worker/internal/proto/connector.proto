@@ -88,6 +88,12 @@ message Finding {
   string fixed_version = 32;
   // Connector-chosen identity of the finding within its asset; Core dedupes on it.
   string fingerprint = 33;
+  // Category-specific structured result as a JSON document (empty = none).
+  // The shape depends on the connector's category:
+  //   subdomains:  {"value": "<subdomain>", "dnsRecords": {"A": ["..."], ...}}
+  //                (dnsRecords maps a record type to its values)
+  //   http_probe:  one httpx `-json` result object, verbatim.
+  string data = 34;
 }
 
 message Done {

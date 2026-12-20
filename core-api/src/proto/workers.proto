@@ -24,6 +24,10 @@ message JoinRequest {
   // Stored on every Join (create and rejoin), so a downgraded build that
   // stops sending it is no longer counted as capable.
   optional bool upstream_proxy = 7;
+  // The worker reports subdomains and http_probe connector items as
+  // structured data (Finding.data in connector.proto). Core gives jobs in
+  // those categories only to workers that send it; stored on every Join.
+  optional bool structured_connector_data = 8;
 }
 
 enum WorkerRunMode {

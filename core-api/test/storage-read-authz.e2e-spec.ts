@@ -331,8 +331,11 @@ describe('Storage presign + public-read matrix (e2e)', () => {
       });
       expect(put.status).toBe(403);
 
-      // A denied write must leave no object behind: a missing public key 404s.
-      const missing = await fetch(`${storageOrigin}/system/${probeKey}`);
+      // A denied write must leave no object behind. Read it back through a
+      // presigned URL: signed, it gets NoSuchKey (404) from every RustFS
+      // version, whereas an anonymous read of a missing key is 404 on 1.0.x but
+      // 403 on 1.1.0 (no ListBucket, so the store hides whether it exists).
+      const missing = await fetchPresigned('system', probeKey, userA.cookie);
       expect(missing.status).toBe(404);
     });
 

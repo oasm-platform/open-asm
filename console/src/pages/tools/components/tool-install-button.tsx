@@ -11,6 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   ToolsControllerGetManyToolsType,
+  useToolsControllerGetToolSchema,
   useToolsControllerInstallTool,
   useToolsControllerUninstallTool,
   type Tool,
@@ -37,7 +38,7 @@ interface ToolInstallButtonProps {
   className?: string;
   /**
    * Once installed, show a split [Config | v] button instead of "Installed":
-   * Config calls this, the menu holds Uninstall. Ignored for built-in tools.
+   * Config calls this, the menu holds Uninstall. Built-in tools ignore it; a preinstalled connector shows Config alone.
    */
   onConfigure?: () => void;
 }
@@ -61,7 +62,19 @@ const ToolInstallButton = ({
   const installToolMutation = useToolsControllerInstallTool();
   const uninstallToolMutation = useToolsControllerUninstallTool();
 
-  const isBuiltIn = tool.type === ToolsControllerGetManyToolsType.built_in;
+  // A preinstalled connector is shown and locked like a built-in: it runs in
+  // every workspace and the API refuses to uninstall it.
+  const isBuiltIn =
+    tool.type === ToolsControllerGetManyToolsType.built_in ||
+    tool.preinstalled === true;
+
+  // A preinstalled connector with a config schema (naabu: ports) still needs
+  // its Config action, without the uninstall menu.
+  const { data: schemaResponse } = useToolsControllerGetToolSchema(tool.id, {
+    query: { enabled: tool.preinstalled === true && isInstalled },
+  });
+  const isConfigurable =
+    tool.preinstalled === true && Boolean(schemaResponse?.schema);
 
   const handleInstall = () => {
     if (!workspaceId) {
@@ -120,6 +133,21 @@ const ToolInstallButton = ({
       },
     );
   };
+
+  // Preinstalled with a config schema: Config only, never Uninstall
+  if (isInstalled && onConfigure && isConfigurable) {
+    return (
+      <Button
+        variant="outline"
+        size={size}
+        className={className}
+        onClick={onConfigure}
+      >
+        <Settings2 className="size-4" />
+        {t('tools.install.config')}
+      </Button>
+    );
+  }
 
   // Installed with onConfigure: split [Config | v], uninstall in the menu
   if (isInstalled && onConfigure && !isBuiltIn) {

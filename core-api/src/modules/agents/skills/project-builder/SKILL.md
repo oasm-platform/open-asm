@@ -30,7 +30,7 @@ Start from the outcome's kind and walk back until you reach what the scope alrea
 
 1. `list_pipeline_tools` (search by category words) for candidates; note `type` and `isInstalled`.
 2. `inspect_pipeline_tool` on **every** tool you will put in the pipeline, before building it: its `categories` (with `inputs`/`produces`), its `config` fields and its `profiles`.
-3. Prefer, in order: a tool whose config can express the narrowing; an installed one whose required secret fields (if any) a profile already sets; a built-in for the generic early hops (subdomains, ports, HTTP probe).
+3. Prefer, in order: a tool whose config can express the narrowing; an installed one whose required secret fields (if any) a profile already sets; a preinstalled connector (`subfinder`, `httpx`, `naabu`; always installed) for the generic early hops (subdomains, ports, HTTP probe).
 4. One tool per need. Add a second tool of the same category only when it covers something the first cannot (a crawler finds linked pages, a fuzzer finds unlinked ones, an archive source finds old ones).
 5. A tool with several categories needs `category` on its step. Set `input` only to narrow its own `inputs` (a subset, e.g. `web` of `[web, host]`); leave it out otherwise. A kind outside its `inputs` is refused.
 6. A stage must feed the next: a step's inputs should include what an earlier stage produces. When none does (e.g. a tool that takes `host` after a stage producing `web`), it still runs on what the scope already holds; move it to the stage after the producer of its kind.
@@ -50,7 +50,7 @@ Rules that the tools enforce, so plan for them:
 - A field that is not in `config` is refused; so is a value of the wrong type or outside its `enum`/limits.
 - Fields marked `secret` (keys, tokens, passwords) are never set inline. They come from a config profile the user creates in the workspace. If the user pastes one in chat, do not use it: tell them to put it in a profile.
 - A connector's required fields must be covered by the profile (`configProfileId`, or the default profile) plus the inline config. If no profile covers them, stop and tell the user which fields the profile needs (`missingRequired`).
-- Built-in tools take no config at all.
+- Built-in tools (only `screenshot`) take no config. Preinstalled connectors take config like any other connector; `naabu` has `topPorts` (`100`, `1000` or `full`, default `100`) and `ports`.
 
 ## 5. Wire the stages
 

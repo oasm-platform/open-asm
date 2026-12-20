@@ -15,6 +15,7 @@ import { WorkflowsService } from '@/modules/workflows/workflows.service';
 import type { DataSource } from 'typeorm';
 import { closeTestApp, createTestApp } from './helpers/app';
 import { createUserWithWorkspace } from './helpers/workspace';
+import { removeConnectorWorkers, seedConnectorWorker } from './helpers/workers';
 
 /**
  * End-to-end proof of the `needs` DAG engine against the real database.
@@ -50,6 +51,8 @@ describe('Workflow DAG run (e2e)', () => {
     // the old shape assumed a pre-seeded row and broke on an empty database.
     const { workspace } = await createUserWithWorkspace(app.server, 'dag');
     workspaceId = workspace.id;
+    // subfinder, httpx and naabu are connectors: their jobs need a node worker.
+    await seedConnectorWorker(dataSource, workspaceId);
 
     // The template service rewrites the workflow content on boot, so this also
     // proves the new `needs` chain reaches the database.
@@ -76,6 +79,9 @@ describe('Workflow DAG run (e2e)', () => {
   });
 
   afterAll(async () => {
+    if (workspaceId) {
+      await removeConnectorWorkers(dataSource, workspaceId);
+    }
     if (historyId) {
       await dataSource.getRepository(JobHistory).delete({ id: historyId });
     }

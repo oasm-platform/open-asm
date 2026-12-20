@@ -25,7 +25,10 @@ import {
   getSensitiveFields,
   maskProfile,
 } from '../tools/validators/tool-config-profiles.crypto';
-import { resolveToolCategory } from '../tools/tool-categories';
+import {
+  resolveToolCategory,
+  STRUCTURED_CONNECTOR_CATEGORIES,
+} from '../tools/tool-categories';
 import { resolveStepInputs } from '../tools/tool-io';
 import { resolveToolTargetTypes } from '../tools/tool-target-types';
 import { builtInTools } from '../tools/tools-provider/built-in-tools';
@@ -60,6 +63,11 @@ const JOB_SORTABLE_COLUMNS: string[] = [
   'workerId',
   'retryCount',
 ];
+
+const NO_CONNECTOR_WORKER_MESSAGE =
+  'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker.';
+const NO_STRUCTURED_CONNECTOR_WORKER_MESSAGE =
+  'No connected node-mode worker in this workspace can run subdomains or http_probe connectors. Upgrade the worker.';
 
 /** Platform-set config keys: from TemplatesService.run and claim-time signing only. */
 const TEMPLATE_CONFIG_KEYS = ['customTemplateIds', 'customTemplates'];
@@ -305,15 +313,16 @@ export class JobsRegistryService {
           { config, configProfileId },
         );
 
-        // If no config resolved but tool requires config (has schema), fail fast.
-        if (!mergedConfig && (!config || Object.keys(config).length === 0)) {
-          const entry = this.connectorRegistry.getConnector(tool.name);
-          const schema = entry?.configSchema;
-          if (schema) {
-            throw new InvalidInputError(
-              `missing/default profile for connector "${tool.name}": tool requires configuration but no profile was provided or found`,
-            );
-          }
+        // Nothing resolved: only a connector with required config fields fails.
+        // The others run on their own defaults with no config.
+        if (
+          !mergedConfig &&
+          (!config || Object.keys(config).length === 0) &&
+          this.connectorRegistry.requiresConfig(tool.name)
+        ) {
+          throw new InvalidInputError(
+            `missing/default profile for connector "${tool.name}": tool requires configuration but no profile was provided or found`,
+          );
         }
       } catch (error) {
         const message =
@@ -335,6 +344,7 @@ export class JobsRegistryService {
         });
         throw error;
       }
+
       if (customTemplateIds?.length) {
         mergedConfig = { ...mergedConfig, customTemplateIds };
       }
@@ -430,6 +440,45 @@ export class JobsRegistryService {
       );
     }
 
+    // Only node-mode workers claim connector jobs, and only those with the
+    // structured-data capability claim subdomains/http_probe ones (see
+    // JobDispatchService). Without one the jobs would sit PENDING until the
+    // pending-expiry cron, with no error shown. Checked only once there are
+    // jobs: a step with no inputs is skipped by the workflow runner, not failed.
+    if (isConnector && jobsToInsert.length > 0) {
+      const failedJob = (message: string) =>
+        this.persistFailedConfigJob({
+          tool,
+          category: jobCategory,
+          workflow,
+          jobHistory,
+          jobRunType,
+          jobName,
+          configProfileId,
+          config,
+          workspaceId,
+          message,
+          logMessage: message,
+        });
+      if (
+        !(await this.toolsService.hasConnectorWorker(workspaceId, {
+          structuredData: false,
+        }))
+      ) {
+        await failedJob(NO_CONNECTOR_WORKER_MESSAGE);
+        throw new InvalidInputError(NO_CONNECTOR_WORKER_MESSAGE);
+      }
+      if (
+        STRUCTURED_CONNECTOR_CATEGORIES.includes(jobCategory) &&
+        !(await this.toolsService.hasConnectorWorker(workspaceId, {
+          structuredData: true,
+        }))
+      ) {
+        await failedJob(NO_STRUCTURED_CONNECTOR_WORKER_MESSAGE);
+        throw new InvalidInputError(NO_STRUCTURED_CONNECTOR_WORKER_MESSAGE);
+      }
+    }
+
     // Step 4: save all jobs
     if (jobsToInsert.length > 0) {
       if (manager) {
@@ -475,6 +524,8 @@ export class JobsRegistryService {
     config: CreateJobs['config'];
     workspaceId?: string;
     message: string;
+    /** Error-log text; defaults to the `[config-profile]` diagnostic line. */
+    logMessage?: string;
   }): Promise<Job> {
     const {
       tool,
@@ -487,6 +538,7 @@ export class JobsRegistryService {
       config,
       workspaceId,
       message,
+      logMessage,
     } = args;
 
     let jobHistory = existingJobHistory;
@@ -520,7 +572,9 @@ export class JobsRegistryService {
 
     await this.jobErrorLogRepo.save({
       job: failedJob,
-      logMessage: `[config-profile] ${tool.name}: ${message} (profileId=${configProfileId ?? 'none'}, workspace=${workspaceId ?? 'unknown'})`,
+      logMessage:
+        logMessage ??
+        `[config-profile] ${tool.name}: ${message} (profileId=${configProfileId ?? 'none'}, workspace=${workspaceId ?? 'unknown'})`,
       payload: JSON.stringify({
         tool: tool.name,
         configProfileId: configProfileId ?? null,

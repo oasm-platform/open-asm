@@ -21,16 +21,14 @@ func TestNewClient_Validation(t *testing.T) {
 	// Given: invalid constructor inputs
 	logger := &noOpLogger{}
 	tests := []struct {
-		name     string
-		apiKey   string
-		host     string
-		toolPath string
-		wantErr  string
+		name    string
+		apiKey  string
+		host    string
+		wantErr string
 	}{
-		{"empty apiKey", "", "localhost:16276", "tools", "api key"},
-		{"empty host", "key", "", "tools", "grpc host"},
-		{"empty toolPath", "key", "localhost:16276", "", "tool path"},
-		{"nil logger", "key", "localhost:16276", "tools", "logger"},
+		{"empty apiKey", "", "localhost:16276", "api key"},
+		{"empty host", "key", "", "grpc host"},
+		{"nil logger", "key", "localhost:16276", "logger"},
 	}
 
 	for _, tt := range tests {
@@ -40,7 +38,7 @@ func TestNewClient_Validation(t *testing.T) {
 			if tt.name == "nil logger" {
 				log = nil
 			}
-			_, err := NewClient(tt.apiKey, tt.host, tt.toolPath, log)
+			_, err := NewClient(tt.apiKey, tt.host, log)
 
 			// Then: it returns an error naming the missing field
 			if err == nil {
@@ -56,7 +54,7 @@ func TestNewClient_Validation(t *testing.T) {
 func TestNewClient_Defaults(t *testing.T) {
 	// Given: valid constructor inputs (grpc.NewClient is lazy, no server needed)
 	// When: NewClient succeeds
-	c, err := NewClient("key", "localhost:16276", "tools", &noOpLogger{})
+	c, err := NewClient("key", "localhost:16276", &noOpLogger{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -68,9 +66,6 @@ func TestNewClient_Defaults(t *testing.T) {
 	}
 	if c.apiKey != "key" {
 		t.Errorf("expected apiKey key, got %q", c.apiKey)
-	}
-	if c.toolPath != "tools" {
-		t.Errorf("expected toolPath tools, got %q", c.toolPath)
 	}
 	if c.logger == nil {
 		t.Error("expected logger to be set")

@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
-	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +18,6 @@ import (
 	"github.com/go-rod/rod"
 
 	"oasm-worker/internal/connector"
-	"oasm-worker/internal/dnsresolver"
 	"oasm-worker/internal/execution"
 	"oasm-worker/internal/grpcclient"
 	"oasm-worker/internal/security"
@@ -202,13 +200,13 @@ func splitLogChunk(chunk []byte) []string {
 // The caller owns the claim: the poll loop claims a batch up front so it can
 // fill every free concurrency slot with a single round-trip, and passing the
 // job in keeps this function free of any transport concern.
-func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, getBrowser func() (*rod.Browser, error), toolPath string, events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
+func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, getBrowser func() (*rod.Browser, error), events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
 	if job == nil || job.GetId() == "" {
 		return false, false
 	}
 
 	startTime := time.Now()
-	cmdStr := dnsresolver.ApplyToCommand(job.GetCommand(), builtinResolvers)
+	cmdStr := job.GetCommand()
 
 	Emit(events, TuiEvent{
 		Type:       EventJobStarted,
@@ -241,10 +239,10 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// Built-in tools and screenshots run on the worker host, outside the
+	// Screenshots run on the worker host, outside the
 	// egress proxy, so they can never be routed upstream. The flag alone
 	// decides here: core sets upstream_required exactly when it delivers
-	// proxies, and built-in jobs never carry sealed secrets.
+	// proxies, and screenshot jobs never carry sealed secrets.
 	if job.GetUpstreamRequired() {
 		msg := upstreamRefusal(job)
 		Emit(events, TuiEvent{
@@ -258,7 +256,7 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// Legacy path: command-based execution (screenshot or shell).
+	// Legacy path: command-based execution (screenshot only).
 	activeJobsMu.Lock()
 	activeJobs[job.Id] = struct{}{}
 	activeJobsMu.Unlock()
@@ -408,58 +406,67 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 			return true, false
 		}
 		return true, false
-	} else {
-		var cmd *exec.Cmd
-		if runtime.GOOS == "windows" {
-			cmd = exec.CommandContext(ctx, "cmd", "/C", cmdStr)
+	}
+
+	// subfinder, httpx and naabu run as connectors (job.Image); screenshot is
+	// the only built-in left, so any other command is a core/worker mismatch.
+	completed = true
+	msg := fmt.Sprintf("unsupported built-in tool %q: subfinder, httpx and naabu run as connectors now; upgrade core-api", firstWord(cmdStr))
+	Emit(events, TuiEvent{
+		Type:     EventJobCompleted,
+		JobID:    job.Id,
+		Success:  false,
+		ErrorMsg: msg,
+		Duration: time.Since(startTime),
+	})
+	submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
+	return true, false
+}
+
+// isDataCategory reports whether a connector's findings carry their result in
+// Finding.Data (one JSON object each) rather than in typed fields.
+func isDataCategory(category string) bool {
+	return category == "subdomains" || category == "http_probe"
+}
+
+// maxDataRawBytes caps the JSON array of a data category's items. core-api
+// refuses gRPC messages over 64 MiB (maxReceiveMessageLength, core-api
+// src/main.ts); 1 MiB is left for the rest of the message. A var so tests can
+// shrink it.
+var maxDataRawBytes = 63 << 20
+
+// dataItemsRaw joins the items into one JSON array, masking job secrets like
+// every other raw result. The items are already valid JSON, so they are
+// concatenated, not re-marshalled. Masking works on text, so a secret holding
+// quotes or backslashes can break the array: then each item is masked on its
+// own and the ones that stop being valid JSON are dropped (counted in dropped).
+func dataItemsRaw(items []json.RawMessage, mask *security.SecretMasker) (raw string, dropped int) {
+	join := func(parts []string) string { return "[" + strings.Join(parts, ",") + "]" }
+	parts := make([]string, len(items))
+	for i, it := range items {
+		parts[i] = string(it)
+	}
+	if masked := mask.Mask(join(parts)); json.Valid([]byte(masked)) {
+		return masked, 0
+	}
+	kept := parts[:0]
+	for _, p := range parts {
+		if m := mask.Mask(p); json.Valid([]byte(m)) {
+			kept = append(kept, m)
 		} else {
-			cmd = exec.CommandContext(ctx, "sh", "-c", cmdStr)
-		}
-		cmd.SysProcAttr = newSysProcAttr()
-		cmd.Env = setupCmdEnv(toolPath, false)
-
-		output, err := cmd.CombinedOutput()
-		if err != nil {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: err.Error(),
-				Duration: time.Since(startTime),
-			})
-		}
-
-		outStr := string(output)
-		isError := err != nil
-
-		if outStr != "" {
-			for _, line := range strings.Split(outStr, "\n") {
-				if line != "" {
-					Emit(events, TuiEvent{
-						Type:         EventJobOutput,
-						JobID:        job.Id,
-						OutputLine:   line,
-						OutputStream: "output",
-					})
-				}
-			}
-		}
-
-		if submitErr := submitCategoryResult(ctx, grpcClient, job.Id, category, isError, outStr); submitErr != nil {
-			completed = true
-			NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit result", job.Id), submitErr)
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: submitErr.Error(),
-				Duration: time.Since(startTime),
-			})
-			return true, false
+			dropped++
 		}
 	}
-	return true, false
+	return join(kept), dropped
+}
+
+// dataRaw is dataItemsRaw plus the drop warning.
+func dataRaw(log *TuiLogger, jobID string, items []json.RawMessage, mask *security.SecretMasker) string {
+	raw, dropped := dataItemsRaw(items, mask)
+	if dropped > 0 {
+		log.Warning("[%s] dropped %d item(s) that were not valid JSON after masking", jobID, dropped)
+	}
+	return raw
 }
 
 // submitCategoryResult submits the command output to the appropriate category-specific endpoint.
@@ -880,7 +887,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			category: category,
 			release:  releaseSem,
 			image:    spec.Image,
-			mask:     security.NewSecretMasker(spec.Config, spec.Inputs, proxySecrets...),
+			mask:     jobMasker(mgr, execID, spec, proxySecrets),
 		}
 		bridgeMu.Unlock()
 
@@ -949,6 +956,21 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	return true, true // hadJob, usedAsync — completion handler releases semaphore
 }
 
+// jobMasker hides the job's secrets in text sent back to core. The execution
+// token is one of them: it is the password of the proxy URLs in the container's
+// environment, so a tool echoing its proxy setting would otherwise carry it
+// into a stderr tail. A reused warm container's env still holds its creator's
+// token, so that one is hidden too.
+func jobMasker(mgr *execution.Manager, execID string, spec execution.JobSpec, extra []string) *security.SecretMasker {
+	extra = slices.Clone(extra)
+	for _, lookup := range []func(string) (string, bool){mgr.ExecToken, mgr.ContainerToken} {
+		if token, ok := lookup(execID); ok {
+			extra = append(extra, token, base64.StdEncoding.EncodeToString([]byte("oasm:"+token)))
+		}
+	}
+	return security.NewSecretMasker(spec.Config, spec.Inputs, extra...)
+}
+
 // handleConnectorResult drains results from the connector proxy channel,
 // submits them to the appropriate category endpoint, and performs cleanup
 // when the channel closes (Done message or connector disconnect). If the
@@ -1011,6 +1033,15 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	var vulns []*pb.Vulnerability
 	var urls []*pb.DiscoveredUrl
 	var ports []int32
+	// Structured subdomains / http_probe items (Finding.Data, one JSON object
+	// each), submitted once at drain end as a JSON array in raw.
+	var dataItems []json.RawMessage
+	// dataBytes is the length of dataItems joined as a JSON array ("[" plus
+	// each item and its trailing "," or "]").
+	dataBytes := 1
+	// dataOversized marks a job failed for its result size: the connector
+	// worked, so the image is not backed off.
+	dataOversized := false
 
 	// Drain results from connector until channel closes (Done or disconnect)
 	// or the connector fails to connect within connectTimeout.
@@ -1047,6 +1078,45 @@ drain:
 					ports = append(ports, findingTCPPorts(f)...)
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d ports=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
+			} else if isDataCategory(entry.category) {
+				empty, invalid := 0, 0
+				for _, f := range msg.Findings {
+					switch d := f.GetData(); {
+					case d == "":
+						empty++
+					case !json.Valid([]byte(d)):
+						invalid++
+					case dataBytes+len(d)+1 > maxDataRawBytes:
+						dataOversized = true
+					default:
+						dataItems = append(dataItems, json.RawMessage(d))
+						dataBytes += len(d) + 1
+					}
+				}
+				if dataOversized {
+					// Core would reject the array, and truncating it would
+					// pass a partial result off as complete: stop the scan.
+					reason := fmt.Sprintf("structured connector result exceeds %d MiB", maxDataRawBytes>>20)
+					dataItems = nil
+					log.Warning("[%s] %s exec=%s", entry.jobID, reason, execID)
+					proxy.SetError(execID, reason)
+					if mgr != nil {
+						cleanupCtx, cancel := newDetachedCleanupContext()
+						if err := mgr.Cancel(cleanupCtx, execID); err != nil {
+							log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
+						}
+						cancel()
+					}
+					proxy.OnConnectorDown(execID)
+					break drain
+				}
+				if empty > 0 {
+					log.Debug("[%s] connector result chunk: dropped %d %s finding(s) with empty data", entry.jobID, empty, entry.category)
+				}
+				if invalid > 0 {
+					log.Warning("[%s] connector result chunk: dropped %d %s finding(s) with malformed JSON data", entry.jobID, invalid, entry.category)
+				}
+				log.Info("[%s] connector result chunk: exec=%s bytes=%d items=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
 			} else if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(string(msg.Data))); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector result", entry.jobID), err)
 			} else {
@@ -1208,7 +1278,7 @@ drain:
 	// a success instead and record the reason in the log. With zero results
 	// the same stop stays a failure: nothing to preserve, reason still
 	// matters (e.g. "did not connect within 5m0s").
-	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0)
+	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0)
 
 	// Terminal lifecycle line: execution identity + outcome + duration.
 	errDetail := errMsg
@@ -1252,6 +1322,12 @@ drain:
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial ports", entry.jobID), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
+			}
+		} else if isDataCategory(entry.category) {
+			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s items", entry.jobID, entry.category), err)
+			} else {
+				log.Warning("[%s] Connector stopped early (%s): submitted %d item(s) collected so far", entry.jobID, reason, len(dataItems))
 			}
 		} else {
 			if err := grpcClient.SubmitVulnerabilitiesResult(ctx, entry.jobID, false, "", vulns); err != nil {
@@ -1304,6 +1380,13 @@ drain:
 		} else {
 			log.Info("[%s] connector ports result submitted: exec=%s ports=%d", entry.jobID, execID, len(ports))
 		}
+	case isDataCategory(entry.category):
+		// Clean Done: submit the aggregated items exactly once, "[]" when none.
+		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
+			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s items", entry.jobID, entry.category), err)
+		} else {
+			log.Info("[%s] connector %s result submitted: exec=%s items=%d", entry.jobID, entry.category, execID, len(dataItems))
+		}
 	case !submittedAny:
 		_ = submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, "")
 		log.Info("[%s] Connector job completed with no results: execID=%s", entry.jobID, execID)
@@ -1321,7 +1404,7 @@ drain:
 	// legitimate scan would fail every future job for that image.
 	// Fail-fast jobs never reach this point (no exec).
 	if entry.image != "" {
-		if !hadDone && !partialOK {
+		if !hadDone && !partialOK && !dataOversized {
 			reason := errMsg
 			if reason == "" {
 				reason = "connector disconnected before Done"
@@ -1331,4 +1414,12 @@ drain:
 			imageBackoff.RecordSuccess(entry.image)
 		}
 	}
+}
+
+// firstWord is the command name of a shell command line, for error messages.
+func firstWord(cmd string) string {
+	if f := strings.Fields(cmd); len(f) > 0 {
+		return f[0]
+	}
+	return ""
 }

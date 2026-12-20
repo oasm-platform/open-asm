@@ -56,8 +56,8 @@ export class Tool {
   @ApiProperty()
   @IsOptional()
   @IsString()
-  @Column({ nullable: true })
-  command?: string;
+  @Column({ type: 'varchar', nullable: true })
+  command?: string | null;
 
   @OneToMany(() => WorkspaceTool, (workspaceTool) => workspaceTool.tool)
   workspaceTools?: Relation<WorkspaceTool[]>;
@@ -148,4 +148,8 @@ export class Tool {
   /** From the connector manifest: the AI agent exposes this tool as a callable tool. */
   @ApiProperty({ required: false })
   agentTool?: boolean;
+
+  /** From the connector manifest: installed in every workspace and cannot be uninstalled. */
+  @ApiProperty({ required: false })
+  preinstalled?: boolean;
 }

@@ -217,3 +217,15 @@ func TestNetworkInternal(t *testing.T) {
 		t.Fatalf("no network: got %v, %v", got, err)
 	}
 }
+
+// OASM_DNS_RESOLVERS is passed to connectors iff the worker has resolvers set.
+func TestBuildContainerEnvDNSResolvers(t *testing.T) {
+	spec := JobSpec{JobID: "j-dns", Tool: "subfinder", TraceID: "t-dns"}
+	if _, ok := envMap(buildContainerEnv(spec, "worker-1:26276", "legacy", "exec-1", EgressConfig{}))["OASM_DNS_RESOLVERS"]; ok {
+		t.Error("OASM_DNS_RESOLVERS must be absent when no resolvers are configured")
+	}
+	m := envMap(buildContainerEnv(spec, "worker-1:26276", "legacy", "exec-1", EgressConfig{DNSResolvers: "10.0.0.2:53,1.1.1.1:5353"}))
+	if got := m["OASM_DNS_RESOLVERS"]; got != "10.0.0.2:53,1.1.1.1:5353" {
+		t.Errorf("OASM_DNS_RESOLVERS = %q", got)
+	}
+}

@@ -213,7 +213,7 @@ export class WorkspaceTools {
     description: [
       'List the security tools/scanners the agent can use in this workspace: built-in tools and the installed connectors that support the agent.',
       'Each item: id, name, type (built_in or connector), categories (modes it can run in), description, and config for connectors that take configuration.',
-      'type decides how it runs: built_in → execute_remote_command with the tool name as the command; connector → run_tool_connector.',
+      'type decides how it runs: built_in (only screenshot) runs only in scan jobs and cannot be called through execute_remote_command (to show a page during a chat, run `browser open <url>`); connector (including subfinder, httpx, naabu) → run_tool_connector.',
       "config lists the connector's settings: name, type, required, description (what the field controls), enum, default, secret (a credential).",
       'Set non-secret fields yourself in run_tool_connector config to fit the task. Secret fields and required ones you cannot fill come from a config profile (list_tool_config_profiles); without one, tell the user which fields the profile needs.',
       'Returns a JSON array, sorted by name. Params: q (search by name or description).',

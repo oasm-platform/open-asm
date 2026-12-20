@@ -47,6 +47,8 @@ type DockerRuntime struct {
 	egressAddr string
 	// egressEnabled gates proxy env injection (WORKER_EGRESS_PROXY).
 	egressEnabled bool
+	// dnsResolvers is the OASM_DNS_RESOLVERS value ("host:port,..."), empty = unset.
+	dnsResolvers string
 	// connectorNetworkInternal is the engine's Internal flag of
 	// connectorNetwork, recorded at startup by ConnectorNetworkInternal.
 	connectorNetworkInternal bool
@@ -739,7 +741,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		execID = generateExecID()
 	}
 	direct := d.goesDirect(spec)
-	env := buildContainerEnv(spec, d.connectorAddr, d.connectorToken, execID, EgressConfig{Addr: d.egressAddr, GrpcHost: d.egressGrpcHost, Enabled: !direct})
+	env := buildContainerEnv(spec, d.connectorAddr, d.connectorToken, execID, EgressConfig{Addr: d.egressAddr, GrpcHost: d.egressGrpcHost, Enabled: !direct, DNSResolvers: d.dnsResolvers})
 
 	// Container config: image, env, labels for lifecycle management.
 	// oasm.pool_key (normalized image) names pooled containers and lets the
@@ -1262,6 +1264,9 @@ type EgressConfig struct {
 	Addr     string
 	GrpcHost string
 	Enabled  bool
+	// DNSResolvers is the comma-separated "host:port" list for
+	// OASM_DNS_RESOLVERS (the worker's WORKER_DNS_RESOLVERS); empty = unset.
+	DNSResolvers string
 }
 
 // WithEgressPort derives the egress dial address from the resolved connector
@@ -1321,6 +1326,12 @@ func (d *DockerRuntime) ConfigureEgress(addr, grpcHost string, enabled bool) {
 	d.egressAddr = addr
 	d.egressGrpcHost = grpcHost
 	d.egressEnabled = enabled
+}
+
+// ConfigureDNSResolvers sets the resolvers connectors are told to use
+// (OASM_DNS_RESOLVERS); empty leaves the variable out.
+func (d *DockerRuntime) ConfigureDNSResolvers(resolvers string) {
+	d.dnsResolvers = resolvers
 }
 
 // buildContainerEnv constructs the env var slice for a connector container.
@@ -1398,6 +1409,10 @@ func buildContainerEnv(spec JobSpec, connectorAddr, connectorToken, execID strin
 		env = append(env, "NO_PROXY="+strings.Join(noProxy, ","), "no_proxy="+strings.Join(noProxy, ","))
 	} else {
 		env = append(env, "WORKER_EGRESS_PROXY=off")
+	}
+
+	if egress.DNSResolvers != "" {
+		env = append(env, "OASM_DNS_RESOLVERS="+egress.DNSResolvers)
 	}
 
 	// Inject connector config profile as OASM_CONFIG JSON when present, for

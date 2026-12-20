@@ -130,38 +130,49 @@ export class ToolSyncService implements OnModuleInit {
         .execute();
     }
 
-    // Remove built-in tools no longer declared — wrapped in distributed
-    // lock so only one replica runs cleanup across a multi-instance cluster.
-    await this.removeOrphanBuiltInTools();
-
     // Sync connector tools from manifest.json (logo stored as path, upload base64 after commit)
     // This also handles legacy PROVIDER → CONNECTOR takeover and orphan cleanup.
     // With unique(name), connector data overrides any existing tool with same slug.
-    await this.syncConnectorTools();
+    // Runs BEFORE the built-in orphan cleanup: a built-in that became a
+    // connector (same slug) is converted in place, keeping its id, so its jobs
+    // and pipeline steps survive; the cleanup then only sees true orphans.
+    const manifestSlugs = await this.syncConnectorTools();
+
+    // A skipped sync (lock held elsewhere, unreadable manifest) has not
+    // converted the former built-ins yet, so deleting them now would cascade
+    // to their jobs and findings.
+    if (!manifestSlugs) return;
+
+    // Remove built-in tools no longer declared — wrapped in distributed
+    // lock so only one replica runs cleanup across a multi-instance cluster.
+    await this.removeOrphanBuiltInTools(manifestSlugs);
   }
 
   /**
    * Sync connector tools from resources/connectors/manifest.json.
    * - logoUrl is stored as path /connectors/<slug>.png (not base64)
-   * - After DB commit, returns only tools inserted/updated in this run for logo upload
    * - Uploads base64 logos to StorageService (bucket: system) ensuring files exist when used
+   *
+   * Resolves every manifest slug (including skipped entries), or undefined
+   * when the sync did not run or could not read the manifest.
    */
-  private async syncConnectorTools(): Promise<Tool[]> {
+  private async syncConnectorTools(): Promise<string[] | undefined> {
     // Single-writer invariant: manifest read → dedup → override → upsert →
     // orphan cleanup runs under one distributed lock so concurrent replicas of
     // the API cannot interleave reads and writes of the tools table.
     // @Lock releases the lock as soon as the sync completes, so the TTL
     // (120s) only matters if a replica dies mid-sync — generous headroom for
     // manifest fetch, logo uploads and the inner locks.
-    return (await this.syncConnectorToolsLocked()) ?? [];
+    return this.syncConnectorToolsLocked();
   }
 
   /**
    * Locked body of syncConnectorTools. Resolves undefined, without syncing,
-   * while another replica holds the 'connector-sync' lock.
+   * while another replica holds the 'connector-sync' lock or when the
+   * manifest is missing or malformed.
    */
   @Lock('connector-sync', { ttl: 120_000 })
-  private async syncConnectorToolsLocked(): Promise<Tool[] | undefined> {
+  private async syncConnectorToolsLocked(): Promise<string[] | undefined> {
     const manifestPath = path.resolve(
       process.cwd(),
       'resources',
@@ -173,20 +184,19 @@ export class ToolSyncService implements OnModuleInit {
     try {
       raw = await fs.readFile(manifestPath, 'utf-8');
     } catch {
-      return [];
+      return undefined;
     }
 
     let manifest: { connectors?: Array<Record<string, unknown>> };
     try {
       manifest = JSON.parse(raw) as { connectors?: Array<Record<string, unknown>> };
     } catch {
-      return [];
+      return undefined;
     }
 
-    const connectors = manifest.connectors;
-    if (!Array.isArray(connectors) || connectors.length === 0) {
-      return [];
-    }
+    const connectors = manifest?.connectors;
+    if (!Array.isArray(connectors)) return undefined;
+    if (connectors.length === 0) return [];
 
     type ToolInsert = Omit<
       Tool,
@@ -263,7 +273,7 @@ export class ToolSyncService implements OnModuleInit {
       connectorEntries.push({ insert, logoBase64 });
     }
 
-    if (connectorEntries.length === 0) return [];
+    if (connectorEntries.length === 0) return manifestSlugs;
 
     // With unique(name), connector data overrides any existing tool with same slug,
     // regardless of its current type (BUILT_IN, PROVIDER, CONNECTOR). This handles:
@@ -305,7 +315,7 @@ export class ToolSyncService implements OnModuleInit {
       // Still cleanup orphans (use original manifest names to avoid false orphans after takeover splice)
       await this.removeOrphanConnectorTools(manifestSlugs);
       await this.removeOrphanProviderTools(manifestSlugs);
-      return [];
+      return manifestSlugs;
     }
 
     // Commit to DB — unique is now (name) only, connector overrides any existing name
@@ -319,22 +329,15 @@ export class ToolSyncService implements OnModuleInit {
       .values(toUpsert)
       .execute();
 
-    // Fetch the committed rows (only those we just upserted)
-    const committedTools = await this.toolsRepository.find({
-      where: {
-        name: In(toUpsert.map((t) => t.name)),
-      },
-    });
-
-    // Upload logos only for committed tools that have base64
+    // Upload logos only for the rows we just upserted that have base64
     const uploads: Promise<unknown>[] = [];
-    for (const tool of committedTools) {
-      const base64 = logoMap.get(tool.name);
+    for (const { name } of toUpsert) {
+      const base64 = logoMap.get(name);
       if (!base64) continue;
       try {
         const buffer = this.decodeLogo(base64);
         if (!buffer) continue;
-        const fileName = `connectors/${tool.name}.png`;
+        const fileName = `connectors/${name}.png`;
         uploads.push(this.storageService.uploadFile(fileName, buffer, 'system').catch(() => undefined));
       } catch {
         // ignore malformed logo payload — DB row already saved
@@ -351,7 +354,7 @@ export class ToolSyncService implements OnModuleInit {
     // Cleanup legacy PROVIDER official-support tools no longer in manifest
     await this.removeOrphanProviderTools(manifestSlugs);
 
-    return committedTools;
+    return manifestSlugs;
   }
 
   /**
@@ -436,8 +439,11 @@ export class ToolSyncService implements OnModuleInit {
         if (idx !== -1) connectorEntries.splice(idx, 1);
         continue;
       }
+      const wasBuiltIn = existing.type === WorkerType.BUILT_IN;
       existing.type = WorkerType.CONNECTOR;
       existing.isBuiltIn = false;
+      // A converted built-in must not keep its CLI template.
+      existing.command = null;
       existing.isOfficialSupport = entry.insert.isOfficialSupport;
       existing.description = entry.insert.description;
       existing.categories = entry.insert.categories;
@@ -446,6 +452,16 @@ export class ToolSyncService implements OnModuleInit {
       existing.logoUrl = entry.insert.logoUrl;
       existing.priority = entry.insert.priority;
       await this.toolsRepository.save(existing);
+      if (wasBuiltIn) {
+        // Its jobs still carry the CLI command, and job dispatch treats
+        // `command IS NOT NULL` as a built-in job (upstream-proxy filter).
+        // Not only pending ones: in-progress and retryable failed jobs return
+        // to PENDING on rejoin or in the stale-worker sweep.
+        await this.workspaceToolRepository.manager.query(
+          `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
+          [existing.id],
+        );
+      }
       // Logo removed from the manifest: purge the now-orphaned stored object.
       // Best-effort — a storage failure must not abort the sync.
       if (staleLogoUrl && !entry.logoBase64) {
@@ -539,16 +555,17 @@ export class ToolSyncService implements OnModuleInit {
    * Remove built-in tools from the database that are no longer declared
    * in built-in-tools.ts. Deletes associated workspace_tools rows first
    * to avoid FK violations.
+   *
+   * A row named after a manifest slug is kept: it is a former built-in the
+   * connector sync did not convert (e.g. its capabilities were skipped).
    */
   @Lock('built-in-tools-sync', { ttl: 10_000 })
-  private async removeOrphanBuiltInTools(): Promise<void> {
-    const builtInNames = builtInTools.map((tool) => tool.name);
+  private async removeOrphanBuiltInTools(manifestSlugs: string[]): Promise<void> {
+    const keptNames = new Set([...builtInTools.map((tool) => tool.name), ...manifestSlugs]);
     const dbBuiltInTools = await this.toolsRepository.find({
       where: { type: WorkerType.BUILT_IN },
     });
-    const orphanTools = dbBuiltInTools.filter(
-      (tool) => !builtInNames.includes(tool.name),
-    );
+    const orphanTools = dbBuiltInTools.filter((tool) => !keptNames.has(tool.name));
 
     if (orphanTools.length === 0) return;
 

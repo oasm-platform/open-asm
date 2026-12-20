@@ -16,6 +16,7 @@ In-memory catalogue of scanner connectors (container images the worker runs), lo
   - `getAgentConnectors()`: entries with `agentTool === true` **and** a non-empty `image`.
   - `getResourceDefaults(slug)`: `{ cpu, memory, timeoutSeconds }`, never null.
   - `getConnectorSchema(slug)` / `getEffectiveSchema(slug)`: `configSchema` only (`source` is `'configSchema'` or `null`).
+  - `requiresConfig(slug)`: true only when the `configSchema` has a non-empty `required` list. The one rule for "needs a profile or inline config to run", used by `jobs-registry` (`createNewJob` fail-fast) and `projects/project-workflows.service.ts`. A schema of only optional fields does not require one.
 - No routes list connectors. Those live in `tools` / `jobs-registry`.
 
 ## Invariants
@@ -36,4 +37,4 @@ In-memory catalogue of scanner connectors (container images the worker runs), lo
 
 ## Testing
 
-There are no specs in this module. Consumers mock `ConnectorRegistryService` (see `jobs-registry/*.spec.ts`, `workers/workers.service.spec.ts`, `tools/*.spec.ts`).
+Only `connector-registry.service.spec.ts` (`requiresConfig`). Consumers mock `ConnectorRegistryService` (see `jobs-registry/*.spec.ts`, `workers/workers.service.spec.ts`, `tools/*.spec.ts`).

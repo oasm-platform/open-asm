@@ -31,6 +31,7 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
     useToolsControllerGetManyTools: (...args: unknown[]) =>
       getManyToolsMock(...args),
     useToolsControllerGetConnectorBySlug: () => ({ data: undefined }),
+    useToolsControllerGetToolSchema: () => ({ data: { schema: null, source: null } }),
     useToolsControllerInstallTool: () => ({
       mutate: (vars: unknown, options?: { onSuccess?: () => void }) =>
         installMock(vars, options),
@@ -43,7 +44,7 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => {
   };
 });
 
-const tool = (name: string, isInstalled = false) => ({
+const tool = (name: string, isInstalled = false, preinstalled = false) => ({
   id: `id-${name}`,
   name,
   categories: [{ name: 'vulnerabilities', targetTypes: [] }],
@@ -52,6 +53,7 @@ const tool = (name: string, isInstalled = false) => ({
   agentTool: true,
   type: 'connector',
   isInstalled,
+  preinstalled,
 });
 
 describe('AgentConnectorsPage', () => {
@@ -103,7 +105,8 @@ describe('AgentConnectorsPage', () => {
     ).toBeInTheDocument();
     // Installed connectors get a split Config button instead of "Installed"
     expect(screen.getByRole('button', { name: 'Config' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Installed' })).toBeNull();  });
+    expect(screen.queryByRole('button', { name: 'Installed' })).toBeNull();
+  });
 
   it('puts uninstall in the menu next to Config', async () => {
     getManyToolsMock.mockReturnValue({
@@ -119,7 +122,23 @@ describe('AgentConnectorsPage', () => {
 
     expect(
       await screen.findByText('Are you sure you want to remove "acunetix"?'),
-    ).toBeInTheDocument();  });
+    ).toBeInTheDocument();
+  });
+
+  it('shows a preinstalled connector as built-in with no uninstall', async () => {
+    getManyToolsMock.mockReturnValue({
+      data: { data: [tool('subfinder', true, true)] },
+      isLoading: false,
+    });
+
+    renderWithProviders(<AgentConnectorsPage />);
+
+    expect(
+      await screen.findByRole('button', { name: 'Built-in' }),
+    ).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Config' })).toBeNull();
+  });
 
   it('installs a connector without leaving for its configuration', async () => {
     getManyToolsMock.mockReturnValue({
@@ -137,7 +156,8 @@ describe('AgentConnectorsPage', () => {
         { data: { toolId: 'id-subfinder' } },
         expect.anything(),
       ),
-    );  });
+    );
+  });
 
   it('shows an empty state without tools', async () => {
     getManyToolsMock.mockReturnValue({ data: { data: [] }, isLoading: false });

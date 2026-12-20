@@ -19,8 +19,8 @@ Run only the commands the current todo needs, and check their output against the
 
 | Need | Use |
 |---|---|
-| A tool with `type: built_in` | `execute_remote_command`, calling the tool's binary by its `name` |
-| A tool with `type: connector` | `run_tool_connector` with the tool's `name` and a target |
+| A tool with `type: built_in` (only `screenshot`) | nothing in chat: it runs only in scan jobs. To show the user a page, `execute_remote_command` with `browser open <url>` |
+| A tool with `type: connector` (including `subfinder`, `httpx`, `naabu`) | `run_tool_connector` with the tool's `name` and a target |
 | A basic OS utility (DNS lookup, simple HTTP request, `ping`, `whois`) | `execute_remote_command` |
 | A scripted spray or a loop of requests | `execute_remote_command` with a script file, not one command per payload |
 | Workspace data (assets, ports, technologies, vulnerabilities) | the workspace data tools — no worker needed |
@@ -33,16 +33,11 @@ Run only the commands the current todo needs, and check their output against the
 
 If the tool you need is not listed, tell the user which one and that it can be installed from the Tools page.
 
-## 2. Built-in tools: `execute_remote_command`
+## 2. Built-in tools and shell commands: `execute_remote_command`
 
-Built-in tool binaries are on the worker's PATH. Run them by `name` like any CLI:
+Only `screenshot` is built in, and it runs only in scan jobs: `execute_remote_command` hands commands to a shell, which has no `screenshot`. To show the user a page during a chat, run `browser open <url>` (load the `browser` skill); the page appears in the user's Browser tab, and you get its text, not the image. `subfinder`, `httpx` and `naabu` are connectors (section 3): the worker has no binaries for them, so do not run them here.
 
-```
-subfinder -d example.com -silent
-httpx -u https://example.com -silent -status-code -title
-```
-
-- Non-interactive, no PTY, about 60 seconds per command: use quiet/plain-output flags and keep scope small (one target, rate limits, timeouts).
+- Non-interactive, no PTY, about 60 seconds per command: keep scope small (one target, rate limits, timeouts).
 - Check `exitCode`, `stdout` and `stderr`; a "command not found" means the tool is not there — do not retry variants of it, and never install anything.
 - The same call runs basic OS utilities (`dig`, `curl -sS -i`, `ping -c 3`, `whois`, `grep`, `jq`).
 - Long-running work belongs in one bounded command, not a background process left running.
@@ -53,6 +48,8 @@ httpx -u https://example.com -silent -status-code -title
 2. Fit the run to the task with `config`: read the connector's `config` fields and set the ones the task needs (a match regex, ports, severity, depth, rate). Leave the rest at their defaults.
 3. Fields marked `secret` never go in `config`; they come from a config profile (`list_tool_config_profiles`, then `configProfileId`, or the default profile). If a run is refused for missing required fields, set the non-secret ones in `config`; for secret ones, tell the user which fields the profile needs.
 4. Output is capped at the first 8KB. When `truncated` is true, call `read_tool_output(runId, pattern)` to pull the lines you need instead of paging through everything.
+
+Example: `run_tool_connector(tool: "subfinder", target: "example.com")`, `run_tool_connector(tool: "naabu", target: "example.com", config: { topPorts: "1000" })`.
 
 Never run a connector's binary through `execute_remote_command`, and never pass a built-in tool to `run_tool_connector`.
 

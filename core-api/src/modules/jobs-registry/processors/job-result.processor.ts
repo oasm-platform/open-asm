@@ -1,10 +1,14 @@
 import {
   BullMQName,
   JobStatus,
+  ToolCategory,
   WorkerType,
 } from '@/common/enums/enum';
 import { JOB_RESULT_CONCURRENCY } from '@/common/constants/app.constants';
 import { JobDataResultType } from '@/common/types/app.types';
+import type { Asset } from '@/modules/assets/entities/assets.entity';
+import type { HttpResponse } from '@/modules/assets/entities/http-response.entity';
+import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { DataAdapterService } from '@/modules/data-adapter/data-adapter.service';
 import { StorageService } from '@/modules/storage/storage.service';
 import { builtInTools } from '@/modules/tools/tools-provider/built-in-tools';
@@ -63,66 +67,55 @@ class WithFailurePayload extends Error {
   }
 }
 
-/**
- * Built-in CLIs report "this target has nothing to scan" as an error — naabu
- * exits non-zero with a fatal line when the host does not resolve. That is the
- * target's condition, not a tool defect: failing the job burned its retries and
- * failed the whole step, which then skipped every step that needed it.
- *
- * Matched on the captured output, so a genuine tool error still fails.
- *
- * The same output is printed when the worker's resolver is unreachable, so an
- * asset that discovery already resolved (A/AAAA in `dnsRecords`) is never
- * benign: see {@link unresolvableButDiscoveredReason}.
- */
-const BENIGN_BUILT_IN_OUTCOMES: {
-  tool: RegExp;
-  pattern: RegExp;
-  reason: string;
-}[] = [
-  {
-    tool: /^naabu$/i,
-    pattern: /no valid ipv[46] or ipv[46] targets were found/i,
-    reason: 'the host does not resolve to any address',
-  },
-];
-
-/** @returns why the output is a benign "nothing to scan", if it is. */
-function benignBuiltInReason(
-  toolName: string,
-  output?: string | null,
-): string | undefined {
-  if (!output) return undefined;
-  return BENIGN_BUILT_IN_OUTCOMES.find(
-    (entry) => entry.tool.test(toolName) && entry.pattern.test(output),
-  )?.reason;
-}
-
-/** Address records discovery stored for the asset (dnsx `A` / `AAAA`). */
-function discoveredAddresses(dnsRecords?: object | null): string[] {
-  if (!dnsRecords) return [];
-  const records = dnsRecords as Record<string, unknown>;
-  return ['A', 'AAAA'].flatMap((type) => {
-    const values = records[type];
-    return Array.isArray(values)
-      ? values.filter((v): v is string => typeof v === 'string' && v !== '')
-      : [];
-  });
+/** True for the empty typed payload a structured connector result is sent with. */
+function isEmptyPayload(payload: unknown): boolean {
+  if (payload === null || payload === undefined) return true;
+  if (Array.isArray(payload)) return payload.length === 0;
+  return typeof payload === 'object' && Object.keys(payload).length === 0;
 }
 
 /**
- * A "host does not resolve" outcome for a host discovery DID resolve is a DNS
- * failure on the worker, not the target's condition.
- * @returns the failure message, or undefined when the outcome stays benign.
+ * The subdomains and http_probe connectors report their items once per job as a
+ * JSON array in `raw`, with an empty typed payload. Turns that array into what
+ * the data adapter takes for the category: subdomains → the array, http_probe →
+ * its first answered item, else its first item (one probe per job; extras are
+ * dropped with a warning).
+ * @returns undefined for an empty array, i.e. an empty result.
+ * @throws when `raw` is not a JSON array.
  */
-function unresolvableButDiscoveredReason(job: Job): string | undefined {
-  const addresses = discoveredAddresses(job.asset?.dnsRecords);
-  if (addresses.length === 0) return undefined;
-  return (
-    `${job.asset.value} resolved during discovery (${addresses.slice(0, 3).join(', ')}) ` +
-    `but ${job.tool.name} could not resolve it: check the worker's DNS ` +
-    `(outbound UDP/53 or WORKER_DNS_RESOLVERS)`
+function parseStructuredConnectorRaw(
+  category: ToolCategory,
+  raw: string,
+  logger: Logger,
+  jobId: string,
+): JobDataResultType {
+  const all: unknown = JSON.parse(raw);
+  if (!Array.isArray(all)) {
+    throw new Error(`Connector result for job ${jobId} is not a JSON array`);
+  }
+  const parsed = all.filter(
+    (item): item is object =>
+      typeof item === 'object' && item !== null && !Array.isArray(item),
   );
+  if (parsed.length < all.length) {
+    logger.warn(
+      `Connector result for job ${jobId}: ignored ${all.length - parsed.length} non-object items`,
+    );
+  }
+  if (parsed.length === 0) return undefined;
+  if (category === ToolCategory.SUBDOMAINS) return parsed as Asset[];
+  // httpx reports a probe that got no response as `failed: true` without a
+  // status_code; that must not hide a later scheme that answered.
+  const answered = parsed.find((item) => {
+    const probe = item as { failed?: unknown; status_code?: unknown };
+    return probe.failed !== true && typeof probe.status_code === 'number';
+  });
+  if (parsed.length > 1) {
+    logger.warn(
+      `http_probe job ${jobId} returned ${parsed.length} items; using the first ${answered ? 'successful one' : 'one'}`,
+    );
+  }
+  return (answered ?? parsed[0]) as HttpResponse;
 }
 
 @Processor(BullMQName.JOB_RESULT, {
@@ -137,6 +130,7 @@ export class JobResultProcessor extends WorkerHost {
     private readonly dataAdapterService: DataAdapterService,
     private readonly redis: RedisService,
     private readonly storageService: StorageService,
+    private readonly connectorRegistry: ConnectorRegistryService,
     @InjectRepository(Job)
     private readonly jobRepo: Repository<Job>,
     private readonly events: EventEmitter2,
@@ -207,26 +201,10 @@ export class JobResultProcessor extends WorkerHost {
       // fixed string is the whole difference between an actionable failure and
       // "Job reported error" — the message lands on the job row AND in the
       // error-log entry the console renders.
-      //
-      // A built-in tool's "nothing to scan here" outcome takes the opposite
-      // path: it is the target's condition, so the job completes with an empty
-      // result instead of failing (and retrying, and failing its step).
-      const benignReason = benignBuiltInReason(job.tool.name, rawResult?.raw);
-      const dnsFailure = benignReason
-        ? unresolvableButDiscoveredReason(job)
-        : undefined;
-      if (dnsFailure) {
-        throw new WithFailurePayload(dnsFailure, rawResult.payload);
-      }
-      if (rawResult?.error && !benignReason) {
+      if (rawResult?.error) {
         throw new WithFailurePayload(
           normalizeFailureReason(rawResult.raw) ?? 'Job reported error',
           rawResult.payload,
-        );
-      }
-      if (benignReason) {
-        this.logger.log(
-          `Built-in tool ${job.tool.name} found nothing to scan for job ${job.id} (${benignReason}); completing with an empty result`,
         );
       }
 
@@ -251,17 +229,13 @@ export class JobResultProcessor extends WorkerHost {
           );
         }
 
-        if (benignReason || !raw) {
-          // No output is a result, not a failure: the built-in CLIs exit 0 and
-          // print nothing when they find nothing (a host with no open port, a
-          // name that does not resolve, or a target dropping the probes). Failing
-          // here turned a normal "nothing found" into a failed step, which then
-          // skipped every job that needed it.
-          if (!benignReason) {
-            this.logger.log(
-              `Built-in tool ${job.tool.name} produced no output; treating job ${job.id} as an empty result`,
-            );
-          }
+        if (!raw) {
+          // No output is a result, not a failure: a built-in CLI that finds
+          // nothing prints nothing, and failing here would skip every step
+          // that needs it.
+          this.logger.log(
+            `Built-in tool ${job.tool.name} produced no output; treating job ${job.id} as an empty result`,
+          );
           dataForSync = undefined;
         } else {
           dataForSync = builtInStep.parser(raw);
@@ -271,7 +245,50 @@ export class JobResultProcessor extends WorkerHost {
         // synced by job.category (the guard above rejected a mismatch).
         dataForSync = (payload ?? undefined) as JobDataResultType;
 
-        if (!dataForSync) {
+        const structured =
+          job.category === ToolCategory.SUBDOMAINS ||
+          job.category === ToolCategory.HTTP_PROBE;
+        if (
+          structured &&
+          job.tool.type === WorkerType.CONNECTOR &&
+          isEmptyPayload(payload)
+        ) {
+          // A preinstalled connector always sends at least `[]` in raw. An
+          // older node-mode worker ignores the structured field and sends
+          // none, or the CLI's plain output: a lost result, not an empty one.
+          const lostResult = new UnrecoverableError(
+            `${job.tool.name} result arrived without structured data; upgrade the worker`,
+          );
+          const preinstalled =
+            this.connectorRegistry.getConnector(job.tool.name)?.preinstalled ===
+            true;
+          if (!raw && preinstalled) throw lostResult;
+          // Empty result is `[]`, or no output at all.
+          try {
+            dataForSync = raw
+              ? parseStructuredConnectorRaw(
+                  job.category,
+                  raw,
+                  this.logger,
+                  job.id,
+                )
+              : undefined;
+          } catch (error) {
+            if (preinstalled) throw lostResult;
+            // A third-party connector may put a log line in `raw`; that is
+            // no result, not a failed job (same as an external tool without
+            // a payload).
+            this.logger.warn(
+              `Connector ${job.tool.name} sent unparseable ${job.category} output for job ${job.id} (${error instanceof Error ? error.message : String(error)}). Skipping data sync.`,
+            );
+            dataForSync = undefined;
+          }
+          if (!dataForSync) {
+            this.logger.log(
+              `Connector ${job.tool.name} returned no ${job.category} items for job ${job.id}; completing with an empty result`,
+            );
+          }
+        } else if (!dataForSync) {
           this.logger.warn(
             `No structured payload for external tool ${job.tool.name} ` +
               `(category: ${category ?? job.category}). Skipping data sync.`,
@@ -319,9 +336,8 @@ export class JobResultProcessor extends WorkerHost {
 
       // A scan that really ran (its result was synced, even an empty one) is
       // announced; the vulnerabilities module closes the findings of the same
-      // scope it no longer reports. A "nothing to scan" outcome proves
-      // nothing, so it is not.
-      if (synced && !benignReason) {
+      // scope it no longer reports.
+      if (synced) {
         try {
           await this.events.emitAsync(JOB_RESULT_SYNCED_EVENT, {
             job,

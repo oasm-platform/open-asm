@@ -33,6 +33,11 @@ interface Harness {
   uploadFile: jest.Mock;
   deleteFile: jest.Mock;
   setManifest: (connectors: Array<Record<string, unknown>>) => void;
+  seed: (row: Row) => void;
+  deletedToolIds: string[];
+  setRawManifest: (raw: string) => void;
+  lockHeldElsewhere: (key: string) => void;
+  managerQuery: jest.Mock;
 }
 
 /**
@@ -44,6 +49,7 @@ interface Harness {
 const createHarness = (): Harness => {
   const db = new Map<string, Row>();
   const insertCalls: Array<{ values: Row[]; overwrite: string[] }> = [];
+  const deletedToolIds: string[] = [];
 
   const applyInsert = (values: Row[], overwrite: string[]): void => {
     for (const value of values) {
@@ -113,24 +119,32 @@ const createHarness = (): Harness => {
     createQueryBuilder: jest.fn(() => makeBuilder()),
     delete: jest.fn((arg: string | { id: FindOperator<string> }) => {
       if (typeof arg === 'string') {
+        deletedToolIds.push(arg);
         db.delete(arg);
         return Promise.resolve();
       }
       if (arg?.id instanceof FindOperator) {
-        for (const id of arg.id.value as string[]) db.delete(id);
+        for (const id of arg.id.value as string[]) {
+          deletedToolIds.push(id);
+          db.delete(id);
+        }
       }
       return Promise.resolve();
     }),
   };
 
+  const managerQuery = jest.fn(() => Promise.resolve([]));
   const workspaceToolRepository = {
-    manager: { query: jest.fn(() => Promise.resolve([])) },
+    manager: { query: managerQuery },
     createQueryBuilder: jest.fn(() => makeBuilder()),
     delete: jest.fn(() => Promise.resolve(undefined)),
   };
 
+  const heldLocks = new Set<string>();
   const redisLockService = {
-    withLock: jest.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
+    withLock: jest.fn((key: string, _ttl: number, fn: () => Promise<unknown>) =>
+      heldLocks.has(key) ? Promise.resolve(null) : fn(),
+    ),
   };
   jest
     .spyOn(RedisLockService, 'current', 'get')
@@ -158,14 +172,25 @@ const createHarness = (): Harness => {
     rowByName: (name: string): Row | undefined => [...db.values()].find((r) => r.name === name),
     uploadFile,
     deleteFile,
+    deletedToolIds,
+    seed: (row: Row) => {
+      db.set(row.id, row);
+    },
     setManifest: (connectors: Array<Record<string, unknown>>) => {
       manifestRaw = JSON.stringify({ connectors });
     },
+    setRawManifest: (raw: string) => {
+      manifestRaw = raw;
+    },
+    lockHeldElsewhere: (key: string) => {
+      heldLocks.add(key);
+    },
+    managerQuery,
   };
 };
 
-const runConnectorSync = (service: ToolSyncService): Promise<Tool[]> =>
-  (service as unknown as { syncConnectorTools: () => Promise<Tool[]> }).syncConnectorTools();
+const runConnectorSync = (service: ToolSyncService): Promise<string[] | undefined> =>
+  (service as unknown as { syncConnectorTools: () => Promise<string[] | undefined> }).syncConnectorTools();
 
 describe('ToolSyncService connector logo synchronization', () => {
   beforeEach(() => {
@@ -234,7 +259,7 @@ describe('ToolSyncService connector logo synchronization', () => {
     // Assert (built-in regression)
     const builtInInsert = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN));
     expect(builtInInsert).toBeDefined();
-    expect(builtInInsert!.values.find((v) => v.name === 'subfinder')!.logoUrl).toBe('/static/images/subfinder.png');
+    expect(builtInInsert!.values.find((v) => v.name === 'screenshot')!.logoUrl).toBe('/static/images/screenshot.png');
     expect(h.rowByName('gau')!.logoUrl).toBeNull();
     expect(h.deleteFile).not.toHaveBeenCalled();
 
@@ -373,13 +398,99 @@ describe('ToolSyncService categories synchronization', () => {
     const builtIns = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN))!;
     expect(builtIns.overwrite).toContain('categories');
     expect(builtIns.overwrite).not.toContain('category');
-    expect(builtIns.values.find((v) => v.name === 'subfinder')!.categories).toEqual([
+    expect(builtIns.values.find((v) => v.name === 'screenshot')!.categories).toEqual([
       {
-        name: ToolCategory.SUBDOMAINS,
-        targetTypes: [TargetType.DOMAIN],
-        inputs: [DataKind.TARGET],
-        produces: [DataKind.HOST],
+        name: ToolCategory.SCREENSHOT,
+        targetTypes: [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR],
+        inputs: [DataKind.WEB],
+        produces: [],
       },
     ]);
+  });
+});
+
+describe('ToolSyncService built-in to connector conversion', () => {
+  beforeEach(() => readFileSpy.mockReset());
+
+  // A built-in that ships as a connector keeps its row (and so its jobs and
+  // pipeline steps): the connector sync must run before the orphan cleanup,
+  // which would otherwise delete the row and cascade to everything on it.
+  it('converts a built-in row in place when its slug moves to the manifest', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'naabu -host {{target}}' });
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toEqual(
+      expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
+    );
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('still deletes a built-in that is neither declared nor in the manifest', async () => {
+    const h = createHarness();
+    h.seed({ id: 'old-id', name: 'retired-tool', type: WorkerType.BUILT_IN, isBuiltIn: true });
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('retired-tool')).toBeUndefined();
+  });
+
+  // Until the connector sync converts it, an upgraded install still has
+  // subfinder/httpx/naabu as BUILT_IN rows; deleting them would cascade to
+  // their jobs, vulnerabilities and tags.
+  it('keeps an unconverted built-in when another replica holds the connector-sync lock', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    h.lockHeldElsewhere('connector-sync');
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toEqual(expect.objectContaining({ id: 'naabu-id', type: WorkerType.BUILT_IN }));
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('keeps an unconverted built-in when the manifest cannot be parsed', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setRawManifest('{ not json');
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toBeDefined();
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('keeps a built-in whose manifest entry is skipped for unsupported capabilities', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([
+      connector({ slug: 'naabu', capabilities: [{ name: 'quantum', targetTypes: ['ip'] }] }),
+      connector({ slug: 'gau' }),
+    ]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('naabu')).toBeDefined();
+    expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  // A job created before the upgrade carries the CLI template; the dispatch
+  // filter treats `command IS NOT NULL` as built-in. In-progress and retryable
+  // failed jobs go back to PENDING later (rejoin, stale-worker sweep), so
+  // every such job is cleared, whatever its status.
+  it('clears the command of every job of the converted tool', async () => {
+    const h = createHarness();
+    h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'naabu -host {{target}}' });
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.managerQuery).toHaveBeenCalledWith(
+      `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
+      ['naabu-id'],
+    );
   });
 });

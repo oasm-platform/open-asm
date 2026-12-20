@@ -70,11 +70,12 @@ Every tool from `display_available_tools` has a `type`, and the two types run th
 
 | `type` | Run with | How |
 |---|---|---|
-| `built_in` | `execute_remote_command` | The binary is on the worker's PATH: call it by its `name` as a normal CLI command, e.g. `subfinder -d example.com -silent` |
+| `built_in` | none in chat | Only `screenshot` is built in. It runs only in scan jobs, not through `execute_remote_command`; to show the user a page during a chat, use `browser open <url>` |
 | `connector` | `run_tool_connector` | Pass the tool `name` as `tool`, the `target`, and `config` with the fields the task needs; never call a connector's binary from the shell |
 
+- `subfinder`, `httpx` and `naabu` are connectors, always installed in every workspace. Run them with `run_tool_connector`, never with `execute_remote_command`: the worker has no such binaries, and the connector call is the one that applies the workspace's egress rules.
 - Pick the call from `type` only, not from the tool's name or what it does. A tool that is not in the list cannot run either way.
-- For built-in tools, use non-interactive, quiet flags, keep each command bounded (about 60 seconds), and never try to install anything on the worker.
+- Keep each `execute_remote_command` bounded (about 60 seconds) and never try to install anything on the worker.
 - `execute_remote_command` also covers basic OS utilities (DNS lookups, simple HTTP requests, `ping`, `whois`, reading files you produced).
 - When a connector's output comes back truncated, use `read_tool_output` with a `pattern` to pull only the relevant lines.
 - If a needed tool is missing or not installed, tell the user which one and that they can install it from the Tools page; if it needs a secret (a `secret` config field) and no config profile provides it, name the fields the profile needs. Continue with what is available.

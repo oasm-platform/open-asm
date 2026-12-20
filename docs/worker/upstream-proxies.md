@@ -5,7 +5,7 @@ A workspace can register HTTP, HTTPS or SOCKS5 proxies (`workspace-proxies` modu
 ## Flow
 
 1. **Claim.** core-api reads the workspace's enabled proxies when a job is claimed or dispatched, not when the job is created. A worker only gets the job if it advertised the capability on Join (`JoinRequest.upstream_proxy`), holds an encryption key, and is not a provider worker.
-2. **Dispatch.** The proxies, with their credentials, are sealed to the worker's HPKE key inside `Job.sealed` (`upstream.proxies`). `Job.upstream_required` is sent in clear. A job that cannot be routed is failed with a reason that names the tool: built-in tools and `egress: direct` connectors.
+2. **Dispatch.** The proxies, with their credentials, are sealed to the worker's HPKE key inside `Job.sealed` (`upstream.proxies`). `Job.upstream_required` is sent in clear. A job that cannot be routed is failed with a reason that names the tool: `screenshot` and `egress: direct` connectors.
 3. **Worker job path** (`worker/internal/worker/job.go`). The job is upstream if `upstream_required` is set or the sealed bundle has proxies. It fails before any image pull or container start if the proxies are missing, the job is `egress: direct`, or the worker is not capable. The credentials are masked in logs, results and errors.
 4. **Route.** `execution.Manager` registers the execution's route (proxies + workspace id) before the container exists, and drops it when the execution ends, including before a pooled container goes idle. The container env never carries the proxies. The route is only checked when a tunnel is dialled, so tunnels a connector keeps alive outlive the job that opened them. A warm container is therefore reused only by a job of the same workspace with the identical route: the same proxies (any order), with the same protocol, host, port and credentials, or direct for both. After a proxy is added, removed, edited or disabled, the next job gets a new container.
 5. **Runtime.** `DockerRuntime.Create` refuses a routed container (`ErrUpstreamUnroutable`) unless `CanRouteUpstream()`: the egress proxy is on at a known dial address and the connector network is internal.
@@ -31,7 +31,7 @@ A worker advertises `upstream_proxy` only when all of these hold. It decides onc
 
 | Prerequisite | Setting |
 |---|---|
-| Node mode | `WORKER_MODE=node` (CLI mode runs only built-in tools) |
+| Node mode | `WORKER_MODE=node` (CLI mode runs only `screenshot`) |
 | Egress proxy listening | `WORKER_EGRESS_PROXY` not `off`, and the listener started |
 | Connector network | `WORKER_CONNECTOR_NETWORK` set |
 | Internal network | `docker network inspect` reports `"Internal": true` for it (compose: `oasm-connectors` is `internal: true`). An inspect error counts as not internal |
@@ -43,7 +43,7 @@ If the egress listener dies after startup, the capability stays advertised, but 
 
 ## Not supported
 
-- **Built-in tools** (`subfinder`/`dnsx`, `naabu`, `httpx`, `screenshot`): they run on the worker host, outside the egress proxy. Jobs are failed with the tool name.
+- **`screenshot`**, the only built-in tool: it runs on the worker host, outside the egress proxy. Jobs are failed with the tool name. `subfinder`, `httpx` and `naabu` are connectors on the `oasm-connectors` network, so they are routed like any other connector.
 - **`egress: direct` connectors** (`nmap`, `rustscan`): they bypass the egress proxy. Jobs are failed with the tool name.
 - **Agent network tools**: `run_tool_connector`, `execute_remote_command` (host and sandboxed) and `retrieve_web_page` are refused while the workspace has an enabled proxy.
 - **core-api's own egress**: LLM providers, external MCP servers and search providers are not routed through workspace proxies.
@@ -52,7 +52,7 @@ If the egress listener dies after startup, the capability stays advertised, but 
 
 - **Exit IP rotates per connection.** Round-robin runs per connection, so a scan using several proxies changes its exit IP between connections. Targets that tie sessions or cookies to the client IP may log the scanner out or rate-limit it.
 - **Targets are addressed by IP.** The proxy gets `CONNECT 203.0.113.7:443`, not the hostname. Proxies that refuse `CONNECT` to an IP, or to ports other than 443, fail those connections. Squid's default `SSL_ports` ACL is one example.
-- **DNS is resolved by the worker's resolver**, not by the proxy. Split-horizon names that only resolve behind the proxy do not work.
+- **DNS is never resolved by the proxy.** Names a tool hands to the egress proxy (HTTP `CONNECT` host, `socks5h`) are resolved by the worker, and the upstream proxy receives the IP. Lookups a connector makes itself (`subfinder`'s `dnsx`, `naabu`, `httpx`) go through its DNS forwarder: DNS-over-TCP queries to the `OASM_DNS_RESOLVERS` addresses (default 1.1.1.1 and 8.8.8.8, set with `WORKER_DNS_RESOLVERS`) leave through the upstream proxy as `CONNECT <resolver IP>:53`. Split-horizon names that only resolve behind the proxy do not work either way. The resolvers must be reachable on TCP/53 through the proxy, so a proxy that only allows 443 breaks DNS for those tools.
 - **Plain `http` and `socks5` proxies send their credentials and the tunnelled traffic in clear** between the worker and the proxy. Use `https` proxies on untrusted networks; they verify the proxy certificate against the system roots (TLS ≥ 1.2, no skip-verify option).
 - **HTTPS proxies:** a half-close through the tunnel is sent as a TLS `close_notify`, so a peer that expects a TCP half-close may see the whole connection end.
 - **Some proxy failures count as target errors** and trigger no failover or breaker: an ACL `403` (or any non-2xx `CONNECT` reply other than 407), a proxy that accepts the `CONNECT` and then hangs, and TLS alerts after the proxy handshake.
@@ -70,6 +70,12 @@ name,protocol,host,port,username,password
 Office,http,proxy.example.com,8080,alice,s3cret
 Backup,socks5,socks.example.com,1080,,
 ```
+
+## Upgrading
+
+General upgrade steps for the move of subfinder, httpx and naabu to connectors are in [Upgrading](../upgrading.md). For proxied workspaces:
+
+- **DNS goes through the upstream proxy.** Connector DNS used to come from the host `resolv.conf`. It now goes to the `WORKER_DNS_RESOLVERS` addresses (default 1.1.1.1 and 8.8.8.8) over TCP/53, through the egress proxy and, for a routed job, through the workspace's upstream proxy. A proxy that only allows port 443 breaks DNS for these tools (see Known limitations).
 
 ## Configuration
 

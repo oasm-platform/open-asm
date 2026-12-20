@@ -55,6 +55,10 @@ func (c *Client) Join(ctx context.Context) error {
 	// Always sent: core overwrites the stored capability on every Join.
 	upstreamProxy := c.upstreamProxy.Load()
 	req.UpstreamProxy = &upstreamProxy
+	// This build reports subdomains/http_probe connector items as structured
+	// data; without it core keeps those jobs away from this worker.
+	structured := true
+	req.StructuredConnectorData = &structured
 
 	// Core requeues this worker's IN_PROGRESS jobs that the list leaves out.
 	// No claim may land between the snapshot and core applying it: see claimMu.

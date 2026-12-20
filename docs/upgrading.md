@@ -1,0 +1,23 @@
+# Upgrading
+
+Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
+
+## subfinder, httpx and naabu become connectors
+
+`subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors now: every workspace has them, and a worker runs them as containers. They used to be built-in CLIs that the worker downloaded and ran on its host. `screenshot` is the only built-in tool left.
+
+**Before you upgrade**
+
+- **Snapshot the database.** Rolling core back to an earlier release after this upgrade deletes the `subfinder`, `httpx` and `naabu` tool rows and, by cascade, their job history. Take a database snapshot first and restore it if you roll back.
+- **Make the images pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your own registry or preload them on every worker before you upgrade.
+
+**Upgrade**
+
+- **Upgrade core and workers together.** core dispatches `subdomains` and `http_probe` connector jobs only to workers that advertise structured connector data on Join, so an older worker gets none of them. If a job still reaches an old worker, core fails it with "<tool> result arrived without structured data; upgrade the worker" instead of recording an empty scan.
+- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) runs only `screenshot`. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker."
+- **Allow internal targets.** naabu and httpx obey the worker egress policy now, so an RFC1918 target that is not allowed shows its ports as closed. Add the ranges you scan to `WORKER_EGRESS_ALLOW`.
+- **Check DNS.** Connector DNS used to come from the host `resolv.conf`. It now goes to 1.1.1.1 and 8.8.8.8 over TCP/53 through the egress proxy. Where public DNS is blocked or names are split-horizon, set `WORKER_DNS_RESOLVERS`; a private resolver IP must also be in `WORKER_EGRESS_ALLOW`. With workspace upstream proxies, see [DNS through upstream proxies](worker/upstream-proxies.md#known-limitations).
+
+**After you upgrade**
+
+- **Remove the `worker-tools-cache` volume.** It no longer receives tool binaries, but the old `subfinder`, `httpx` and `naabu` stay in it. The worker puts `WORKER_TOOL_PATH` on the `PATH` of the agent's host commands, so the agent can still find and run those stale, unmaintained binaries until they are gone. With the stack down, run `docker volume rm <project>_worker-tools-cache`; compose recreates it empty. On a binary install, delete the old binaries from `WORKER_TOOL_PATH` (default `oasm-tools`).

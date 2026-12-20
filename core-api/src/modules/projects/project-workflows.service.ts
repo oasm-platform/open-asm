@@ -440,7 +440,7 @@ export class ProjectWorkflowsService {
 
     const steps: PipelineStep[] = inputs.map((input) => {
       const tool = toolById.get(input.toolId)!;
-      if (tool.type === WorkerType.CONNECTOR) {
+      if (tool.type === WorkerType.CONNECTOR && this.connectorRegistry.requiresConfig(tool.name)) {
         const hasInlineConfig =
           !!input.config && Object.keys(input.config).length > 0;
         if (
