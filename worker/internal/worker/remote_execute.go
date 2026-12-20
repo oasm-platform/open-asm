@@ -290,7 +290,7 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				Emit(events, TuiEvent{
 					Type:           EventSessionCommand,
 					SessionID:      sessionID,
-					SessionCommand: loggableCommand(command),
+					SessionCommand: command,
 				})
 
 				// Capture ids at command-receive time to avoid misattribution if
@@ -386,7 +386,7 @@ func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecut
 		log.Info("Session sandbox: %s -> isolated container", sessionID)
 		Emit(events, TuiEvent{Type: EventSessionCreated, SessionID: sessionID, SessionActive: true})
 	}
-	Emit(events, TuiEvent{Type: EventSessionCommand, SessionID: sessionID, SessionCommand: loggableCommand(command)})
+	Emit(events, TuiEvent{Type: EventSessionCommand, SessionID: sessionID, SessionCommand: command})
 
 	sb := &sessionSandbox{sessionID: sessionID, container: cmdSandbox}
 	send := commandSender{h: handler, sessionID: sessionID, cmdID: cmdID}
@@ -475,18 +475,9 @@ func isBrowserLine(command string) bool {
 	return command == "browser" || strings.HasPrefix(command, "browser ")
 }
 
-// loggableCommand drops an old browser line's arguments, which may hold
-// credentials ("browser fill ..."), before it reaches logs or the TUI.
-func loggableCommand(command string) string {
-	if isBrowserLine(command) {
-		return "browser"
-	}
-	return command
-}
-
 func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool) {
 	log := NewTuiLogger(events, "RemoteExec")
-	log.Info("Executing in session %s: %s", sessionID, loggableCommand(command))
+	log.Info("Executing in session %s: %s", sessionID, command)
 
 	if sandbox.container != nil {
 		executeSandboxedCommand(ctx, handler, sessionID, command, sandbox.container, events)

@@ -133,13 +133,13 @@ func TestExecuteRemoteCommand_SandboxExecErrorIsErrorResult(t *testing.T) {
 	}
 }
 
-func TestLoggableCommandDropsBrowserArguments(t *testing.T) {
+func TestIsBrowserLine(t *testing.T) {
 	for _, cmd := range []string{"browser", "browser open https://example.com", "browser fill @e1 secret"} {
-		if !isBrowserLine(cmd) || loggableCommand(cmd) != "browser" {
-			t.Fatalf("%q: isBrowserLine=%t loggableCommand=%q", cmd, isBrowserLine(cmd), loggableCommand(cmd))
+		if !isBrowserLine(cmd) {
+			t.Fatalf("%q: not a browser line", cmd)
 		}
 	}
-	if isBrowserLine("browsers") || loggableCommand("ls -la") != "ls -la" {
+	if isBrowserLine("browsers") || isBrowserLine("ls -la") {
 		t.Fatal("a non-browser command was treated as one")
 	}
 }
