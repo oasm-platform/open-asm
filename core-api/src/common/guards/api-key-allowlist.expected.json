@@ -107,6 +107,7 @@
   "VulnerabilitiesController.bulkRejectProposals",
   "VulnerabilitiesController.bulkReopenVulnerabilities",
   "VulnerabilitiesController.claimFix",
+  "VulnerabilitiesController.createVulnerability",
   "VulnerabilitiesController.getActivity",
   "VulnerabilitiesController.getProposalDuplicates",
   "VulnerabilitiesController.getSettings",

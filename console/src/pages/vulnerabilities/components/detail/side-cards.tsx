@@ -157,6 +157,25 @@ function ToolLink({
   );
 }
 
+/** The API key a REST/MCP source came with (its owner is `createdBy`) and the caller's reference. */
+function IntakeRefs({ source }: { source: VulnerabilitySourceDetailDto }) {
+  const t = useT();
+  return (
+    <>
+      {source.apiKey && (
+        <span className="text-xs text-muted-foreground">
+          {t('vulnerabilities.side.viaApiKey', { name: source.apiKey.name })}
+        </span>
+      )}
+      {source.externalRef && (
+        <span className="truncate text-xs text-muted-foreground" title={source.externalRef}>
+          {t('vulnerabilities.side.externalRef', { ref: source.externalRef })}
+        </span>
+      )}
+    </>
+  );
+}
+
 function SourceRow({
   source,
   aiVerified,
@@ -203,14 +222,40 @@ function SourceRow({
       </li>
     );
   }
+  if (source.kind === 'external_agent') {
+    return (
+      <li className="flex items-center gap-3" data-source-kind="external_agent">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300">
+          <Bot className="size-4" />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="font-medium">
+            {t('vulnerabilities.side.externalAgent', {
+              name: source.clientName ?? t('vulnerabilities.side.mcpClient'),
+            })}
+          </span>
+          <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            {fmt(source.createdAt)}
+            {source.createdBy && (
+              <span>
+                {t('vulnerabilities.side.runBy', { name: source.createdBy.name })}
+              </span>
+            )}
+            <IntakeRefs source={source} />
+          </span>
+        </span>
+      </li>
+    );
+  }
   if (source.kind === 'user') {
     return (
-      <li className="flex items-center gap-1.5" data-source-kind="user">
+      <li className="flex flex-wrap items-center gap-1.5" data-source-kind="user">
         <User className="size-3.5" />
         {t('vulnerabilities.side.addedBy', {
           name: source.createdBy?.name ?? t('vulnerabilities.side.aMember'),
         })}{' '}
         {fmt(source.createdAt)}
+        <IntakeRefs source={source} />
       </li>
     );
   }

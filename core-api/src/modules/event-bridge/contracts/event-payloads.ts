@@ -65,6 +65,15 @@ export interface VulnerabilityProposedPayload {
   agentName?: string;
 }
 
+/** `vulnerability.created` — manual create via console, REST or MCP. */
+export interface VulnerabilityCreatedPayload {
+  vulnerabilityIds: string[];
+  channel: string;
+  status: string;
+  apiKeyId?: string;
+  clientName?: string;
+}
+
 /**
  * `asset.discovered` — the asset rows one discovery batch created under a
  * target (a scan's subdomains, an integration sync). Assets that already
@@ -177,6 +186,7 @@ export interface EventPayloadMap {
   'vulnerability.resurfaced': VulnerabilityDetectedPayload;
   'vulnerability.fixed': VulnerabilityFixedPayload;
   'vulnerability.proposed': VulnerabilityProposedPayload;
+  'vulnerability.created': VulnerabilityCreatedPayload;
   'workflow.run.completed': WorkflowRunCompletedPayload;
   'vulnerability.analysis.completed': VulnerabilityAnalysisCompletedPayload;
   'asset.url.discovered': UrlDiscoveredPayload;

@@ -22,6 +22,7 @@ import type { TemplatesService } from '@/modules/templates/templates.service';
 import type { ToolConfigProfilesService } from '@/modules/tools/tool-config-profiles.service';
 import type { ToolsService } from '@/modules/tools/tools.service';
 import type { VulnerabilitiesService } from '@/modules/vulnerabilities/vulnerabilities.service';
+import type { VulnerabilityIntakeService } from '@/modules/vulnerabilities/vulnerability-intake.service';
 import type { VulnerabilityReviewService } from '@/modules/vulnerabilities/vulnerability-review.service';
 import type { RemoteExecuteSubscribeService } from '@/modules/workers/remote-execute-subscribe.service';
 import type { WorkersService } from '@/modules/workers/workers.service';
@@ -65,9 +66,25 @@ export type ExplorationRunContext =
       parentNodeIds?: string[];
     };
 
+/**
+ * The API key calling the OASM MCP server. `permissions` is the key's ceiling
+ * when the session opened (which write tools it is shown); every call still
+ * re-reads the ceiling.
+ */
+export interface McpCaller {
+  apiKeyId: string;
+  /** The key owner: the user writes are recorded for. */
+  userId: string;
+  permissions: readonly string[];
+  /** `clientInfo` name + version of the MCP `initialize`; display only. */
+  clientName: () => string | undefined;
+}
+
 /** What a run knows when it builds its tool set. */
 export interface AgentFunctionBuildContext {
   workspaceId: string;
+  /** Set only on the OASM MCP server: the key the session was opened with. */
+  mcpCaller?: McpCaller;
   /** The member the run acts for; unset on the OASM MCP server (no user). */
   userId?: string;
   /** The agent mode; unset = the functions limited to some modes are left out. */
@@ -119,6 +136,7 @@ export interface ToolServices {
   targetsService: TargetsService;
   vulnerabilitiesService: VulnerabilitiesService;
   vulnerabilityReviewService: VulnerabilityReviewService;
+  vulnerabilityIntakeService: VulnerabilityIntakeService;
   statisticService: StatisticService;
   issuesService: IssuesService;
   toolsService: ToolsService;

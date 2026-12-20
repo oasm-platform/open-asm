@@ -128,13 +128,42 @@ const asStrings = (v: unknown): string[] =>
     ? v.map((x) => (typeof x === 'string' ? x : JSON.stringify(x)))
     : [];
 
-/** The agent's evidence: requests, responses, baseline and notes (latest agent source). */
+/** Source kinds that carry submitted proof: the in-platform agent, MCP clients and API/console users. */
+const EVIDENCE_KINDS: ReadonlySet<string> = new Set(['ai_agent', 'external_agent', 'user']);
+
+const newestFirst = (a: VulnerabilitySourceDetailDto, b: VulnerabilitySourceDetailDto) =>
+  b.createdAt.localeCompare(a.createdAt);
+
+/** The source whose evidence the review shows: the newest one that carries some. */
+function evidenceSource(
+  sources: VulnerabilitySourceDetailDto[],
+): VulnerabilitySourceDetailDto | undefined {
+  return [...sources]
+    .filter((s) => EVIDENCE_KINDS.has(s.kind) && s.evidence)
+    .sort(newestFirst)[0];
+}
+
+const isIntake = (s: VulnerabilitySourceDetailDto) =>
+  s.channel === 'mcp' || s.channel === 'api' || s.channel === 'console';
+
+/**
+ * The manual-add source (console, REST or MCP) the proposal card names (client, API key, who, ref).
+ * With several contributors it is the one whose evidence is shown, so the
+ * reviewer never reads one key's name beside another key's proof.
+ */
+export function pickIntakeSource(
+  sources: VulnerabilitySourceDetailDto[],
+): VulnerabilitySourceDetailDto | undefined {
+  const evidenceFrom = evidenceSource(sources);
+  if (evidenceFrom && isIntake(evidenceFrom)) return evidenceFrom;
+  return [...sources].filter(isIntake).sort(newestFirst)[0];
+}
+
+/** The submitted evidence: requests, responses, baseline and notes (latest source that has some). */
 export function readEvidence(
   sources: VulnerabilitySourceDetailDto[],
 ): Evidence | null {
-  const agent = [...sources]
-    .filter((s) => s.kind === 'ai_agent' && s.evidence)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const agent = evidenceSource(sources);
   if (!agent?.evidence) return null;
   const e = agent.evidence as Record<string, unknown>;
   return {
@@ -467,6 +496,10 @@ export function ProposalReview({
   const pending = data.reviewStatus === 'pending_review';
   const sources = data.sources ?? [];
   const agentSource = sources.find((s) => s.kind === 'ai_agent');
+  const intakeSource = pickIntakeSource(sources);
+  // First submission time: sources come oldest first
+  const proposedAt =
+    agentSource?.createdAt ?? sources.find(isIntake)?.createdAt ?? data.createdAt;
   const evidence = readEvidence(sources);
   const severity = (data.severity ?? 'info').toLowerCase();
   const slaDays =
@@ -524,7 +557,7 @@ export function ProposalReview({
         <ProposalHeader
           data={data}
           pending={pending}
-          proposedAt={agentSource?.createdAt ?? data.createdAt}
+          proposedAt={proposedAt}
         />
         {data.reviewStatus === 'rejected' && (
           <Alert data-testid="rejected-banner">
@@ -582,6 +615,7 @@ export function ProposalReview({
                     kind: s.kind,
                     toolName: s.tool?.name,
                     agentName: s.agentName,
+                    clientName: s.clientName,
                   })),
                   discoveredBy: data.discoveredBy,
                 })}
@@ -624,11 +658,38 @@ export function ProposalReview({
                   />
                 </Fact>
               )}
+              {intakeSource?.channel === 'mcp' && (
+                <Fact label={t('vulnerabilities.prop.client')}>
+                  <span data-testid="proposal-client">
+                    {t('vulnerabilities.side.externalAgent', {
+                      name: intakeSource.clientName ?? t('vulnerabilities.side.mcpClient'),
+                    })}
+                  </span>
+                </Fact>
+              )}
+              {intakeSource?.apiKey && (
+                <Fact label={t('vulnerabilities.prop.apiKey')}>
+                  <span data-testid="proposal-api-key">{intakeSource.apiKey.name}</span>
+                </Fact>
+              )}
+              {intakeSource?.createdBy && (
+                <Fact
+                  label={
+                    intakeSource.apiKey
+                      ? t('vulnerabilities.prop.keyOwner')
+                      : t('vulnerabilities.prop.addedBy')
+                  }
+                >
+                  <span data-testid="proposal-added-by">{intakeSource.createdBy.name}</span>
+                </Fact>
+              )}
+              {intakeSource?.externalRef && (
+                <Fact label={t('vulnerabilities.prop.externalRef')}>
+                  <span className="break-all">{intakeSource.externalRef}</span>
+                </Fact>
+              )}
               <Fact label={t('vulnerabilities.prop.proposed')}>
-                {formatDate(
-                  agentSource?.createdAt ?? data.createdAt,
-                  'dd MMM yyyy HH:mm',
-                )}
+                {formatDate(proposedAt, 'dd MMM yyyy HH:mm')}
               </Fact>
             </SideCard>
             {pending && (

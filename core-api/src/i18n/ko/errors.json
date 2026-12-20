@@ -294,6 +294,8 @@
   "toolRequiresConfigurationProfileInlineConfig": "도구 \"{name}\"에는 구성 프로필 또는 인라인 구성이 필요합니다.",
   "toolRuleNotFound": "도구 규칙을 찾을 수 없습니다",
   "tooManyFailedApiKeyAttempts": "API 키 인증 실패 횟수가 너무 많습니다",
+  "tooManyManualVulnerabilities": "이 API 키로 생성한 취약점이 너무 많습니다. 나중에 다시 시도하세요",
+  "externalRefReused": "이 externalRef는 이미 다른 취약점에 사용되었습니다. 취약점마다 고유한 externalRef를 보내세요",
   "triggerNotFound": "트리거 \"{triggerId}\"을(를) 찾을 수 없습니다",
   "unauthorized": "인증되지 않았습니다",
   "unknownApiKeyPreset": "알 수 없는 API 키 프리셋입니다: {preset}",

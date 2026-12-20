@@ -1,10 +1,33 @@
 import { type GetHostAssetsDTO } from '@/services/apis/gen/queries';
-import { t } from '@/lib/i18n-dictionary';
+import { t, useT } from '@/lib/i18n-dictionary';
 import type { ColumnDef } from '@tanstack/react-table';
-import { CloudCheck } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { CloudCheck, ShieldPlus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { usePermission } from '@/hooks/usePermission';
 import BadgeList from './badge-list';
 import { NewBadge } from '@/components/common/new-badge';
 import SwitchEnableAsset from './switch-enable-asset';
+
+/** Opens the add-vulnerability page with this host pre-picked; hidden without `vulnerability.write`. */
+function AddVulnerabilityLink({ assetId, host }: { assetId: string; host: string }) {
+  const tr = useT();
+  const { hasPermission } = usePermission();
+  if (!hasPermission('vulnerability.write')) return null;
+  const label = tr('vulnerabilities.create.button');
+  return (
+    <Button asChild variant="ghost" size="icon" className="size-8" title={label}>
+      <Link
+        to="/vulnerabilities/create"
+        search={{ assetId, host }}
+        aria-label={label}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <ShieldPlus className="size-4" />
+      </Link>
+    </Button>
+  );
+}
 
 export const hostAssetsColumn: ColumnDef<GetHostAssetsDTO>[] = [
   {
@@ -49,5 +72,14 @@ export const hostAssetsColumn: ColumnDef<GetHostAssetsDTO>[] = [
         />
       );
     },
+  },
+  {
+    id: 'actions',
+    header: () => null,
+    enableHiding: false,
+    size: 60,
+    cell: ({ row }) => (
+      <AddVulnerabilityLink assetId={row.original.id} host={row.original.host} />
+    ),
   },
 ];
