@@ -27,6 +27,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     enableAgentMode: jest.fn().mockResolvedValue(undefined),
     setAgentMode: jest.fn().mockResolvedValue(undefined),
     isAgentWorkerForWorkspace: jest.fn().mockResolvedValue(false),
+    supportsObscuraBrowser: jest.fn().mockResolvedValue(false),
   };
   const qb = {
     update: jest.fn().mockReturnThis(),
@@ -194,32 +195,80 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     });
   });
 
-  describe('browserImage', () => {
-    it.each([
-      ['no-conversation', ''],
-      ['conversation', 'c1'],
-    ])('forwards browserImage (%s branch)', async (_branch, conversationId) => {
+  it('sends no browser image on a COMMAND event', async () => {
+    const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+
+    await service.pushCommandWithConversation('', 'ws-1', 's1', 'id');
+
+    expect(seen[0]).not.toHaveProperty('browserImage');
+  });
+
+  describe('browser calls', () => {
+    const key = `b-${'a'.repeat(64)}`;
+
+    it('pushes a BROWSER_CALL with the call id as session, the key, image, body and live view', () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
-      conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+      const body = Buffer.from('{"jsonrpc":"2.0","id":1}');
 
-      await service.pushCommandWithConversation(
-        conversationId,
-        'ws-1',
-        's1',
-        'browser open https://example.com',
-        undefined,
-        { browserImage: 'img:1' },
+      expect(
+        service.pushBrowserCall('w-own', 'call-1', key, 'img:1', body, true),
+      ).toBe(true);
+
+      expect(seen[0]).toEqual({
+        id: 'call-1',
+        workerId: 'w-own',
+        type: 6,
+        sessionId: 'call-1',
+        command: '',
+        browserSession: key,
+        browserRequest: body,
+        browserLiveView: true,
+        browserImage: 'img:1',
+      });
+      // The worker's reply for the call is accepted from it only
+      expect(service.isResultFromAssignedWorker('call-1', 'w-own')).toBe(true);
+      expect(service.isResultFromAssignedWorker('call-1', 'w-other')).toBe(
+        false,
       );
-
-      expect(seen[0]).toMatchObject({ sessionId: 's1', browserImage: 'img:1' });
     });
 
-    it('leaves browserImage out when unset', async () => {
+    it('returns false when the worker stream is not on this instance', () => {
+      expect(
+        service.pushBrowserCall(
+          'w-gone',
+          'call-1',
+          key,
+          'img:1',
+          Buffer.from('{}'),
+          false,
+        ),
+      ).toBe(false);
+      expect(service.isResultFromAssignedWorker('call-1', 'w-any')).toBe(true);
+    });
+
+    it('pushes a BROWSER_CLOSE with the key only', () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
 
-      await service.pushCommandWithConversation('', 'ws-1', 's1', 'id');
+      expect(service.pushBrowserClose('w-own', key)).toBe(true);
+      expect(service.pushBrowserClose('w-gone', key)).toBe(false);
 
-      expect(seen[0]).not.toHaveProperty('browserImage');
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({
+        workerId: 'w-own',
+        type: 7,
+        command: '',
+        browserSession: key,
+      });
+      expect(seen[0].id).toEqual(expect.any(String));
+    });
+
+    it('asks the workers service, uncached, whether the worker runs the browser', async () => {
+      workersService.supportsObscuraBrowser.mockResolvedValueOnce(true);
+
+      await expect(service.workerSupportsBrowser('w-own')).resolves.toBe(true);
+      expect(workersService.supportsObscuraBrowser).toHaveBeenCalledWith(
+        'w-own',
+      );
     });
   });
 

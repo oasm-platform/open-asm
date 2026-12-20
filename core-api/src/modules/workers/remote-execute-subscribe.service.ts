@@ -23,15 +23,23 @@ export interface RemoteExecuteCommand {
   toolRun?: ToolRunPayload;
   /** COMMAND only: ask the worker to decrypt the command's HTTPS traffic. */
   interceptTls?: boolean;
-  /** COMMAND for `browser` lines only: the worker's Obscura image. */
+  /** BROWSER_CALL only: the Obscura image the session container runs. */
   browserImage?: string;
+  /** BROWSER_CALL / BROWSER_CLOSE: the session key, `b-<64 hex>`. */
+  browserSession?: string;
+  /** BROWSER_CALL only: one JSON-RPC message for the session's MCP endpoint. */
+  browserRequest?: Buffer;
+  /** BROWSER_CALL only: send a screenshot of the page as an IMAGE result. */
+  browserLiveView?: boolean;
 }
 
 /** Per-command options of an agent COMMAND push. */
 export interface RemoteCommandOptions {
   interceptTls?: boolean;
-  browserImage?: string;
 }
+
+const REMOTE_EXECUTE_EVENT_BROWSER_CALL = 6;
+const REMOTE_EXECUTE_EVENT_BROWSER_CLOSE = 7;
 
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
 export interface ToolRunPayload {
@@ -342,7 +350,6 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     sessionId: string,
     command: string,
     interceptTls = false,
-    browserImage?: string,
   ): RemoteExecuteCommand | null {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) {
@@ -357,12 +364,68 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       sessionId,
       command,
       interceptTls,
-      ...(browserImage ? { browserImage } : {}),
     };
 
     this.resultWorkerMap.set(sessionId, workerId);
     subject.next(payload);
     return payload;
+  }
+
+  /**
+   * One agent browser call. `id` is also the event's session id: the worker
+   * answers on `remote-execute:results:<id>`, so calls to the same browser
+   * session never share a result channel. False when the worker's stream is
+   * not on this instance.
+   */
+  pushBrowserCall(
+    workerId: string,
+    id: string,
+    sessionKey: string,
+    image: string,
+    body: Buffer,
+    liveView: boolean,
+  ): boolean {
+    const subject = this.workers.get(workerId);
+    if (!subject || subject.closed) {
+      this.logger.warn(`Worker ${workerId} is not subscribed or stream closed`);
+      return false;
+    }
+    this.resultWorkerMap.set(id, workerId);
+    subject.next({
+      id,
+      workerId,
+      type: REMOTE_EXECUTE_EVENT_BROWSER_CALL,
+      sessionId: id,
+      command: '',
+      browserSession: sessionKey,
+      browserRequest: body,
+      browserLiveView: liveView,
+      browserImage: image,
+    });
+    return true;
+  }
+
+  /** Tells the worker to stop a browser session. No reply comes back. */
+  pushBrowserClose(workerId: string, sessionKey: string): boolean {
+    const subject = this.workers.get(workerId);
+    if (!subject || subject.closed) return false;
+    subject.next({
+      id: nanoid(),
+      workerId,
+      type: REMOTE_EXECUTE_EVENT_BROWSER_CLOSE,
+      sessionId: '',
+      command: '',
+      browserSession: sessionKey,
+    });
+    return true;
+  }
+
+  /**
+   * Read from the database, not the cached worker entity: a worker upgraded
+   * and restarted within the token cache window would otherwise be refused.
+   */
+  workerSupportsBrowser(workerId: string): Promise<boolean> {
+    return this.workersService.supportsObscuraBrowser(workerId);
   }
 
   pushToolRun(
@@ -429,7 +492,6 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
     opts?: RemoteCommandOptions,
   ): Promise<RemoteExecuteCommand | null> {
     const interceptTls = opts?.interceptTls ?? false;
-    const browserImage = opts?.browserImage;
     if (!conversationId) {
       const workerId = this.getOrAssignWorker(sessionId, workspaceId);
       if (!workerId) return null;
@@ -439,7 +501,6 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
         sessionId,
         command,
         interceptTls && logged,
-        browserImage,
       );
     }
     const pick = await this.pickConversationWorker(conversationId, workspaceId);
@@ -450,7 +511,6 @@ export class RemoteExecuteSubscribeService implements OnModuleDestroy {
       sessionId,
       command,
       interceptTls && logged,
-      browserImage,
     );
     if (pushed && pick.pin) {
       await this.pinConversationWorker(conversationId, pick.workerId);

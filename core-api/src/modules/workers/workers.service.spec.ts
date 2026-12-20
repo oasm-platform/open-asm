@@ -2460,6 +2460,19 @@ describe('WorkersService', () => {
     });
   });
 
+  describe('supportsObscuraBrowser', () => {
+    it('reads the capability from the database', async () => {
+      (mockWorkerInstanceRepository.exists as jest.Mock).mockResolvedValue(
+        false,
+      );
+
+      await expect(service.supportsObscuraBrowser('w1')).resolves.toBe(false);
+      expect(mockWorkerInstanceRepository.exists).toHaveBeenCalledWith({
+        where: { id: 'w1', obscuraBrowser: true },
+      });
+    });
+  });
+
   describe('setAgentMode', () => {
     it('writes the agent mode flag of the worker', async () => {
       await service.setAgentMode('w1', false);

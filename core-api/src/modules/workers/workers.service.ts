@@ -434,6 +434,11 @@ export class WorkersService {
     });
   }
 
+  /** Whether the worker said on its last Join that it runs agent browser calls. */
+  public supportsObscuraBrowser(workerId: string): Promise<boolean> {
+    return this.repo.exists({ where: { id: workerId, obscuraBrowser: true } });
+  }
+
   /**
    * Agents may use the workspace-scoped workers of their own workspace and
    * any global worker (cloud + built-in) with agent mode on — set only while

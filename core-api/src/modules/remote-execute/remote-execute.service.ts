@@ -3,6 +3,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { RedisService } from '@/services/redis/redis.service';
 import {
   type RemoteCommandOptions,
@@ -23,12 +24,55 @@ export interface RemoteCommandResult {
   timedOut: boolean;
   /** stdout went past maxOutputChars: only its start is kept. */
   stdoutTruncated: boolean;
-  /** Base64 JPEG the worker sent with the result: the page after a browser command. */
+  /** Base64 image the worker sent with the result: a browser call's live view. */
   image?: string;
 }
 
 /** Default cap on the stdout/stderr kept in memory per call. */
 export const REMOTE_OUTPUT_MAX_CHARS = 10 * 1024 * 1024;
+
+/** Core's wait for one browser call; the worker's own budget is 55 s. */
+export const BROWSER_CALL_TIMEOUT_MS = 60_000;
+/** The worker caps a browser response body at 16 MiB. */
+const BROWSER_RESPONSE_MAX_CHARS = 16 * 1024 * 1024;
+
+export const BROWSER_UNSUPPORTED_MESSAGE =
+  'this worker does not support the browser; upgrade the worker';
+export const BROWSER_CALL_TIMEOUT_MESSAGE =
+  'the browser call timed out; the page state is unknown — take a snapshot before retrying';
+
+/** A browser call failed; the message is meant for the model. */
+export class BrowserCallError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrowserCallError';
+  }
+}
+
+export interface BrowserCallOptions {
+  workspaceId: string;
+  conversationId: string;
+  sessionKey: string;
+  /** One JSON-RPC message for the session's MCP endpoint. */
+  body: object;
+  /** Ask the worker for a screenshot of the page after the call. */
+  liveView: boolean;
+  /** The Obscura image the worker starts the session from. */
+  image: string;
+  abortSignal?: AbortSignal;
+}
+
+export interface BrowserCallResult {
+  /** The parsed JSON-RPC response. */
+  response: unknown;
+  /** Base64 live-view screenshot, when the worker sent one. */
+  image?: string;
+}
+
+/** Where a browser session lives: a known worker, or a conversation's. */
+export type BrowserCloseTarget =
+  | { workerId: string }
+  | { conversationId: string; workspaceId: string };
 
 export interface ToolRunWaitOptions {
   abortSignal?: AbortSignal;
@@ -51,7 +95,7 @@ enum ResultEventType {
   STDERR = 2,
   EXIT = 3,
   ERROR = 4,
-  /** data: base64 JPEG screenshot, sent before a browser command's EXIT. */
+  /** data: base64 live-view screenshot, sent before a browser call's EXIT. */
   IMAGE = 5,
 }
 
@@ -171,6 +215,116 @@ export class RemoteExecuteService {
             sessionId,
           ),
       },
+    );
+  }
+
+  /**
+   * Sends one JSON-RPC message to the browser session `sessionKey` on the
+   * conversation's worker and returns the parsed response. Throws
+   * `ServiceUnavailableException` when no worker can take it, and
+   * `BrowserCallError` (model-readable) for a worker without the browser, a
+   * worker-side ERROR, a timeout, an abort or a reply that is not JSON.
+   */
+  async callBrowser(opts: BrowserCallOptions): Promise<BrowserCallResult> {
+    const pick = await this.remoteExecuteSubscribeService.pickConversationWorker(
+      opts.conversationId,
+      opts.workspaceId,
+    );
+    if (!pick) {
+      throw new ServiceUnavailableException(
+        'No available worker for remote execution',
+      );
+    }
+    const { workerId } = pick;
+    if (
+      !(await this.remoteExecuteSubscribeService.workerSupportsBrowser(workerId))
+    ) {
+      throw new BrowserCallError(BROWSER_UNSUPPORTED_MESSAGE);
+    }
+
+    const id = randomUUID();
+    const body = Buffer.from(JSON.stringify(opts.body), 'utf8');
+    const result = await this.collectResults(
+      id,
+      'browser',
+      () =>
+        Promise.resolve(
+          this.remoteExecuteSubscribeService.pushBrowserCall(
+            workerId,
+            id,
+            opts.sessionKey,
+            opts.image,
+            body,
+            opts.liveView,
+          )
+            ? // type 6 = REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL
+              { id, workerId, type: 6, sessionId: id, command: '' }
+            : null,
+        ),
+      BROWSER_CALL_TIMEOUT_MS,
+      {
+        abortSignal: opts.abortSignal,
+        maxOutputChars: BROWSER_RESPONSE_MAX_CHARS,
+        onPushed: pick.pin
+          ? () =>
+              this.remoteExecuteSubscribeService.pinConversationWorker(
+                opts.conversationId,
+                workerId,
+              )
+          : undefined,
+      },
+    );
+
+    if (result.error !== null) {
+      throw new BrowserCallError(
+        result.error || 'the browser call failed on the worker',
+      );
+    }
+    if (result.timedOut) {
+      throw new BrowserCallError(BROWSER_CALL_TIMEOUT_MESSAGE);
+    }
+    let response: unknown;
+    try {
+      response = JSON.parse(result.stdout);
+    } catch {
+      throw new BrowserCallError(
+        'the worker sent a browser response that is not JSON',
+      );
+    }
+    return { response, ...(result.image ? { image: result.image } : {}) };
+  }
+
+  /**
+   * Tells the worker holding the session to stop it. Best effort: false when
+   * nothing was sent (no worker, one without the browser, or its stream is on
+   * another instance). Never pins a conversation.
+   */
+  async closeBrowser(
+    target: BrowserCloseTarget,
+    sessionKey: string,
+  ): Promise<boolean> {
+    let workerId: string;
+    if ('workerId' in target) {
+      workerId = target.workerId;
+    } else {
+      const pick =
+        await this.remoteExecuteSubscribeService.pickConversationWorker(
+          target.conversationId,
+          target.workspaceId,
+        );
+      if (!pick) return false;
+      workerId = pick.workerId;
+      if (
+        !(await this.remoteExecuteSubscribeService.workerSupportsBrowser(
+          workerId,
+        ))
+      ) {
+        return false;
+      }
+    }
+    return this.remoteExecuteSubscribeService.pushBrowserClose(
+      workerId,
+      sessionKey,
     );
   }
 

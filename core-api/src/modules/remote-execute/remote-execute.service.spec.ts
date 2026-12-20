@@ -3,7 +3,12 @@ import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { RedisService } from '@/services/redis/redis.service';
 import { RemoteExecuteSubscribeService } from '@/modules/workers/remote-execute-subscribe.service';
-import { RemoteExecuteService } from './remote-execute.service';
+import {
+  BROWSER_CALL_TIMEOUT_MESSAGE,
+  BROWSER_CALL_TIMEOUT_MS,
+  BrowserCallError,
+  RemoteExecuteService,
+} from './remote-execute.service';
 
 type SubscribeCallback = (channel: string, message: string) => void;
 
@@ -18,6 +23,11 @@ describe('RemoteExecuteService', () => {
     pushToolRun: jest.Mock;
     pushCancelToolRun: jest.Mock;
     removeSession: jest.Mock;
+    pickConversationWorker: jest.Mock;
+    pinConversationWorker: jest.Mock;
+    workerSupportsBrowser: jest.Mock;
+    pushBrowserCall: jest.Mock;
+    pushBrowserClose: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -31,6 +41,11 @@ describe('RemoteExecuteService', () => {
       pushToolRun: jest.fn(),
       pushCancelToolRun: jest.fn(),
       removeSession: jest.fn(),
+      pickConversationWorker: jest.fn(),
+      pinConversationWorker: jest.fn().mockResolvedValue(undefined),
+      workerSupportsBrowser: jest.fn(),
+      pushBrowserCall: jest.fn(),
+      pushBrowserClose: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -1024,6 +1039,296 @@ describe('RemoteExecuteService', () => {
       await expect(
         service.waitForToolRun('wk-1', toolRun, sessionId, 5000),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('callBrowser', () => {
+    const key = `b-${'c'.repeat(64)}`;
+    const body = {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'browser_snapshot', arguments: {} },
+    };
+    const opts = {
+      workspaceId: 'ws-1',
+      conversationId: 'conv-1',
+      sessionKey: key,
+      body,
+      liveView: true,
+      image: 'ghcr.io/x/connector-obscura:1',
+    };
+    const response = {
+      jsonrpc: '2.0',
+      id: 1,
+      result: { content: [{ type: 'text', text: 'page' }] },
+    };
+
+    let cb: SubscribeCallback | undefined;
+    let subscribedChannel: string | undefined;
+    let pushedId: string | undefined;
+    const channel = () => `remote-execute:results:${pushedId}`;
+    const reply = (type: number, data = '') =>
+      cb!(channel(), JSON.stringify({ id: pushedId, sessionId: pushedId, type, data, exitCode: 0 }));
+
+    beforeEach(() => {
+      cb = undefined;
+      subscribedChannel = undefined;
+      pushedId = undefined;
+      mockRedisService.subscribe.mockImplementation(
+        (ch: string, fn: SubscribeCallback) => {
+          subscribedChannel = ch;
+          cb = fn;
+          return Promise.resolve();
+        },
+      );
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-1', pin: false },
+      );
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        true,
+      );
+      mockRemoteExecuteSubscribeService.pushBrowserCall.mockImplementation(
+        (_w: string, id: string) => {
+          pushedId = id;
+          return true;
+        },
+      );
+    });
+
+    it('subscribes before pushing, then returns the parsed JSON-RPC response and the live view', async () => {
+      mockRemoteExecuteSubscribeService.pushBrowserCall.mockImplementation(
+        (_w: string, id: string) => {
+          // The result channel already exists when the call reaches the worker
+          expect(subscribedChannel).toBe(`remote-execute:results:${id}`);
+          pushedId = id;
+          return true;
+        },
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(5, 'iVBORw0K');
+      reply(3);
+
+      await expect(promise).resolves.toEqual({ response, image: 'iVBORw0K' });
+      const [workerId, id, sessionKey, image, sent, liveView] =
+        mockRemoteExecuteSubscribeService.pushBrowserCall.mock.calls[0];
+      expect([workerId, sessionKey, image, liveView]).toEqual([
+        'wk-1',
+        key,
+        opts.image,
+        true,
+      ]);
+      expect(id).toEqual(expect.any(String));
+      expect(JSON.parse((sent as Buffer).toString('utf8'))).toEqual(body);
+      expect(
+        mockRemoteExecuteSubscribeService.pickConversationWorker,
+      ).toHaveBeenCalledWith('conv-1', 'ws-1');
+      expect(mockRedisService.unsubscribe).toHaveBeenCalledWith(channel());
+    });
+
+    it('accepts a response split over several STDOUT events, without an image', async () => {
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      const text = JSON.stringify(response);
+      reply(1, text.slice(0, 10));
+      reply(1, text.slice(10));
+      reply(3);
+
+      await expect(promise).resolves.toEqual({ response });
+    });
+
+    it('takes the result from Redis, published by the instance the worker answered', async () => {
+      // Only the Redis channel carries the result: nothing local resolves it.
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      cb!(
+        channel(),
+        JSON.stringify({
+          id: pushedId,
+          sessionId: pushedId,
+          type: 'REMOTE_EXECUTE_RESULT_STDOUT',
+          data: JSON.stringify(response),
+          exitCode: 0,
+        }),
+      );
+      cb!(
+        channel(),
+        JSON.stringify({
+          id: pushedId,
+          sessionId: pushedId,
+          type: 'REMOTE_EXECUTE_RESULT_EXIT',
+          data: '',
+          exitCode: 0,
+        }),
+      );
+
+      await expect(promise).resolves.toEqual({ response });
+    });
+
+    it('pins the conversation to a fallback worker once the call is pushed', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-1', pin: true },
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(3);
+      await promise;
+
+      expect(
+        mockRemoteExecuteSubscribeService.pinConversationWorker,
+      ).toHaveBeenCalledWith('conv-1', 'wk-1');
+    });
+
+    it('refuses a worker without the browser, before subscribing or pushing', async () => {
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        false,
+      );
+
+      await expect(service.callBrowser(opts)).rejects.toThrow(
+        new BrowserCallError(
+          'this worker does not support the browser; upgrade the worker',
+        ),
+      );
+      expect(
+        mockRemoteExecuteSubscribeService.workerSupportsBrowser,
+      ).toHaveBeenCalledWith('wk-1');
+      expect(mockRedisService.subscribe).not.toHaveBeenCalled();
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserCall,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('throws ServiceUnavailable when no worker serves the conversation', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        null,
+      );
+      await expect(service.callBrowser(opts)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+
+    it('throws ServiceUnavailable when the push fails (stream on another instance)', async () => {
+      mockRemoteExecuteSubscribeService.pushBrowserCall.mockReturnValue(false);
+      await expect(service.callBrowser(opts)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(mockRedisService.unsubscribe).toHaveBeenCalled();
+    });
+
+    it('surfaces the worker ERROR text', async () => {
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(
+        4,
+        "the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later",
+      );
+
+      await expect(promise).rejects.toThrow(
+        new BrowserCallError(
+          "the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later",
+        ),
+      );
+    });
+
+    it('times out after 60 s with a model-readable error', async () => {
+      jest.useFakeTimers();
+      const promise = service.callBrowser(opts);
+      const settled = promise.catch((err: unknown) => err);
+      await jest.advanceTimersByTimeAsync(59_999);
+      expect(mockRedisService.unsubscribe).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+
+      const err = await settled;
+      expect(err).toBeInstanceOf(BrowserCallError);
+      expect((err as Error).message).toBe(BROWSER_CALL_TIMEOUT_MESSAGE);
+      expect(BROWSER_CALL_TIMEOUT_MS).toBe(60_000);
+      expect(mockRedisService.unsubscribe).toHaveBeenCalledWith(channel());
+    });
+
+    it('stops waiting on abort', async () => {
+      const controller = new AbortController();
+      const promise = service.callBrowser({
+        ...opts,
+        abortSignal: controller.signal,
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      controller.abort();
+
+      await expect(promise).rejects.toThrow(
+        new BrowserCallError('Cancelled by user'),
+      );
+    });
+
+    it('rejects a reply that is not JSON', async () => {
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, 'not json');
+      reply(3);
+
+      await expect(promise).rejects.toThrow(BrowserCallError);
+    });
+  });
+
+  describe('closeBrowser', () => {
+    const key = `b-${'d'.repeat(64)}`;
+
+    it('sends BROWSER_CLOSE to the given worker', async () => {
+      mockRemoteExecuteSubscribeService.pushBrowserClose.mockReturnValue(true);
+
+      await expect(service.closeBrowser({ workerId: 'wk-1' }, key)).resolves.toBe(
+        true,
+      );
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserClose,
+      ).toHaveBeenCalledWith('wk-1', key);
+    });
+
+    it("sends BROWSER_CLOSE to the conversation's worker without pinning it", async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-2', pin: true },
+      );
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        true,
+      );
+      mockRemoteExecuteSubscribeService.pushBrowserClose.mockReturnValue(true);
+
+      await expect(
+        service.closeBrowser(
+          { conversationId: 'conv-1', workspaceId: 'ws-1' },
+          key,
+        ),
+      ).resolves.toBe(true);
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserClose,
+      ).toHaveBeenCalledWith('wk-2', key);
+      expect(
+        mockRemoteExecuteSubscribeService.pinConversationWorker,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the conversation has no worker, or one without the browser', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValueOnce(
+        null,
+      );
+      await expect(
+        service.closeBrowser({ conversationId: 'c', workspaceId: 'ws' }, key),
+      ).resolves.toBe(false);
+
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValueOnce(
+        { workerId: 'old', pin: false },
+      );
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValueOnce(
+        false,
+      );
+      await expect(
+        service.closeBrowser({ conversationId: 'c', workspaceId: 'ws' }, key),
+      ).resolves.toBe(false);
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserClose,
+      ).not.toHaveBeenCalled();
     });
   });
 });
