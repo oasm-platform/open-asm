@@ -29,7 +29,7 @@ export interface RemoteCommandResult {
   stdoutTruncated: boolean;
   /** Base64 image the worker sent with the result: a browser call's live view. */
   image?: string;
-  /** No receipt within `receiptTimeoutMs`: the call never reached a worker. */
+  /** The caller settled the forwarded call as abandoned before the holder accepted it: it never reached a worker. */
   notDelivered?: boolean;
 }
 
