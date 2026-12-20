@@ -12,7 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
 import { nanoid } from 'nanoid';
 import { finalize, ReplaySubject } from 'rxjs';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { WorkerInstance } from './entities/worker.entity';
 import { WorkersService } from './workers.service';
 
@@ -134,6 +134,8 @@ export interface ConversationWorkerPick {
   workerId: string;
   /** Persist it as the conversation's pin once the push succeeded. */
   pin: boolean;
+  /** With `pin`: the out-of-scope pin it replaces (see claimConversationPin). */
+  replaces?: string;
   /**
    * The pin's stream is held by another core instance: forward the call
    * there (only with `allowRemote`).
@@ -1034,7 +1036,11 @@ export class RemoteExecuteSubscribeService
       }
       return null;
     }
-    return { workerId, pin: !!conversation && !pinInScope };
+    return {
+      workerId,
+      pin: !!conversation && !pinInScope,
+      ...(pinned && !pinInScope ? { replaces: pinned } : {}),
+    };
   }
 
   /** Persists workerId as the conversation's pin (Postgres + Redis). */
@@ -1047,6 +1053,34 @@ export class RemoteExecuteSubscribeService
     this.logger.log(
       `[StickyWorker] Assigned worker ${workerId} to conversation ${conversationId}`,
     );
+  }
+
+  /**
+   * Pins workerId only while the conversation has no pin, or still the
+   * out-of-scope one the pick saw (`replaces`): of two concurrent first
+   * calls, on any instances, the first writer wins and the other sees false.
+   * Caches the pin only on a win.
+   */
+  async claimConversationPin(
+    conversationId: string,
+    workerId: string,
+    replaces?: string,
+  ): Promise<boolean> {
+    const result = await this.conversationRepo
+      .createQueryBuilder()
+      .update(AgentConversation)
+      .set({ workerId })
+      .where([
+        { id: conversationId, workerId: IsNull() },
+        ...(replaces ? [{ id: conversationId, workerId: replaces }] : []),
+      ])
+      .execute();
+    if (!result.affected) return false;
+    void this.cacheConversationWorker(conversationId, workerId);
+    this.logger.log(
+      `[StickyWorker] Claimed worker ${workerId} for conversation ${conversationId}`,
+    );
+    return true;
   }
 
   private async writeConversationPin(

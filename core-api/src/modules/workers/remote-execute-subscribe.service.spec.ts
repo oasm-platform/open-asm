@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
+import { IsNull } from 'typeorm';
 import { WorkerScope, WorkerType } from '@/common/enums/enum';
 import {
   REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
@@ -426,6 +427,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         await expect(pickBrowser()).resolves.toEqual({
           workerId: 'w-own',
           pin: true,
+          replaces: 'w-far',
         });
       });
 
@@ -1072,7 +1074,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     workersService.isAgentWorkerForWorkspace.mockResolvedValue(false);
 
     await expect(service.pickConversationWorker('c1', 'ws-1')).resolves.toEqual(
-      { workerId: 'w-own', pin: true },
+      { workerId: 'w-own', pin: true, replaces: 'w-foreign' },
     );
     expect(redis.del).toHaveBeenCalledWith('agent:conv:worker:c1');
   });
@@ -1093,6 +1095,52 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     );
     expect(qb.set).not.toHaveBeenCalled();
     expect(qb.execute).not.toHaveBeenCalled();
+  });
+
+  it('names the out-of-scope pin a fallback pick replaces', async () => {
+    connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+    conversationRepo.findOne.mockResolvedValue({
+      id: 'c1',
+      workerId: 'w-foreign',
+    });
+    workersService.isAgentWorkerForWorkspace.mockResolvedValue(false);
+
+    await expect(service.pickConversationWorker('c1', 'ws-1')).resolves.toEqual({
+      workerId: 'w-own',
+      pin: true,
+      replaces: 'w-foreign',
+    });
+  });
+
+  describe('claimConversationPin', () => {
+    it('writes the pin only over no pin, or the one the pick replaced, and caches a win', async () => {
+      qb.execute.mockResolvedValueOnce({ affected: 1 });
+
+      await expect(
+        service.claimConversationPin('c1', 'w-own', 'w-foreign'),
+      ).resolves.toBe(true);
+      expect(qb.set).toHaveBeenCalledWith({ workerId: 'w-own' });
+      // First writer wins: a concurrent claim no longer sees NULL / w-foreign
+      expect(qb.where).toHaveBeenCalledWith([
+        { id: 'c1', workerId: IsNull() },
+        { id: 'c1', workerId: 'w-foreign' },
+      ]);
+      expect(redis.setex).toHaveBeenCalledWith(
+        'agent:conv:worker:c1',
+        expect.any(Number),
+        'w-own',
+      );
+    });
+
+    it('loses to a pin written first, and caches nothing', async () => {
+      qb.execute.mockResolvedValueOnce({ affected: 0 });
+
+      await expect(service.claimConversationPin('c1', 'w-own')).resolves.toBe(
+        false,
+      );
+      expect(qb.where).toHaveBeenCalledWith([{ id: 'c1', workerId: IsNull() }]);
+      expect(redis.setex).not.toHaveBeenCalled();
+    });
   });
 
   it('clears an out-of-scope (foreign) pin to NULL when no fallback exists', async () => {

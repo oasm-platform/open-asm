@@ -29,6 +29,7 @@ describe('RemoteExecuteService', () => {
     removeSession: jest.Mock;
     pickConversationWorker: jest.Mock;
     pinConversationWorker: jest.Mock;
+    claimConversationPin: jest.Mock;
     findConversationPin: jest.Mock;
     workerSupportsBrowser: jest.Mock;
     pushBrowserCall: jest.Mock;
@@ -51,6 +52,7 @@ describe('RemoteExecuteService', () => {
       pickConversationWorker: jest.fn(),
       findConversationPin: jest.fn(),
       pinConversationWorker: jest.fn().mockResolvedValue(undefined),
+      claimConversationPin: jest.fn().mockResolvedValue(true),
       workerSupportsBrowser: jest.fn(),
       pushBrowserCall: jest.fn(),
       forwardBrowserCall: jest.fn(),
@@ -1354,9 +1356,19 @@ describe('RemoteExecuteService', () => {
       await expect(promise).resolves.toEqual({ response });
     });
 
-    it('pins the conversation to a fallback worker once the call is pushed', async () => {
+    it('claims the pin for a fallback worker before pushing, first writer wins', async () => {
       mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
-        { workerId: 'wk-1', pin: true },
+        { workerId: 'wk-1', pin: true, replaces: 'wk-gone' },
+      );
+      mockRemoteExecuteSubscribeService.pushBrowserCall.mockImplementation(
+        ({ id }: { id: string }) => {
+          // Claimed before the worker gets the call
+          expect(
+            mockRemoteExecuteSubscribeService.claimConversationPin,
+          ).toHaveBeenCalledWith('conv-1', 'wk-1', 'wk-gone');
+          pushedId = id;
+          return true;
+        },
       );
       const promise = service.callBrowser(opts);
       await new Promise((r) => setTimeout(r, 10));
@@ -1365,8 +1377,97 @@ describe('RemoteExecuteService', () => {
       await promise;
 
       expect(
+        mockRemoteExecuteSubscribeService.pickConversationWorker,
+      ).toHaveBeenCalledTimes(1);
+      // Never the last-writer-wins pin
+      expect(
         mockRemoteExecuteSubscribeService.pinConversationWorker,
-      ).toHaveBeenCalledWith('conv-1', 'wk-1');
+      ).not.toHaveBeenCalled();
+    });
+
+    it('uses the pin another call won meanwhile, picking once more', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker
+        .mockResolvedValueOnce({ workerId: 'wk-1', pin: true })
+        .mockResolvedValueOnce({ workerId: 'wk-2', pin: false });
+      mockRemoteExecuteSubscribeService.claimConversationPin.mockResolvedValue(
+        false,
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(3);
+      await expect(promise).resolves.toEqual({ response });
+
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserCall,
+      ).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'wk-2' }));
+      expect(
+        mockRemoteExecuteSubscribeService.claimConversationPin,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it("forwards to the winner's pin when another instance holds it", async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker
+        .mockResolvedValueOnce({ workerId: 'wk-1', pin: true })
+        .mockResolvedValueOnce({ workerId: 'wk-far', pin: false, remote: true });
+      mockRemoteExecuteSubscribeService.claimConversationPin.mockResolvedValue(
+        false,
+      );
+      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockImplementation(
+        ({ id }: { id: string }) => {
+          pushedId = id;
+          return Promise.resolve(true);
+        },
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(3);
+      await expect(promise).resolves.toEqual({ response });
+
+      expect(
+        mockRemoteExecuteSubscribeService.forwardBrowserCall,
+      ).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'wk-far' }));
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserCall,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('claims at most once: a second pick that would pin is used without pinning', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker
+        .mockResolvedValueOnce({ workerId: 'wk-1', pin: true })
+        .mockResolvedValueOnce({ workerId: 'wk-3', pin: true });
+      mockRemoteExecuteSubscribeService.claimConversationPin.mockResolvedValue(
+        false,
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(3);
+      await expect(promise).resolves.toEqual({ response });
+
+      expect(
+        mockRemoteExecuteSubscribeService.claimConversationPin,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        mockRemoteExecuteSubscribeService.pickConversationWorker,
+      ).toHaveBeenCalledTimes(2);
+      expect(
+        mockRemoteExecuteSubscribeService.pinConversationWorker,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('does not claim a pin for a fallback without the browser', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-1', pin: true },
+      );
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        false,
+      );
+      await expect(service.callBrowser(opts)).rejects.toThrow(BrowserCallError);
+      expect(
+        mockRemoteExecuteSubscribeService.claimConversationPin,
+      ).not.toHaveBeenCalled();
     });
 
     it('asks for a fallback worker that supports the browser', async () => {

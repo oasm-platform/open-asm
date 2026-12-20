@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import { RedisService } from '@/services/redis/redis.service';
 import {
   type BrowserCallPush,
+  type ConversationWorkerPick,
   type RemoteCommandOptions,
   type RemoteExecuteCommand,
   REMOTE_EXECUTE_ACCEPTED,
@@ -246,26 +247,22 @@ export class RemoteExecuteService {
    * worker-side ERROR, a timeout, an abort or a reply that is not JSON.
    */
   async callBrowser(opts: BrowserCallOptions): Promise<BrowserCallResult> {
-    // An unpinned conversation must not land on an older worker while one with
-    // the browser is online; a pin another instance holds gets the call
-    // forwarded, since its session (page, tabs, refs) lives only there.
-    const pick = await this.remoteExecuteSubscribeService.pickConversationWorker(
-      opts.conversationId,
-      opts.workspaceId,
-      (id) => this.remoteExecuteSubscribeService.workerSupportsBrowser(id),
-      { allowRemote: true },
-    );
-    if (!pick) {
-      throw new ServiceUnavailableException(
-        'No available worker for remote execution',
-      );
+    let pick = await this.pickBrowserWorker(opts);
+    // A new pin is claimed before the push, first writer wins: parallel first
+    // calls (a subagent's, on another instance) must not end up on different
+    // workers, each with its own browser. The loser takes the winner's pin,
+    // forwarded if another instance holds it; it claims only once.
+    if (
+      pick.pin &&
+      !(await this.remoteExecuteSubscribeService.claimConversationPin(
+        opts.conversationId,
+        pick.workerId,
+        pick.replaces,
+      ))
+    ) {
+      pick = { ...(await this.pickBrowserWorker(opts)), pin: false };
     }
     const { workerId } = pick;
-    if (
-      !(await this.remoteExecuteSubscribeService.workerSupportsBrowser(workerId))
-    ) {
-      throw new BrowserCallError(BROWSER_UNSUPPORTED_MESSAGE);
-    }
 
     const id = randomUUID();
     const call: BrowserCallPush = {
@@ -308,13 +305,6 @@ export class RemoteExecuteService {
                 ),
             }
           : undefined,
-        onPushed: pick.pin
-          ? () =>
-              this.remoteExecuteSubscribeService.pinConversationWorker(
-                opts.conversationId,
-                workerId,
-              )
-          : undefined,
       },
     );
 
@@ -343,6 +333,35 @@ export class RemoteExecuteService {
       );
     }
     return { response, ...(result.image ? { image: result.image } : {}) };
+  }
+
+  /** A worker with the browser for the conversation (pin first). */
+  private async pickBrowserWorker(
+    opts: BrowserCallOptions,
+  ): Promise<ConversationWorkerPick> {
+    // An unpinned conversation must not land on an older worker while one with
+    // the browser is online; a pin another instance holds gets the call
+    // forwarded, since its session (page, tabs, refs) lives only there.
+    const pick = await this.remoteExecuteSubscribeService.pickConversationWorker(
+      opts.conversationId,
+      opts.workspaceId,
+      (id) => this.remoteExecuteSubscribeService.workerSupportsBrowser(id),
+      { allowRemote: true },
+    );
+    if (!pick) {
+      throw new ServiceUnavailableException(
+        'No available worker for remote execution',
+      );
+    }
+    // Checked before any pin is claimed for it
+    if (
+      !(await this.remoteExecuteSubscribeService.workerSupportsBrowser(
+        pick.workerId,
+      ))
+    ) {
+      throw new BrowserCallError(BROWSER_UNSUPPORTED_MESSAGE);
+    }
+    return pick;
   }
 
   /**
