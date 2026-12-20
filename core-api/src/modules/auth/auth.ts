@@ -59,7 +59,9 @@ export const auth: unknown = betterAuth({
   ),
   // Errors before the OAuth state is read (the provider's own `error`, a
   // missing or mismatched state) go here instead of better-auth's bare error
-  // page. Only the OAuth flows use it. BASE_URL is the console's public URL;
+  // page. Its `/error` route redirects here as well, whoever links to it;
+  // in OASM only the OAuth callback sends people there, so the console shows
+  // these as a failed single sign-on. BASE_URL is the console's public URL;
   // without it the console and /api share the request's origin.
   onAPIError: {
     errorURL: `${(process.env.BASE_URL ?? '').trim().replace(/\/+$/, '')}/login?sso=failed`,
@@ -200,7 +202,11 @@ export const auth: unknown = betterAuth({
   // it from the `auth.allowSignUp` system setting (closed by default), and the
   // accounts it makes wait for approval (`databaseHooks` below). Admins create
   // accounts with `/admin/create-user`.
+  // `/oauth2/link` (attach an SSO account while signed in) is not offered by
+  // the console; disabled so a refused link can't end on a raw JSON error.
+  // Linking happens at sign-in, under the provider's allowAccountLinking.
   disabledPaths: [
+    '/oauth2/link',
     '/admin/remove-user',
     '/admin/list-users',
     '/admin/get-user',

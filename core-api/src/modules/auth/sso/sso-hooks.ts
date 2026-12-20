@@ -29,24 +29,30 @@ const isSsoCallback = (
  */
 const newSsoUsers = new WeakMap<object, Set<string>>();
 
+const refuseLink = (): never => {
+  // APIError is an Error at runtime; its better-call typing hides that
+  // eslint-disable-next-line @typescript-eslint/only-throw-error
+  throw new APIError('FORBIDDEN', { message: 'account not linked' });
+};
+
 /**
  * user.create.before: on an SSO callback, the id the new user gets, recorded
  * so guardSsoAccount lets its first account through. Undefined elsewhere.
  */
 export function markNewSsoUser(ctx: SsoHookContext): string | undefined {
   if (!isSsoCallback(ctx)) return undefined;
+  // Refuse before the user row exists: refusing its account afterwards would
+  // leave a user without accounts (the pg Pool adapter has no rollback).
+  const providerId = ctx.params?.providerId;
+  if (typeof providerId !== 'string' || !getSsoProvider(providerId)) {
+    return refuseLink();
+  }
   const id = randomUUID();
   const ids = newSsoUsers.get(ctx) ?? new Set<string>();
   ids.add(id);
   newSsoUsers.set(ctx, ids);
   return id;
 }
-
-const refuseLink = (): never => {
-  // APIError is an Error at runtime; its better-call typing hides that
-  // eslint-disable-next-line @typescript-eslint/only-throw-error
-  throw new APIError('FORBIDDEN', { message: 'account not linked' });
-};
 
 /**
  * account.create.before. An SSO account may only be added to an existing
@@ -90,10 +96,14 @@ export async function syncSsoRole(
   }
   try {
     const { internalAdapter } = ctx.context;
+    // A user can hold more than one identity at the same provider: the one
+    // that just signed in is the one with a role waiting
     const accounts = await internalAdapter.findAccounts(userId);
-    const account = accounts.find((a) => a.providerId === providerId);
-    if (!account) return;
-    const role = takePendingRole(providerId, account.accountId);
+    let role: Role | undefined;
+    for (const account of accounts) {
+      if (account.providerId !== providerId) continue;
+      role = takePendingRole(providerId, account.accountId) ?? role;
+    }
     if (!role) return;
     const user = (await internalAdapter.findUserById(userId)) as {
       role?: string;

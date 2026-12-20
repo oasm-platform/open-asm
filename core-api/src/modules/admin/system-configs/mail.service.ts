@@ -52,7 +52,7 @@ export class MailService implements OnModuleInit {
     // A single sign-on user signs in through the provider, never with this
     // address, so a new SSO account gets no link either.
     emailVerification.sendVerificationEmail = ({ user, url }, request) =>
-      request && !request.url.includes('/oauth2/callback/')
+      request && !new URL(request.url).pathname.includes('/oauth2/callback/')
         ? this.sendVerificationEmail(user, url)
         : Promise.resolve();
   }

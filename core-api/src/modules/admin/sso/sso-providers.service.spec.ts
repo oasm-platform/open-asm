@@ -331,6 +331,18 @@ describe('SsoProvidersService', () => {
     expect(internalAdapter.deleteUserSessions).not.toHaveBeenCalled();
   });
 
+  it('keeps the provider on when signing its users out fails', async () => {
+    const { id } = await service.create(entra);
+    accountProviderIds = ['entra'];
+    internalAdapter.deleteUserSessions.mockRejectedValueOnce(new Error('redis down'));
+
+    repository.save.mockClear();
+    await expect(service.update(id, { enabled: false })).rejects.toThrow('redis down');
+    // Nothing saved, and the running provider is untouched
+    expect(repository.save).not.toHaveBeenCalled();
+    expect(getSsoProvider('entra')).toBeDefined();
+  });
+
   it('keeps the sessions of the admin making the change', async () => {
     const { id } = await service.create(entra);
     accountProviderIds = ['entra'];

@@ -134,6 +134,10 @@ describe('sso-hooks', () => {
       );
     });
 
+    it('refuses a new user before it is created when the provider is not loaded', () => {
+      expect(() => markNewSsoUser(context([]))).toThrow('account not linked');
+    });
+
     it('marks new users only on the SSO callback', () => {
       expect(markNewSsoUser(context([], [], '/sign-up/email'))).toBeUndefined();
       expect(markNewSsoUser(null)).toBeUndefined();
@@ -149,6 +153,16 @@ describe('sso-hooks', () => {
       const users = [{ id: 'u1', role: Role.USER }];
       await signIn(p, ['OASM.Admin']);
       await syncSsoRole('u1', context(users, [account]));
+      expect(users[0].role).toBe(Role.ADMIN);
+    });
+
+    it('finds the identity that signed in among several at the provider', async () => {
+      const p = provider();
+      applySsoProviders([p]);
+      const users = [{ id: 'u1', role: Role.USER }];
+      await signIn(p, ['OASM.Admin'], 'oid-2');
+      const accounts = [account, { ...account, accountId: 'oid-2' }];
+      await syncSsoRole('u1', context(users, accounts));
       expect(users[0].role).toBe(Role.ADMIN);
     });
 

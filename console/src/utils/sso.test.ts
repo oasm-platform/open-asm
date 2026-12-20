@@ -28,6 +28,9 @@ describe('safeRedirectPath', () => {
     expect(safeRedirectPath('/targets?x=1')).toBe('/targets?x=1');
     expect(safeRedirectPath('//evil.com')).toBe('/');
     expect(safeRedirectPath('/\\evil.com')).toBe('/');
+    expect(safeRedirectPath('/\t/evil.com')).toBe('/');
+    expect(safeRedirectPath('/\n/evil.com')).toBe('/');
+    expect(safeRedirectPath('/\\\\evil.com')).toBe('/');
     expect(safeRedirectPath('https://evil.com')).toBe('/');
     expect(safeRedirectPath(undefined)).toBe('/');
   });

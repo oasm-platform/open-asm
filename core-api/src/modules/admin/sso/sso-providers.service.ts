@@ -210,21 +210,43 @@ export class SsoProvidersService implements OnModuleInit {
       ...endpoint,
     });
     this.assertSignUpGated(row);
+    const turnedOff = wasEnabled && !row.enabled;
+    // Revoked before the save, so a failure leaves the provider on and the
+    // admin can retry; again after it, for sign-ins in between
+    if (turnedOff) await this.revokeSessions(row.providerId, actorId);
     const saved = await this.repository.save(row);
     this.logger.log(`SSO provider ${saved.providerId} updated`);
     await this.reload(true);
-    if (wasEnabled && !saved.enabled) {
-      await this.revokeSessions(saved.providerId, actorId);
-    }
+    if (turnedOff) await this.revokeSessionsAfter(saved.providerId, actorId);
     return this.toResponse(saved);
   }
 
   async remove(id: string, actorId?: string): Promise<void> {
     const row = await this.findOrFail(id);
+    if (row.enabled) await this.revokeSessions(row.providerId, actorId);
     await this.repository.delete({ id: row.id });
     this.logger.log(`SSO provider ${row.providerId} deleted`);
     await this.reload(true);
-    if (row.enabled) await this.revokeSessions(row.providerId, actorId);
+    if (row.enabled) await this.revokeSessionsAfter(row.providerId, actorId);
+  }
+
+  /**
+   * The second pass, once the provider is off: catches sessions made while
+   * the change was being saved. Logged, not thrown, since the change itself
+   * is done by then.
+   */
+  private async revokeSessionsAfter(
+    providerId: string,
+    actorId?: string,
+  ): Promise<void> {
+    try {
+      await this.revokeSessions(providerId, actorId);
+    } catch (error) {
+      this.logger.error(
+        `SSO provider ${providerId} is off, but signing out its users failed`,
+        error as Error,
+      );
+    }
   }
 
   /**
