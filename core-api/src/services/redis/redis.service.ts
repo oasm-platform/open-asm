@@ -794,6 +794,26 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Sets `key` to `value` with a TTL only while it is missing or already
+   * holds `value`, atomically. False when another owner's value is there,
+   * which is left untouched.
+   */
+  public async refreshIfOwned(
+    key: string,
+    ttlSeconds: number,
+    value: string,
+  ): Promise<boolean> {
+    const set = await this.client.eval(
+      "local v = redis.call('get', KEYS[1]) if v == false or v == ARGV[1] then redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2]) return 1 end return 0",
+      1,
+      key,
+      value,
+      ttlSeconds,
+    );
+    return set === 1;
+  }
+
+  /**
    * Deletes `key` only while it still holds `value`, atomically: a mark that
    * another owner has since overwritten is left alone.
    */

@@ -48,6 +48,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     setex: jest.fn().mockResolvedValue('OK'),
     setWithExpiry: jest.fn().mockResolvedValue('OK'),
     deleteIfEquals: jest.fn().mockResolvedValue(true),
+    refreshIfOwned: jest.fn().mockResolvedValue(true),
     del: jest.fn().mockResolvedValue(1),
     publish: jest.fn().mockResolvedValue(1),
     subscribe: jest.fn().mockResolvedValue(undefined),
@@ -69,6 +70,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     redis.get.mockResolvedValue(null);
+    redis.refreshIfOwned.mockResolvedValue(true);
     connectorRegistry.getAgentBrowser.mockImplementation(() => ({ image: 'img:1' }));
     service = new RemoteExecuteSubscribeService(
       workersService as any,
@@ -470,11 +472,69 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
               ([k]) => k === 'remote-execute:holder:w-own',
             ).length;
           expect(writes()).toBe(1);
+          const token = redis.setWithExpiry.mock.calls[0][2] as string;
           await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
-          expect(writes()).toBe(2);
+          // The refresh extends only our own (or a missing) mark: never a plain SET
+          expect(writes()).toBe(1);
+          expect(redis.refreshIfOwned).toHaveBeenCalledWith(
+            'remote-execute:holder:w-own',
+            REMOTE_EXECUTE_HOLDER_TTL_S,
+            token,
+          );
           expect(REMOTE_EXECUTE_HOLDER_REFRESH_MS * 2).toBeLessThan(
             REMOTE_EXECUTE_HOLDER_TTL_S * 1000,
           );
+        } finally {
+          service.onModuleDestroy();
+          jest.useRealTimers();
+        }
+      });
+
+      it("closes this instance's stream when another instance has taken the worker over", async () => {
+        jest.useFakeTimers();
+        try {
+          await service.onModuleInit();
+          const reg = service.registerWorker(
+            worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+          );
+          let completed = false;
+          reg.observable.subscribe({ complete: () => (completed = true) });
+          await jest.advanceTimersByTimeAsync(0);
+          redis.refreshIfOwned.mockResolvedValueOnce(false);
+
+          await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
+
+          // The worker's newer stream is elsewhere: this one is stale
+          expect(completed).toBe(true);
+          expect(service.isAgentReady('w-own', 'ws-1')).toBe(false);
+          // Its cleanup leaves the new holder's mark (compare-and-delete)
+          expect(redis.deleteIfEquals).toHaveBeenCalledWith(
+            'remote-execute:holder:w-own',
+            redis.setWithExpiry.mock.calls[0][2],
+          );
+          expect(redis.setWithExpiry).toHaveBeenCalledTimes(1);
+        } finally {
+          service.onModuleDestroy();
+          jest.useRealTimers();
+        }
+      });
+
+      it('keeps the stream when the refresh cannot reach Redis', async () => {
+        jest.useFakeTimers();
+        try {
+          await service.onModuleInit();
+          const reg = service.registerWorker(
+            worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+          );
+          let completed = false;
+          reg.observable.subscribe({ complete: () => (completed = true) });
+          await jest.advanceTimersByTimeAsync(0);
+          redis.refreshIfOwned.mockRejectedValueOnce(new Error('redis down'));
+
+          await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
+
+          expect(completed).toBe(false);
+          expect(service.isAgentReady('w-own', 'ws-1')).toBe(true);
         } finally {
           service.onModuleDestroy();
           jest.useRealTimers();

@@ -251,7 +251,7 @@ export class RemoteExecuteSubscribeService
     );
     this.holderRefresh = setInterval(() => {
       for (const workerId of this.workers.keys()) {
-        if (this.isWorkerAlive(workerId)) void this.markHolder(workerId);
+        if (this.isWorkerAlive(workerId)) void this.refreshHolder(workerId);
       }
     }, REMOTE_EXECUTE_HOLDER_REFRESH_MS);
     this.holderRefresh.unref();
@@ -269,6 +269,36 @@ export class RemoteExecuteSubscribeService
         `Failed to mark this instance as the stream holder of worker ${workerId}: ${String(err)}`,
       );
     }
+  }
+
+  /**
+   * Extends this instance's mark, or writes a missing one. Another
+   * instance's mark means the worker opened a newer stream there (its
+   * register overwrote ours): this stream is stale, so it is ended for every
+   * push, and its cleanup leaves the new holder's mark alone. A Redis error
+   * keeps the stream.
+   */
+  private async refreshHolder(workerId: string): Promise<void> {
+    const subject = this.workers.get(workerId);
+    let ours: boolean;
+    try {
+      ours = await this.redisService.refreshIfOwned(
+        holderKey(workerId),
+        REMOTE_EXECUTE_HOLDER_TTL_S,
+        this.instanceToken,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed to refresh the stream holder mark of worker ${workerId}: ${String(err)}`,
+      );
+      return;
+    }
+    if (ours) return;
+    this.logger.warn(
+      `Worker ${workerId} is held by another core instance now: closing its stale stream here`,
+    );
+    // Only the stream the refresh was for: a newer one here re-marks itself
+    if (subject && this.workers.get(workerId) === subject) subject.complete();
   }
 
   /** Leaves a mark a newer holder (another instance) has written. */
