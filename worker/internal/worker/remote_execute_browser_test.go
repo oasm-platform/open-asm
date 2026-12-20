@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -197,5 +198,55 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 	}
 	if got := browser.callLog(); !slices.Contains(got, "ws-1 b-1 "+image+" "+string(toolCall("browser_click"))) {
 		t.Fatalf("calls %q: want b-1 called with workspace ws-1", got)
+	}
+}
+
+// Browser calls queue on their own slots: a full set of them must not take
+// the slots shell commands run on.
+func TestBrowserCallsDoNotTakeCommandSlots(t *testing.T) {
+	const (
+		call = workerspb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL
+		cmd  = workerspb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_COMMAND
+	)
+	image := testBrowserImage
+	browser := &fakeBrowserCaller{block: make(chan struct{})}
+	t.Cleanup(func() { close(browser.block) })
+	var events []*workerspb.RemoteExecuteSubscribeResponse
+	for i := range browserCallSlots + 1 {
+		events = append(events, &workerspb.RemoteExecuteSubscribeResponse{
+			Id: fmt.Sprintf("b%d", i), SessionId: fmt.Sprintf("bs%d", i), Type: call,
+			BrowserSession: fmt.Sprintf("b-%d", i), BrowserImage: &image, BrowserRequest: toolCall("browser_wait_for"),
+		})
+	}
+	events = append(events, &workerspb.RemoteExecuteSubscribeResponse{Id: "c1", SessionId: "s1", Type: cmd, Command: "echo slot-free"})
+	overflow := fmt.Sprintf("b%d", browserCallSlots)
+	srv := runScriptedStream(t, events, browser, t.TempDir(), func(s *streamWorkerServer) bool {
+		got := s.resultsFor("c1")
+		return len(s.resultsFor(overflow)) == 1 && len(got) > 0 &&
+			got[len(got)-1].Type == workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_EXIT
+	})
+
+	if got := srv.resultsFor(overflow); len(got) != 1 || got[0].Type != workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR || string(got[0].Data) != "server busy" {
+		t.Fatalf("browser call over its slots: results = %v, want one ERROR \"server busy\"", got)
+	}
+	got := srv.resultsFor("c1")
+	if len(got) == 0 || got[len(got)-1].Type != workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_EXIT {
+		t.Fatalf("shell command with every browser slot taken: results = %v, want it to run to EXIT", got)
+	}
+	if n := len(browser.callLog()); n != browserCallSlots {
+		t.Fatalf("%d browser calls running, want %d", n, browserCallSlots)
+	}
+}
+
+// A worker without the browser answers a call with an error, never silence.
+func TestRemoteExecuteRefusesBrowserCallWithoutBrowser(t *testing.T) {
+	image := testBrowserImage
+	events := []*workerspb.RemoteExecuteSubscribeResponse{{
+		Id: "c1", SessionId: "s1", Type: workerspb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL,
+		BrowserSession: "b-1", BrowserImage: &image, BrowserRequest: toolCall("browser_click"),
+	}}
+	srv := runScriptedStream(t, events, nil, t.TempDir(), func(s *streamWorkerServer) bool { return len(s.resultsFor("c1")) == 1 })
+	if got := srv.resultsFor("c1"); len(got) != 1 || got[0].Type != workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR {
+		t.Fatalf("results = %v", got)
 	}
 }
