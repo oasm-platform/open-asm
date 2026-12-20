@@ -26,9 +26,11 @@ const browserMCPITImage = "ghcr.io/oasm-platform/connector-obscura:0.2.9"
 // connector-obscura image (session mode) behind this worker's own egress
 // proxy (in process), on a throwaway internal connector network: a public
 // page, snapshot refs, a click by ref, private targets refused, the live
-// view, browser_close, and the startup reconcile of a killed worker's
-// session. Needs Docker, internet access and the image locally; run with
-// OBSCURA_IT=1.
+// view, browser_close, and a killed worker's leftover session (checked
+// against the reconcile's owner match; the engine-wide reconcile itself only
+// with OBSCURA_IT_RECONCILE=1). Every container it creates or removes carries
+// this test's owner label or oasm.it=t5. Needs Docker, internet access and
+// the image locally; run with OBSCURA_IT=1.
 func TestBrowserMCP_Integration(t *testing.T) {
 	if os.Getenv("OBSCURA_IT") != "1" {
 		t.Skip("set OBSCURA_IT=1 to run against " + browserMCPITImage)
@@ -207,17 +209,23 @@ func TestBrowserMCP_Integration(t *testing.T) {
 		t.Fatalf("after browser_close: containers=%d execs=%d", n, mgr.ActiveCount())
 	}
 
-	// Worker "killed" with a live session: the next start's reconcile
-	// removes it.
+	// Worker "killed" with a live session: the next start's reconcile must
+	// find it. By default this only checks, scoped to this test's owner, that
+	// the leftover carries exactly what tier 2 matches (running,
+	// oasm-managed, oasm.worker_id = owner); the t.Cleanup removes it. The
+	// real reconcile is engine-wide (tier 1 force-removes every stopped
+	// oasm-managed container of any owner), so it runs only with
+	// OBSCURA_IT_RECONCILE=1 on an engine with no other OASM stack.
 	key2 := "b-" + itRandomHex(t, 32)
 	call(key2, "browser_navigate", map[string]any{"url": "https://example.com/"}, false)
-	if len(sessionContainers(key2)) != 1 {
-		t.Fatal("second session has no container")
+	left := strings.Fields(itDocker(t, "ps", "-q", "--filter", "label=oasm.worker_id="+owner,
+		"--filter", "label=oasm-managed=true", "--filter", "status=running"))
+	if len(left) != 1 || len(sessionContainers(key2)) != 1 || sessionContainers(key2)[0] != left[0] {
+		t.Fatalf("leftover session: owner's running containers %v, session's %v", left, sessionContainers(key2))
 	}
-	// The reconcile also removes every stopped oasm-managed container on this
-	// engine; refuse to touch someone else's.
-	if foreign := itDocker(t, "ps", "-aq", "--filter", "label=oasm-managed=true", "--filter", "status=exited"); foreign != "" {
-		t.Skipf("stopped oasm-managed containers on this engine would be removed by the reconcile: %s", foreign)
+	if os.Getenv("OBSCURA_IT_RECONCILE") != "1" {
+		t.Log("leftover session matches the reconcile's tier 2; set OBSCURA_IT_RECONCILE=1 to run the engine-wide reconcile")
+		return
 	}
 	rt2, err := runtime.NewDockerRuntime("", net.JoinHostPort(gw, "26276"), 26276, "", network)
 	if err != nil {

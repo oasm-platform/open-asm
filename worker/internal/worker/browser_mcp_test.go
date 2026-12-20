@@ -87,9 +87,11 @@ type fakeBrowserExec struct {
 	specs     []execution.JobSpec
 	cancelled []string
 	onSubmit  func()
+	// submitCtxErr is Submit's ctx.Err() once its hook returned.
+	submitCtxErr []error
 }
 
-func (f *fakeBrowserExec) Submit(_ context.Context, spec execution.JobSpec) (string, error) {
+func (f *fakeBrowserExec) Submit(ctx context.Context, spec execution.JobSpec) (string, error) {
 	f.mu.Lock()
 	f.specs = append(f.specs, spec)
 	id := "exec-" + strconv.Itoa(len(f.specs))
@@ -98,6 +100,9 @@ func (f *fakeBrowserExec) Submit(_ context.Context, spec execution.JobSpec) (str
 	if hook != nil {
 		hook()
 	}
+	f.mu.Lock()
+	f.submitCtxErr = append(f.submitCtxErr, ctx.Err())
+	f.mu.Unlock()
 	return id, nil
 }
 
@@ -518,12 +523,11 @@ func TestLiveViewOnlyWhenAsked(t *testing.T) {
 }
 
 func TestRequestsUseBearerAndNoProxy(t *testing.T) {
-	// A proxy in the worker's own environment must not reroute the session.
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
-	t.Setenv("http_proxy", "http://127.0.0.1:1")
 	srv := newFakeMCP(t)
 	b, exec, _ := newTestBrowserMCP(t, srv, false)
 
+	// A proxy in the worker's own environment must not reroute the session
+	// (net/http never proxies loopback, so the fake server cannot show it).
 	tr, ok := b.client.Transport.(*http.Transport)
 	if !ok || tr.Proxy != nil {
 		t.Fatalf("session transport = %T with a proxy func, want Proxy: nil", b.client.Transport)
@@ -627,5 +631,87 @@ func TestAbandonedSessionFreesSlot(t *testing.T) {
 	mustCall(t, b, "b-a", "browser_navigate", false)
 	if b.count() != 1 || len(exec.submitted()) != 1 {
 		t.Fatalf("sessions=%d submits=%d after a real call", b.count(), len(exec.submitted()))
+	}
+}
+
+// A start that outlives its call is not cut off (that could leave a
+// container nobody removes): it finishes on its own context and the
+// container is removed.
+func TestStartOutlivingCallIsRemoved(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, clock := newTestBrowserMCP(t, srv, false)
+	entered, release := make(chan struct{}), make(chan struct{})
+	exec.onSubmit = func() {
+		close(entered)
+		<-release
+	}
+	errc := make(chan error, 1)
+	go func() {
+		_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("browser_navigate"), false)
+		errc <- err
+	}()
+	<-entered
+	clock.Advance(browserCallDeadline)
+	if err := <-errc; err == nil || err.Error() != errBrowserTimeout.Error() {
+		t.Fatalf("err = %v, want the timeout text", err)
+	}
+	if b.count() != 0 {
+		t.Fatalf("live sessions = %d, want the slot freed", b.count())
+	}
+	close(release)
+	if got := exec.waitCancels(t, 1); got[0] != "exec-1" {
+		t.Fatalf("cancelled %v, want the late container", got)
+	}
+	exec.mu.Lock()
+	defer exec.mu.Unlock()
+	if exec.submitCtxErr[0] != nil {
+		t.Fatalf("Submit's context ended with the call: %v", exec.submitCtxErr[0])
+	}
+}
+
+// A readiness wait cut short by the call's deadline reports the timeout text.
+func TestReadinessCappedByDeadlineIsTimeout(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, _, clock := newTestBrowserMCP(t, srv, false)
+	initSeen := make(chan struct{}, 1)
+	srv.onInit = func(r *http.Request) {
+		initSeen <- struct{}{}
+		<-r.Context().Done()
+	}
+	s := &browserSession{execID: "exec-1", token: "t"}
+	errc := make(chan error, 1)
+	go func() {
+		_, err := b.waitReady(context.Background(), s, clock.Now().Add(3*time.Second))
+		errc <- err
+	}()
+	<-initSeen
+	clock.Advance(3 * time.Second)
+	if err := <-errc; err == nil || err.Error() != errBrowserTimeout.Error() {
+		t.Fatalf("err = %v, want the timeout text", err)
+	}
+}
+
+// A call that times out after reaching Obscura keeps the session: the page
+// may have changed, so the model is told to snapshot, not to start over.
+func TestTimeoutDuringCallKeepsSession(t *testing.T) {
+	srv := newFakeMCP(t)
+	b, exec, clock := newTestBrowserMCP(t, srv, false)
+	mustCall(t, b, "b-a", "browser_navigate", false)
+	srv.onTool = func(r *http.Request, name string) {
+		if name == "browser_wait_for" {
+			clock.Advance(browserCallDeadline)
+			<-r.Context().Done()
+		}
+	}
+	_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("browser_wait_for"), true)
+	if err == nil || err.Error() != errBrowserTimeout.Error() {
+		t.Fatalf("err = %v, want the timeout text", err)
+	}
+	if b.count() != 1 || len(exec.cancels()) != 0 {
+		t.Fatalf("sessions=%d cancels=%v, want the session kept", b.count(), exec.cancels())
+	}
+	mustCall(t, b, "b-a", "browser_snapshot", false)
+	if n := len(exec.submitted()); n != 1 {
+		t.Fatalf("submitted %d containers, want the same session reused", n)
 	}
 }

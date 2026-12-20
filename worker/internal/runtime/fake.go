@@ -24,6 +24,8 @@ type FakeRuntime struct {
 	// CreateDelay makes every Create take this long, like a first-time image
 	// pull. Set it before the first Create.
 	CreateDelay time.Duration
+	// StartErr, when set, fails every Start.
+	StartErr error
 }
 
 func NewFakeRuntime() *FakeRuntime {
@@ -68,7 +70,18 @@ func (f *FakeRuntime) Create(ctx context.Context, spec JobSpec, _ RuntimeOpts) (
 	return h, nil
 }
 
-func (f *FakeRuntime) Start(_ context.Context, _ Handle) error { return nil }
+func (f *FakeRuntime) Start(_ context.Context, _ Handle) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.StartErr
+}
+
+// LiveCount is how many created containers were not cleaned up.
+func (f *FakeRuntime) LiveCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.handles)
+}
 
 func (f *FakeRuntime) Stop(_ context.Context, _ Handle) error { return nil }
 

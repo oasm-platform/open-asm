@@ -551,6 +551,19 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			if binder != nil {
 				binder.ReleaseExec(id)
 			}
+			// Out of the pool (exclusive no-connector, or pool disabled) no
+			// sweeper ever sees the container: remove it here. Detached, as
+			// a cancelled ctx is the usual cause of the failure.
+			if p == nil {
+				dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
+				if cerr := m.rt.Cancel(dctx, h); cerr != nil {
+					m.logError("start-fail stop failed", cerr)
+				}
+				if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
+					m.logError("start-fail cleanup failed", cerr)
+				}
+				dcancel()
+			}
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
 			m.tokenMu.Unlock()

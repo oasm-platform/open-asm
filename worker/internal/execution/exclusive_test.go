@@ -71,3 +71,23 @@ func TestSubmitPassesContainerOverrides(t *testing.T) {
 		t.Fatalf("runtime spec = %+v", got)
 	}
 }
+
+// A browser session container whose Start fails (usually the caller's ctx
+// ending) is outside the pool, so Submit itself must remove it.
+func TestSubmitExclusiveStartFailureRemovesContainer(t *testing.T) {
+	rt := runtime.NewFakeRuntime()
+	rt.StartErr = context.Canceled
+	m := NewManager(rt, 0)
+	m.SetPool(NewPoolManager(time.Minute, 4, 1))
+	spec := JobSpec{Tool: "browser", Image: "img:x", Lane: AgentLane, Exclusive: true, NoConnector: true}
+
+	if _, err := m.Submit(context.Background(), spec); err == nil {
+		t.Fatal("Submit succeeded with a failing Start")
+	}
+	if rt.CreateCallCount() != 1 || rt.LiveCount() != 0 || rt.CancelCallCount() != 1 {
+		t.Fatalf("creates=%d live=%d cancels=%d, want the container stopped and removed", rt.CreateCallCount(), rt.LiveCount(), rt.CancelCallCount())
+	}
+	if m.ActiveCount() != 0 {
+		t.Fatalf("active executions = %d", m.ActiveCount())
+	}
+}

@@ -33,8 +33,11 @@ const (
 	// budget; it is also the most a live view may take.
 	browserLiveViewMin  = 5 * time.Second
 	browserReadyTimeout = 10 * time.Second
-	browserReadyPoll    = 100 * time.Millisecond
-	browserMaxResponse  = 16 << 20
+	// browserSubmitTimeout bounds a container start that outlives its call
+	// (Create may pull the image).
+	browserSubmitTimeout = 2 * time.Minute
+	browserReadyPoll     = 100 * time.Millisecond
+	browserMaxResponse   = 16 << 20
 	// browserMCPPort is where "obscura mcp --http" listens in the container.
 	browserMCPPort       = 3000
 	browserSessionCPU    = "1"
@@ -336,7 +339,7 @@ func (b *browserMCP) open(ctx context.Context, s *browserSession, image string, 
 	}
 	token := hex.EncodeToString(raw)
 	owner := b.ownerID()
-	execID, err := b.exec.Submit(ctx, execution.JobSpec{
+	execID, err := b.submit(ctx, execution.JobSpec{
 		Tool:      "browser",
 		Image:     image,
 		JobID:     s.tag,
@@ -351,10 +354,16 @@ func (b *browserMCP) open(ctx context.Context, s *browserSession, image string, 
 		ProxyEnv:    browserProxyEnv,
 		Labels:      map[string]string{browserSessionLabel: s.tag},
 	})
+	if execID != "" {
+		s.execID = execID // removed by the caller's failure path if err
+	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		return fmt.Errorf("the browser could not start: %w", err)
 	}
-	s.execID, s.token = execID, token
+	s.token = token
 	url, err := b.waitReady(ctx, s, deadline)
 	if err != nil {
 		return err
@@ -366,13 +375,70 @@ func (b *browserMCP) open(ctx context.Context, s *browserSession, image string, 
 	return nil
 }
 
+// submit starts the container on a detached context: a Create cut off by the
+// call's deadline could leave a container nobody removes. If the call ends
+// first, the container is removed once Submit returns.
+func (b *browserMCP) submit(ctx context.Context, spec execution.JobSpec) (string, error) {
+	type result struct {
+		id  string
+		err error
+	}
+	var (
+		mu        sync.Mutex
+		abandoned bool
+	)
+	done := make(chan result, 1)
+	b.removals.Add(1)
+	go func() {
+		defer b.removals.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), browserSubmitTimeout)
+		defer cancel()
+		id, err := b.exec.Submit(sctx, spec)
+		mu.Lock()
+		gaveUp := abandoned
+		if !gaveUp {
+			done <- result{id, err}
+		}
+		mu.Unlock()
+		if gaveUp && err == nil {
+			cctx, ccancel := newDetachedCleanupContext()
+			defer ccancel()
+			if cerr := b.exec.Cancel(cctx, id); cerr != nil && b.log != nil {
+				b.log.Warning("agent browser %s: removing an abandoned container failed: %v", spec.JobID, cerr)
+			}
+		}
+	}()
+	select {
+	case r := <-done:
+		return r.id, r.err
+	case <-ctx.Done():
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	select {
+	case r := <-done:
+		// Started just in time: the caller's failure path removes it.
+		if r.err == nil {
+			return r.id, context.Cause(ctx)
+		}
+	default:
+		abandoned = true
+	}
+	return "", context.Cause(ctx)
+}
+
 // waitReady waits for the container's address, then for initialize to
 // answer, and sends notifications/initialized.
 func (b *browserMCP) waitReady(ctx context.Context, s *browserSession, deadline time.Time) (string, error) {
 	budget := min(browserReadyTimeout, deadline.Sub(b.clock.Now()))
+	// Capped by the call's deadline, running out is the call timing out.
+	expired := errBrowserUnready
+	if budget < browserReadyTimeout {
+		expired = errBrowserTimeout
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	timer := b.clock.AfterFunc(budget, func() { cancel(errBrowserUnready) })
+	timer := b.clock.AfterFunc(budget, func() { cancel(expired) })
 	defer timer.Stop()
 
 	initialize := []byte(`{"jsonrpc":"2.0","id":"oasm-initialize","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"oasm-worker","version":"1"}}}`)
@@ -399,10 +465,11 @@ func (b *browserMCP) waitReady(ctx context.Context, s *browserSession, deadline 
 		select {
 		case <-ctx.Done():
 			t.Stop()
-			if cause := context.Cause(ctx); !errors.Is(cause, errBrowserUnready) {
-				return "", cause
+			cause := context.Cause(ctx)
+			if errors.Is(cause, errBrowserUnready) {
+				return "", fmt.Errorf("%w: %v", errBrowserUnready, last)
 			}
-			return "", fmt.Errorf("%w: %v", errBrowserUnready, last)
+			return "", cause
 		case <-t.C:
 		}
 	}
