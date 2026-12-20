@@ -942,6 +942,7 @@ export class RemoteExecuteSubscribeService
       return { workerId: pinned, pin: false };
     }
     if (pinned && (await remotePin(pinned))) {
+      void this.cacheConversationWorker(conversationId, pinned);
       return { workerId: pinned, pin: false, remote: true };
     }
 

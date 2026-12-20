@@ -368,7 +368,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         expect(redis.del).not.toHaveBeenCalledWith('agent:conv:worker:c1');
       });
 
-      it('picks the Postgres pin as remote', async () => {
+      it('picks the Postgres pin as remote and caches it for the next call', async () => {
         conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
         redisHolds({ [holderKey('w-far')]: 'another-instance' });
 
@@ -377,6 +377,12 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           pin: false,
           remote: true,
         });
+        // As a local pin is: the next call skips the Postgres read
+        expect(redis.setex).toHaveBeenCalledWith(
+          'agent:conv:worker:c1',
+          expect.any(Number),
+          'w-far',
+        );
       });
 
       it('leaves command and tool-run routing as it was (no allowRemote)', async () => {
