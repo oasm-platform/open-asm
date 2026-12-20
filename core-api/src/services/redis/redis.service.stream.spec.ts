@@ -260,6 +260,32 @@ describe('RedisService stream helpers', () => {
     });
   });
 
+  describe('setIfAbsentWhileEquals', () => {
+    it('maps the script result to set / exists / guard-mismatch', async () => {
+      const evalFn = jest
+        .fn()
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(0)
+        .mockResolvedValueOnce(-1);
+      Object.assign(client, { eval: evalFn });
+      const run = () =>
+        service.setIfAbsentWhileEquals('g', 'mine', 'k', 'v', 120);
+
+      await expect(run()).resolves.toBe('set');
+      await expect(run()).resolves.toBe('exists');
+      await expect(run()).resolves.toBe('guard-mismatch');
+      expect(evalFn).toHaveBeenCalledWith(
+        expect.stringContaining("redis.call('get', KEYS[1])"),
+        2,
+        'g',
+        'k',
+        'mine',
+        'v',
+        120,
+      );
+    });
+  });
+
   describe('setUnlessNewerStamp', () => {
     it('runs one script with the key, value, TTL and stamp', async () => {
       const evalFn = jest.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0);

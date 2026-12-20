@@ -51,6 +51,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     deleteIfEquals: jest.fn().mockResolvedValue(true),
     setUnlessNewerStamp: jest.fn().mockResolvedValue(true),
     setIfAbsent: jest.fn().mockResolvedValue(true),
+    setIfAbsentWhileEquals: jest.fn().mockResolvedValue('set'),
     del: jest.fn().mockResolvedValue(1),
     publish: jest.fn().mockResolvedValue(1),
     subscribe: jest.fn().mockResolvedValue(undefined),
@@ -74,6 +75,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     redis.get.mockResolvedValue(null);
     redis.setUnlessNewerStamp.mockResolvedValue(true);
     redis.setIfAbsent.mockResolvedValue(true);
+    redis.setIfAbsentWhileEquals.mockResolvedValue('set');
     connectorRegistry.getAgentBrowser.mockImplementation(() => ({ image: 'img:1' }));
     service = new RemoteExecuteSubscribeService(
       workersService as any,
@@ -773,7 +775,14 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
         );
         await deliver({});
-        expect(redis.setIfAbsent).toHaveBeenCalledWith(
+        // Claimed only while this stream's mark is the worker's holder mark
+        const mark = redis.setWithExpiry.mock.calls
+          .filter(([k]) => k === 'remote-execute:holder:w-own')
+          .at(-1)?.[2];
+        expect(mark).toEqual(expect.stringMatching(/:\d+$/));
+        expect(redis.setIfAbsentWhileEquals).toHaveBeenCalledWith(
+          'remote-execute:holder:w-own',
+          mark,
           'remote-execute:browser-call:call-9',
           'accepted',
           120,
@@ -781,7 +790,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         expect(seen).toHaveLength(1);
 
         // The caller's receipt wait already claimed it as abandoned
-        redis.setIfAbsent.mockResolvedValueOnce(false);
+        redis.setIfAbsentWhileEquals.mockResolvedValueOnce('exists');
         redis.publish.mockClear();
         await deliver({ id: 'call-10' });
         expect(seen).toHaveLength(1);
@@ -789,11 +798,29 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         holder.onModuleDestroy();
       });
 
+      it('are left alone by a stream that is no longer the holder mark', async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        // The worker reconnected to another instance: its mark is not ours
+        redis.setIfAbsentWhileEquals.mockResolvedValueOnce('guard-mismatch');
+        redis.publish.mockClear();
+        redis.deleteIfEquals.mockClear();
+        await deliver({});
+        expect(seen).toHaveLength(0);
+        expect(redis.publish).not.toHaveBeenCalled();
+        // The real holder's claim (if any) is not touched either
+        expect(redis.deleteIfEquals).not.toHaveBeenCalled();
+        holder.onModuleDestroy();
+      });
+
       it('are not pushed when the claim cannot be written', async () => {
         const { holder, seen, deliver } = await holderWith(
           worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
         );
-        redis.setIfAbsent.mockRejectedValueOnce(new Error('redis down'));
+        redis.setIfAbsentWhileEquals.mockRejectedValueOnce(
+          new Error('redis down'),
+        );
         await deliver({});
         expect(seen).toHaveLength(0);
         expect(redis.publish).not.toHaveBeenCalled();
@@ -804,9 +831,9 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         const { holder, seen, deliver } = await holderWith(
           worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
         );
-        redis.setIfAbsent.mockImplementationOnce(() => {
+        redis.setIfAbsentWhileEquals.mockImplementationOnce(() => {
           holder.disconnectWorker('w-own');
-          return Promise.resolve(true);
+          return Promise.resolve('set');
         });
         await deliver({});
         expect(seen).toHaveLength(0);

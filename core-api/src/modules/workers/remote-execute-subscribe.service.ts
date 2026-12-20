@@ -715,9 +715,15 @@ export class RemoteExecuteSubscribeService
       );
       return;
     }
-    let claimed: boolean;
+    const mark = this.holderMarks.get(workerId);
+    if (!mark) return;
+    let claim: 'set' | 'exists' | 'guard-mismatch';
     try {
-      claimed = await this.redisService.setIfAbsent(
+      // Only the stream named by the holder mark claims: a stale (half-open)
+      // stream here must not take the call from the worker's live one.
+      claim = await this.redisService.setIfAbsentWhileEquals(
+        holderKey(workerId),
+        mark.value,
         forwardedCallKey(id),
         'accepted',
         FORWARDED_CALL_CLAIM_TTL_S,
@@ -728,8 +734,9 @@ export class RemoteExecuteSubscribeService
       );
       return;
     }
-    // The caller already reported it as never sent
-    if (!claimed) return;
+    // Not the holder: the instance whose mark it is acts. Exists: the caller
+    // already reported it as never sent.
+    if (claim !== 'set') return;
     const pushed = this.pushBrowserCall({
       workerId,
       id,

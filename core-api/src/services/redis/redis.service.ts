@@ -801,6 +801,35 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * `SET key value NX EX ttl`, atomically, only while `guardKey` holds
+   * `guardValue`. `guard-mismatch` = the guard differs (or is missing) and
+   * nothing was written; `exists` = `key` was already set.
+   */
+  public async setIfAbsentWhileEquals(
+    guardKey: string,
+    guardValue: string,
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<'set' | 'exists' | 'guard-mismatch'> {
+    const result = await this.client.eval(
+      [
+        "if redis.call('get', KEYS[1]) ~= ARGV[1] then return -1 end",
+        "if redis.call('set', KEYS[2], ARGV[2], 'EX', ARGV[3], 'NX') then return 1 end",
+        'return 0',
+      ].join('\n'),
+      2,
+      guardKey,
+      key,
+      guardValue,
+      value,
+      ttlSeconds,
+    );
+    if (result === 1) return 'set';
+    return result === 0 ? 'exists' : 'guard-mismatch';
+  }
+
+  /**
    * For marks shaped `<owner>:<id>:<stampMs>`: sets `key` to `value` with a
    * TTL, atomically, unless another mark with a newer stamp is there. A
    * missing key, `value` itself, an older stamp or a value without a stamp is
