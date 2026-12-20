@@ -143,10 +143,11 @@ function evidenceSource(
     .sort(newestFirst)[0];
 }
 
-const isIntake = (s: VulnerabilitySourceDetailDto) => s.channel === 'mcp' || s.channel === 'api';
+const isIntake = (s: VulnerabilitySourceDetailDto) =>
+  s.channel === 'mcp' || s.channel === 'api' || s.channel === 'console';
 
 /**
- * The REST/MCP source the proposal card names (client, API key, owner, ref).
+ * The manual-add source (console, REST or MCP) the proposal card names (client, API key, who, ref).
  * With several contributors it is the one whose evidence is shown, so the
  * reviewer never reads one key's name beside another key's proof.
  */
@@ -672,8 +673,14 @@ export function ProposalReview({
                 </Fact>
               )}
               {intakeSource?.createdBy && (
-                <Fact label={t('vulnerabilities.prop.keyOwner')}>
-                  {intakeSource.createdBy.name}
+                <Fact
+                  label={
+                    intakeSource.apiKey
+                      ? t('vulnerabilities.prop.keyOwner')
+                      : t('vulnerabilities.prop.addedBy')
+                  }
+                >
+                  <span data-testid="proposal-added-by">{intakeSource.createdBy.name}</span>
                 </Fact>
               )}
               {intakeSource?.externalRef && (

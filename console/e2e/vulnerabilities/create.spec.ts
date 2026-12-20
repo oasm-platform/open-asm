@@ -54,7 +54,7 @@ const details: Record<string, unknown> = {
     ...base,
     id: createdId,
     name: 'SQL injection in search',
-    reviewStatus: 'approved',
+    reviewStatus: 'pending_review',
     discoveredBy: 'manual',
     sources: [
       {
@@ -134,7 +134,7 @@ async function stubApis(
     if (req.method() === 'POST' && path.endsWith('/api/vulnerabilities')) {
       stub.creates.push(req.postDataJSON());
       return createStatus === 'created'
-        ? json({ status: 'created', vulnerabilityId: createdId, reviewStatus: 'approved' }, 201)
+        ? json({ status: 'created', vulnerabilityId: createdId, reviewStatus: 'pending_review' }, 201)
         : json({ status: 'previously_rejected', vulnerabilityId: rejectedId, reviewStatus: 'rejected' }, 201);
     }
     if (path.endsWith('/statistics'))
@@ -171,7 +171,7 @@ test.describe('Create vulnerability', () => {
     expect(stub.creates).toHaveLength(0);
   });
 
-  test('records a finding and opens it with its manual source', async ({ adminPage: page }) => {
+  test('files a finding in the review queue and opens it there', async ({ adminPage: page }) => {
     const stub = await stubApis(page);
     await page.goto('/vulnerabilities/create');
 
@@ -199,8 +199,10 @@ test.describe('Create vulnerability', () => {
     });
 
     await expect(page).toHaveURL(new RegExp(`/vulnerabilities/${createdId}$`));
-    await expect(page.getByText('Vulnerability added')).toBeVisible();
-    await expect(page.locator('[data-source-kind="user"]')).toContainText(`Added by ${TEST_USERS.admin.name}`);
+    await expect(page.getByText('Added to the review queue')).toBeVisible();
+    // Not a finding until a reviewer approves it: the review card, with who added it
+    await expect(page.getByTestId('proposal-card')).toContainText('Pending review');
+    await expect(page.getByTestId('proposal-added-by')).toHaveText(TEST_USERS.admin.name);
   });
 
   test('prefills the host passed in the URL', async ({ adminPage: page }) => {

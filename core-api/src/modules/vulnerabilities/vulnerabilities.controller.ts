@@ -100,7 +100,7 @@ export class VulnerabilitiesController {
   @Doc({
     summary: 'Create a vulnerability manually',
     description:
-      'Records a finding by hand (pentest, bug bounty, audit). A browser session auto-approves; an API key submission stays pending review. Channel is derived from the principal and cannot be set in the body.',
+      'Records a finding by hand (pentest, bug bounty, audit). It always waits in the review queue (pending review) and only counts as a finding once a reviewer approves it. Channel is derived from the principal and cannot be set in the body.',
     response: {
       serialization: CreateVulnerabilityResponseDto,
       httpStatus: HttpStatus.CREATED,

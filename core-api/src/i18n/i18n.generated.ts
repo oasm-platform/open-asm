@@ -5222,6 +5222,7 @@ export type I18nTranslations = {
         "prop.client": string;
         "prop.apiKey": string;
         "prop.keyOwner": string;
+        "prop.addedBy": string;
         "prop.externalRef": string;
         "prop.afterApproval": string;
         "prop.afterWithSla": string;

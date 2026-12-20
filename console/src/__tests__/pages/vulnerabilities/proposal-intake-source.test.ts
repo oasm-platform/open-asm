@@ -27,7 +27,7 @@ describe('pickIntakeSource', () => {
     expect(pickIntakeSource(sources)?.id).toBe('b');
   });
 
-  it('falls back to the newest REST/MCP source when the evidence is from elsewhere', () => {
+  it('falls back to the newest manual-add source when the evidence is from elsewhere', () => {
     const sources = [
       source({ id: 'a' }),
       source({ id: 'b', createdAt: '2026-01-02T00:00:00.000Z', channel: 'api', kind: 'user' }),
@@ -43,7 +43,18 @@ describe('pickIntakeSource', () => {
     expect(pickIntakeSource(sources)?.id).toBe('b');
   });
 
-  it('is undefined without any REST/MCP source', () => {
-    expect(pickIntakeSource([source({ channel: 'console', kind: 'user' })])).toBeUndefined();
+  it('names the member who added a finding from the console', () => {
+    const picked = pickIntakeSource([
+      source({ id: 'c', channel: 'console', kind: 'user', createdBy: { id: 'u1', name: 'Admin', image: null } }),
+    ]);
+
+    expect(picked?.id).toBe('c');
+    expect(picked?.createdBy?.name).toBe('Admin');
+  });
+
+  it('is undefined without any manual-add source', () => {
+    expect(
+      pickIntakeSource([source({ channel: 'agent', kind: 'ai_agent' }), source({ channel: 'scanner', kind: 'tool' })]),
+    ).toBeUndefined();
   });
 });
