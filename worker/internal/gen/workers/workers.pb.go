@@ -1456,8 +1456,11 @@ type RemoteExecuteSubscribeResponse struct {
 	// BROWSER_CALL only: send a screenshot of the page as an IMAGE result after
 	// the call.
 	BrowserLiveView bool `protobuf:"varint,11,opt,name=browser_live_view,json=browserLiveView,proto3" json:"browser_live_view,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// BROWSER_CALL only: the agent's workspace. The worker caps live browsers
+	// per workspace with it; empty (older core) shares one bucket.
+	BrowserWorkspaceId string `protobuf:"bytes,12,opt,name=browser_workspace_id,json=browserWorkspaceId,proto3" json:"browser_workspace_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *RemoteExecuteSubscribeResponse) Reset() {
@@ -1565,6 +1568,13 @@ func (x *RemoteExecuteSubscribeResponse) GetBrowserLiveView() bool {
 		return x.BrowserLiveView
 	}
 	return false
+}
+
+func (x *RemoteExecuteSubscribeResponse) GetBrowserWorkspaceId() string {
+	if x != nil {
+		return x.BrowserWorkspaceId
+	}
+	return ""
 }
 
 type RemoteExecuteResultStream struct {
@@ -3362,7 +3372,7 @@ const file_workers_proto_rawDesc = "" +
 	"\rdirect_egress\x18\b \x01(\bR\fdirectEgressB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"\xe2\x03\n" +
+	"\x10_timeout_seconds\"\x94\x04\n" +
 	"\x1eRemoteExecuteSubscribeResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12<\n" +
@@ -3376,7 +3386,8 @@ const file_workers_proto_rawDesc = "" +
 	"\x0fbrowser_session\x18\t \x01(\tR\x0ebrowserSession\x12'\n" +
 	"\x0fbrowser_request\x18\n" +
 	" \x01(\fR\x0ebrowserRequest\x12*\n" +
-	"\x11browser_live_view\x18\v \x01(\bR\x0fbrowserLiveViewB\v\n" +
+	"\x11browser_live_view\x18\v \x01(\bR\x0fbrowserLiveView\x120\n" +
+	"\x14browser_workspace_id\x18\f \x01(\tR\x12browserWorkspaceIdB\v\n" +
 	"\t_tool_runB\x10\n" +
 	"\x0e_browser_image\"\xb6\x01\n" +
 	"\x19RemoteExecuteResultStream\x12\x0e\n" +

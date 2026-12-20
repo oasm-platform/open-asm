@@ -1114,13 +1114,15 @@ describe('RemoteExecuteService', () => {
       reply(3);
 
       await expect(promise).resolves.toEqual({ response, image: 'iVBORw0K' });
-      const [workerId, id, sessionKey, image, sent, liveView] =
+      const [workerId, id, sessionKey, image, sent, liveView, workspaceId] =
         mockRemoteExecuteSubscribeService.pushBrowserCall.mock.calls[0];
-      expect([workerId, sessionKey, image, liveView]).toEqual([
+      // The worker caps live browsers per workspace with it
+      expect([workerId, sessionKey, image, liveView, workspaceId]).toEqual([
         'wk-1',
         key,
         opts.image,
         true,
+        'ws-1',
       ]);
       expect(id).toEqual(expect.any(String));
       expect(JSON.parse((sent as Buffer).toString('utf8'))).toEqual(body);

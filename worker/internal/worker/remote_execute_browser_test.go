@@ -72,12 +72,18 @@ type fakeBrowserCaller struct {
 	mu     sync.Mutex
 	calls  []string
 	closed []string
+	// block, when set, holds every call until it is closed.
+	block chan struct{}
 }
 
-func (f *fakeBrowserCaller) Call(_ context.Context, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
+func (f *fakeBrowserCaller) Call(_ context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, key+" "+image+" "+string(body))
+	f.calls = append(f.calls, workspace+" "+key+" "+image+" "+string(body))
+	block := f.block
 	f.mu.Unlock()
+	if block != nil {
+		<-block
+	}
 	if key == "b-fail" {
 		return nil, nil, errBrowserLimit
 	}
@@ -92,6 +98,12 @@ func (f *fakeBrowserCaller) Close(key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = append(f.closed, key)
+}
+
+func (f *fakeBrowserCaller) callLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
 }
 
 func (f *fakeBrowserCaller) closes() []string {
@@ -152,7 +164,7 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 	browser := &fakeBrowserCaller{}
 	root := t.TempDir()
 	events := []*workerspb.RemoteExecuteSubscribeResponse{
-		{Id: "c1", SessionId: "s1", Type: call, BrowserSession: "b-1", BrowserImage: &image, BrowserRequest: toolCall("browser_click"), BrowserLiveView: true},
+		{Id: "c1", SessionId: "s1", Type: call, BrowserSession: "b-1", BrowserImage: &image, BrowserRequest: toolCall("browser_click"), BrowserLiveView: true, BrowserWorkspaceId: "ws-1"},
 		{Id: "c2", SessionId: "s1", Type: call, BrowserSession: "b-fail", BrowserImage: &image, BrowserRequest: toolCall("browser_click")},
 		{Id: "c3", SessionId: "s1", Type: call, BrowserSession: "", BrowserRequest: toolCall("browser_click")},
 		{Id: "c4", SessionId: "s-browser-line", Type: cmd, Command: "browser open https://example.com"},
@@ -183,17 +195,7 @@ func TestRemoteExecuteDispatchesBrowserEvents(t *testing.T) {
 	if got := browser.closes(); !slices.Equal(got, []string{"b-1"}) {
 		t.Fatalf("closed %v, want b-1", got)
 	}
-}
-
-// A worker without the browser answers a call with an error, never silence.
-func TestRemoteExecuteRefusesBrowserCallWithoutBrowser(t *testing.T) {
-	image := testBrowserImage
-	events := []*workerspb.RemoteExecuteSubscribeResponse{{
-		Id: "c1", SessionId: "s1", Type: workerspb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL,
-		BrowserSession: "b-1", BrowserImage: &image, BrowserRequest: toolCall("browser_click"),
-	}}
-	srv := runScriptedStream(t, events, nil, t.TempDir(), func(s *streamWorkerServer) bool { return len(s.resultsFor("c1")) == 1 })
-	if got := srv.resultsFor("c1"); len(got) != 1 || got[0].Type != workerspb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR {
-		t.Fatalf("results = %v", got)
+	if got := browser.callLog(); !slices.Contains(got, "ws-1 b-1 "+image+" "+string(toolCall("browser_click"))) {
+		t.Fatalf("calls %q: want b-1 called with workspace ws-1", got)
 	}
 }

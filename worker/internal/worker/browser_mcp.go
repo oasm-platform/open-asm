@@ -25,7 +25,11 @@ const (
 	// browserMaxSessions caps live agent browsers per worker. Over it a new
 	// one is refused: another conversation's browser is never evicted.
 	browserMaxSessions = 8
-	browserIdleTTL     = 10 * time.Minute
+	// browserMaxSessionsPerWorkspace keeps one workspace from taking every
+	// browser of a shared worker. Calls from an older core carry no
+	// workspace and share the "" bucket.
+	browserMaxSessionsPerWorkspace = 4
+	browserIdleTTL                 = 10 * time.Minute
 	// browserCallDeadline bounds one call from receipt: container start,
 	// readiness, the call and the live view. Core waits 60 s.
 	browserCallDeadline = 55 * time.Second
@@ -51,11 +55,12 @@ const (
 
 // Model-readable failures, sent verbatim as the call's ERROR result.
 var (
-	errBrowserLimit   = fmt.Errorf("the worker's browser limit (%d) is reached; call browser_close on a browser you no longer need, or retry later", browserMaxSessions)
-	errBrowserTimeout = errors.New("timed out; the page state is unknown — take a snapshot before retrying")
-	errBrowserPulling = errors.New("browser image is downloading, retry in a minute")
-	errBrowserEnded   = errors.New("browser session ended")
-	errBrowserStopped = errors.New("the worker is shutting down")
+	errBrowserLimit          = fmt.Errorf("the worker's browser limit (%d) is reached; call browser_close on a browser you no longer need, or retry later", browserMaxSessions)
+	errBrowserWorkspaceLimit = fmt.Errorf("this workspace already has %d browsers open on this worker; close one with browser_close or wait for one to finish", browserMaxSessionsPerWorkspace)
+	errBrowserTimeout        = errors.New("timed out; the page state is unknown — take a snapshot before retrying")
+	errBrowserPulling        = errors.New("browser image is downloading, retry in a minute")
+	errBrowserEnded          = errors.New("browser session ended")
+	errBrowserStopped        = errors.New("the worker is shutting down")
 	// Same words as core's own cap on the result, so the model reads one text.
 	errBrowserTooBig  = errors.New("the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot")
 	errBrowserUnready = errors.New("the browser did not start in time")
@@ -112,6 +117,8 @@ type browserMCP struct {
 
 type browserSession struct {
 	key, tag string
+	// workspace is the bucket the session counts in (set at creation).
+	workspace string
 	// lock is held by the call using the session (one at a time: Obscura
 	// has one page state) and by the removal of its container.
 	lock chan struct{}
@@ -156,23 +163,24 @@ func browserSessionTag(key string) string {
 
 // Call forwards one JSON-RPC message to key's session, starting it from image
 // first if needed, and returns the response body and, when liveView asks for
-// it and time allows, a PNG of the page.
-func (b *browserMCP) Call(ctx context.Context, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
+// it and time allows, a PNG of the page. A new session counts against
+// workspace's cap as well as the worker's.
+func (b *browserMCP) Call(ctx context.Context, workspace, key, image string, body []byte, liveView bool) ([]byte, []byte, error) {
 	deadline := b.clock.Now().Add(browserCallDeadline)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	timer := b.clock.AfterFunc(browserCallDeadline, func() { cancel(errBrowserTimeout) })
 	defer timer.Stop()
 
-	resp, png, err := b.call(ctx, key, image, body, liveView, deadline)
+	resp, png, err := b.call(ctx, workspace, key, image, body, liveView, deadline)
 	if err != nil && errors.Is(context.Cause(ctx), errBrowserTimeout) {
 		return nil, nil, errBrowserTimeout
 	}
 	return resp, png, err
 }
 
-func (b *browserMCP) call(ctx context.Context, key, image string, body []byte, liveView bool, deadline time.Time) ([]byte, []byte, error) {
-	s, err := b.acquire(ctx, key, image)
+func (b *browserMCP) call(ctx context.Context, workspace, key, image string, body []byte, liveView bool, deadline time.Time) ([]byte, []byte, error) {
+	s, err := b.acquire(ctx, workspace, key, image)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -227,8 +235,9 @@ func (b *browserMCP) call(ctx context.Context, key, image string, body []byte, l
 	return resp, png, nil
 }
 
-// acquire returns key's session, creating it (and taking a slot) if absent.
-func (b *browserMCP) acquire(ctx context.Context, key, image string) (*browserSession, error) {
+// acquire returns key's session, creating it (and taking a slot of the worker
+// and of workspace) if absent.
+func (b *browserMCP) acquire(ctx context.Context, workspace, key, image string) (*browserSession, error) {
 	if s, err := b.existing(key); s != nil || err != nil {
 		return s, err
 	}
@@ -247,10 +256,23 @@ func (b *browserMCP) acquire(ctx context.Context, key, image string) (*browserSe
 	if len(b.sessions) >= browserMaxSessions {
 		return nil, errBrowserLimit
 	}
+	if b.workspaceCountLocked(workspace) >= browserMaxSessionsPerWorkspace {
+		return nil, errBrowserWorkspaceLimit
+	}
 	sctx, cancel := context.WithCancel(context.Background())
-	s := &browserSession{key: key, tag: browserSessionTag(key), lock: make(chan struct{}, 1), ctx: sctx, cancel: cancel, users: 1}
+	s := &browserSession{key: key, workspace: workspace, tag: browserSessionTag(key), lock: make(chan struct{}, 1), ctx: sctx, cancel: cancel, users: 1}
 	b.sessions[key] = s
 	return s, nil
+}
+
+func (b *browserMCP) workspaceCountLocked(workspace string) int {
+	n := 0
+	for _, s := range b.sessions {
+		if s.workspace == workspace {
+			n++
+		}
+	}
+	return n
 }
 
 func (b *browserMCP) existing(key string) (*browserSession, error) {

@@ -259,6 +259,7 @@ export class RemoteExecuteService {
             opts.image,
             body,
             opts.liveView,
+            opts.workspaceId,
           )
             ? {
                 id,

@@ -172,6 +172,9 @@ message RemoteExecuteSubscribeResponse {
   // BROWSER_CALL only: send a screenshot of the page as an IMAGE result after
   // the call.
   bool browser_live_view                  = 11;
+  // BROWSER_CALL only: the agent's workspace. The worker caps live browsers
+  // per workspace with it; empty (older core) shares one bucket.
+  string browser_workspace_id             = 12;
 }
 
 message RemoteExecuteResultStream {

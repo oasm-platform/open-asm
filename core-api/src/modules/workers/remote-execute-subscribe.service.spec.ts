@@ -252,12 +252,20 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
   describe('browser calls', () => {
     const key = `b-${'a'.repeat(64)}`;
 
-    it('pushes a BROWSER_CALL with the call id as session, the key, image, body and live view', () => {
+    it('pushes a BROWSER_CALL with the call id as session, the key, image, body, live view and workspace', () => {
       const seen = connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
       const body = Buffer.from('{"jsonrpc":"2.0","id":1}');
 
       expect(
-        service.pushBrowserCall('w-own', 'call-1', key, 'img:1', body, true),
+        service.pushBrowserCall(
+          'w-own',
+          'call-1',
+          key,
+          'img:1',
+          body,
+          true,
+          'ws-1',
+        ),
       ).toBe(true);
 
       expect(seen[0]).toEqual({
@@ -270,6 +278,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         browserRequest: body,
         browserLiveView: true,
         browserImage: 'img:1',
+        browserWorkspaceId: 'ws-1',
       });
       // The worker's reply for the call is accepted from it only
       expect(service.isResultFromAssignedWorker('call-1', 'w-own')).toBe(true);

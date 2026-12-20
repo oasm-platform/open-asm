@@ -32,6 +32,8 @@ export interface RemoteExecuteCommand {
   browserRequest?: Buffer;
   /** BROWSER_CALL only: send a screenshot of the page as an IMAGE result. */
   browserLiveView?: boolean;
+  /** BROWSER_CALL only: the agent's workspace; the worker caps browsers per workspace. */
+  browserWorkspaceId?: string;
 }
 
 /** Per-command options of an agent COMMAND push. */
@@ -424,6 +426,7 @@ export class RemoteExecuteSubscribeService
     image: string,
     body: Buffer,
     liveView: boolean,
+    workspaceId: string,
   ): boolean {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) {
@@ -441,6 +444,7 @@ export class RemoteExecuteSubscribeService
       browserRequest: body,
       browserLiveView: liveView,
       browserImage: image,
+      browserWorkspaceId: workspaceId,
     });
     return true;
   }
