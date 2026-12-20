@@ -476,6 +476,7 @@ describe('WorkersController.grpcJoin', () => {
         upstreamProxy: true,
         structuredConnectorData: true,
         singleDataFromFindings: true,
+        obscuraBrowser: true,
       },
       new Metadata(),
       { getPeer: () => '203.0.113.7:1' },
@@ -486,6 +487,7 @@ describe('WorkersController.grpcJoin', () => {
         upstreamProxy: true,
         structuredConnectorData: true,
         singleDataFromFindings: true,
+        obscuraBrowser: true,
       }),
       expect.anything(),
     );
@@ -568,6 +570,25 @@ describe('WorkersController.join (HTTP)', () => {
 
     const [dto] = workersService.join.mock.calls[0] as [{ singleDataFromFindings?: boolean }];
     expect(dto.singleDataFromFindings).toBeUndefined();
+  });
+
+  it('never takes the obscura browser capability from an HTTP join', async () => {
+    const workersService = {
+      join: jest.fn().mockResolvedValue({ id: 'w-1', token: 't-1' }),
+    };
+    const controller = new WorkersController(
+      workersService as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await controller.join({ apiKey: 'key', obscuraBrowser: true });
+
+    const [dto] = workersService.join.mock.calls[0] as [{ obscuraBrowser?: boolean }];
+    expect(dto.obscuraBrowser).toBeUndefined();
   });
 });
 

@@ -64,6 +64,10 @@ func (c *Client) Join(ctx context.Context) error {
 	// (result_categories.go); without it core keeps those jobs away.
 	singleDataFromFindings := true
 	req.SingleDataFromFindings = &singleDataFromFindings
+	// This build runs agent browser calls in an Obscura session container;
+	// without it core sends this worker no BROWSER_CALL.
+	obscuraBrowser := true
+	req.ObscuraBrowser = &obscuraBrowser
 
 	// Core requeues this worker's IN_PROGRESS jobs that the list leaves out.
 	// No claim may land between the snapshot and core applying it: see claimMu.

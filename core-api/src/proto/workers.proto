@@ -34,6 +34,10 @@ message JoinRequest {
   // image, so core gives screenshot connector jobs only to workers that send
   // it; stored on every Join.
   optional bool single_data_from_findings = 9;
+  // The worker runs agent browser calls (BROWSER_CALL / BROWSER_CLOSE) in an
+  // Obscura session container. Core sends browser calls only to workers that
+  // send it; stored on every Join.
+  optional bool obscura_browser = 10;
 }
 
 enum WorkerRunMode {
@@ -124,6 +128,15 @@ enum RemoteExecuteSubscribeEventType {
   // Keepalive so proxies do not cut the idle stream. Sent only to workers
   // that subscribed with x-remote-execute-keepalive: "1"; nothing to do.
   REMOTE_EXECUTE_SUBSCRIBE_EVENT_PING          = 5;
+  // An AI agent calls one tool of its Obscura browser session: the worker
+  // forwards browser_request to the session (browser_session, started from
+  // browser_image if absent) and answers with the JSON-RPC response as
+  // STDOUT, the live view as IMAGE when browser_live_view, then EXIT.
+  // Sent only to workers that joined with obscura_browser.
+  REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL  = 6;
+  // The agent's conversation ended: the worker stops the browser_session
+  // container.
+  REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CLOSE = 7;
 }
 
 message ToolRun {
@@ -147,10 +160,16 @@ message RemoteExecuteSubscribeResponse {
   optional ToolRun tool_run               = 6;
   // COMMAND only; older workers ignore it.
   bool intercept_tls                      = 7;
-  // COMMAND for `browser` lines only: the image of the worker's Obscura
-  // backend (the screenshot connector's). Older workers ignore it; without
-  // it a worker runs the session on Chromium.
+  // BROWSER_CALL only: the Obscura image the worker starts the session
+  // container from (the screenshot connector's).
   optional string browser_image           = 8;
+  // BROWSER_CALL / BROWSER_CLOSE: the session key, `b-<64 hex>`.
+  string browser_session                  = 9;
+  // BROWSER_CALL only: one JSON-RPC message for the session's MCP endpoint.
+  bytes browser_request                   = 10;
+  // BROWSER_CALL only: send a screenshot of the page as an IMAGE result after
+  // the call.
+  bool browser_live_view                  = 11;
 }
 
 message RemoteExecuteResultStream {
@@ -167,8 +186,8 @@ enum RemoteExecuteResultEventType {
   REMOTE_EXECUTE_RESULT_STDERR  = 2;
   REMOTE_EXECUTE_RESULT_EXIT    = 3;
   REMOTE_EXECUTE_RESULT_ERROR   = 4;
-  // data is a JPEG screenshot taken after a "browser ..." command; sent
-  // before that command's EXIT.
+  // data is the page screenshot taken after a BROWSER_CALL with
+  // browser_live_view; sent before that call's EXIT.
   REMOTE_EXECUTE_RESULT_IMAGE   = 5;
 }
 

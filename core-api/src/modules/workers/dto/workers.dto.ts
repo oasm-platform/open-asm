@@ -81,6 +81,11 @@ export class WorkerJoinDto {
   @IsBoolean()
   @IsOptional()
   singleDataFromFindings?: boolean;
+
+  /** gRPC Join only: the worker runs agent browser calls in an Obscura session. */
+  @IsBoolean()
+  @IsOptional()
+  obscuraBrowser?: boolean;
 }
 
 export class WorkerAliveDto {

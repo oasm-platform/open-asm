@@ -105,10 +105,10 @@ function sanitizeRunningJobIds(ids: readonly string[] | undefined): string[] {
  */
 type WorkerQuery = GetManyWorkersDto & { workspaceId?: string };
 
-/** What a gRPC Join reports the build can do (JoinRequest flags 7–9). */
+/** What a gRPC Join reports the build can do (JoinRequest flags 7–10). */
 type WorkerJoinCapabilities = Pick<
   WorkerInstance,
-  'upstreamProxyCapable' | 'structuredConnectorData' | 'singleDataFromFindings'
+  'upstreamProxyCapable' | 'structuredConnectorData' | 'singleDataFromFindings' | 'obscuraBrowser'
 >;
 
 @Injectable()
@@ -958,6 +958,7 @@ export class WorkersService {
       upstreamProxyCapable: dto.upstreamProxy === true,
       structuredConnectorData: dto.structuredConnectorData === true,
       singleDataFromFindings: dto.singleDataFromFindings === true,
+      obscuraBrowser: dto.obscuraBrowser === true,
     };
 
     const existingWorker = token
@@ -1115,6 +1116,11 @@ export class WorkersService {
     const singleDataFromFindings = extra?.singleDataFromFindings === true;
     if (singleDataFromFindings !== existingWorker.singleDataFromFindings) {
       updates.singleDataFromFindings = singleDataFromFindings;
+    }
+    // And agent browser calls, which it has nothing to run on.
+    const obscuraBrowser = extra?.obscuraBrowser === true;
+    if (obscuraBrowser !== existingWorker.obscuraBrowser) {
+      updates.obscuraBrowser = obscuraBrowser;
     }
     // The worker reports WORKER_NAME (or its hostname) on every join, so a
     // renamed worker keeps its identity and only its name changes.

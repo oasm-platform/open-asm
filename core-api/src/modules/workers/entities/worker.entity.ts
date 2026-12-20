@@ -123,6 +123,15 @@ export class WorkerInstance extends BaseEntity {
   @Column({ default: false })
   singleDataFromFindings: boolean;
 
+  /**
+   * The worker runs agent browser calls in an Obscura session container
+   * (JoinRequest.obscura_browser). Overwritten on every Join; core sends
+   * BROWSER_CALL events only to workers with it.
+   */
+  @ApiProperty({ required: false })
+  @Column({ default: false })
+  obscuraBrowser: boolean;
+
   @ApiProperty({ required: false })
   isOnline?: boolean;
 }

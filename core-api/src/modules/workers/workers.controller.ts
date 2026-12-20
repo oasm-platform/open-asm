@@ -134,12 +134,14 @@ export class WorkersController {
   @Post('join')
   join(@Body() dto: WorkerJoinDto) {
     // gRPC-only: an HTTP worker never routes through upstream proxies, and
-    // the connector-result capabilities describe the gRPC worker's results.
+    // the connector-result and browser capabilities describe what the gRPC
+    // worker does.
     return this.workersService.join({
       ...dto,
       upstreamProxy: undefined,
       structuredConnectorData: undefined,
       singleDataFromFindings: undefined,
+      obscuraBrowser: undefined,
     });
   }
 
@@ -337,6 +339,7 @@ export class WorkersController {
       upstreamProxy?: boolean;
       structuredConnectorData?: boolean;
       singleDataFromFindings?: boolean;
+      obscuraBrowser?: boolean;
     },
     grpcMetadata: Metadata,
     call: GrpcCall,
@@ -357,6 +360,7 @@ export class WorkersController {
         upstreamProxy: requests.upstreamProxy,
         structuredConnectorData: requests.structuredConnectorData,
         singleDataFromFindings: requests.singleDataFromFindings,
+        obscuraBrowser: requests.obscuraBrowser,
         ipAddress,
       },
       { runningJobIds: requests.runningJobIds },
