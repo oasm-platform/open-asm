@@ -43,6 +43,7 @@ const (
 	browserReadyPoll     = 100 * time.Millisecond
 	browserMaxResponse   = 16 << 20
 	// browserMCPPort is where "obscura mcp --http" listens in the container.
+	// Must match mcpPort in the connector (oasm-connectors obscura/session.go).
 	browserMCPPort       = 3000
 	browserSessionCPU    = "1"
 	browserSessionMemory = "1Gi"

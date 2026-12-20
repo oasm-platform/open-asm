@@ -39,11 +39,11 @@ export interface ConnectorManifestEntry {
   configInband?: boolean;
   /**
    * Set on the one connector whose image also serves the agent browser (an
-   * MCP server on `port`). `tools` is the server's `tools/list` output.
+   * MCP server on the port the worker and the image fix between them, not
+   * named here). `tools` is the server's `tools/list` output.
    */
   agentBrowser?: {
     protocol: 'mcp';
-    port: number;
     readOnly: string[];
     tools: AgentBrowserTool[];
   };

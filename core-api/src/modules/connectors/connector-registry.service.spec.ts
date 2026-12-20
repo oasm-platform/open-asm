@@ -98,7 +98,6 @@ describe('ConnectorRegistryService.getAgentBrowser', () => {
   };
   const agentBrowser = {
     protocol: 'mcp',
-    port: 3000,
     readOnly: ['browser_snapshot'],
     tools: [navigate, snapshot],
   };

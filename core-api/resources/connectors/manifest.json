@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T03:04:56.928755567Z",
+  "generatedAt": "2026-12-20T07:57:07.08064922Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1894,7 +1894,6 @@
       ],
       "agentBrowser": {
         "protocol": "mcp",
-        "port": 3000,
         "readOnly": [
           "browser_snapshot",
           "browser_markdown",
