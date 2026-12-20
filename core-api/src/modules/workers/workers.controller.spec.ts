@@ -290,6 +290,7 @@ describe('WorkersController remote execute', () => {
       workersService as never,
       {} as never,
       { publish: jest.fn().mockResolvedValue(1) } as never,
+      {} as never,
     );
     const workerContext = {
       getWorker: jest.fn((token: string) => workers[token]),

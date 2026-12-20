@@ -1,5 +1,6 @@
 import { WorkerScope, WorkerType } from '@/common/enums/enum';
 import { AgentConversation } from '@/modules/agents/entities/agent-conversation.entity';
+import { ConnectorRegistryService } from '@/modules/connectors/connector-registry.service';
 import { RedisService } from '@/services/redis/redis.service';
 import {
   Injectable,
@@ -91,8 +92,13 @@ export interface BrowserCallPush {
   workspaceId: string;
 }
 
-/** A BrowserCallPush on the wire (body as base64). */
-type ForwardedBrowserCall = Omit<BrowserCallPush, 'body'> & { body: string };
+/**
+ * A BrowserCallPush on the wire (body as base64). No image: the holder
+ * starts its own manifest's agent browser image, never one from Redis.
+ */
+type ForwardedBrowserCall = Omit<BrowserCallPush, 'body' | 'image'> & {
+  body: string;
+};
 
 /** One connector tool run for an agent (proto ToolRun). Not a job. */
 export interface ToolRunPayload {
@@ -218,6 +224,7 @@ export class RemoteExecuteSubscribeService
     @InjectRepository(AgentConversation)
     private readonly conversationRepo: Repository<AgentConversation>,
     private readonly redisService: RedisService,
+    private readonly connectorRegistry: ConnectorRegistryService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -564,8 +571,12 @@ export class RemoteExecuteSubscribeService
    */
   async forwardBrowserCall(call: BrowserCallPush): Promise<boolean> {
     const message: ForwardedBrowserCall = {
-      ...call,
+      workerId: call.workerId,
+      id: call.id,
+      sessionKey: call.sessionKey,
       body: call.body.toString('base64'),
+      liveView: call.liveView,
+      workspaceId: call.workspaceId,
     };
     try {
       await this.redisService.publish(
@@ -591,13 +602,12 @@ export class RemoteExecuteSubscribeService
       this.logger.warn('Discarding a malformed forwarded browser call');
       return;
     }
-    const { workerId, id, sessionKey, image, body, liveView, workspaceId } =
+    const { workerId, id, sessionKey, body, liveView, workspaceId } =
       event ?? {};
     if (
       typeof workerId !== 'string' ||
       typeof id !== 'string' ||
       typeof sessionKey !== 'string' ||
-      typeof image !== 'string' ||
       typeof body !== 'string' ||
       typeof workspaceId !== 'string' ||
       !id ||
@@ -605,8 +615,17 @@ export class RemoteExecuteSubscribeService
     ) {
       return;
     }
-    // Every other instance drops it: only the stream holder delivers.
-    if (!this.isWorkerAlive(workerId)) return;
+    // Every other instance drops it: only the stream holder delivers, and
+    // only to a worker that may serve the call's workspace (the Redis
+    // message is not trusted further than the caller's own pick).
+    if (!this.canServe(workerId, workspaceId)) return;
+    const image = this.connectorRegistry.getAgentBrowser()?.image;
+    if (!image) {
+      this.logger.warn(
+        `Dropping a forwarded browser call for worker ${workerId}: no agent browser in this instance's connector manifest`,
+      );
+      return;
+    }
     this.pushBrowserCall({
       workerId,
       id,

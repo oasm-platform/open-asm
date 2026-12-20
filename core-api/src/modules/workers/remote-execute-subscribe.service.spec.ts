@@ -53,6 +53,10 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     subscribe: jest.fn().mockResolvedValue(undefined),
     unsubscribe: jest.fn().mockResolvedValue(undefined),
   };
+  /** The agent browser image this instance resolves for a forwarded call. */
+  const connectorRegistry = {
+    getAgentBrowser: jest.fn(() => ({ image: 'img:1' })),
+  };
   let service: RemoteExecuteSubscribeService;
 
   const connect = (w: any, options: { sandboxed?: boolean } = {}) => {
@@ -65,10 +69,12 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     redis.get.mockResolvedValue(null);
+    connectorRegistry.getAgentBrowser.mockImplementation(() => ({ image: 'img:1' }));
     service = new RemoteExecuteSubscribeService(
       workersService as any,
       conversationRepo as any,
       redis as any,
+      connectorRegistry as any,
     );
   });
 
@@ -493,6 +499,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           workersService as any,
           conversationRepo as any,
           redis as any,
+          connectorRegistry as any,
         );
         redis.subscribe.mockClear();
         await holder.onModuleInit();
@@ -528,6 +535,68 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           },
         ]);
         expect(holder.isResultFromAssignedWorker('call-9', 'w-x')).toBe(false);
+        holder.onModuleDestroy();
+      });
+
+      /** A holder instance with `w` connected, and its forwarded-call handler. */
+      const holderWith = async (w: any) => {
+        const holder = new RemoteExecuteSubscribeService(
+          workersService as any,
+          conversationRepo as any,
+          redis as any,
+          connectorRegistry as any,
+        );
+        redis.subscribe.mockClear();
+        await holder.onModuleInit();
+        const onMessage = redis.subscribe.mock.calls.find(
+          ([ch]) => ch === REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+        )?.[1] as (ch: string, msg: string) => void;
+        const seen: any[] = [];
+        holder.registerWorker(w).observable.subscribe((e) => seen.push(e));
+        const deliver = (fields: object) =>
+          onMessage(
+            REMOTE_EXECUTE_BROWSER_CALL_CHANNEL,
+            JSON.stringify({
+              workerId: 'w-own',
+              id: 'call-9',
+              sessionKey: key,
+              body: call.body.toString('base64'),
+              liveView: true,
+              workspaceId: 'ws-1',
+              // What an older or forged sender puts on the wire; ignored
+              image: 'img:1',
+              ...fields,
+            }),
+          );
+        return { holder, seen, deliver };
+      };
+
+      it('are dropped when the worker may not serve the call\'s workspace', async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-2', WorkerScope.WORKSPACE),
+        );
+        deliver({});
+        expect(seen).toHaveLength(0);
+        holder.onModuleDestroy();
+      });
+
+      it("start the holder's own agent browser image, never the message's", async () => {
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        deliver({ image: 'attacker/obscura:evil' });
+        expect(seen).toHaveLength(1);
+        expect(seen[0].browserImage).toBe('img:1');
+        holder.onModuleDestroy();
+      });
+
+      it('are dropped when this instance has no agent browser in its manifest', async () => {
+        connectorRegistry.getAgentBrowser.mockReturnValue(null as never);
+        const { holder, seen, deliver } = await holderWith(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        deliver({});
+        expect(seen).toHaveLength(0);
         holder.onModuleDestroy();
       });
     });
