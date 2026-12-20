@@ -56,7 +56,8 @@ var (
 	errBrowserPulling = errors.New("browser image is downloading, retry in a minute")
 	errBrowserEnded   = errors.New("browser session ended")
 	errBrowserStopped = errors.New("the worker is shutting down")
-	errBrowserTooBig  = fmt.Errorf("the browser's response is larger than %d MiB", browserMaxResponse>>20)
+	// Same words as core's own cap on the result, so the model reads one text.
+	errBrowserTooBig  = errors.New("the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot")
 	errBrowserUnready = errors.New("the browser did not start in time")
 )
 

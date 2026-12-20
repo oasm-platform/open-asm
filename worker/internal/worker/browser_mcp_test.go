@@ -544,7 +544,7 @@ func TestRequestsUseBearerAndNoProxy(t *testing.T) {
 	}
 
 	_, _, err := b.Call(context.Background(), "b-a", testBrowserImage, toolCall("big"), false)
-	if err == nil || !strings.Contains(err.Error(), "16 MiB") {
+	if err == nil || err.Error() != "the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot" {
 		t.Fatalf("oversized response: err = %v", err)
 	}
 }
