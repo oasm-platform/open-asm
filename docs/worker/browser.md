@@ -1,9 +1,84 @@
 # Agent Browser
 
-The worker hosts no browser. Its agent Chromium, the `browser ...` command and the worker-side Obscura session backend are removed, and so are `WORKER_BROWSER_BACKEND` and `WORKER_BROWSER_IMAGE`.
+The AI agent's browser is Obscura (0.2.9), run from the same connector image as scan screenshots: `ghcr.io/oasm-platform/connector-obscura:0.2.9` (manifest slug `screenshot`, name "Obscura browser", source `obscura/` in `oasm-connectors`). The worker hosts no browser of its own. For each agent browser it starts one container of that image in session mode (`OASM_OBSCURA_MODE=session`), where `obscura mcp --http` serves Obscura's own MCP tools on port 3000, and forwards the agent's tool calls to it.
 
-The agent browser moves to the Obscura connector: the agent calls Obscura's own MCP tools (`browser_navigate`, `browser_snapshot`, ...) in a per-session connector container. This page will describe it once that lands.
+Scan screenshots use the same image in job mode: [screenshot.md](screenshot.md).
 
-A `browser ...` line that still reaches the worker as an `execute_remote_command` shell command is refused with the error `browser is not a shell command: the agent browser is the browser_* tools now` (`worker/internal/worker/remote_execute.go`); it never reaches `sh -c` or a sandbox container.
+## Requirements
 
-Scan screenshots come from the `screenshot` connector: [screenshot.md](screenshot.md).
+A worker offers the browser only when it can confine a session container to the egress proxy:
+
+- node mode (`WORKER_MODE=node`) with access to Docker;
+- the egress proxy on (`WORKER_EGRESS_PROXY`, default on);
+- an internal `WORKER_CONNECTOR_NETWORK` (compose's `oasm-connectors` is `internal: true`).
+
+At startup the worker logs `agent browser sessions run in Obscura containers`, or `agent browser unavailable on this worker: <reason>`. Only a capable worker advertises `obscura_browser` on Join. Core sends browser calls to the conversation's worker only when it advertised it; otherwise the agent gets `this worker does not support the browser; upgrade the worker`. That text also covers a current worker that is not capable (CLI mode, no Docker, egress proxy off, connector network not internal): fix its setup and restart it.
+
+The image is pulled like the other preinstalled connector images (in the background after Join; mirror it and set `CONNECTOR_IMAGE_REGISTRY` on an air-gapped install). If it is not on the worker yet when a session starts, the worker starts a pull and the call fails with `browser image is downloading, retry in a minute`.
+
+## Tools
+
+The agent gets one `browser_*` tool per Obscura MCP tool: the names, descriptions and argument schemas are Obscura's own, read from the connector manifest (`agentBrowser.tools`). 36 tools are exposed; `browser_screenshot` and `browser_pdf` are not, because page images never go to the model.
+
+- Agent mode only, in a conversation, for a member with `worker.write`. The main agent always has them; a subagent has them when its definition lists the skill `browser` or the token `browser` in `tools:` (built-ins: `auto`, `pentest`, `webapp-tester`).
+- **Read-only tools run without approval:** `browser_snapshot`, `browser_markdown`, `browser_links`, `browser_interactive_elements`, `browser_detect_forms`, `browser_get_attribute`, `browser_count`, `browser_search`, `browser_extract`, `browser_tab_list`, `browser_network_requests`, `browser_console_messages`, `browser_get_cookies`, `browser_storage_state`, `browser_wait_for`, `browser_wait_for_text` (the manifest's `agentBrowser.readOnly`; Obscura sets no MCP annotations, so this list is ours).
+- **Every other tool is an action** and goes through the approval flow like a shell command: asked in Manual mode, passed in Auto mode; a subagent cannot wait for a prompt, so a call that would need one is refused there. This includes `browser_navigate`, `browser_click`, `browser_fill`, `browser_evaluate`, `browser_wait_for_function`, `browser_set_cookie`, `browser_set_storage_state` and `browser_close`. A run without approvals (a custom subagent outside Auto mode) gets only the read-only tools.
+- **Scope check.** The `url` of `browser_navigate` and `browser_tab_new` is checked against the conversation's scope: an excluded host is refused, a host outside the scope asks for approval. Where the page goes afterwards (redirects, clicks, form submits, `browser_evaluate`) is not checked; the egress policy below is the boundary.
+- **Upstream proxies.** In a workspace with an enabled upstream proxy every browser tool is refused, read-only ones included, like the agent's other network tools.
+
+The model reads only the text Obscura returns. The `browser` skill tells it how to work with refs: navigate, snapshot, act on a ref, snapshot again after the page changes.
+
+## Sessions
+
+Each agent has its own browser: the main agent of a conversation has one, and each subagent run has another. Core sends an opaque session key (`b-` + sha256 of the conversation id and the subagent run id or `main`); the worker starts a container for a key on its first call and keeps it for the following ones. One container is one browser, and calls to it run one at a time.
+
+A session ends when:
+
+- the agent calls `browser_close` (Obscura answers, then the container is removed);
+- it has been idle for 10 minutes;
+- the subagent run that owns it ends (its browser is closed at the end of the run);
+- the conversation is deleted (the main agent's browser);
+- the worker shuts down; containers left by a killed worker are removed by the startup orphan reconcile.
+
+A worker runs at most 8 sessions. A new session over that limit is refused; another conversation's browser is never closed to make room. Each session container gets 1 CPU and 1 GiB of memory and runs outside the connector job budget.
+
+## Network
+
+The container sits on the internal connector network with no route out except the worker egress proxy. The adapter in the container holds the egress credential and gives Obscura a credential-free SOCKS relay, so neither Obscura nor page JavaScript can read it. The MCP endpoint needs a per-session bearer token (32 random bytes) that only the worker knows.
+
+- Every request of the page (document, subresources, `fetch`/XHR, iframes, redirects) goes through the egress proxy and its policy. Page WebSockets open no connection in Obscura 0.2.9.
+- On a sandboxed worker (`WORKER_AGENT_SANDBOX`) sessions reach public addresses only, whatever `WORKER_EGRESS_ALLOW` says.
+- On other workers private targets follow `WORKER_EGRESS_ALLOW`, like connectors. The worker's own addresses (connector address host, `WORKER_GRPC_HOST`) stay denied.
+- Workspace upstream proxies are not used: core refuses the browser tools in such a workspace (above).
+
+## Live view
+
+After every action (a tool not on the read-only list), the worker takes a screenshot of the page and core shows it in the conversation's **Browser** panel, one view per session (main agent or subagent). It is never sent to the model and never stored; after a reload the panel fills again with the next action. The picture is dropped when less than 5 s of the call's budget is left or the screenshot fails; the call itself still succeeds.
+
+## Limits and failures
+
+One call has 55 s on the worker from receipt, container start included; core waits 60 s. A response is capped at 16 MiB. The agent gets these texts as the tool's error:
+
+| Situation | Error |
+|---|---|
+| Worker without the capability, or an older worker | `this worker does not support the browser; upgrade the worker` |
+| 8 sessions already live on the worker | `the worker's browser limit (8) is reached; call browser_close on a browser you no longer need, or retry later` |
+| Image not on the worker yet | `browser image is downloading, retry in a minute` |
+| Container did not answer within 10 s of starting | `the browser did not start in time: ...` |
+| Call ran out of time on the worker | `timed out; the page state is unknown — take a snapshot before retrying` |
+| Core waited 60 s without a result | `the browser call timed out; the page state is unknown — take a snapshot before retrying` |
+| Container died (crash, out of memory, removed) | `browser session ended` (the next call starts a new, blank browser) |
+| Response over 16 MiB | `the browser response was too large (over 16 MiB); ask for less, e.g. a smaller snapshot` |
+| Worker shutting down | `the worker is shutting down` |
+| Upstream proxy enabled in the workspace | `This workspace routes scan traffic through upstream proxies; agent network tools are not supported with upstream proxies yet.` |
+| Obscura reports a tool error | Obscura's own text |
+
+A timeout does not mean the action did not happen, which is why both timeout texts ask for a snapshot first.
+
+Known gap: when the conversation's pinned worker is not reachable from the core instance serving the call, the call can run on another worker of the workspace, which starts a new, blank browser there. That browser is not closed by core and ends on its idle timeout.
+
+## Removed
+
+The worker no longer contains Chromium, go-rod or a `browser ...` command, and `WORKER_BROWSER_BACKEND` / `WORKER_BROWSER_IMAGE` are not read. A `browser ...` line that reaches the worker as an `execute_remote_command` shell command is refused with `browser is not a shell command: the agent browser is the browser_* tools now` (`worker/internal/worker/remote_execute.go`); it never reaches `sh -c` or a sandbox container.
+
+Core and workers must be upgraded together: see [Upgrading](../upgrading.md).

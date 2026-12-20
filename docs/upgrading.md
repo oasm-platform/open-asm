@@ -4,25 +4,26 @@ Notes for operators moving an existing install to a new release. Read the sectio
 
 ## screenshot becomes a connector
 
-`screenshot` is a preinstalled connector now, like subfinder, httpx and naabu. It renders pages in the Obscura headless browser inside a container (image `ghcr.io/oasm-platform/connector-obscura`) instead of the worker's own Chromium. No tool is built in any more. Details: [Screenshot connector](worker/screenshot.md).
+`screenshot` is a preinstalled connector now, like subfinder, httpx and naabu. It renders pages in the Obscura headless browser inside a container (image `ghcr.io/oasm-platform/connector-obscura`) instead of the worker's own Chromium. No tool is built in any more. The AI agent's browser moves to the same image: the worker image no longer contains Chromium, and each agent browser runs as its own Obscura container. Details: [Screenshot connector](worker/screenshot.md), [Agent Browser](worker/browser.md).
 
 **Before you upgrade**
 
-- **Make the image pullable.** Mirror `ghcr.io/oasm-platform/connector-obscura` along with `connector-subfinder`, `connector-httpx` and `connector-naabu` on an air-gapped install, keeping names and tags, and set `CONNECTOR_IMAGE_REGISTRY` as described in the next section. The agent browser's `obscura` backend uses the same image.
+- **Make the image pullable.** Mirror `ghcr.io/oasm-platform/connector-obscura` along with `connector-subfinder`, `connector-httpx` and `connector-naabu` on an air-gapped install, keeping names and tags, and set `CONNECTOR_IMAGE_REGISTRY` as described in the next section. The agent browser uses the same image.
 - **Snapshot the database.** A migration makes `workspace_tools` unique per tool and workspace and deletes duplicate rows first. Rolling it back restores the old index, not the deleted rows. Rolling core back to an earlier release after this upgrade, or an older core replica booting after it, also deletes the `screenshot` tool row and, by cascade, its job history and config profiles. Take a database snapshot first and restore it if you roll back.
 
 **Upgrade**
 
 - **Stop every older core replica first.** Start the new release only once no replica of the previous one runs (a `Recreate` strategy, or scale the old deployment to 0). An older replica that consumes the shared job result queue marks screenshot connector jobs completed with no image. It also creates workspaces without the preinstalled connectors; the new release installs them within 10 minutes.
 - **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job. The screenshot connector sends its image as a finding, which a worker from the previous release drops, so core dispatches screenshot jobs only to workers that advertise on Join that they read finding data. Until a worker is upgraded its workspace's screenshot jobs stay pending; with only older node-mode workers registered, new screenshot steps fail at once with "No connected node-mode worker in this workspace can run screenshot connectors. Upgrade the worker." If a job still reaches an old worker, core fails it with "screenshot result arrived without image data; upgrade the worker" instead of recording an empty screenshot.
-- **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors.
+- **Upgrade workers with core for the agent browser too.** The agent's `browser_*` tools run only on workers that advertise `obscura_browser` on Join. In a conversation pinned to an older worker every browser tool fails with "this worker does not support the browser; upgrade the worker". A worker from this release still refuses a `browser ...` shell line an older core sends.
+- **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`, and no agent browser. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors; the agent browser also needs the egress proxy and an internal `WORKER_CONNECTOR_NETWORK` (see [Agent Browser](worker/browser.md#requirements)).
 - **Allow internal targets.** Every request of the page goes through the worker egress proxy, so screenshots of RFC1918 targets are denied unless the ranges are in `WORKER_EGRESS_ALLOW`. A denied target is retried and then fails; it does not give an empty screenshot.
 - **Upstream proxies apply.** In a workspace with enabled upstream proxies, screenshots load through them. Before, a screenshot job in such a workspace was failed because built-in tools cannot be routed.
 
 **After you upgrade**
 
 - Tool sync converts the `screenshot` row in place on the first boot of core. It keeps its id, so workflows, pipelines and stored screenshots stay. Pending screenshot jobs are given the web URL as their connector input; a job whose service never had a successful HTTP probe gets `http://<host>` on port 80, `https://<host>` on 443 and `https://<host>:<port>` otherwise.
-- **Agent browser.** The worker no longer contains Chromium or the `browser ...` command. `WORKER_BROWSER_BACKEND` and `WORKER_BROWSER_IMAGE` are no longer read; remove them from `worker/.env`. See [Agent Browser](worker/browser.md).
+- **Agent browser.** The worker no longer contains Chromium, go-rod or the `browser ...` command; the agent drives Obscura's own MCP tools instead. `WORKER_BROWSER_BACKEND` and `WORKER_BROWSER_IMAGE` are not read; remove them from `worker/.env` and the compose file if you set them. Private targets of the agent browser follow `WORKER_EGRESS_ALLOW` (public addresses only on a sandboxed worker), and the browser is refused in a workspace with enabled upstream proxies. See [Agent Browser](worker/browser.md).
 
 ## subfinder, httpx and naabu become connectors
 

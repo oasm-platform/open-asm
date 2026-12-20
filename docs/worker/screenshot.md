@@ -1,9 +1,9 @@
 # Screenshot Connector
 
-Scan screenshots come from the preinstalled `screenshot` connector. It renders one web URL in the Obscura headless browser (0.2.9) and returns a JPEG of the page. It used to be a built-in tool that the worker ran with its own Chromium; that code and Chromium are removed from the worker.
+Scan screenshots come from the preinstalled `screenshot` connector ("Obscura browser"). It renders one web URL in the Obscura headless browser (0.2.9) and returns a JPEG of the page. It used to be a built-in tool that the worker ran with its own Chromium; that code and Chromium are removed from the worker. The same image is the AI agent's browser in session mode: [browser.md](browser.md).
 
-- Image: `ghcr.io/oasm-platform/connector-obscura:0.2.9` (source: `screenshot/obscura` in `oasm-connectors`). `CONNECTOR_IMAGE_REGISTRY` on core-api rewrites the `ghcr.io/oasm-platform/` prefix for a mirror.
-- Manifest: slug `screenshot`, `preinstalled: true` (every workspace has it, it cannot be uninstalled), `agentTool: false`, `egress: proxy`. Defaults: 500m CPU, 512Mi memory, 60 s timeout.
+- Image: `ghcr.io/oasm-platform/connector-obscura:0.2.9` (source: `obscura/` in `oasm-connectors`; job mode, the default). `CONNECTOR_IMAGE_REGISTRY` on core-api rewrites the `ghcr.io/oasm-platform/` prefix for a mirror.
+- Manifest: slug `screenshot`, `preinstalled: true` (every workspace has it, it cannot be uninstalled), `agentTool: false`, `egress: proxy`. Defaults: 500m CPU, 1Gi memory, `timeoutSeconds` 600 (the worker requires more than its 5 min connect timeout; the connector itself bounds a run at 45 s).
 - Input: one absolute `http` or `https` URL (`inputs.target`, the `web` kind). The workflow planner builds it from the service's latest good HTTP probe.
 
 ## Requirements
@@ -26,8 +26,9 @@ One finding, `{"screenshot": "<base64 JPEG>", "url": "<target>"}`. core stores t
 | Outcome | Result |
 |---|---|
 | Page rendered (any HTTP status) | JPEG stored |
-| Page did not load in 30 s, script never yields, browser crashed while loading the page | Empty screenshot; the job succeeds with no data |
+| Page did not load in 30 s, script never yields | Empty screenshot; the job succeeds with no data |
 | Browser failed to start, or did not accept the CDP connection before navigation | Retryable error; after the retries the job fails |
+| Browser exited or dropped the CDP connection before the screenshot (typically out of memory at the limit) | Job fails with an error that says to raise the connector's memory limit, not retried |
 | Egress proxy failure (proxy unreachable, request denied, name not resolved, target refused) | Retryable error; after the retries the job fails |
 | Invalid target (not an absolute http/https URL) | Job fails, not retried |
 
