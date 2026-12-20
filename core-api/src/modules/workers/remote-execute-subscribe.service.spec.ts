@@ -123,6 +123,49 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     );
   });
 
+  describe('fallback preference', () => {
+    const onlyNew = (id: string) => Promise.resolve(id === 'w-new');
+
+    it('picks a fallback worker the caller accepts over an earlier connected one', async () => {
+      connect(worker('w-old', 'ws-1', WorkerScope.WORKSPACE));
+      connect(worker('w-new', 'ws-1', WorkerScope.WORKSPACE));
+      conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+
+      await expect(
+        service.pickConversationWorker('c1', 'ws-1', onlyNew),
+      ).resolves.toEqual({ workerId: 'w-new', pin: true });
+    });
+
+    it("still prefers the workspace's own accepted worker over an accepted global one", async () => {
+      connect(globalWorker('w-cloud'), { sandboxed: true });
+      connect(worker('w-new', 'ws-1', WorkerScope.WORKSPACE));
+      conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+
+      await expect(
+        service.pickConversationWorker('c1', 'ws-1', () => Promise.resolve(true)),
+      ).resolves.toEqual({ workerId: 'w-new', pin: true });
+    });
+
+    it('falls back to the usual pick when no connected worker is accepted', async () => {
+      connect(worker('w-old', 'ws-1', WorkerScope.WORKSPACE));
+      conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+
+      await expect(
+        service.pickConversationWorker('c1', 'ws-1', onlyNew),
+      ).resolves.toEqual({ workerId: 'w-old', pin: true });
+    });
+
+    it('never replaces an online pin with an accepted worker', async () => {
+      connect(worker('w-old', 'ws-1', WorkerScope.WORKSPACE));
+      connect(worker('w-new', 'ws-1', WorkerScope.WORKSPACE));
+      conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-old' });
+
+      await expect(
+        service.pickConversationWorker('c1', 'ws-1', onlyNew),
+      ).resolves.toEqual({ workerId: 'w-old', pin: false });
+    });
+  });
+
   it('pushCommandWithConversation does not pin when the push fails', async () => {
     connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
     conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });

@@ -227,9 +227,11 @@ export class RemoteExecuteService {
    * worker-side ERROR, a timeout, an abort or a reply that is not JSON.
    */
   async callBrowser(opts: BrowserCallOptions): Promise<BrowserCallResult> {
+    // An unpinned conversation must not land on an older worker while one with the browser is online
     const pick = await this.remoteExecuteSubscribeService.pickConversationWorker(
       opts.conversationId,
       opts.workspaceId,
+      (id) => this.remoteExecuteSubscribeService.workerSupportsBrowser(id),
     );
     if (!pick) {
       throw new ServiceUnavailableException(

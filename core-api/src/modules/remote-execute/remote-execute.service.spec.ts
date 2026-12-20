@@ -1126,7 +1126,7 @@ describe('RemoteExecuteService', () => {
       expect(JSON.parse((sent as Buffer).toString('utf8'))).toEqual(body);
       expect(
         mockRemoteExecuteSubscribeService.pickConversationWorker,
-      ).toHaveBeenCalledWith('conv-1', 'ws-1');
+      ).toHaveBeenCalledWith('conv-1', 'ws-1', expect.any(Function));
       expect(mockRedisService.unsubscribe).toHaveBeenCalledWith(channel());
     });
 
@@ -1181,6 +1181,25 @@ describe('RemoteExecuteService', () => {
       expect(
         mockRemoteExecuteSubscribeService.pinConversationWorker,
       ).toHaveBeenCalledWith('conv-1', 'wk-1');
+    });
+
+    it('asks for a fallback worker that supports the browser', async () => {
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        false,
+      );
+      await expect(service.callBrowser(opts)).rejects.toThrow(BrowserCallError);
+
+      const [conversationId, workspaceId, prefer] =
+        mockRemoteExecuteSubscribeService.pickConversationWorker.mock.calls[0];
+      expect([conversationId, workspaceId]).toEqual(['conv-1', 'ws-1']);
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockClear();
+      mockRemoteExecuteSubscribeService.workerSupportsBrowser.mockResolvedValue(
+        true,
+      );
+      await expect(prefer('wk-2')).resolves.toBe(true);
+      expect(
+        mockRemoteExecuteSubscribeService.workerSupportsBrowser,
+      ).toHaveBeenCalledWith('wk-2');
     });
 
     it('refuses a worker without the browser, before subscribing or pushing', async () => {

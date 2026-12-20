@@ -12,7 +12,7 @@ A worker offers the browser only when it can confine a session container to the 
 - the egress proxy on (`WORKER_EGRESS_PROXY`, default on);
 - an internal `WORKER_CONNECTOR_NETWORK` (compose's `oasm-connectors` is `internal: true`).
 
-At startup the worker logs `agent browser sessions run in Obscura containers`, or `agent browser unavailable on this worker: <reason>`. Only a capable worker advertises `obscura_browser` on Join. Core sends browser calls to the conversation's worker only when it advertised it; otherwise the agent gets `this worker does not support the browser; upgrade the worker`. That text also covers a current worker that is not capable (CLI mode, no Docker, egress proxy off, connector network not internal): fix its setup and restart it.
+At startup the worker logs `agent browser sessions run in Obscura containers`, or `agent browser unavailable on this worker: <reason>`. Only a capable worker advertises `obscura_browser` on Join. A conversation not yet pinned to a worker gets a capable one when one is online. Core sends browser calls to the conversation's worker only when it advertised it; otherwise (for example the conversation is pinned to an older worker) the agent gets `this worker does not support the browser; upgrade the worker`. That text also covers a current worker that is not capable (CLI mode, no Docker, egress proxy off, connector network not internal): fix its setup and restart it.
 
 The image is pulled like the other preinstalled connector images (in the background after Join; mirror it and set `CONNECTOR_IMAGE_REGISTRY` on an air-gapped install). If it is not on the worker yet when a session starts, the worker starts a pull and the call fails with `browser image is downloading, retry in a minute`.
 

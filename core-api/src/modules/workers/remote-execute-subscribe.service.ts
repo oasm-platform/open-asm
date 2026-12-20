@@ -346,16 +346,29 @@ export class RemoteExecuteSubscribeService
 
   /** Prefers the workspace's own workers; falls back to a global one. */
   private getNextAvailableWorker(workspaceId: string): string | null {
-    let globalWorkerId: string | null = null;
+    return this.availableWorkers(workspaceId)[0] ?? null;
+  }
+
+  /** Every worker that can serve the workspace now: its own first, then global ones. */
+  private availableWorkers(workspaceId: string): string[] {
+    const own: string[] = [];
+    const global: string[] = [];
     for (const workerId of this.workers.keys()) {
       if (!this.canServe(workerId, workspaceId)) continue;
       const connected = this.workerScope.get(workerId);
-      if (connected && !isGlobalWorker(connected)) {
-        return workerId;
-      }
-      globalWorkerId ??= workerId;
+      (connected && !isGlobalWorker(connected) ? own : global).push(workerId);
     }
-    return globalWorkerId;
+    return [...own, ...global];
+  }
+
+  private async firstAccepted(
+    workspaceId: string,
+    accept: (workerId: string) => Promise<boolean>,
+  ): Promise<string | null> {
+    for (const workerId of this.availableWorkers(workspaceId)) {
+      if (await accept(workerId)) return workerId;
+    }
+    return null;
   }
 
   getOrAssignWorker(sessionId: string, workspaceId: string): string | null {
@@ -608,11 +621,14 @@ export class RemoteExecuteSubscribeService
    * once its push succeeded, so a failed push never pins a dead worker.
    * A pin that fails the scope rule (another workspace's worker) is cleared; an
    * in-scope pin whose worker is merely offline is kept — a fallback serves
-   * this push only.
+   * this push only. `accept` ranks fallbacks only (a pin always wins): the
+   * first available worker it accepts is used, else the usual pick, so a
+   * capability check can still refuse with its own message.
    */
   async pickConversationWorker(
     conversationId: string,
     workspaceId: string,
+    accept?: (workerId: string) => Promise<boolean>,
   ): Promise<ConversationWorkerPick | null> {
     const cachedWorkerId =
       await this.getCachedConversationWorker(conversationId);
@@ -639,7 +655,9 @@ export class RemoteExecuteSubscribeService
         pinned,
         workspaceId,
       ));
-    const workerId = this.getNextAvailableWorker(workspaceId);
+    const workerId =
+      (accept && (await this.firstAccepted(workspaceId, accept))) ||
+      this.getNextAvailableWorker(workspaceId);
     if (!workerId) {
       if (pinned && !pinInScope) {
         await this.writeConversationPin(conversationId, null);
