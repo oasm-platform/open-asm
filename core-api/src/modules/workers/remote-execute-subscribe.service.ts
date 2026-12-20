@@ -1015,7 +1015,13 @@ export class RemoteExecuteSubscribeService
       interceptTls && logged,
     );
     if (pushed && pick.pin) {
-      await this.pinConversationWorker(conversationId, pick.workerId);
+      // First writer wins: a pin a browser call claimed meanwhile stays (a
+      // lost claim leaves this command where it already runs)
+      await this.claimConversationPin(
+        conversationId,
+        pick.workerId,
+        pick.replaces,
+      );
     }
     return pushed;
   }
@@ -1023,8 +1029,10 @@ export class RemoteExecuteSubscribeService
   /**
    * The worker to serve a conversation's next push: Redis pin → Postgres pin
    * → a connected worker of the workspace, else a global one. Nothing new is persisted here:
-   * when `pin` is set the caller pins the fallback with pinConversationWorker
-   * once its push succeeded, so a failed push never pins a dead worker.
+   * when `pin` is set the caller claims the fallback as the pin with
+   * claimConversationPin (first writer wins): commands and tool runs once
+   * their push succeeded, so a failed push never pins a dead worker; browser
+   * calls before the push.
    * A pin that fails the scope rule (another workspace's worker) is cleared; an
    * in-scope pin whose worker is merely offline is kept — a fallback serves
    * this push only. `accept` ranks fallbacks only (a pin always wins): the
@@ -1093,18 +1101,6 @@ export class RemoteExecuteSubscribeService
       pin: !!conversation && !pinInScope,
       ...(pinned && !pinInScope ? { replaces: pinned } : {}),
     };
-  }
-
-  /** Persists workerId as the conversation's pin (Postgres + Redis). */
-  async pinConversationWorker(
-    conversationId: string,
-    workerId: string,
-  ): Promise<void> {
-    await this.writeConversationPin(conversationId, workerId);
-    void this.cacheConversationWorker(conversationId, workerId);
-    this.logger.log(
-      `[StickyWorker] Assigned worker ${workerId} to conversation ${conversationId}`,
-    );
   }
 
   /**

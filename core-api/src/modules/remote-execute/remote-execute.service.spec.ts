@@ -28,7 +28,6 @@ describe('RemoteExecuteService', () => {
     pushCancelToolRun: jest.Mock;
     removeSession: jest.Mock;
     pickConversationWorker: jest.Mock;
-    pinConversationWorker: jest.Mock;
     claimConversationPin: jest.Mock;
     yieldIfHeldElsewhere: jest.Mock;
     findConversationPin: jest.Mock;
@@ -52,7 +51,6 @@ describe('RemoteExecuteService', () => {
       removeSession: jest.fn(),
       pickConversationWorker: jest.fn(),
       findConversationPin: jest.fn(),
-      pinConversationWorker: jest.fn().mockResolvedValue(undefined),
       claimConversationPin: jest.fn().mockResolvedValue(true),
       yieldIfHeldElsewhere: jest.fn().mockResolvedValue(false),
       workerSupportsBrowser: jest.fn(),
@@ -1187,9 +1185,6 @@ describe('RemoteExecuteService', () => {
       expect(
         mockRemoteExecuteSubscribeService.pushBrowserCall,
       ).not.toHaveBeenCalled();
-      expect(
-        mockRemoteExecuteSubscribeService.pinConversationWorker,
-      ).not.toHaveBeenCalled();
     });
 
     describe('receipt of a forwarded call', () => {
@@ -1382,9 +1377,6 @@ describe('RemoteExecuteService', () => {
         mockRemoteExecuteSubscribeService.pickConversationWorker,
       ).toHaveBeenCalledTimes(1);
       // Never the last-writer-wins pin
-      expect(
-        mockRemoteExecuteSubscribeService.pinConversationWorker,
-      ).not.toHaveBeenCalled();
     });
 
     it('forwards a call whose local stream another instance has taken over', async () => {
@@ -1501,9 +1493,6 @@ describe('RemoteExecuteService', () => {
       expect(
         mockRemoteExecuteSubscribeService.pickConversationWorker,
       ).toHaveBeenCalledTimes(2);
-      expect(
-        mockRemoteExecuteSubscribeService.pinConversationWorker,
-      ).not.toHaveBeenCalled();
     });
 
     it('does not claim a pin for a fallback without the browser', async () => {
@@ -1671,9 +1660,6 @@ describe('RemoteExecuteService', () => {
       ).toHaveBeenCalledWith('wk-2', key, 'ws-1');
       expect(
         mockRemoteExecuteSubscribeService.pickConversationWorker,
-      ).not.toHaveBeenCalled();
-      expect(
-        mockRemoteExecuteSubscribeService.pinConversationWorker,
       ).not.toHaveBeenCalled();
     });
 

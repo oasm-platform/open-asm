@@ -133,13 +133,45 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     expect(qb.execute).not.toHaveBeenCalled();
     expect(redis.setex).not.toHaveBeenCalled();
 
-    await service.pinConversationWorker('c1', 'w-own');
+    qb.execute.mockResolvedValueOnce({ affected: 1 });
+    await service.claimConversationPin('c1', 'w-own');
     expect(qb.set).toHaveBeenCalledWith({ workerId: 'w-own' });
     expect(redis.setex).toHaveBeenCalledWith(
       'agent:conv:worker:c1',
       expect.any(Number),
       'w-own',
     );
+  });
+
+  it('pushCommandWithConversation pins a fresh conversation after the push, first writer wins', async () => {
+    connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+    conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+    qb.execute.mockResolvedValueOnce({ affected: 1 });
+
+    await expect(
+      service.pushCommandWithConversation('c1', 'ws-1', 's1', 'id'),
+    ).resolves.toMatchObject({ workerId: 'w-own' });
+    expect(qb.set).toHaveBeenCalledWith({ workerId: 'w-own' });
+    expect(qb.where).toHaveBeenCalledWith([{ id: 'c1', workerId: IsNull() }]);
+    expect(redis.setex).toHaveBeenCalledWith(
+      'agent:conv:worker:c1',
+      expect.any(Number),
+      'w-own',
+    );
+  });
+
+  it('pushCommandWithConversation keeps the command but not the pin when a browser call claimed first', async () => {
+    connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+    conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: null });
+    // Meanwhile a browser call pinned the conversation to another worker
+    qb.execute.mockResolvedValueOnce({ affected: 0 });
+
+    await expect(
+      service.pushCommandWithConversation('c1', 'ws-1', 's1', 'id'),
+    ).resolves.toMatchObject({ workerId: 'w-own', sessionId: 's1' });
+    // The claim matched no row: the browser's pin stays, nothing cached
+    expect(qb.where).toHaveBeenCalledWith([{ id: 'c1', workerId: IsNull() }]);
+    expect(redis.setex).not.toHaveBeenCalled();
   });
 
   describe('fallback preference', () => {

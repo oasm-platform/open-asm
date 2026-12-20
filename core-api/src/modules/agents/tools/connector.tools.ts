@@ -512,12 +512,16 @@ export class ConnectorTools {
         {
           abortSignal: ctx.abortSignal,
           maxOutputChars: AGENT_TOOL_OUTPUT_STORE_MAX,
+          // First writer wins: a lost claim (a browser call pinned the
+          // conversation first) leaves this run where it already runs
           onPushed: pick.pin
-            ? () =>
-                this.remoteExecuteSubscribe.pinConversationWorker(
+            ? async () => {
+                await this.remoteExecuteSubscribe.claimConversationPin(
                   conversationId,
                   pick.workerId,
-                )
+                  pick.replaces,
+                );
+              }
             : undefined,
         },
       );
