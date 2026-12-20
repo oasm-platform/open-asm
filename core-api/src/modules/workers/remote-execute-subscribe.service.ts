@@ -233,6 +233,15 @@ export class RemoteExecuteSubscribeService
 
   /** This process in `remote-execute:holder:*` marks. */
   private readonly instanceToken = randomUUID();
+  /**
+   * Each held stream's holder mark: `<instanceToken>:<streamId>:<registeredAtMs>`.
+   * The time lets a refresh tell a newer stream elsewhere (yield) from an
+   * older or vanished one (take the mark back).
+   */
+  private readonly holderMarks = new Map<
+    string,
+    { value: string; registeredAt: number }
+  >();
   private holderRefresh?: NodeJS.Timeout;
 
   constructor(
@@ -269,12 +278,12 @@ export class RemoteExecuteSubscribeService
     this.holderRefresh.unref();
   }
 
-  private async markHolder(workerId: string): Promise<void> {
+  private async markHolder(workerId: string, mark: string): Promise<void> {
     try {
       await this.redisService.setWithExpiry(
         holderKey(workerId),
         REMOTE_EXECUTE_HOLDER_TTL_S,
-        this.instanceToken,
+        mark,
       );
     } catch (err) {
       this.logger.warn(
@@ -284,20 +293,23 @@ export class RemoteExecuteSubscribeService
   }
 
   /**
-   * Extends this instance's mark, or writes a missing one. Another
-   * instance's mark means the worker opened a newer stream there (its
-   * register overwrote ours): this stream is stale, so it is ended for every
-   * push, and its cleanup leaves the new holder's mark alone. A Redis error
-   * keeps the stream.
+   * Extends this stream's mark, or writes it back over a missing one, an
+   * older stream's, or one without a time (written by an older core). A mark
+   * of a stream registered later means the worker reconnected there: this
+   * stream is stale, so it is ended for every push, and its cleanup leaves
+   * the new holder's mark alone. A Redis error keeps the stream.
    */
   private async refreshHolder(workerId: string): Promise<void> {
     const subject = this.workers.get(workerId);
+    const mark = this.holderMarks.get(workerId);
+    if (!mark) return;
     let ours: boolean;
     try {
-      ours = await this.redisService.refreshIfOwned(
+      ours = await this.redisService.setUnlessNewerStamp(
         holderKey(workerId),
         REMOTE_EXECUTE_HOLDER_TTL_S,
-        this.instanceToken,
+        mark.value,
+        mark.registeredAt,
       );
     } catch (err) {
       this.logger.warn(
@@ -313,13 +325,10 @@ export class RemoteExecuteSubscribeService
     if (subject && this.workers.get(workerId) === subject) subject.complete();
   }
 
-  /** Leaves a mark a newer holder (another instance) has written. */
-  private async releaseHolder(workerId: string): Promise<void> {
+  /** Deletes only this stream's own mark. */
+  private async releaseHolder(workerId: string, mark: string): Promise<void> {
     try {
-      await this.redisService.deleteIfEquals(
-        holderKey(workerId),
-        this.instanceToken,
-      );
+      await this.redisService.deleteIfEquals(holderKey(workerId), mark);
     } catch (err) {
       this.logger.warn(
         `Failed to clear the stream holder mark of worker ${workerId}: ${String(err)}`,
@@ -335,7 +344,8 @@ export class RemoteExecuteSubscribeService
   private async heldElsewhere(workerId: string): Promise<boolean> {
     try {
       const holder = await this.redisService.get(holderKey(workerId));
-      return holder !== null && holder !== this.instanceToken;
+      // Any stream of this instance, current or leftover, is not elsewhere
+      return holder !== null && holder.split(':')[0] !== this.instanceToken;
     } catch (err) {
       this.logger.warn(
         `Failed to read the stream holder of worker ${workerId}: ${String(err)}`,
@@ -375,7 +385,10 @@ export class RemoteExecuteSubscribeService
 
     const subject = new ReplaySubject<RemoteExecuteCommand>(1);
     this.workers.set(worker.id, subject);
-    void this.markHolder(worker.id);
+    const registeredAt = Date.now();
+    const mark = `${this.instanceToken}:${randomUUID()}:${registeredAt}`;
+    this.holderMarks.set(worker.id, { value: mark, registeredAt });
+    void this.markHolder(worker.id, mark);
 
     const workerId = worker.id;
     const cleanup = () => {
@@ -384,7 +397,8 @@ export class RemoteExecuteSubscribeService
         this.handleWorkerDisconnect(workerId);
         this.workers.delete(workerId);
         this.workerScope.delete(workerId);
-        void this.releaseHolder(workerId);
+        this.holderMarks.delete(workerId);
+        void this.releaseHolder(workerId, mark);
         this.logger.log(`Worker ${workerId} disconnected, cleaned up`);
       } else {
         this.logger.verbose(
@@ -1106,9 +1120,10 @@ export class RemoteExecuteSubscribeService
 
   onModuleDestroy() {
     clearInterval(this.holderRefresh);
-    for (const workerId of this.workers.keys()) {
-      void this.releaseHolder(workerId);
+    for (const [workerId, mark] of this.holderMarks) {
+      void this.releaseHolder(workerId, mark.value);
     }
+    this.holderMarks.clear();
     for (const subject of this.workers.values()) {
       subject.complete();
     }

@@ -260,6 +260,28 @@ describe('RedisService stream helpers', () => {
     });
   });
 
+  describe('setUnlessNewerStamp', () => {
+    it('runs one script with the key, value, TTL and stamp', async () => {
+      const evalFn = jest.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+      Object.assign(client, { eval: evalFn });
+
+      await expect(
+        service.setUnlessNewerStamp('k', 30, 'a:s:5', 5),
+      ).resolves.toBe(true);
+      await expect(
+        service.setUnlessNewerStamp('k', 30, 'a:s:5', 5),
+      ).resolves.toBe(false);
+      expect(evalFn).toHaveBeenCalledWith(
+        expect.stringContaining("redis.call('get', KEYS[1])"),
+        1,
+        'k',
+        'a:s:5',
+        30,
+        5,
+      );
+    });
+  });
+
   describe('setIfAbsent', () => {
     it('reports true only for the caller that created the key', async () => {
       client.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);

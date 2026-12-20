@@ -49,7 +49,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
     setex: jest.fn().mockResolvedValue('OK'),
     setWithExpiry: jest.fn().mockResolvedValue('OK'),
     deleteIfEquals: jest.fn().mockResolvedValue(true),
-    refreshIfOwned: jest.fn().mockResolvedValue(true),
+    setUnlessNewerStamp: jest.fn().mockResolvedValue(true),
     setIfAbsent: jest.fn().mockResolvedValue(true),
     del: jest.fn().mockResolvedValue(1),
     publish: jest.fn().mockResolvedValue(1),
@@ -72,7 +72,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     redis.get.mockResolvedValue(null);
-    redis.refreshIfOwned.mockResolvedValue(true);
+    redis.setUnlessNewerStamp.mockResolvedValue(true);
     redis.setIfAbsent.mockResolvedValue(true);
     connectorRegistry.getAgentBrowser.mockImplementation(() => ({ image: 'img:1' }));
     service = new RemoteExecuteSubscribeService(
@@ -427,6 +427,17 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         });
       });
 
+      it("reads another stream's mark of this same instance as not held elsewhere", async () => {
+        connect(worker('w-own2', 'ws-1', WorkerScope.WORKSPACE));
+        await new Promise((r) => setImmediate(r));
+        const mine = redis.setWithExpiry.mock.calls[0][2] as string;
+        const [instance] = mine.split(':');
+        conversationRepo.findOne.mockResolvedValue({ id: 'c1', workerId: 'w-far' });
+        redisHolds({ [holderKey('w-far')]: `${instance}:old-stream:1` });
+
+        await expect(pickBrowser()).resolves.not.toHaveProperty('remote');
+      });
+
       it("reads its own leftover holder mark as offline, not as another instance's", async () => {
         const reg = service.registerWorker(
           worker('w-far', 'ws-1', WorkerScope.WORKSPACE),
@@ -470,6 +481,35 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
         );
       });
 
+      it('names this instance, the stream and its registration time', async () => {
+        jest.useFakeTimers({ now: 1_700_000_000_000 });
+        try {
+          connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+          connect(worker('w-two', 'ws-1', WorkerScope.WORKSPACE));
+          await jest.advanceTimersByTimeAsync(0);
+          const [first, second] = redis.setWithExpiry.mock.calls.map(
+            ([, , v]) => v as string,
+          );
+          expect(first).toMatch(/^[0-9a-f-]{36}:[0-9a-f-]{36}:1700000000000$/);
+          // Same instance, another stream
+          expect(second.split(':')[0]).toBe(first.split(':')[0]);
+          expect(second.split(':')[1]).not.toBe(first.split(':')[1]);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("releases each stream's own mark on shutdown", async () => {
+        connect(worker('w-own', 'ws-1', WorkerScope.WORKSPACE));
+        await new Promise((r) => setImmediate(r));
+        const mark = redis.setWithExpiry.mock.calls[0][2] as string;
+        service.onModuleDestroy();
+        expect(redis.deleteIfEquals).toHaveBeenCalledWith(
+          'remote-execute:holder:w-own',
+          mark,
+        );
+      });
+
       it('is refreshed while the stream stays open', async () => {
         jest.useFakeTimers();
         try {
@@ -483,12 +523,13 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           expect(writes()).toBe(1);
           const token = redis.setWithExpiry.mock.calls[0][2] as string;
           await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
-          // The refresh extends only our own (or a missing) mark: never a plain SET
+          // The refresh never overwrites a newer stream's mark: never a plain SET
           expect(writes()).toBe(1);
-          expect(redis.refreshIfOwned).toHaveBeenCalledWith(
+          expect(redis.setUnlessNewerStamp).toHaveBeenCalledWith(
             'remote-execute:holder:w-own',
             REMOTE_EXECUTE_HOLDER_TTL_S,
             token,
+            Number(token.split(':')[2]),
           );
           expect(REMOTE_EXECUTE_HOLDER_REFRESH_MS * 2).toBeLessThan(
             REMOTE_EXECUTE_HOLDER_TTL_S * 1000,
@@ -509,7 +550,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           let completed = false;
           reg.observable.subscribe({ complete: () => (completed = true) });
           await jest.advanceTimersByTimeAsync(0);
-          redis.refreshIfOwned.mockResolvedValueOnce(false);
+          redis.setUnlessNewerStamp.mockResolvedValueOnce(false);
 
           await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
 
@@ -538,7 +579,7 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
           let completed = false;
           reg.observable.subscribe({ complete: () => (completed = true) });
           await jest.advanceTimersByTimeAsync(0);
-          redis.refreshIfOwned.mockRejectedValueOnce(new Error('redis down'));
+          redis.setUnlessNewerStamp.mockRejectedValueOnce(new Error('redis down'));
 
           await jest.advanceTimersByTimeAsync(REMOTE_EXECUTE_HOLDER_REFRESH_MS);
 

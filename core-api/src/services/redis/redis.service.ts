@@ -801,21 +801,34 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Sets `key` to `value` with a TTL only while it is missing or already
-   * holds `value`, atomically. False when another owner's value is there,
-   * which is left untouched.
+   * For marks shaped `<owner>:<id>:<stampMs>`: sets `key` to `value` with a
+   * TTL, atomically, unless another mark with a newer stamp is there. A
+   * missing key, `value` itself, an older stamp or a value without a stamp is
+   * overwritten. Equal stamps: the greater value stays, so exactly one of two
+   * writers yields. False = a newer mark, left untouched.
    */
-  public async refreshIfOwned(
+  public async setUnlessNewerStamp(
     key: string,
     ttlSeconds: number,
     value: string,
+    stampMs: number,
   ): Promise<boolean> {
     const set = await this.client.eval(
-      "local v = redis.call('get', KEYS[1]) if v == false or v == ARGV[1] then redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2]) return 1 end return 0",
+      [
+        "local v = redis.call('get', KEYS[1])",
+        'if v and v ~= ARGV[1] then',
+        "  local s = tonumber(string.match(v, '^[^:]+:[^:]+:(%d+)$'))",
+        '  local mine = tonumber(ARGV[3])',
+        '  if s and (s > mine or (s == mine and v > ARGV[1])) then return 0 end',
+        'end',
+        "redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])",
+        'return 1',
+      ].join('\n'),
       1,
       key,
       value,
       ttlSeconds,
+      stampMs,
     );
     return set === 1;
   }
