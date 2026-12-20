@@ -30,6 +30,7 @@ describe('RemoteExecuteService', () => {
     pickConversationWorker: jest.Mock;
     pinConversationWorker: jest.Mock;
     claimConversationPin: jest.Mock;
+    yieldIfHeldElsewhere: jest.Mock;
     findConversationPin: jest.Mock;
     workerSupportsBrowser: jest.Mock;
     pushBrowserCall: jest.Mock;
@@ -53,6 +54,7 @@ describe('RemoteExecuteService', () => {
       findConversationPin: jest.fn(),
       pinConversationWorker: jest.fn().mockResolvedValue(undefined),
       claimConversationPin: jest.fn().mockResolvedValue(true),
+      yieldIfHeldElsewhere: jest.fn().mockResolvedValue(false),
       workerSupportsBrowser: jest.fn(),
       pushBrowserCall: jest.fn(),
       forwardBrowserCall: jest.fn(),
@@ -1382,6 +1384,53 @@ describe('RemoteExecuteService', () => {
       // Never the last-writer-wins pin
       expect(
         mockRemoteExecuteSubscribeService.pinConversationWorker,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('forwards a call whose local stream another instance has taken over', async () => {
+      mockRemoteExecuteSubscribeService.yieldIfHeldElsewhere.mockResolvedValue(
+        true,
+      );
+      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockImplementation(
+        ({ id }: { id: string }) => {
+          pushedId = id;
+          return Promise.resolve(true);
+        },
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(3);
+      await expect(promise).resolves.toEqual({ response });
+
+      expect(
+        mockRemoteExecuteSubscribeService.yieldIfHeldElsewhere,
+      ).toHaveBeenCalledWith('wk-1');
+      expect(
+        mockRemoteExecuteSubscribeService.forwardBrowserCall,
+      ).toHaveBeenCalledWith(expect.objectContaining({ workerId: 'wk-1' }));
+      expect(
+        mockRemoteExecuteSubscribeService.pushBrowserCall,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('checks no holder mark for a pick that is already remote', async () => {
+      mockRemoteExecuteSubscribeService.pickConversationWorker.mockResolvedValue(
+        { workerId: 'wk-far', pin: false, remote: true },
+      );
+      mockRemoteExecuteSubscribeService.forwardBrowserCall.mockImplementation(
+        ({ id }: { id: string }) => {
+          pushedId = id;
+          return Promise.resolve(true);
+        },
+      );
+      const promise = service.callBrowser(opts);
+      await new Promise((r) => setTimeout(r, 10));
+      reply(1, JSON.stringify(response));
+      reply(3);
+      await promise;
+      expect(
+        mockRemoteExecuteSubscribeService.yieldIfHeldElsewhere,
       ).not.toHaveBeenCalled();
     });
 

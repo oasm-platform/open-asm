@@ -361,6 +361,16 @@ export class RemoteExecuteService {
     ) {
       throw new BrowserCallError(BROWSER_UNSUPPORTED_MESSAGE);
     }
+    // A local stream the worker has left for another instance is ended here
+    // and the call goes to that instance, not into the dead stream
+    if (
+      !pick.remote &&
+      (await this.remoteExecuteSubscribeService.yieldIfHeldElsewhere(
+        pick.workerId,
+      ))
+    ) {
+      return { ...pick, remote: true };
+    }
     return pick;
   }
 

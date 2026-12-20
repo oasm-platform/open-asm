@@ -339,6 +339,42 @@ export class RemoteExecuteSubscribeService
   }
 
   /**
+   * Browser calls and closes, before the local path: when the worker's
+   * holder mark is now another instance's, the worker reconnected there and
+   * this stream is stale (the refresh would see it within 10 s). Ends it at
+   * once and returns true, so the caller forwards / fans out instead. A
+   * missing or unreadable mark, ours, or another stream of this instance
+   * keeps the local path (false); no local stream reads nothing.
+   */
+  async yieldIfHeldElsewhere(workerId: string): Promise<boolean> {
+    const subject = this.workers.get(workerId);
+    const mark = this.holderMarks.get(workerId);
+    if (!subject || !mark) return false;
+    let current: string | null;
+    try {
+      current = await this.redisService.get(holderKey(workerId));
+    } catch (err) {
+      this.logger.warn(
+        `Failed to read the stream holder of worker ${workerId}: ${String(err)}`,
+      );
+      return false;
+    }
+    if (
+      current === null ||
+      current === mark.value ||
+      current.split(':')[0] === this.instanceToken
+    ) {
+      return false;
+    }
+    this.logger.warn(
+      `Worker ${workerId} is held by another core instance now: closing its stale stream here`,
+    );
+    // Only the stream checked: a newer one here re-marks itself
+    if (this.workers.get(workerId) === subject) subject.complete();
+    return true;
+  }
+
+  /**
    * Another live instance holds the worker's stream. A Redis error, no mark,
    * or this instance's own leftover mark all read as "nobody": the caller
    * then falls back to a local worker, as before.
@@ -791,7 +827,12 @@ export class RemoteExecuteSubscribeService
     sessionKey: string,
     workspaceId: string,
   ): Promise<void> {
-    if (this.deliverBrowserClose(workerId, sessionKey, workspaceId)) return;
+    if (
+      !(await this.yieldIfHeldElsewhere(workerId)) &&
+      this.deliverBrowserClose(workerId, sessionKey, workspaceId)
+    ) {
+      return;
+    }
     this.logger.warn(
       `Worker ${workerId} has no stream on this instance: fanning out the browser close`,
     );

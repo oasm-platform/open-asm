@@ -463,6 +463,73 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       });
     });
 
+    describe('a local stream another instance has taken over', () => {
+      const markOf = (w: string) =>
+        redis.setWithExpiry.mock.calls
+          .filter(([k]) => k === `remote-execute:holder:${w}`)
+          .at(-1)?.[2] as string;
+      const setup = async () => {
+        const reg = service.registerWorker(
+          worker('w-own', 'ws-1', WorkerScope.WORKSPACE),
+        );
+        let completed = false;
+        const seen: any[] = [];
+        reg.observable.subscribe({
+          next: (e) => seen.push(e),
+          complete: () => (completed = true),
+        });
+        await new Promise((r) => setImmediate(r));
+        return { mine: markOf('w-own'), completed: () => completed, seen };
+      };
+
+      it('is ended at once when the holder mark is another instance\'s', async () => {
+        const { completed } = await setup();
+        redis.get.mockResolvedValueOnce('other-instance:s9:1');
+
+        await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(true);
+        expect(completed()).toBe(true);
+        expect(service.isAgentReady('w-own', 'ws-1')).toBe(false);
+      });
+
+      it('is kept when the mark is ours, missing, unreadable or of another stream here', async () => {
+        const { mine, completed } = await setup();
+        const [instance] = mine.split(':');
+        redis.get
+          .mockResolvedValueOnce(mine)
+          .mockResolvedValueOnce(null)
+          .mockRejectedValueOnce(new Error('redis down'))
+          .mockResolvedValueOnce(`${instance}:older-stream:1`);
+        for (let i = 0; i < 4; i++) {
+          await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(
+            false,
+          );
+        }
+        expect(completed()).toBe(false);
+        expect(redis.get).toHaveBeenCalledWith('remote-execute:holder:w-own');
+      });
+
+      it('reads nothing for a worker with no stream here', async () => {
+        await expect(service.yieldIfHeldElsewhere('w-none')).resolves.toBe(
+          false,
+        );
+        expect(redis.get).not.toHaveBeenCalled();
+      });
+
+      it('gets no BROWSER_CLOSE: the close is fanned out to the holder', async () => {
+        const { seen, completed } = await setup();
+        redis.get.mockResolvedValueOnce('other-instance:s9:1');
+
+        await service.pushBrowserClose('w-own', key, 'ws-1');
+
+        expect(seen.filter((e) => e.type === 7)).toHaveLength(0);
+        expect(completed()).toBe(true);
+        expect(redis.publish).toHaveBeenCalledWith(
+          REMOTE_EXECUTE_BROWSER_CLOSE_CHANNEL,
+          JSON.stringify({ workerId: 'w-own', sessionKey: key, workspaceId: 'ws-1' }),
+        );
+      });
+    });
+
     describe('stream holder mark', () => {
       it('is written while this instance holds the stream and removed (if still ours) on disconnect', async () => {
         const reg = service.registerWorker(
