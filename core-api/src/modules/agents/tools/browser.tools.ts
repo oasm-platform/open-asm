@@ -433,7 +433,8 @@ export class BrowserTools {
       }
       // No element to measure (an opaque ref): a click reports where it lands
       const hasTarget =
-        typeof args.ref === 'string' || typeof args.selector === 'string';
+        (typeof args.ref === 'string' && args.ref !== '') ||
+        (typeof args.selector === 'string' && args.selector.trim() !== '');
       if (action !== 'click' || !hasTarget) return undefined;
       const armed = await this.probe(
         'browser_evaluate',

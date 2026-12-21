@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Globe, Loader2, LocateFixed, Lock, MousePointer2 } from 'lucide-react';
+import { Globe, Loader2, LocateFixed, MousePointer2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { SidePanelSection } from './side-panel-layout';
 import type { ToolCallEntry } from './tool-call-history-panel';
@@ -277,11 +277,8 @@ function BrowserView({
             className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border bg-background px-2 py-0.5"
             title={shot.url ?? 'about:blank'}
           >
-            {shot.url?.startsWith('https://') ? (
-              <Lock className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <Globe className="size-3 shrink-0 text-muted-foreground" />
-            )}
+            {/* The URL the agent asked for, not a verified connection: no lock */}
+            <Globe className="size-3 shrink-0 text-muted-foreground" />
             <span
               className={cn(
                 'min-w-0 flex-1 truncate font-mono text-[11px]',

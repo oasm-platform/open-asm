@@ -432,6 +432,12 @@ describe('pointer of the live view', () => {
     expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.4, y: 0.6, action: 'click' } })]);
   });
 
+  it('does not arm a listener for a click with a blank selector', async () => {
+    const callBrowser = browserWith({});
+    await shotsOf(callBrowser, 'browser_click', { selector: '  ' });
+    expect(called(callBrowser)).toEqual(['browser_click']);
+  });
+
   it('does not arm a listener for a ref that is typed into or scrolled', async () => {
     const callBrowser = browserWith({ browser_get_attribute: '' });
     await shotsOf(callBrowser, 'browser_fill', { ref: 'e3', value: 'a' });
