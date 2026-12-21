@@ -10,6 +10,7 @@ import { WorkspaceMemberUserDto } from '../dto/workspace-access.dto';
 @Entity('workspace_members')
 @Index('IDX_wm_workspace_user', ['workspace', 'user'])
 @Index('IDX_wm_userId', ['user'])
+@Index('IDX_wm_workspace_user_unique', ['workspace', 'user'], { unique: true })
 export class WorkspaceMembers extends BaseEntity {
   @ManyToOne(() => Workspace, (workspace) => workspace.workspaceMembers, {
     cascade: true,
@@ -56,7 +57,9 @@ export class WorkspaceMembers extends BaseEntity {
         this.permissionGroups ??
         (this.memberPermissions ?? [])
           .map((memberPermission) => memberPermission.permission)
-          .filter((permission): permission is WorkspacePermission => !!permission),
+          .filter(
+            (permission): permission is WorkspacePermission => !!permission,
+          ),
       createdAt: this.createdAt,
       updatedAt: this.updatedAt,
     };

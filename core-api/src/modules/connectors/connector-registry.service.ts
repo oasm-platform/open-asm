@@ -1,3 +1,7 @@
+import {
+  parseConnectorImageRegistry,
+  rewriteConnectorImage,
+} from '@/common/config/connector-image-registry';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -21,9 +25,16 @@ export interface ConnectorManifestEntry {
   agentTool?: boolean;
   /**
    * True for the connectors that replace former built-in tools: every workspace
-   * has them installed (no `workspace_tools` row) and they cannot be uninstalled.
+   * gets a `workspace_tools` row for them (at creation and at tool sync), and
+   * they cannot be uninstalled.
    */
   preinstalled?: boolean;
+  /**
+   * Slugs this connector used to have. The tools table keeps the rows under the
+   * old names (their jobs and findings reference them), so lookups by an old
+   * slug resolve to this entry and the sync never treats those rows as orphans.
+   */
+  formerSlugs?: string[];
   configSchema?: Record<string, unknown>;
   /** "direct" skips the worker egress proxy (raw port scanners); omitted = proxy. */
   egress?: 'proxy' | 'direct';
@@ -32,7 +43,29 @@ export interface ConnectorManifestEntry {
    * `connector.LoadConfig`), so the worker keeps it out of the container env.
    */
   configInband?: boolean;
+  /**
+   * Set on the one connector whose image also serves the agent browser (an
+   * MCP server on the port the worker and the image fix between them, not
+   * named here). `tools` is the server's `tools/list` output.
+   */
+  agentBrowser?: {
+    protocol: 'mcp';
+    readOnly: string[];
+    tools: AgentBrowserTool[];
+  };
   [key: string]: unknown;
+}
+
+export interface AgentBrowserTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface AgentBrowser {
+  image: string;
+  tools: readonly AgentBrowserTool[];
+  readOnly: ReadonlySet<string>;
 }
 
 export interface ConnectorManifest {
@@ -92,13 +125,54 @@ function parseResourceDefaults(entry: ConnectorManifestEntry): ResourceDefaults 
   return { cpu, memory, timeoutSeconds: timeout };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function parseAgentBrowserTool(value: unknown): AgentBrowserTool | null {
+  if (!isPlainObject(value)) return null;
+  const { name, description, inputSchema } = value;
+  if (typeof name !== 'string' || !name) return null;
+  if (typeof description !== 'string' || !isPlainObject(inputSchema)) return null;
+  return { name, description, inputSchema };
+}
+
+/**
+ * Lenient like `parseResourceDefaults`: malformed tools and read-only names
+ * that are not exposed tools are dropped; null when nothing usable is left.
+ */
+function parseAgentBrowser(entry: ConnectorManifestEntry): AgentBrowser | null {
+  const raw: unknown = entry.agentBrowser;
+  if (!isPlainObject(raw) || raw.protocol !== 'mcp' || !Array.isArray(raw.tools)) {
+    return null;
+  }
+  if (typeof entry.image !== 'string' || !entry.image) return null;
+  const tools = raw.tools
+    .map(parseAgentBrowserTool)
+    .filter((tool): tool is AgentBrowserTool => tool !== null);
+  if (tools.length === 0) return null;
+  const names = new Set(tools.map((tool) => tool.name));
+  const readOnly = new Set(
+    (Array.isArray(raw.readOnly) ? raw.readOnly : []).filter(
+      (name): name is string => typeof name === 'string' && names.has(name),
+    ),
+  );
+  return { image: entry.image, tools, readOnly };
+}
+
 @Injectable()
 export class ConnectorRegistryService implements OnModuleInit {
   private readonly logger = new Logger(ConnectorRegistryService.name);
   private readonly connectorsBySlug = new Map<string, ConnectorManifestEntry>();
   private readonly resourceDefaultsBySlug = new Map<string, ResourceDefaults>();
+  /** Former slug → the slug of the entry that replaced it (see formerSlugs). */
+  private readonly currentSlugByFormerSlug = new Map<string, string>();
+  private agentBrowser: AgentBrowser | null = null;
 
   async onModuleInit(): Promise<void> {
+    // Validated before the manifest is read: a bad value refuses to boot even
+    // when the manifest is missing.
+    const imageRegistry = parseConnectorImageRegistry(process.env.CONNECTOR_IMAGE_REGISTRY);
     const manifestPath = path.resolve(
       process.cwd(),
       'resources',
@@ -133,18 +207,79 @@ export class ConnectorRegistryService implements OnModuleInit {
       return;
     }
 
-    for (const entry of manifest.connectors) {
+    for (const raw of manifest.connectors) {
+      // Rewritten here, once, so every consumer (job dispatch, agent tool
+      // runs, browser commands, API responses) sees the mirrored image.
+      const entry =
+        typeof raw.image === 'string'
+          ? { ...raw, image: rewriteConnectorImage(raw.image, imageRegistry) }
+          : raw;
       this.connectorsBySlug.set(entry.slug, entry);
       this.resourceDefaultsBySlug.set(entry.slug, parseResourceDefaults(entry));
+      if (entry.agentBrowser !== undefined) this.loadAgentBrowser(entry);
+    }
+    // After the loop, so a real slug always wins over somebody's former slug.
+    for (const entry of this.connectorsBySlug.values()) {
+      const formerSlugs: unknown = entry.formerSlugs;
+      if (!Array.isArray(formerSlugs)) continue;
+      for (const former of formerSlugs) {
+        if (
+          typeof former === 'string' &&
+          former !== '' &&
+          !this.connectorsBySlug.has(former) &&
+          !this.currentSlugByFormerSlug.has(former)
+        ) {
+          this.currentSlugByFormerSlug.set(former, entry.slug);
+        }
+      }
     }
 
     this.logger.log(
-      `Connector registry loaded ${this.connectorsBySlug.size} connector(s) from manifest`,
+      `Connector registry loaded ${this.connectorsBySlug.size} connector(s) from manifest` +
+        (imageRegistry ? `, images under ${imageRegistry}` : ''),
     );
   }
 
+  private loadAgentBrowser(entry: ConnectorManifestEntry): void {
+    if (this.agentBrowser) {
+      this.logger.warn(
+        `Connector ${entry.slug} also declares agentBrowser — ignored, the first valid one is used.`,
+      );
+      return;
+    }
+    this.agentBrowser = parseAgentBrowser(entry);
+    if (!this.agentBrowser) {
+      this.logger.warn(
+        `Connector ${entry.slug} has an invalid agentBrowser — ignored.`,
+      );
+    }
+  }
+
+  /**
+   * The agent browser from the manifest entry that declares `agentBrowser`
+   * (found by that field, not by slug), with the registry-rewritten image.
+   * Null when no entry declares a valid one.
+   */
+  getAgentBrowser(): AgentBrowser | null {
+    return this.agentBrowser;
+  }
+
+  /** The entry for a slug, or for the connector that replaced that former slug. */
   getConnector(slug: string): ConnectorManifestEntry | null {
-    return this.connectorsBySlug.get(slug) ?? null;
+    return (
+      this.connectorsBySlug.get(slug) ??
+      this.connectorsBySlug.get(this.currentSlugByFormerSlug.get(slug) ?? '') ??
+      null
+    );
+  }
+
+  /** Slugs some connector used to have; their tool rows are kept, not synced. */
+  getFormerSlugs(): string[] {
+    return [...this.currentSlugByFormerSlug.keys()];
+  }
+
+  isFormerSlug(slug: string): boolean {
+    return this.currentSlugByFormerSlug.has(slug);
   }
 
   getAllConnectors(): ConnectorManifestEntry[] {
@@ -163,13 +298,25 @@ export class ConnectorRegistryService implements OnModuleInit {
   }
 
   /**
+   * Distinct images of the preinstalled connectors, in manifest order: the
+   * ones every workspace uses, which workers pull ahead of their first job.
+   */
+  getPreinstalledImages(): string[] {
+    const images = this.getAllConnectors()
+      .filter((entry) => entry.preinstalled === true && !!entry.image)
+      .map((entry) => entry.image);
+    return [...new Set(images)];
+  }
+
+  /**
    * Returns the manifest resource defaults for a connector slug, falling back
    * to the platform defaults (500m/512Mi/600s) when the entry omits or
    * invalidates them, or the slug is unknown.
    */
   getResourceDefaults(slug: string): ResourceDefaults {
+    const current = this.currentSlugByFormerSlug.get(slug) ?? slug;
     return (
-      this.resourceDefaultsBySlug.get(slug) ?? { ...DEFAULT_RESOURCE_DEFAULTS }
+      this.resourceDefaultsBySlug.get(current) ?? { ...DEFAULT_RESOURCE_DEFAULTS }
     );
   }
 

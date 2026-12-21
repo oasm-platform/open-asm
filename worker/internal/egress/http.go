@@ -293,7 +293,7 @@ func (p *httpProxy) forward(w *connResponseWriter, r *http.Request) {
 	defer ev.done()
 	ev.captureRequest(r)
 	defer ev.finishCapture(r)
-	if denyTarget(host, p.srv.deny, p.srv.allow) {
+	if p.srv.deniedFor(id, host) {
 		p.srv.logWarning("egress deny exec=%s method=%s target=%s reason=policy", label, r.Method, requestTarget(r))
 		ev.deny()
 		http.Error(w, "egress denied by policy", http.StatusForbidden)
@@ -388,7 +388,7 @@ func (p *httpProxy) tunnel(w *connResponseWriter, r *http.Request) {
 	// Phase 1 treats every tunnel as https: CONNECT carries no scheme.
 	ev := p.startEvent(id, "https", "", connectHost, connectPort, 443)
 	defer ev.done()
-	if denyTarget(connectHost, p.srv.deny, p.srv.allow) {
+	if p.srv.deniedFor(id, connectHost) {
 		p.srv.logWarning("egress deny exec=%s method=CONNECT target=%s reason=policy", label, r.Host)
 		ev.deny()
 		http.Error(w, "egress denied by policy", http.StatusForbidden)

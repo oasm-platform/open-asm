@@ -102,9 +102,10 @@ const toolMessages: UIMessage[] = [
   },
 ];
 
-const browserCommand = (
+const browserCall = (
   toolCallId: string,
-  command: string,
+  toolName: string,
+  input: Record<string, unknown>,
   state: 'input-available' | 'output-available',
 ): UIMessage => ({
   id: `m-${toolCallId}`,
@@ -112,11 +113,11 @@ const browserCommand = (
   parts: [
     {
       type: 'dynamic-tool',
-      toolName: 'execute_remote_command',
+      toolName,
       toolCallId,
       state,
-      input: { command },
-      ...(state === 'output-available' ? { output: { stdout: 'ok' } } : {}),
+      input,
+      ...(state === 'output-available' ? { output: 'ok' } : {}),
     } as UIMessage['parts'][number],
   ],
 });
@@ -185,8 +186,8 @@ const fakeNetwork = (
 
 const liveShot: LiveBrowserScreenshot = {
   toolCallId: 'b2',
-  command: 'browser -s b-1 click @e3',
-  image: '/9j/4AAQ',
+  command: 'browser_click {"ref":"e3"}',
+  image: 'iVBORw0KGgo',
   browserSessionId: 'b-1',
 };
 
@@ -475,8 +476,8 @@ describe('ChatSidePanel', () => {
     const user = userEvent.setup();
     const onSelectToolCall = vi.fn();
     const done = [
-      browserCommand('b1', 'browser open https://example.com', 'output-available'),
-      browserCommand('b2', 'browser -s b-1 click @e3', 'output-available'),
+      browserCall('b1', 'browser_navigate', { url: 'https://example.com' }, 'output-available'),
+      browserCall('b2', 'browser_click', { ref: 'e3' }, 'output-available'),
     ];
     const { rerender } = render(
       <Harness
@@ -487,9 +488,9 @@ describe('ChatSidePanel', () => {
     );
 
     await user.click(screen.getByRole('tab', { name: /Browser/ }));
-    expect(screen.getByRole('img', { name: /click @e3/ })).toHaveAttribute(
+    expect(screen.getByRole('img', { name: /browser_click/ })).toHaveAttribute(
       'src',
-      'data:image/jpeg;base64,/9j/4AAQ',
+      'data:image/png;base64,iVBORw0KGgo',
     );
     await user.click(screen.getByRole('button', { name: 'Show in chat' }));
     expect(onSelectToolCall).toHaveBeenCalledWith('b2');
@@ -498,15 +499,45 @@ describe('ChatSidePanel', () => {
       <Harness
         messages={[
           ...done,
-          browserCommand('b3', 'browser -s b-1 press Enter', 'input-available'),
+          browserCall('b3', 'browser_press_key', { key: 'Enter' }, 'input-available'),
         ]}
         browserScreenshots={[liveShot]}
       />,
     );
     expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByText('browser -s b-1 press Enter')).toBeInTheDocument();
-    // The last picture stays until the running command brings a new one
-    expect(screen.getByRole('img', { name: /click @e3/ })).toBeInTheDocument();
+    // The raw command is not shown: only the page, its pointer and the state
+    expect(screen.queryByText('browser_press_key {"key":"Enter"}')).not.toBeInTheDocument();
+    // The last picture stays until the running call brings a new one
+    expect(screen.getByRole('img', { name: /browser_click/ })).toBeInTheDocument();
+  });
+
+  it('frames the page with its URL and draws the pointer of the action', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        messages={[]}
+        browserScreenshots={[
+          {
+            ...liveShot,
+            url: 'https://example.com/login',
+            pointer: { x: 0.25, y: 0.5, action: 'click' },
+          },
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.getByTitle('https://example.com/login')).toBeInTheDocument();
+    const pointer = screen.getByTestId('browser-pointer');
+    expect(pointer).toHaveStyle({ left: '25%', top: '50%' });
+    expect(pointer).toHaveAttribute('data-action', 'click');
+  });
+
+  it('draws no pointer and shows about:blank for a page with neither', async () => {
+    const user = userEvent.setup();
+    render(<Harness messages={[]} browserScreenshots={[liveShot]} />);
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.queryByTestId('browser-pointer')).not.toBeInTheDocument();
+    expect(screen.getByTitle('about:blank')).toBeInTheDocument();
   });
 
   it("shows every browser session, the main agent's and the subagents'", async () => {
@@ -514,7 +545,7 @@ describe('ChatSidePanel', () => {
     const onSelectToolCall = vi.fn();
     const subagentShot: LiveBrowserScreenshot = {
       toolCallId: 'x1',
-      command: 'browser -s b-2 snapshot -i',
+      command: 'browser_click {"ref":"e7"}',
       image: '/9j/SUB',
       browserSessionId: 'b-2',
       subagent: { id: 's1', name: 'webapp-tester' },
@@ -523,8 +554,8 @@ describe('ChatSidePanel', () => {
     render(
       <Harness
         messages={[
-          browserCommand('b2', 'browser -s b-1 click @e3', 'output-available'),
-          browserCommand('b4', 'browser open https://admin.example.com', 'input-available'),
+          browserCall('b2', 'browser_click', { ref: 'e3' }, 'output-available'),
+          browserCall('b4', 'browser_navigate', { url: 'https://admin.example.com' }, 'input-available'),
         ]}
         browserScreenshots={[{ ...liveShot, receivedAt: 1 }, subagentShot]}
         onSelectToolCall={onSelectToolCall}
@@ -534,19 +565,56 @@ describe('ChatSidePanel', () => {
     await user.click(screen.getByRole('tab', { name: /Browser/ }));
     expect(screen.getByRole('tab', { name: /Browser/ })).toHaveTextContent('2');
     expect(
-      screen.getByRole('img', { name: /Main agent after .*click @e3/ }),
-    ).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/4AAQ');
+      screen.getByRole('img', { name: /Main agent after .*"e3"/ }),
+    ).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo');
+    // Obscura's live view is always PNG: the bytes are not sniffed
     expect(
-      screen.getByRole('img', { name: /webapp-tester after .*snapshot -i/ }),
-    ).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/SUB');
+      screen.getByRole('img', { name: /webapp-tester after .*"e7"/ }),
+    ).toHaveAttribute('src', 'data:image/png;base64,/9j/SUB');
     expect(screen.getByText('b-2')).toHaveAttribute('title', 'b-2');
-    // Only the main agent's commands are in the chat
+    // Only the main agent's calls are in the chat
     expect(screen.getAllByRole('button', { name: 'Show in chat' })).toHaveLength(1);
-    // A session being opened has no picture yet
-    expect(
-      screen.getByText('browser open https://admin.example.com'),
-    ).toBeInTheDocument();
+    // The main agent's one browser is busy with the running call
     expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText(/browser_navigate/)).toBeNull();
+  });
+
+  it('ignores an external MCP tool whose name only starts with browser_', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        messages={[
+          browserCall('b1', 'browser_click', { ref: 'e3' }, 'output-available'),
+          browserCall('e1', 'browser_fetch_page', { url: 'https://x.test' }, 'input-available'),
+        ]}
+        browserScreenshots={[liveShot]}
+      />,
+    );
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.queryByText(/browser_fetch_page/)).toBeNull();
+  });
+
+  it("shows the main agent's first browser call before its browser has a picture", async () => {
+    const user = userEvent.setup();
+    const subagentShot: LiveBrowserScreenshot = {
+      toolCallId: 'x1',
+      command: 'browser_click {"ref":"e7"}',
+      image: 'iVBORw0KGgo',
+      browserSessionId: 'b-2',
+      subagent: { id: 's1', name: 'webapp-tester' },
+    };
+    render(
+      <Harness
+        messages={[
+          browserCall('b1', 'browser_navigate', { url: 'https://example.com' }, 'input-available'),
+        ]}
+        browserScreenshots={[subagentShot]}
+      />,
+    );
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText(/browser_navigate/)).toBeNull();
   });
 
   it('says so when a tab has nothing to show', async () => {

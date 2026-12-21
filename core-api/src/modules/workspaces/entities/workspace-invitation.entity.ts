@@ -2,17 +2,29 @@ import { BaseEntity } from '@/common/entities/base.entity';
 import { InvitationStatus } from '@/modules/workspaces/enums/workspace.enums';
 import { User } from '@/modules/auth/entities/user.entity';
 import { ApiProperty } from '@nestjs/swagger';
-import { Column, Entity, Index, ManyToOne, Relation } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  Relation,
+} from 'typeorm';
 import { Workspace } from './workspace.entity';
 
 @Entity('workspace_invitations')
 @Index('IDX_wi_workspaceId', ['workspace'])
 @Index('IDX_wi_email', ['email'])
+// Partial expression index ("workspaceId", lower(email)) WHERE status = 'pending':
+// TypeORM cannot describe it, so the migration owns it.
+@Index('IDX_wi_workspace_email_pending', { synchronize: false })
 export class WorkspaceInvitation extends BaseEntity {
-  @ManyToOne(() => Workspace, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Workspace, { onDelete: 'CASCADE', nullable: false })
+  @JoinColumn({ foreignKeyConstraintName: 'FK_wi_workspace' })
   workspace: Relation<Workspace>;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ foreignKeyConstraintName: 'FK_wi_invitedBy' })
   invitedBy: Relation<User>;
 
   @ApiProperty({ example: 'user@example.com' })

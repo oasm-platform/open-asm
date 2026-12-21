@@ -2222,6 +2222,7 @@ export type I18nTranslations = {
         "mostSubagentsCanActivePerConversation": string;
         "noAvailableWorkerRemoteExecution": string;
         "noConnectedNodeModeWorkerWorkspaceCanRun": string;
+        "noConnectedNodeModeWorkerWorkspaceCanRunScreenshot": string;
         "noLlmProviderConnectedConnectProvider": string;
         "noNetworkInterfacesFound": string;
         "noNodeModeWorkerConnectedWorkspace": string;

@@ -530,6 +530,7 @@ export class ProjectWorkflowsService {
     const tools = await this.toolsService.getToolByNames({
       names: rootToolNames,
       isInstalled: true,
+      workspaceId: workflow.workspace?.id,
     });
     const installed = new Set(tools.map((tool) => tool.name));
     const missing = rootToolNames.find((name) => !installed.has(name));

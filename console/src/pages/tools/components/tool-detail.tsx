@@ -215,7 +215,7 @@ export default function ToolDetail() {
   };
 
   return (
-    <Page documentTitle={tool.name}>
+    <Page documentTitle={tool.displayName ?? tool.name}>
       <div className="mb-4 space-y-4">
         {/* Hero: logo, name, badges, meta + install CTA */}
         <Card>
@@ -234,7 +234,7 @@ export default function ToolDetail() {
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <h1 className="text-2xl font-semibold tracking-tight">
-                      {tool.name}
+                      {tool.displayName ?? tool.name}
                     </h1>
                     {tool.isOfficialSupport && (
                       <span

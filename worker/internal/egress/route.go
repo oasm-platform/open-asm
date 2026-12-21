@@ -27,6 +27,10 @@ const (
 type Route struct {
 	Upstream    []upstream.Proxy
 	WorkspaceID string
+	// PublicOnly ignores the operator allowlist (WORKER_EGRESS_ALLOW): the
+	// execution reaches public addresses only (agent browser sessions on a
+	// sandboxed worker).
+	PublicOnly bool
 }
 
 // routeState is the per-execution round-robin position and the bound on
@@ -100,9 +104,33 @@ func (s *Server) dialFor(ctx context.Context, id identity, network, addr string)
 		return nil, &blockedError{target: addr, reason: "no-route"}
 	}
 	if len(rt.Upstream) == 0 {
+		if rt.PublicOnly {
+			return s.dialAllowing(ctx, network, addr, nil)
+		}
 		return s.dial(ctx, network, addr)
 	}
 	return s.dialUpstream(ctx, id.label, rt, network, addr)
+}
+
+// allowFor is the operator allowlist, or none for a public-only route.
+func (s *Server) allowFor(rt Route) []netip.Prefix {
+	if rt.PublicOnly {
+		return nil
+	}
+	return s.allow
+}
+
+// deniedFor is the early name check of a request by id, with the allowlist
+// dialFor would use for its route. Without a route the operator's applies:
+// dialFor then refuses with reason no-route.
+func (s *Server) deniedFor(id identity, host string) bool {
+	allow := s.allow
+	if id.run == nil && s.routes != nil {
+		if rt, ok := s.routes(id.label); ok {
+			allow = s.allowFor(rt)
+		}
+	}
+	return denyTarget(host, s.deny, allow)
 }
 
 // logDialFailure writes the one log line of a failed dialFor: a denial with
@@ -126,7 +154,7 @@ func (s *Server) dialUpstream(ctx context.Context, label string, rt Route, netwo
 	if network != "tcp" && network != "tcp4" && network != "tcp6" {
 		return nil, &blockedError{target: addr}
 	}
-	ips, port, err := s.vetTarget(ctx, addr)
+	ips, port, err := s.vetTarget(ctx, addr, s.allowFor(rt))
 	if err != nil {
 		return nil, err
 	}

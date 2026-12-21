@@ -1,5 +1,19 @@
 import type { ConfigService } from '@nestjs/config';
-import { RedisService } from './redis.service';
+import { compareStampedMark, RedisService } from './redis.service';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+/** Shared with the check of the Lua script against a real Redis. */
+const stampedMarkCases = JSON.parse(
+  readFileSync(join(__dirname, 'stamped-mark.cases.json'), 'utf8'),
+) as Array<{
+  name: string;
+  other: string;
+  mine: string;
+  stamp: number;
+  newer: boolean;
+  unstamped?: boolean;
+}>;
 
 /**
  * The stream helpers are the one place where Redis's WIRE FORMAT is decoded,
@@ -260,12 +274,75 @@ describe('RedisService stream helpers', () => {
     });
   });
 
+  describe('setIfAbsentWhileEquals', () => {
+    it('maps the script result to set / exists / guard-mismatch', async () => {
+      const evalFn = jest
+        .fn()
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(0)
+        .mockResolvedValueOnce(-1);
+      Object.assign(client, { eval: evalFn });
+      const run = () =>
+        service.setIfAbsentWhileEquals('g', 'mine', 'k', 'v', 120);
+
+      await expect(run()).resolves.toBe('set');
+      await expect(run()).resolves.toBe('exists');
+      await expect(run()).resolves.toBe('guard-mismatch');
+      expect(evalFn).toHaveBeenCalledWith(
+        expect.stringContaining("redis.call('get', KEYS[1])"),
+        2,
+        'g',
+        'k',
+        'mine',
+        'v',
+        120,
+      );
+    });
+  });
+
+  describe('compareStampedMark', () => {
+    // The same table is run through setUnlessNewerStamp's Lua script against
+    // a real Redis (see the R5 report): a case "newer" there returns 0.
+    it.each(stampedMarkCases)('$name', ({ other, mine, stamp, newer, unstamped }) => {
+      expect(compareStampedMark(other, mine, stamp)).toBe(
+        unstamped ? 'unstamped' : newer ? 'newer' : 'older',
+      );
+    });
+  });
+
+  describe('setUnlessNewerStamp', () => {
+    it('runs one script with the key, value, TTL and stamp', async () => {
+      const evalFn = jest.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+      Object.assign(client, { eval: evalFn });
+
+      await expect(
+        service.setUnlessNewerStamp('k', 30, 'a:s:5', 5),
+      ).resolves.toBe(true);
+      await expect(
+        service.setUnlessNewerStamp('k', 30, 'a:s:5', 5),
+      ).resolves.toBe(false);
+      expect(evalFn).toHaveBeenCalledWith(
+        expect.stringContaining("redis.call('get', KEYS[1])"),
+        1,
+        'k',
+        'a:s:5',
+        30,
+        5,
+      );
+    });
+  });
+
   describe('setIfAbsent', () => {
     it('reports true only for the caller that created the key', async () => {
       client.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);
 
       await expect(service.setIfAbsent('k', '1')).resolves.toBe(true);
       await expect(service.setIfAbsent('k', '1')).resolves.toBe(false);
+    });
+
+    it('sets the expiry in the same SET when given a TTL', async () => {
+      await expect(service.setIfAbsent('k', 'v', 120)).resolves.toBe(true);
+      expect(client.set).toHaveBeenCalledWith('k', 'v', 'EX', 120, 'NX');
     });
   });
 });

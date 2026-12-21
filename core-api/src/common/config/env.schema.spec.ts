@@ -118,6 +118,22 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('CONNECTOR_IMAGE_REGISTRY', () => {
+    it.each(['registry.example.com/oasm/', 'localhost:5000', ''])('accepts %p', (value) => {
+      expect(() => validateEnv({ CONNECTOR_IMAGE_REGISTRY: value })).not.toThrow();
+    });
+
+    it.each(['https://registry.example.com', 'mirror'])('rejects %s', (value) => {
+      expect(() => validateEnv({ CONNECTOR_IMAGE_REGISTRY: value })).toThrow('CONNECTOR_IMAGE_REGISTRY');
+    });
+
+    it('names the variable once', () => {
+      expect(() => validateEnv({ CONNECTOR_IMAGE_REGISTRY: 'mirror' })).toThrow(
+        /- CONNECTOR_IMAGE_REGISTRY: must start with a registry host/,
+      );
+    });
+  });
+
   describe('LIST_QUERY_TIMEOUT_MS', () => {
     it.each(['1', '15000', '600000'])('accepts %s', (value) => {
       expect(() => validateEnv({ LIST_QUERY_TIMEOUT_MS: value })).not.toThrow();

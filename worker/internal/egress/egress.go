@@ -186,10 +186,16 @@ func (s *Server) route(conn net.Conn) {
 	s.proxy.serveConn(&peekedConn{Conn: conn, peeked: one[:]})
 }
 
-// dialVetted dials a target that passed vetTarget, trying each allowed
-// address in answer order.
+// dialVetted dials a target that passed vetTarget under the operator
+// allowlist.
 func (s *Server) dialVetted(ctx context.Context, network, addr string) (net.Conn, error) {
-	ips, port, err := s.vetTarget(ctx, addr)
+	return s.dialAllowing(ctx, network, addr, s.allow)
+}
+
+// dialAllowing dials a target that passed vetTarget with allow, trying each
+// allowed address in answer order.
+func (s *Server) dialAllowing(ctx context.Context, network, addr string, allow []netip.Prefix) (net.Conn, error) {
+	ips, port, err := s.vetTarget(ctx, addr, allow)
 	if err != nil {
 		return nil, err
 	}
@@ -211,13 +217,15 @@ func (s *Server) dialVetted(ctx context.Context, network, addr string) (net.Conn
 // then resolve-then-check so a rebound name is refused at the dialed
 // address. Both the direct and the upstream path dial only these. The
 // resolver is the lookup field (net.DefaultResolver.LookupHost in
-// production, injectable in tests) so DNS rebinding stays covered.
-func (s *Server) vetTarget(ctx context.Context, addr string) (ips []string, port string, err error) {
+// production, injectable in tests) so DNS rebinding stays covered. allow is
+// the non-public ranges this dial may reach: s.allow, or nil for a
+// public-only route.
+func (s *Server) vetTarget(ctx context.Context, addr string, allow []netip.Prefix) (ips []string, port string, err error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, "", err
 	}
-	if denyTarget(host, s.deny, s.allow) {
+	if denyTarget(host, s.deny, allow) {
 		return nil, "", &blockedError{target: addr}
 	}
 	// LookupHost returns an IP literal as-is, so literals are vetted below too.
@@ -228,7 +236,6 @@ func (s *Server) vetTarget(ctx context.Context, addr string) (ips []string, port
 	// A deny host's address is unknown when it fails to resolve, so any
 	// allowlisted private address could be it: fail closed to public targets.
 	denied, resolved := s.deniedAddrs(ctx)
-	allow := s.allow
 	if !resolved {
 		allow = nil
 	}

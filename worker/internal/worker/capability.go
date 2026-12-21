@@ -45,6 +45,20 @@ func upstreamCapable(in capabilityInputs) (bool, string) {
 	return true, ""
 }
 
+// agentBrowserCapable is true when this worker can hold agent browser session
+// containers: they load arbitrary pages, so they must reach nothing but the
+// egress proxy (node mode with Docker, the egress listener and an internal
+// connector network). Otherwise the string says why not.
+func agentBrowserCapable(hasManager, confinedToEgress bool) (bool, string) {
+	switch {
+	case !hasManager:
+		return false, "no container engine (node mode with Docker runs the browser)"
+	case !confinedToEgress:
+		return false, "containers are not confined to the egress proxy (needs the egress proxy and an internal WORKER_CONNECTOR_NETWORK)"
+	}
+	return true, ""
+}
+
 // egressRoutes adapts the Manager's route table to the egress server. A
 // routed execution without a workspace is denied: breaker state is keyed by
 // workspace, and an empty one would be shared across tenants.
@@ -54,7 +68,7 @@ func egressRoutes(routeFor func(string) (execution.Route, bool)) func(string) (e
 		if !ok || (len(r.Upstream) > 0 && r.WorkspaceID == "") {
 			return egress.Route{}, false
 		}
-		return egress.Route{Upstream: r.Upstream, WorkspaceID: r.WorkspaceID}, true
+		return egress.Route{Upstream: r.Upstream, WorkspaceID: r.WorkspaceID, PublicOnly: r.PublicOnly}, true
 	}
 }
 

@@ -96,7 +96,11 @@ export class WorkflowJob {
    * Category to run the tool in; omitted → the tool's first category. Required
    * on every job of a tool that runs in more than one job of the workflow.
    */
-  @ApiProperty({ required: false, enum: ToolCategory, enumName: 'ToolCategory' })
+  @ApiProperty({
+    required: false,
+    enum: ToolCategory,
+    enumName: 'ToolCategory',
+  })
   @IsOptional()
   @IsEnum(ToolCategory)
   category?: ToolCategory;
@@ -187,6 +191,8 @@ export class WorkflowContent {
 @Entity('workflows')
 @Index(['filePath', 'workspace'], { unique: true })
 @Index('IDX_workflows_workspaceId', ['workspace'])
+// GIN on the jsonb content: TypeORM cannot express the access method.
+@Index('IDX_workflows_content_gin', { synchronize: false })
 export class Workflow extends BaseEntity {
   @ApiProperty()
   @Column()

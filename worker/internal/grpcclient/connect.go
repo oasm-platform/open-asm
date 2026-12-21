@@ -45,6 +45,7 @@ func (c *Client) Connect(ctx context.Context, ready chan bool) {
 		c.logger.Success("joined, worker_id=%s", c.WorkerID())
 
 		notifyReady(ready, true)
+		c.joined()
 
 		telemetryCtx, stopTelemetry := context.WithCancel(ctx)
 		telemetryDone := c.startTelemetry(telemetryCtx)

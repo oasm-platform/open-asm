@@ -1,9 +1,11 @@
 import { WORKER_TIMEOUT } from '@/common/constants/app.constants';
+import { Logger } from '@nestjs/common';
+import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import { ToolCategory, WorkerType } from '@/common/enums/enum';
 
 import { randomUUID } from 'crypto';
 import type { Repository } from 'typeorm';
-import { And, ILike, In, Not } from 'typeorm';
+import { And, ILike, In, Not, QueryFailedError } from 'typeorm';
 import type { Tool } from './entities/tools.entity';
 import { ToolConfigProfile } from './entities/tool-config-profiles.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
@@ -70,6 +72,8 @@ describe('ToolsService — readiness flags', () => {
       getConnectorSchema: jest.fn(),
       getEffectiveSchema: jest.fn(),
       getAllConnectors: jest.fn().mockReturnValue([]),
+      getFormerSlugs: jest.fn().mockReturnValue([]),
+      isFormerSlug: jest.fn().mockReturnValue(false),
     };
 
     service = new ToolsService(
@@ -111,7 +115,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('should include isReady=true for built-in tool (always ready)', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.findAndCount.mockResolvedValue([[builtInTool], 1]);
       workspaceToolRepo.find.mockResolvedValue([]);
@@ -140,7 +144,7 @@ describe('ToolsService — readiness flags', () => {
       const now = new Date('2026-11-27T10:00:00.000Z').getTime();
       jest.spyOn(Date, 'now').mockReturnValue(now);
       const builtIn = makeTool({
-        id: 'tool-builtin', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-builtin', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       const connector = makeTool({ id: 'tool-connector', name: 'nuclei' });
       toolsRepo.findAndCount.mockResolvedValue([[builtIn, connector], 2]);
@@ -177,7 +181,9 @@ describe('ToolsService — readiness flags', () => {
   });
 
   describe('getManyTools — preinstalled connector worker count', () => {
-    it('lists preinstalled connectors under the built-in type filter', async () => {
+    // "Built-in" for a preinstalled connector is a console label (the
+    // `preinstalled` flag), not a type: the filter matches the type only.
+    it('returns only BUILT_IN rows under the built-in type filter', async () => {
       connectorRegistry.getAllConnectors.mockReturnValue([
         { slug: 'subfinder', preinstalled: true },
         { slug: 'nuclei' },
@@ -191,11 +197,32 @@ describe('ToolsService — readiness flags', () => {
         'ws-001',
       );
 
-      const where = toolsRepo.findAndCount.mock.calls[0][0].where;
-      expect(where).toHaveLength(2);
-      expect(where[0]).toEqual({ type: WorkerType.BUILT_IN });
-      expect(where[1]).toMatchObject({ type: WorkerType.CONNECTOR });
-      expect(where[1].name.value).toEqual(['subfinder']);
+      expect(toolsRepo.findAndCount.mock.calls[0][0].where).toEqual({
+        type: WorkerType.BUILT_IN,
+      });
+    });
+
+    it('takes installed from the workspace_tools row and stays ready without a profile', async () => {
+      const subfinder = makeTool({ id: 'tool-subfinder', name: 'subfinder' });
+      const naabu = makeTool({ id: 'tool-naabu', name: 'naabu' });
+      connectorRegistry.getConnector.mockImplementation((name: string) =>
+        ['subfinder', 'naabu'].includes(name) ? { slug: name, preinstalled: true } : null,
+      );
+      connectorRegistry.getConnectorSchema.mockReturnValue({ type: 'object' });
+      toolsRepo.findAndCount.mockResolvedValue([[subfinder, naabu], 2]);
+      workspaceToolRepo.find.mockResolvedValue([{ tool: subfinder, isEnabled: true }]);
+      profilesRepo.find.mockResolvedValue([]);
+      mockWorkerCount();
+
+      const result = await service.getManyTools({ page: 1, limit: 10 } as any, 'ws-001');
+
+      const byName = new Map(result.data.map((t: any) => [t.name, t]));
+      expect(byName.get('subfinder')).toEqual(
+        expect.objectContaining({ isInstalled: true, isReady: true, preinstalled: true }),
+      );
+      expect(byName.get('naabu')).toEqual(
+        expect.objectContaining({ isInstalled: false, preinstalled: true }),
+      );
     });
 
     it('keeps the connector type filter free of the built-in branch', async () => {
@@ -215,7 +242,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('counts only node-mode workers, the ones that can claim a connector', async () => {
       const builtIn = makeTool({
-        id: 'tool-builtin', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-builtin', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       const preinstalled = makeTool({ id: 'tool-subfinder', name: 'subfinder' });
       connectorRegistry.getConnector.mockImplementation((name: string) =>
@@ -242,7 +269,7 @@ describe('ToolsService — readiness flags', () => {
       const result = await service.getManyTools({ page: 1, limit: 10 } as any, 'ws-001');
 
       const byName = new Map(result.data.map((t: any) => [t.name, t]));
-      expect((byName.get('screenshot')).availableWorkersCount).toBe(5);
+      expect((byName.get('host-probe')).availableWorkersCount).toBe(5);
       expect((byName.get('subfinder')).availableWorkersCount).toBe(2);
       expect(allBuiltIn.andWhere).not.toHaveBeenCalledWith(
         'w."runMode" = :nodeMode',
@@ -299,6 +326,51 @@ describe('ToolsService — readiness flags', () => {
       expect((byName.get('httpx')).availableWorkersCount).toBe(1);
       expect((byName.get('naabu')).availableWorkersCount).toBe(3);
     });
+
+    // Dispatch gives screenshot connector jobs only to workers that take the
+    // image from finding data.
+    it('counts only workers that read finding data for the screenshot connector', async () => {
+      const screenshot = makeTool({
+        id: 'tool-screenshot',
+        name: 'screenshot',
+        categories: [{ name: 'screenshot', targetTypes: ['DOMAIN'] }] as any,
+      });
+      const naabu = makeTool({
+        id: 'tool-naabu',
+        name: 'naabu',
+        categories: [{ name: 'ports_scanner', targetTypes: ['DOMAIN'] }] as any,
+      });
+      connectorRegistry.getConnector.mockImplementation((name: string) =>
+        ['screenshot', 'naabu'].includes(name) ? { slug: name, preinstalled: true } : null,
+      );
+      toolsRepo.findAndCount.mockResolvedValue([[screenshot, naabu], 2]);
+      workspaceToolRepo.find.mockResolvedValue([]);
+      workersService.repo.createQueryBuilder.mockImplementation(() => {
+        const q = {
+          where: jest.fn().mockReturnThis(),
+          andWhere: jest.fn().mockReturnThis(),
+          getCount: jest.fn(),
+          select: jest.fn().mockReturnThis(),
+          addSelect: jest.fn().mockReturnThis(),
+          groupBy: jest.fn().mockReturnThis(),
+          getRawMany: jest.fn().mockResolvedValue([]),
+        };
+        q.getCount.mockImplementation(() =>
+          Promise.resolve(
+            q.andWhere.mock.calls.some(([sql]) => sql === 'w."singleDataFromFindings" = true')
+              ? 1
+              : 3,
+          ),
+        );
+        return q;
+      });
+
+      const result = await service.getManyTools({ page: 1, limit: 10 } as any, 'ws-001');
+
+      const byName = new Map(result.data.map((t: any) => [t.name, t]));
+      expect((byName.get('screenshot')).availableWorkersCount).toBe(1);
+      expect((byName.get('naabu')).availableWorkersCount).toBe(3);
+    });
   });
 
   describe('hasConnectorWorker', () => {
@@ -349,6 +421,16 @@ describe('ToolsService — readiness flags', () => {
       await service.hasConnectorWorker('ws-001', { structuredData: true });
 
       expect(query.andWhere).toHaveBeenCalledWith('w."structuredConnectorData" = true');
+    });
+
+    it('counts only workers that read finding data when asked', async () => {
+      const query = counter(1);
+      workersService.repo.createQueryBuilder.mockReturnValue(query);
+
+      await service.hasConnectorWorker('ws-001', { singleDataFromFindings: true });
+
+      expect(query.andWhere).toHaveBeenCalledWith('w."singleDataFromFindings" = true');
+      expect(query.andWhere).not.toHaveBeenCalledWith('w."structuredConnectorData" = true');
     });
   });
 
@@ -631,7 +713,7 @@ describe('ToolsService — readiness flags', () => {
     it('flags built-in tools as agentTool=true in the response', async () => {
       toolsRepo.findAndCount.mockResolvedValue([
         [
-          makeTool({ id: 't1', name: 'screenshot', type: WorkerType.BUILT_IN }),
+          makeTool({ id: 't1', name: 'host-probe', type: WorkerType.BUILT_IN }),
           makeTool({ id: 't2', name: 'wpscan' }),
         ],
         2,
@@ -641,6 +723,28 @@ describe('ToolsService — readiness flags', () => {
       const result = await service.getManyTools({ page: 1, limit: 10 } as any);
 
       expect(result.data.map((t) => t.agentTool)).toEqual([true, false]);
+    });
+
+    it('returns the manifest name as displayName for connectors only', async () => {
+      toolsRepo.findAndCount.mockResolvedValue([
+        [
+          makeTool({ id: 't1', name: 'screenshot' }),
+          makeTool({ id: 't2', name: 'host-probe', type: WorkerType.BUILT_IN }),
+          makeTool({ id: 't3', name: 'gone' }),
+        ],
+        3,
+      ]);
+      connectorRegistry.getConnector.mockImplementation((name: string) =>
+        name === 'screenshot' ? { name: 'Obscura browser' } : null,
+      );
+
+      const result = await service.getManyTools({ page: 1, limit: 10 } as any);
+
+      expect(result.data.map((t) => t.displayName)).toEqual([
+        'Obscura browser',
+        undefined,
+        undefined,
+      ]);
     });
   });
 
@@ -668,7 +772,7 @@ describe('ToolsService — readiness flags', () => {
       workspaceToolRepo.find.mockResolvedValue([
         { tool: makeTool({ id: 'c1', name: 'acunetix' }) },
         { tool: makeTool({ id: 'c2', name: 'wpscan' }) }, // not an agent tool
-        { tool: makeTool({ id: 'b1', name: 'screenshot', type: WorkerType.BUILT_IN }) },
+        { tool: makeTool({ id: 'b1', name: 'host-probe', type: WorkerType.BUILT_IN }) },
       ]);
 
       expect(await whereFor()).toEqual([
@@ -713,7 +817,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('returns a plain array flagged installed and agentTool, with config readiness', async () => {
       toolsRepo.find.mockResolvedValue([
-        makeTool({ id: 'b1', name: 'screenshot', type: WorkerType.BUILT_IN }),
+        makeTool({ id: 'b1', name: 'host-probe', type: WorkerType.BUILT_IN }),
         makeTool({ id: 'c1', name: 'acunetix' }),
         makeTool({ id: 'c2', name: 'zap' }),
       ]);
@@ -734,17 +838,93 @@ describe('ToolsService — readiness flags', () => {
           isReady,
         })),
       ).toEqual([
-        { name: 'screenshot', isInstalled: true, agentTool: true, isReady: true },
+        { name: 'host-probe', isInstalled: true, agentTool: true, isReady: true },
         { name: 'acunetix', isInstalled: true, agentTool: true, isReady: false },
         { name: 'zap', isInstalled: true, agentTool: true, isReady: true },
       ]);
     });
   });
 
+  describe('former slugs — the legacy row is kept but not listed', () => {
+    beforeEach(() => {
+      connectorRegistry.getFormerSlugs = jest.fn().mockReturnValue(['screenshot']);
+      connectorRegistry.isFormerSlug = jest
+        .fn()
+        .mockImplementation((slug: string) => slug === 'screenshot');
+      toolsRepo.findAndCount.mockResolvedValue([[], 0]);
+    });
+
+    it('getManyTools excludes a former slug from the listing', async () => {
+      await service.getManyTools({ page: 1, limit: 10 } as any);
+
+      const [options] = toolsRepo.findAndCount.mock.calls[0] as [{ where: unknown }];
+      expect(options.where).toEqual({ name: Not(In(['screenshot'])) });
+    });
+
+    it('getManyTools keeps a search on the name next to the exclusion', async () => {
+      await service.getManyTools({ page: 1, limit: 10, search: 'obs' } as any);
+
+      const [options] = toolsRepo.findAndCount.mock.calls[0] as [{ where: unknown[] }];
+      expect(options.where).toEqual([
+        { name: And(Not(In(['screenshot'])), ILike('%obs%')) },
+        { name: Not(In(['screenshot'])), description: ILike('%obs%') },
+      ]);
+    });
+
+    it('getInstalledTools leaves the legacy row out, the real one stays', async () => {
+      toolsRepo.find.mockResolvedValueOnce([]);
+      workspaceToolRepo.find.mockResolvedValueOnce([
+        { tool: makeTool({ id: 'old', name: 'screenshot' }) },
+        { tool: makeTool({ id: 'new', name: 'obscura' }) },
+      ]);
+      connectorRegistry.getConnectorSchema.mockReturnValue(null);
+
+      const result = await service.getInstalledTools({}, 'ws-001');
+
+      expect(result.data.map((tool) => tool.name)).toEqual(['obscura']);
+    });
+
+    it('getToolById still returns the legacy row', async () => {
+      toolsRepo.findOne.mockResolvedValue(makeTool({ id: 'old', name: 'screenshot' }));
+      connectorRegistry.getConnector.mockReturnValue({ name: 'Obscura browser' });
+
+      const tool = await service.getToolById('old');
+
+      expect(tool.name).toBe('screenshot');
+      expect(tool.displayName).toBe('Obscura browser');
+    });
+  });
+
   describe('getInstalledTools — hasConfigProfile and isReady', () => {
+    it('reads the install rows of the given workspace only', async () => {
+      await service.getInstalledTools({}, 'ws-001');
+
+      expect(workspaceToolRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { workspace: { id: 'ws-001' } } }),
+      );
+    });
+
+    // TypeORM drops `{ id: undefined }`, which would read every workspace's
+    // rows; an untyped caller without an id gets the built-ins only.
+    it('lists only built-ins for a caller without a workspace id', async () => {
+      const builtInTool = makeTool({ id: 'b1', name: 'host-probe', type: WorkerType.BUILT_IN });
+      toolsRepo.find.mockResolvedValueOnce([builtInTool]);
+      workspaceToolRepo.find.mockResolvedValueOnce([
+        { tool: makeTool({ id: 'c1', name: 'nuclei' }) },
+      ]);
+
+      const { data } = await service.getInstalledTools(
+        {},
+        undefined as unknown as string,
+      );
+
+      expect(workspaceToolRepo.find).not.toHaveBeenCalled();
+      expect(data.map((tool) => tool.id)).toEqual(['b1']);
+    });
+
     it('marks every returned tool as installed for the console actions', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       const connectorTool = makeTool({
         id: 'tool-1', name: 'nuclei', type: WorkerType.CONNECTOR,
@@ -760,7 +940,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('should always include isReady=true for built-in tools', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.find
         .mockResolvedValueOnce([builtInTool]);  // builtInTools
@@ -780,7 +960,7 @@ describe('ToolsService — readiness flags', () => {
   describe('getToolById — hasConfigProfile and isReady', () => {
     it('should always include isReady=true for built-in tool', async () => {
       const builtInTool = makeTool({
-        id: 'tool-3', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-3', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.findOne.mockResolvedValue(builtInTool);
 
@@ -822,7 +1002,7 @@ describe('ToolsService — readiness flags', () => {
 
     it('returns {schema:null, source:null} without throwing for built-in tool', async () => {
       const builtInTool = makeTool({
-        id: 'tool-4', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true,
+        id: 'tool-4', name: 'host-probe', type: WorkerType.BUILT_IN, isBuiltIn: true,
       });
       toolsRepo.findOne.mockResolvedValue(builtInTool);
       (connectorRegistry.getConnector).mockReturnValue(null);
@@ -1096,6 +1276,8 @@ describe('ToolsService — preinstalled connectors', () => {
         name === 'subfinder' ? { type: 'object' } : null,
       ),
       getAllConnectors: jest.fn().mockReturnValue([preinstalled]),
+      getFormerSlugs: jest.fn().mockReturnValue([]),
+      isFormerSlug: jest.fn().mockReturnValue(false),
     };
     service = new ToolsService(
       toolsRepo as unknown as Repository<Tool>,
@@ -1106,30 +1288,36 @@ describe('ToolsService — preinstalled connectors', () => {
     );
   });
 
-  it('getInstalledTools lists it, installed and ready, with no workspace_tools row', async () => {
-    toolsRepo.find.mockResolvedValue([subfinder]);
-    workspaceToolRepo.find.mockResolvedValue([]);
+  const row = { id: 'wt-pre', tool: subfinder, isEnabled: true };
+
+  it('getInstalledTools lists it from its workspace_tools row, installed and ready', async () => {
+    toolsRepo.find.mockResolvedValue([]);
+    workspaceToolRepo.find.mockResolvedValue([row]);
 
     const { data } = await service.getInstalledTools({}, 'ws-001');
 
+    // Only built-ins are added without a row.
+    expect(toolsRepo.find).toHaveBeenCalledWith({
+      where: { type: WorkerType.BUILT_IN },
+    });
     expect(data).toEqual([
       expect.objectContaining({
         name: 'subfinder',
         isInstalled: true,
         isReady: true,
         agentTool: true,
+        preinstalled: true,
       }),
     ]);
   });
 
-  it('getAgentTools includes it for a workspace that never installed it', async () => {
-    workspaceToolRepo.find.mockResolvedValue([]);
-    toolsRepo.find.mockImplementation(({ where }: { where: unknown }) =>
-      Promise.resolve(Array.isArray(where) ? [subfinder] : [{ id: 'pre-1' }]),
-    );
+  it('getAgentTools takes it from its workspace_tools row', async () => {
+    workspaceToolRepo.find.mockResolvedValue([row]);
+    toolsRepo.find.mockResolvedValue([subfinder]);
 
     const result = await service.getAgentTools('ws-001');
 
+    expect(toolsRepo.find).toHaveBeenCalledTimes(1);
     expect(toolsRepo.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: [{ type: WorkerType.BUILT_IN }, { id: In(['pre-1']) }],
@@ -1141,7 +1329,56 @@ describe('ToolsService — preinstalled connectors', () => {
         isInstalled: true,
         isReady: true,
         agentTool: true,
+        preinstalled: true,
       }),
+    ]);
+  });
+
+  it('getToolById reports it installed and ready from its row, with no profile', async () => {
+    toolsRepo.findOne.mockResolvedValue({ ...subfinder });
+    workspaceToolRepo.findOne.mockResolvedValue(row);
+
+    const tool = await service.getToolById('pre-1', 'ws-001');
+
+    expect(tool).toEqual(
+      expect.objectContaining({ isInstalled: true, isReady: true, preinstalled: true }),
+    );
+  });
+
+  it('getToolByNames(isInstalled) has no by-slug branch for it', async () => {
+    toolsRepo.find.mockResolvedValue([]);
+
+    await service.getToolByNames({ names: ['subfinder'], isInstalled: true });
+
+    const where = toolsRepo.find.mock.calls[0][0].where;
+    expect(where).not.toContainEqual(
+      expect.objectContaining({ type: WorkerType.CONNECTOR }),
+    );
+  });
+
+  it('getToolByNames(isInstalled) counts only enabled rows of the given workspace', async () => {
+    toolsRepo.find.mockResolvedValue([]);
+
+    await service.getToolByNames({
+      names: ['nuclei'],
+      isInstalled: true,
+      workspaceId: 'ws-001',
+    });
+
+    const where = toolsRepo.find.mock.calls[0][0].where;
+    expect(where).toContainEqual({
+      name: In(['nuclei']),
+      workspaceTools: { workspace: { id: 'ws-001' }, isEnabled: true },
+    });
+  });
+
+  it('getToolByNames(isInstalled) without a workspace returns built-ins only', async () => {
+    toolsRepo.find.mockResolvedValue([]);
+
+    await service.getToolByNames({ names: ['nuclei'], isInstalled: true });
+
+    expect(toolsRepo.find.mock.calls[0][0].where).toEqual([
+      { name: In(['nuclei']), type: WorkerType.BUILT_IN },
     ]);
   });
 
@@ -1152,8 +1389,8 @@ describe('ToolsService — preinstalled connectors', () => {
     });
 
     it('getInstalledTools lists it as installed but not an agent tool', async () => {
-      toolsRepo.find.mockResolvedValue([subfinder]);
-      workspaceToolRepo.find.mockResolvedValue([]);
+      toolsRepo.find.mockResolvedValue([]);
+      workspaceToolRepo.find.mockResolvedValue([row]);
 
       const { data } = await service.getInstalledTools({}, 'ws-001');
 
@@ -1163,7 +1400,7 @@ describe('ToolsService — preinstalled connectors', () => {
     });
 
     it('getAgentTools leaves it out', async () => {
-      workspaceToolRepo.find.mockResolvedValue([]);
+      workspaceToolRepo.find.mockResolvedValue([row]);
       toolsRepo.find.mockResolvedValue([]);
 
       await service.getAgentTools('ws-001');
@@ -1187,17 +1424,166 @@ describe('ToolsService — preinstalled connectors', () => {
     });
   });
 
-  it('uninstallTool refuses it, with or without a workspace_tools row', async () => {
-    workspaceToolRepo.findOne.mockResolvedValue(null);
-    toolsRepo.findOne.mockResolvedValue(subfinder);
-    await expect(
-      service.uninstallTool({ toolId: 'pre-1' }, 'ws-001'),
-    ).rejects.toThrow('Preinstalled tools cannot be uninstalled.');
+  it('uninstallTool refuses it and keeps the row', async () => {
+    workspaceToolRepo.findOne.mockResolvedValue(row);
 
-    workspaceToolRepo.findOne.mockResolvedValue({ id: 'wt', tool: subfinder });
     await expect(
       service.uninstallTool({ toolId: 'pre-1' }, 'ws-001'),
     ).rejects.toThrow('Preinstalled tools cannot be uninstalled.');
     expect(workspaceToolRepo.remove).not.toHaveBeenCalled();
+  });
+
+  it('onWorkspaceCreating installs every preinstalled connector in the new workspace, in its transaction', async () => {
+    const manager = { query: jest.fn().mockResolvedValue([]) };
+
+    await service.onWorkspaceCreating({ workspaceId: 'ws-new', manager } as any);
+
+    expect(manager.query).toHaveBeenCalledTimes(1);
+    const [sql, params] = manager.query.mock.calls[0];
+    expect(sql).toContain('INSERT INTO "workspace_tools"');
+    expect(sql).toContain('ON CONFLICT ("toolId", "workspaceId") DO NOTHING');
+    expect(params).toEqual([WorkerType.CONNECTOR, ['subfinder'], 'ws-new']);
+  });
+
+  it('onWorkspaceCreating writes nothing when no connector is preinstalled', async () => {
+    preinstalled.preinstalled = false;
+    const manager = { query: jest.fn() };
+
+    await service.onWorkspaceCreating({ workspaceId: 'ws-new', manager } as any);
+
+    expect(manager.query).not.toHaveBeenCalled();
+  });
+});
+
+describe('installTool — concurrent installs', () => {
+  let service: ToolsService;
+  let toolsRepo: ReturnType<typeof mockRepo>;
+  let workspaceToolRepo: ReturnType<typeof mockRepo>;
+  const nuclei = makeTool({ id: 'tool-nuclei', name: 'nuclei' });
+
+  beforeEach(() => {
+    toolsRepo = mockRepo();
+    workspaceToolRepo = mockRepo();
+    toolsRepo.findOne.mockResolvedValue(nuclei);
+    workspaceToolRepo.create.mockImplementation((row: unknown) => row);
+    service = new ToolsService(
+      toolsRepo as unknown as Repository<Tool>,
+      workspaceToolRepo as unknown as Repository<WorkspaceTool>,
+      mockWorkersService().repo as any,
+      mockRepo() as any,
+      {} as any,
+    );
+  });
+
+  // The audit interceptor publishes `tool.installed` only for a resolved
+  // call, so the loser must reject like a sequential second install.
+  it('a concurrent install that loses the race fails like a second install', async () => {
+    workspaceToolRepo.findOne
+      .mockResolvedValueOnce(null) // pre-check: not installed yet
+      .mockResolvedValueOnce({ id: 'wt-winner', tool: nuclei });
+    workspaceToolRepo.save.mockRejectedValue(
+      new QueryFailedError(
+        'INSERT',
+        [],
+        Object.assign(new Error('duplicate key'), { code: '23505' }),
+      ),
+    );
+
+    await expect(
+      service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
+    ).rejects.toThrow(
+      new InvalidInputError('Tool already installed in this workspace.'),
+    );
+  });
+
+  it('still rethrows any other database error', async () => {
+    workspaceToolRepo.findOne.mockResolvedValue(null);
+    const boom = new QueryFailedError(
+      'INSERT',
+      [],
+      Object.assign(new Error('fk'), { code: '23503' }),
+    );
+    workspaceToolRepo.save.mockRejectedValue(boom);
+
+    await expect(
+      service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
+    ).rejects.toBe(boom);
+  });
+
+  it('rejects a second install of an installed tool', async () => {
+    workspaceToolRepo.findOne.mockResolvedValue({ id: 'wt-1' });
+
+    await expect(
+      service.installTool({ toolId: 'tool-nuclei' }, 'ws-001'),
+    ).rejects.toThrow('Tool already installed in this workspace.');
+  });
+});
+
+// A workspace created by an older core replica (no WORKSPACE_CREATING_EVENT
+// handler) misses its preinstalled rows; the boot backfill alone would leave it
+// so until the next deploy.
+describe('ToolsService — periodic preinstalled backfill', () => {
+  let service: ToolsService;
+  let workspaceToolRepo: ReturnType<typeof mockRepo>;
+  let held: boolean;
+
+  beforeEach(() => {
+    held = false;
+    jest.spyOn(RedisLockService, 'current', 'get').mockReturnValue({
+      withLock: jest.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) =>
+        held ? Promise.resolve(null) : fn(),
+      ),
+    } as unknown as RedisLockService);
+    workspaceToolRepo = mockRepo();
+    service = new ToolsService(
+      mockRepo() as unknown as Repository<Tool>,
+      workspaceToolRepo as unknown as Repository<WorkspaceTool>,
+      mockWorkersService().repo as any,
+      mockRepo() as any,
+      {
+        getAllConnectors: jest.fn().mockReturnValue([
+          { slug: 'subfinder', preinstalled: true },
+          { slug: 'nuclei' },
+        ]),
+      } as any,
+    );
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('runs every 10 minutes', () => {
+    expect(
+      Reflect.getMetadata(
+        'SCHEDULE_CRON_OPTIONS',
+        ToolsService.prototype.backfillPreinstalledTools as object,
+      ),
+    ).toMatchObject({ cronTime: '*/10 * * * *' });
+  });
+
+  it('installs the preinstalled connectors in every workspace, idempotently', async () => {
+    await service.backfillPreinstalledTools();
+
+    const [sql, params] = workspaceToolRepo.manager.query.mock.calls[0];
+    expect(sql).toContain('CROSS JOIN "workspaces"');
+    expect(sql).toContain('ON CONFLICT ("toolId", "workspaceId") DO NOTHING');
+    expect(params).toEqual([WorkerType.CONNECTOR, ['subfinder']]);
+  });
+
+  it('logs a failure instead of throwing', async () => {
+    workspaceToolRepo.manager.query.mockRejectedValue(new Error('deadlock detected'));
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(service.backfillPreinstalledTools()).resolves.toBeUndefined();
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining('deadlock detected'));
+  });
+
+  it('does nothing while another replica holds the lock', async () => {
+    held = true;
+
+    await service.backfillPreinstalledTools();
+
+    expect(workspaceToolRepo.manager.query).not.toHaveBeenCalled();
   });
 });

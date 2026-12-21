@@ -5,42 +5,13 @@ import { agentFunctionWith } from '../agents.tools.testing';
 import { FakeRedisServer } from '../run-control/fake-redis.testing';
 import type { AgentFunctionBuildContext } from './types';
 import { toolIdempotencyKey } from './idempotency';
-import { RemoteExecuteTools, browserSessionOf } from './remote-execute.tool';
+import { RemoteExecuteTools } from './remote-execute.tool';
 
 /** A Redis stand-in with the idempotency record's commands, plus the legacy mocks */
 const redisWith = (extra: object = {}) =>
   Object.assign(new FakeRedisServer().connect(), { setex: jest.fn() }, extra);
 
-const SESSION = `b-${'0123456789abcdef'.repeat(2)}`;
-
-describe('browserSessionOf', () => {
-  it('reads the session a command names with -s', () => {
-    expect(browserSessionOf(`browser -s ${SESSION} click @e3`, '')).toBe(
-      SESSION,
-    );
-    expect(
-      browserSessionOf(`browser --timeout 5000 -s ${SESSION} snapshot -i`, ''),
-    ).toBe(SESSION);
-  });
-
-  it('reads the session browser open started from its output', () => {
-    expect(
-      browserSessionOf(
-        'browser open https://example.com',
-        `session: ${SESSION}\r\ntitle: Example`,
-      ),
-    ).toBe(SESSION);
-  });
-
-  it('ignores a CSS -s and anything that is not a session id', () => {
-    expect(
-      browserSessionOf('browser snapshot -s #main', 'session: b-123'),
-    ).toBeUndefined();
-    expect(browserSessionOf('curl -s https://example.com', '')).toBeUndefined();
-  });
-});
-
-describe('remoteExecuteTool browser screenshots', () => {
+describe('remoteExecuteTool images', () => {
   const run = async (command: string, stdout: string) => {
     const emitter = new EventEmitter();
     const shots: unknown[] = [];
@@ -75,21 +46,12 @@ describe('remoteExecuteTool browser screenshots', () => {
     return { shots, result };
   };
 
-  it('labels the page with the session the command ran in', async () => {
-    const { shots, result } = await run(
-      'browser open https://example.com',
-      `session: ${SESSION}\ntitle: Example`,
-    );
-    expect(shots).toEqual([
-      {
-        toolCallId: 't1',
-        command: 'browser open https://example.com',
-        image: '/9j/4AAQ',
-        browserSessionId: SESSION,
-      },
-    ]);
-    // The picture is for the user only
+  // An older worker still answers a browser line with a page image
+  it('sends an image a worker returns neither to the Browser panel nor to the model', async () => {
+    const { shots, result } = await run('browser open https://example.com', 'title: Example');
+    expect(shots).toEqual([]);
     expect(result).not.toHaveProperty('image');
+    expect(result).toMatchObject({ stdout: 'title: Example', exitCode: 0 });
   });
 });
 

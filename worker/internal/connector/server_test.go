@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	pb "oasm-worker/internal/gen/connector"
 )
@@ -650,7 +651,7 @@ type fakeTokenLookup struct {
 	tokens map[string]string
 }
 
-func (f *fakeTokenLookup) ExecToken(execID string) (string, bool) {
+func (f *fakeTokenLookup) RegisterToken(execID string) (string, bool) {
 	tok, ok := f.tokens[execID]
 	return tok, ok
 }
@@ -787,5 +788,77 @@ func TestServerNoPerExecTokenFallsBackToShared(t *testing.T) {
 	}
 	if _, err := stream2.Recv(); err != io.EOF {
 		t.Fatalf("expected EOF after rejected ack, got %v", err)
+	}
+}
+
+// sendResultOfSize registers an execution and sends one Result whose whole
+// ConnectorMessage encodes to exactly size bytes. It returns the forwarding
+// channel and the stream.
+func sendResultOfSize(t *testing.T, size int) (<-chan ResultMsg, grpc.BidiStreamingClient[pb.ConnectorMessage, pb.WorkerMessage], int) {
+	t.Helper()
+	srv, proxy := startTestServer(t, "secret")
+	conn := dialTestServer(t, srv)
+
+	stream, ack := connectAndRegisterWithExecID(t, conn, "secret", "exec-big")
+	if !ack.GetAccepted() {
+		t.Fatalf("register rejected: %q", ack.GetReason())
+	}
+	ch := make(chan ResultMsg, 1)
+	proxy.Register("exec-big", ch)
+
+	msg := &pb.ConnectorMessage{
+		Message: &pb.ConnectorMessage_Result{Result: &pb.Result{ExecutionId: "exec-big"}},
+	}
+	overhead := proto.Size(msg)
+	// The data length varint grows with the data, so search for the length
+	// that lands exactly on size.
+	n := size - overhead
+	for ; n > 0; n-- {
+		msg.GetResult().Data = make([]byte, n)
+		if proto.Size(msg) <= size {
+			break
+		}
+	}
+	if got := proto.Size(msg); got != size {
+		t.Fatalf("encoded size %d, want %d", got, size)
+	}
+	if err := stream.Send(msg); err != nil {
+		t.Fatalf("Send Result: %v", err)
+	}
+	return ch, stream, n
+}
+
+// A full-page screenshot is several MiB in one Result: the gateway takes
+// messages up to MaxMessageBytes (gRPC's default is 4 MiB), the same limit as
+// the connector SDK.
+func TestServerAcceptsResultAtLimit(t *testing.T) {
+	ch, _, n := sendResultOfSize(t, MaxMessageBytes)
+	select {
+	case got, ok := <-ch:
+		if !ok {
+			t.Fatal("stream dropped before the result at the limit was forwarded")
+		}
+		if len(got.Data) != n {
+			t.Fatalf("forwarded %d bytes, want %d", len(got.Data), n)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("result at the limit was not forwarded")
+	}
+}
+
+// One byte over the limit ends the stream with ResourceExhausted and nothing
+// is forwarded.
+func TestServerRefusesResultOverLimit(t *testing.T) {
+	ch, stream, _ := sendResultOfSize(t, MaxMessageBytes+1)
+	_, err := stream.Recv()
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("Recv err = %v, want ResourceExhausted", err)
+	}
+	select {
+	case got, ok := <-ch:
+		if ok {
+			t.Fatalf("an oversized result was forwarded (%d bytes)", len(got.Data))
+		}
+	default:
 	}
 }

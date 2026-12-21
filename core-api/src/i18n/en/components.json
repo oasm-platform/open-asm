@@ -259,7 +259,7 @@
   "connectWorker.rotated": "API key rotated successfully",
   "connectWorker.descriptionTabs": "Select your environment and copy the command to connect a worker:",
   "connectWorker.description": "Copy the command to connect a worker:",
-  "connectWorker.cliModeNote": "This command starts a CLI-mode worker, which runs only screenshot. To run connectors, including subfinder, httpx and naabu, start the worker with --mode node on a host with Docker.",
+  "connectWorker.cliModeNote": "This command starts a CLI-mode worker, which runs no scan tools. Connector tools, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node on a host with Docker.",
   "connectWorker.globalTitle": "Connect global worker",
   "connectWorker.globalDescription": "A global worker runs jobs for every workspace on this platform.",
   "connectWorker.expired": "API key expired, generating a new one…",

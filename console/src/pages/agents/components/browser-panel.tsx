@@ -1,36 +1,99 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Loader2, LocateFixed } from 'lucide-react';
+import { Globe, Loader2, LocateFixed, MousePointer2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { SidePanelSection } from './side-panel-layout';
 import type { ToolCallEntry } from './tool-call-history-panel';
 import { useT } from '@/lib/i18n-dictionary';
 
 /**
- * The page after a browser command, as the run streams it
+ * The page after a browser action, as the run streams it
  * (`data-browser-screenshot`). Live only: nothing stores it, so a reload
  * shows the next one.
  */
 export interface LiveBrowserScreenshot {
   toolCallId: string;
+  /** The browser tool and its JSON arguments */
   command: string;
-  /** Base64 JPEG */
+  /** Base64 PNG (Obscura's live view) */
   image: string;
-  /** The browser session (`b-<id>`) the command ran in */
-  browserSessionId?: string;
-  /** The subagent that ran the command; unset for the main agent */
+  /** The browser session (`b-<id>`) the action ran in */
+  browserSessionId: string;
+  /** The subagent that ran the action; unset for the main agent */
   subagent?: { id: string; name: string };
   /** When this page received it */
   receivedAt?: number;
+  /**
+   * The last URL the session was sent to (`browser_navigate`, `browser_tab_new`).
+   * Set client-side: the stream carries no page URL, so a click or scroll keeps
+   * the URL of the navigation before it.
+   */
+  url?: string;
+  /** Where the action landed, as a fraction (0..1) of the page; unset when unknown */
+  pointer?: BrowserPointer;
+}
+
+/** The element an action acted on: its center on the page, and what was done to it */
+export interface BrowserPointer {
+  x: number;
+  y: number;
+  action: 'click' | 'type' | 'scroll';
+}
+
+const clampUnit = (n: number): number => Math.min(1, Math.max(0, n));
+
+/** A cursor on the screenshot, with a ripple for a click and a caret ring for typing */
+function PointerOverlay({ pointer }: { pointer: BrowserPointer }) {
+  return (
+    <div
+      className="pointer-events-none absolute z-10"
+      style={{
+        left: `${clampUnit(pointer.x) * 100}%`,
+        top: `${clampUnit(pointer.y) * 100}%`,
+      }}
+      aria-hidden
+      data-testid="browser-pointer"
+      data-action={pointer.action}
+    >
+      {pointer.action !== 'scroll' && (
+        <span
+          className={cn(
+            'absolute -left-3 -top-3 size-6 animate-ping rounded-full border-2',
+            pointer.action === 'click'
+              ? 'border-sky-500 bg-sky-500/30'
+              : 'border-amber-500 bg-amber-500/20',
+          )}
+        />
+      )}
+      <MousePointer2 className="relative size-5 fill-black stroke-white drop-shadow" />
+    </div>
+  );
 }
 
 /** Sessions kept at once: a worker runs at most 8 browser sessions */
 export const MAX_BROWSER_VIEWS = 8;
 
-/** One view per browser session (or per agent, for a session it cannot tell) */
-const viewKey = (shot: LiveBrowserScreenshot): string =>
-  shot.browserSessionId ??
-  (shot.subagent ? `subagent:${shot.subagent.id}` : 'main');
+const NAVIGATION_TOOLS: ReadonlySet<string> = new Set([
+  'browser_navigate',
+  'browser_tab_new',
+]);
+
+/** The `url` argument of a navigation command (`<tool> <json args>`), else null */
+export function urlOfCommand(command: string): string | null {
+  const space = command.indexOf(' ');
+  if (space < 0 || !NAVIGATION_TOOLS.has(command.slice(0, space))) return null;
+  try {
+    const args: unknown = JSON.parse(command.slice(space + 1));
+    if (typeof args !== 'object' || args === null) return null;
+    const url = (args as { url?: unknown }).url;
+    if (typeof url !== 'string') return null;
+    // Control and format characters (bidi overrides, zero-width) could fake the host
+    const shown = url.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+    return shown || null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The views with `shot` in place of its session's previous picture, or added
@@ -40,12 +103,15 @@ export function mergeBrowserScreenshot(
   views: LiveBrowserScreenshot[],
   shot: LiveBrowserScreenshot,
 ): LiveBrowserScreenshot[] {
-  const key = viewKey(shot);
-  const index = views.findIndex((v) => viewKey(v) === key);
+  const index = views.findIndex(
+    (v) => v.browserSessionId === shot.browserSessionId,
+  );
+  const url = urlOfCommand(shot.command) ?? shot.url ?? views[index]?.url;
+  const merged = url ? { ...shot, url } : shot;
   const next =
     index >= 0
-      ? views.map((v, i) => (i === index ? shot : v))
-      : [...views, shot];
+      ? views.map((v, i) => (i === index ? merged : v))
+      : [...views, merged];
   if (next.length <= MAX_BROWSER_VIEWS) return next;
   let stalest = 0;
   next.forEach((v, i) => {
@@ -54,24 +120,65 @@ export function mergeBrowserScreenshot(
   return next.filter((_, i) => i !== stalest);
 }
 
-const browserCommandOf = (entry: ToolCallEntry): string | null => {
-  if (entry.toolName !== 'execute_remote_command') return null;
-  const command = (entry.input as { command?: unknown } | undefined)?.command;
-  return typeof command === 'string' && /^browser(\s|$)/.test(command)
-    ? command
-    : null;
-};
+/**
+ * The agent browser's tools: the `agentBrowser.tools` of the connector
+ * manifest (Obscura's MCP tools; browser-panel.test.ts checks the two
+ * match). A name prefix would also catch an external MCP server named
+ * "browser" (its tools are `<server>_<tool>`); on an exact clash the
+ * built-in tool wins on the server, so an exact name is the agent browser.
+ */
+export const AGENT_BROWSER_TOOLS: ReadonlySet<string> = new Set([
+  'browser_back',
+  'browser_clear_cookies',
+  'browser_click',
+  'browser_close',
+  'browser_console_messages',
+  'browser_count',
+  'browser_detect_forms',
+  'browser_evaluate',
+  'browser_extract',
+  'browser_fill',
+  'browser_fill_form',
+  'browser_forward',
+  'browser_get_attribute',
+  'browser_get_cookies',
+  'browser_interactive_elements',
+  'browser_links',
+  'browser_markdown',
+  'browser_navigate',
+  'browser_network_requests',
+  'browser_press_key',
+  'browser_reload',
+  'browser_scroll',
+  'browser_search',
+  'browser_select_option',
+  'browser_set_cookie',
+  'browser_set_storage_state',
+  'browser_snapshot',
+  'browser_storage_state',
+  'browser_tab_close',
+  'browser_tab_list',
+  'browser_tab_new',
+  'browser_tab_switch',
+  'browser_type',
+  'browser_wait_for',
+  'browser_wait_for_function',
+  'browser_wait_for_text',
+]);
 
-/** The session a browser command names with `-s`, if any */
-const sessionOfCommand = (command: string): string | undefined =>
-  /(?:^|\s)-s\s+(b-\S+)/.exec(command)?.[1];
+/** An agent browser call as the live view labels it: the tool and its JSON arguments */
+const browserCommandOf = (entry: ToolCallEntry): string | null =>
+  AGENT_BROWSER_TOOLS.has(entry.toolName)
+    ? `${entry.toolName} ${JSON.stringify(entry.input ?? {})}`
+    : null;
 
 const isRunning = (entry: ToolCallEntry): boolean =>
   entry.status === 'executing' || entry.status === 'pending';
 
 /**
- * A main agent browser command still running in the shown session, after
- * its screenshot, if any. Subagent commands are not in the chat.
+ * A main agent browser call still running after the shown picture, if any.
+ * The main agent has one browser, so every one of its calls is in this view;
+ * subagent calls are not in the chat.
  */
 function runningBrowserCommand(
   toolCalls: ToolCallEntry[],
@@ -81,34 +188,20 @@ function runningBrowserCommand(
   for (let i = toolCalls.length - 1; i >= 0; i--) {
     if (toolCalls[i].toolCallId === shown.toolCallId) return null;
     const command = browserCommandOf(toolCalls[i]);
-    if (!command || !isRunning(toolCalls[i])) continue;
-    // Without a known session, any of its commands may be the one
-    if (
-      !shown.browserSessionId ||
-      sessionOfCommand(command) === shown.browserSessionId
-    ) {
-      return command;
-    }
+    if (command && isRunning(toolCalls[i])) return command;
   }
   return null;
 }
 
-/** A main agent command opening a session no picture shows yet, if any */
+/** A running main agent browser call while no picture of its browser exists yet, if any */
 function openingBrowserCommand(
   toolCalls: ToolCallEntry[],
   views: LiveBrowserScreenshot[],
 ): string | null {
-  const shownIds = new Set(views.map((v) => v.toolCallId));
+  if (views.some((v) => !v.subagent)) return null;
   for (let i = toolCalls.length - 1; i >= 0; i--) {
     const command = browserCommandOf(toolCalls[i]);
-    if (
-      command &&
-      isRunning(toolCalls[i]) &&
-      !shownIds.has(toolCalls[i].toolCallId) &&
-      !sessionOfCommand(command)
-    ) {
-      return command;
-    }
+    if (command && isRunning(toolCalls[i])) return command;
   }
   return null;
 }
@@ -139,7 +232,7 @@ function BrowserView({
 }) {
   const t = useT();
   const src = useMemo(
-    () => `data:image/jpeg;base64,${shot.image}`,
+    () => `data:image/png;base64,${shot.image}`,
     [shot.image],
   );
   const agent = shot.subagent?.name ?? t('agents.browser.mainAgent');
@@ -150,52 +243,69 @@ function BrowserView({
       meta={
         <span className="flex items-center gap-2">
           {running && <RunningLabel />}
-          {shot.browserSessionId && (
-            <code
-              className="font-mono text-[11px] text-muted-foreground"
-              title={shot.browserSessionId}
+          <code
+            className="font-mono text-[11px] text-muted-foreground"
+            title={shot.browserSessionId}
+          >
+            {shortSessionId(shot.browserSessionId)}
+          </code>
+          {onSelectToolCall && !shot.subagent && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-6 shrink-0 text-muted-foreground hover:cursor-pointer"
+              aria-label={t('agents.browser.showInChat')}
+              title={t('agents.browser.showInChat')}
+              onClick={() => onSelectToolCall(shot.toolCallId)}
             >
-              {shortSessionId(shot.browserSessionId)}
-            </code>
+              <LocateFixed />
+            </Button>
           )}
         </span>
       }
     >
-      <div className="flex items-center gap-2 px-2">
-        <code
-          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-          title={running ?? shot.command}
-        >
-          {running ?? shot.command}
-        </code>
-        {onSelectToolCall && !shot.subagent && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 text-muted-foreground hover:cursor-pointer"
-            aria-label={t('agents.browser.showInChat')}
-            title={t('agents.browser.showInChat')}
-            onClick={() => onSelectToolCall(shot.toolCallId)}
-          >
-            <LocateFixed />
-          </Button>
-        )}
-      </div>
       <div
         className={cn(
           'mx-2 overflow-hidden rounded-lg border bg-muted',
           latest && 'border-sky-500/60',
         )}
       >
-        <img
-          key={shot.toolCallId}
-          src={src}
-          alt={t('agents.browser.screenshotAlt', {
-            agent,
-            command: shot.command,
-          })}
-          className="block h-auto w-full animate-in fade-in-0 duration-200"
-        />
+        <div className="flex items-center gap-2 border-b bg-muted/60 px-2.5 py-1.5">
+          <div className="flex shrink-0 items-center gap-1.5" aria-hidden>
+            <span className="size-2.5 rounded-full bg-red-400/80" />
+            <span className="size-2.5 rounded-full bg-amber-400/80" />
+            <span className="size-2.5 rounded-full bg-emerald-400/80" />
+          </div>
+          <div
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border bg-background px-2 py-0.5"
+            title={shot.url ?? 'about:blank'}
+          >
+            {/* The URL the agent asked for, not a verified connection: no lock */}
+            <Globe className="size-3 shrink-0 text-muted-foreground" />
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate font-mono text-[11px]',
+                shot.url ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {shot.url ?? 'about:blank'}
+            </span>
+          </div>
+        </div>
+        <div className="relative">
+          <img
+            key={shot.toolCallId}
+            src={src}
+            alt={t('agents.browser.screenshotAlt', {
+              agent,
+              command: shot.command,
+            })}
+            className="block h-auto w-full animate-in fade-in-0 duration-200"
+          />
+          {shot.pointer && (
+            <PointerOverlay key={shot.toolCallId} pointer={shot.pointer} />
+          )}
+        </div>
       </div>
     </SidePanelSection>
   );
@@ -204,7 +314,7 @@ function BrowserView({
 /**
  * The Browser tab: a live view of every browser session in the
  * conversation, the main agent's and its subagents', in the order they
- * started. Each command's screenshot replaces its session's previous one.
+ * started. Each action's picture replaces its session's previous one.
  */
 export function BrowserPanel({
   screenshots,
@@ -213,7 +323,7 @@ export function BrowserPanel({
 }: {
   screenshots: LiveBrowserScreenshot[];
   toolCalls: ToolCallEntry[];
-  /** Scrolls the chat to the command that took the screenshot */
+  /** Scrolls the chat to the call that took the picture */
   onSelectToolCall?: (toolCallId: string) => void;
 }) {
   const t = useT();
@@ -227,17 +337,12 @@ export function BrowserPanel({
           title={t('agents.browser.mainAgent')}
           meta={<RunningLabel />}
         >
-          <code
-            className="block truncate px-2 font-mono text-xs text-muted-foreground"
-            title={opening}
-          >
-            {opening}
-          </code>
+          {null}
         </SidePanelSection>
       )}
       {screenshots.map((shot) => (
         <BrowserView
-          key={viewKey(shot)}
+          key={shot.browserSessionId}
           shot={shot}
           running={runningBrowserCommand(toolCalls, shot)}
           latest={

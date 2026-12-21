@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { DataKind, TargetType } from '@/common/enums/enum';
 
 /**
@@ -102,12 +103,21 @@ export function planStepInputs(
   return planned;
 }
 
-/** `https://host` for the default port, `https://host:8443` otherwise. */
+/**
+ * `https://host` for the default port, `https://host:8443` otherwise; an
+ * IPv6 literal is bracketed (`https://[2001:db8::1]:8443`). Only a literal:
+ * connector subdomain results are stored unvalidated, so a value may be
+ * `host:port`, which stays as it is. The tool sync repeats this rule in SQL
+ * for jobs of a converted built-in screenshot
+ * (`ToolSyncService.overrideExistingTools`, its first `UPDATE`, with
+ * `IPV6_LITERAL_PATTERNS` in place of `isIP`); keep the two in sync.
+ */
 export function webUrl(host: string, scheme: string, port: number): string {
+  const urlHost = isIP(host) === 6 ? `[${host}]` : host;
   const defaultPort = scheme === 'https' ? 443 : 80;
   return port === defaultPort
-    ? `${scheme}://${host}`
-    : `${scheme}://${host}:${port}`;
+    ? `${scheme}://${urlHost}`
+    : `${scheme}://${urlHost}:${port}`;
 }
 
 function itemsOf(

@@ -512,12 +512,16 @@ export class ConnectorTools {
         {
           abortSignal: ctx.abortSignal,
           maxOutputChars: AGENT_TOOL_OUTPUT_STORE_MAX,
+          // First writer wins: a lost claim (a browser call pinned the
+          // conversation first) leaves this run where it already runs
           onPushed: pick.pin
-            ? () =>
-                this.remoteExecuteSubscribe.pinConversationWorker(
+            ? async () => {
+                await this.remoteExecuteSubscribe.claimConversationPin(
                   conversationId,
                   pick.workerId,
-                )
+                  pick.replaces,
+                );
+              }
             : undefined,
         },
       );
@@ -548,7 +552,7 @@ export class ConnectorTools {
   @AgentFunction({
     name: 'read_tool_output',
     description: [
-      'Read the full output of a run_tool_connector or execute_remote_command call that came back truncated.',
+      'Read the full output of a run_tool_connector or execute_remote_command call that came back truncated, or the full text of a browser_* tool reply cut with a [truncated: ... runId <id> ...] note.',
       `Returns at most ${AGENT_TOOL_OUTPUT_PAGE / 1024}KB per call, lines numbered as in the full output; continue from nextOffset.`,
       'Prefer pattern (e.g. "200", "admin") to pull only the relevant lines.',
       'When each line is a JSON record (e.g. nuclei findings), pass fields to keep only the keys you need: far fewer calls than paging whole records.',

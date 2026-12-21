@@ -94,6 +94,7 @@ func TestEgressRoutesAdapter(t *testing.T) {
 		"exec-1": {Upstream: proxies, WorkspaceID: "ws-1"},
 		"exec-2": {WorkspaceID: ""},
 		"exec-3": {Upstream: proxies},
+		"exec-4": {WorkspaceID: "ws-4", PublicOnly: true},
 	}
 	routes := egressRoutes(func(label string) (execution.Route, bool) {
 		r, ok := table[label]
@@ -105,6 +106,12 @@ func TestEgressRoutesAdapter(t *testing.T) {
 	}
 	if r, ok := routes("exec-2"); !ok || len(r.Upstream) != 0 {
 		t.Fatalf("direct execution: got %v, %v", r, ok)
+	}
+	if r, ok := routes("exec-4"); !ok || !r.PublicOnly {
+		t.Fatalf("public-only execution: got %v, %v", r, ok)
+	}
+	if r, _ := routes("exec-1"); r.PublicOnly {
+		t.Fatal("PublicOnly must default to off")
 	}
 	if _, ok := routes("exec-3"); ok {
 		t.Fatal("a routed execution without a workspace must be denied")
@@ -155,5 +162,16 @@ func TestUpstreamAddrPolicy(t *testing.T) {
 	}
 	if len(logged) != 1 || !strings.Contains(logged[0], "WORKER_UPSTREAM_PROXY_ALLOW") {
 		t.Fatalf("an invalid allowlist must be logged, got %q", logged)
+	}
+}
+
+func TestAgentBrowserCapable(t *testing.T) {
+	for _, c := range []struct {
+		manager, confined, want bool
+	}{{true, true, true}, {true, false, false}, {false, true, false}, {false, false, false}} {
+		got, why := agentBrowserCapable(c.manager, c.confined)
+		if got != c.want || (got == (why != "")) {
+			t.Errorf("manager=%t confined=%t: capable=%t why=%q", c.manager, c.confined, got, why)
+		}
 	}
 }
