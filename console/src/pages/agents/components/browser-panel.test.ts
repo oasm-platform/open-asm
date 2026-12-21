@@ -82,6 +82,13 @@ describe('page URL of a view', () => {
     );
   });
 
+  it('strips control and bidi characters that could fake the host', () => {
+    expect(
+      urlOfCommand('browser_navigate {"url":"https://\\u202eevil.test\\u200b/x\\n"}'),
+    ).toBe('https://evil.test/x');
+    expect(urlOfCommand('browser_navigate {"url":"\\u202e"}')).toBeNull();
+  });
+
   it('reads no url from other tools, bad JSON or a non-string url', () => {
     expect(urlOfCommand('browser_click {"url":"https://a.test"}')).toBeNull();
     expect(urlOfCommand('browser_navigate {oops')).toBeNull();

@@ -351,24 +351,23 @@ describe('pointer of the live view', () => {
         }),
     );
 
+  const fill = {
+    name: 'browser_fill',
+    description: 'Set the value of an input',
+    inputSchema: { type: 'object', properties: { ref: { type: 'string' } } },
+  };
+  const withFill = {
+    image: IMAGE,
+    tools: [navigate, snapshot, click, fill],
+    readOnly: new Set(['browser_snapshot']),
+  };
+
   const shotsOf = async (
     callBrowser: jest.Mock,
     tool: string,
     args: unknown,
   ): Promise<unknown[]> => {
-    const fill = {
-      name: 'browser_fill',
-      description: 'Set the value of an input',
-      inputSchema: { type: 'object', properties: { ref: { type: 'string' } } },
-    };
-    const { agentTool } = setup({
-      callBrowser,
-      browser: {
-        image: IMAGE,
-        tools: [navigate, snapshot, click, fill],
-        readOnly: new Set(['browser_snapshot']),
-      },
-    });
+    const { agentTool } = setup({ callBrowser, browser: withFill });
     const emitter = new EventEmitter();
     const shots: unknown[] = [];
     emitter.on('browser-screenshot', (shot) => shots.push(shot));
@@ -377,80 +376,125 @@ describe('pointer of the live view', () => {
     return shots;
   };
 
-  it('points at the element of a selector, read before the action', async () => {
+  const expressionsOf = (callBrowser: jest.Mock): string[] =>
+    callBrowser.mock.calls.flatMap(
+      ([o]: [{ body: { params: { arguments: { expression?: string } } } }]): string[] => {
+        const e = o.body.params.arguments.expression;
+        return e ? [e] : [];
+      },
+    );
+
+  it('points at the element of a selector, measured before a click', async () => {
     const callBrowser = browserWith({ browser_evaluate: '{"x":0.25,"y":0.5}' });
     const shots = await shotsOf(callBrowser, 'browser_click', { selector: '#buy' });
     expect(called(callBrowser)).toEqual(['browser_evaluate', 'browser_click']);
     expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.25, y: 0.5, action: 'click' } })]);
   });
 
-  it('rebuilds a selector from the id of a ref element', async () => {
-    const callBrowser = browserWith({
-      browser_get_attribute: 'login',
-      browser_evaluate: '"{\\"x\\":0.1,\\"y\\":0.2}"',
-    });
-    const shots = await shotsOf(callBrowser, 'browser_fill', { ref: 'e3', value: 'a' });
-    const evaluate = callBrowser.mock.calls[1][0].body.params.arguments.expression as string;
-    expect(evaluate).toContain('document.querySelector("#login")');
+  it('measures a fill after the action, where the screenshot shows the element', async () => {
+    const callBrowser = browserWith({ browser_evaluate: '"{\\"x\\":0.1,\\"y\\":0.2}"' });
+    const shots = await shotsOf(callBrowser, 'browser_fill', { selector: '#email', value: 'a' });
+    expect(called(callBrowser)).toEqual(['browser_fill', 'browser_evaluate']);
+    expect(expressionsOf(callBrowser)[0]).toContain('document.querySelector("#email")');
     expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.1, y: 0.2, action: 'type' } })]);
   });
 
-  it('sends no pointer for a ref without an id, an unfound element or a read-only tool', async () => {
-    const noId = browserWith({ browser_get_attribute: '' });
-    expect(await shotsOf(noId, 'browser_click', { ref: 'e3' })).toEqual([
-      expect.not.objectContaining({ pointer: expect.anything() }),
-    ]);
-    // The ref has no id, so a listener is armed and read back after the click
-    expect(called(noId)).toEqual([
-      'browser_get_attribute',
-      'browser_evaluate',
-      'browser_click',
-      'browser_evaluate',
-    ]);
+  it('reads where a click of an opaque ref landed, under a key of that call', async () => {
+    const callBrowser = browserWith({ browser_evaluate: '{"x":0.4,"y":0.6}' });
+    const shots = await shotsOf(callBrowser, 'browser_click', { ref: 'e3' });
+    expect(called(callBrowser)).toEqual(['browser_evaluate', 'browser_click', 'browser_evaluate']);
+    const [arm, read] = expressionsOf(callBrowser);
+    const key = /__oasm_[0-9a-f]{32}/.exec(arm)?.[0];
+    expect(key).toBeDefined();
+    expect(arm).toContain("addEventListener('click'");
+    expect(read).toContain(key as string);
+    expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.4, y: 0.6, action: 'click' } })]);
+  });
 
+  it('gives concurrent clicks of one session keys of their own', async () => {
+    const callBrowser = browserWith({});
+    const { agentTool } = setup({ callBrowser, browser: withFill });
+    const tools = await agentTool.getBrowserTools(ctx());
+    await Promise.all([
+      run(tools.browser_click, { ref: 'e1' }, 'a'),
+      run(tools.browser_click, { ref: 'e2' }, 'b'),
+    ]);
+    const keys = expressionsOf(callBrowser)
+      .filter((e) => e.includes('addEventListener'))
+      .map((e) => /__oasm_[0-9a-f]{32}/.exec(e)?.[0]);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('sends no pointer for an unfound element, a blank target, a ref typed into or a read-only tool', async () => {
     const missing = browserWith({ browser_evaluate: 'null' });
     expect(await shotsOf(missing, 'browser_click', { selector: '#gone' })).toEqual([
       expect.not.objectContaining({ pointer: expect.anything() }),
     ]);
 
-    const snapshot = browserWith({});
-    await shotsOf(snapshot, 'browser_navigate', { url: 'https://acme.io' });
-    expect(called(snapshot)).toEqual(['browser_navigate']);
+    const blank = browserWith({});
+    await shotsOf(blank, 'browser_click', { selector: '  ' });
+    expect(called(blank)).toEqual(['browser_click']);
+
+    const typed = browserWith({});
+    await shotsOf(typed, 'browser_fill', { ref: 'e3', value: 'a' });
+    expect(called(typed)).toEqual(['browser_fill']);
+
+    const navigated = browserWith({});
+    await shotsOf(navigated, 'browser_navigate', { url: 'https://acme.io' });
+    expect(called(navigated)).toEqual(['browser_navigate']);
   });
 
-  it('reads where a click of an opaque ref landed from the page', async () => {
-    const callBrowser = browserWith({
-      browser_get_attribute: '',
-      browser_evaluate: '{"x":0.4,"y":0.6}',
-    });
-    const shots = await shotsOf(callBrowser, 'browser_click', { ref: 'e3' });
-    const expressions = callBrowser.mock.calls
-      .map(([o]) => o.body.params.arguments.expression as string | undefined)
-      .filter(Boolean);
-    expect(expressions[0]).toContain("addEventListener('click'");
-    expect(expressions[1]).toBe('window.__oasmPointer || null');
-    expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.4, y: 0.6, action: 'click' } })]);
-  });
-
-  it('does not arm a listener for a click with a blank selector', async () => {
+  it('gives each lookup call a short budget of its own, and the action none', async () => {
     const callBrowser = browserWith({});
-    await shotsOf(callBrowser, 'browser_click', { selector: '  ' });
-    expect(called(callBrowser)).toEqual(['browser_click']);
+    await shotsOf(callBrowser, 'browser_click', { ref: 'e3' });
+    const signals = callBrowser.mock.calls.map(
+      ([o]: [{ abortSignal?: AbortSignal }]) => o.abortSignal,
+    );
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeUndefined();
+    expect(signals[2]).toBeInstanceOf(AbortSignal);
   });
 
-  it('does not arm a listener for a ref that is typed into or scrolled', async () => {
-    const callBrowser = browserWith({ browser_get_attribute: '' });
-    await shotsOf(callBrowser, 'browser_fill', { ref: 'e3', value: 'a' });
-    expect(called(callBrowser)).toEqual(['browser_get_attribute', 'browser_fill']);
+  it('does not send the action when the run was cancelled during a lookup', async () => {
+    const controller = new AbortController();
+    const callBrowser = browserWith({});
+    callBrowser.mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.resolve({ response: textResponse('armed') });
+    });
+    const { agentTool } = setup({ callBrowser, browser: withFill });
+    const tools = await agentTool.getBrowserTools(ctx());
+    const result = await (tools.browser_click.execute as Execute)(
+      { ref: 'e3' },
+      { toolCallId: 'c1', messages: [], abortSignal: controller.signal },
+    );
+    expect(result).toEqual({ error: expect.stringContaining('cancelled') });
+    expect(called(callBrowser)).toEqual(['browser_evaluate']);
   });
 
-  it('still runs the action when the lookup fails', async () => {
+  it('does not repeat the lookups when a tool call id is retried', async () => {
+    const callBrowser = browserWith({ browser_evaluate: '{"x":0.4,"y":0.6}' });
+    const { agentTool } = setup({ callBrowser, browser: withFill });
+    const tools = await agentTool.getBrowserTools(ctx());
+    await run(tools.browser_click, { ref: 'e3' }, 'call-1');
+    const first = callBrowser.mock.calls.length;
+    await run(tools.browser_click, { ref: 'e3' }, 'call-1');
+    expect(callBrowser).toHaveBeenCalledTimes(first);
+  });
+
+  it('still runs the action when a lookup fails, and returns its result', async () => {
     const callBrowser = jest
       .fn()
       .mockRejectedValueOnce(new Error('probe down'))
       .mockResolvedValue({ response: textResponse('clicked'), image: 'iVBOR' });
-    const shots = await shotsOf(callBrowser, 'browser_click', { selector: '#buy' });
+    const { agentTool } = setup({ callBrowser, browser: withFill });
+    const emitter = new EventEmitter();
+    const shots: unknown[] = [];
+    emitter.on('browser-screenshot', (shot) => shots.push(shot));
+    const tools = await agentTool.getBrowserTools(ctx({ emitter }));
+    expect(await run(tools.browser_click, { selector: '#buy' })).toBe('clicked');
     expect(shots).toEqual([expect.not.objectContaining({ pointer: expect.anything() })]);
+    expect(called(callBrowser)).toContain('browser_click');
   });
 });
 

@@ -86,7 +86,10 @@ export function urlOfCommand(command: string): string | null {
     const args: unknown = JSON.parse(command.slice(space + 1));
     if (typeof args !== 'object' || args === null) return null;
     const url = (args as { url?: unknown }).url;
-    return typeof url === 'string' && url.trim() ? url.trim() : null;
+    if (typeof url !== 'string') return null;
+    // Control and format characters (bidi overrides, zero-width) could fake the host
+    const shown = url.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+    return shown || null;
   } catch {
     return null;
   }
