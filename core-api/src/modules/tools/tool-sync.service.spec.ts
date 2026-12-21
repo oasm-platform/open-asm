@@ -465,6 +465,60 @@ describe('ToolSyncService categories synchronization', () => {
     expect(h.rowByName('gau')).toBeDefined();
   });
 
+  // A renamed connector keeps the rows of its old slug: jobs, findings and
+  // saved workflows reference them, and deleting one cascades.
+  describe('formerSlugs', () => {
+    const obscura = (over: Record<string, unknown> = {}) =>
+      connector({
+        slug: 'obscura',
+        formerSlugs: ['screenshot'],
+        capabilities: [{ name: 'screenshot', targetTypes: ['domain', 'ip', 'cidr'] }],
+        ...over,
+      });
+
+    it('keeps the row of a former slug and adds the new slug beside it', async () => {
+      const h = createHarness();
+      h.seed({ id: 'old-id', name: 'screenshot', type: WorkerType.CONNECTOR });
+      h.setManifest([obscura()]);
+
+      await runConnectorSync(h.service);
+
+      expect(h.rowByName('screenshot')).toEqual(expect.objectContaining({ id: 'old-id' }));
+      expect(h.rowByName('obscura')).toBeDefined();
+      expect(h.rowByName('obscura')!.id).not.toBe('old-id');
+      expect(h.deletedToolIds).not.toContain('old-id');
+    });
+
+    it('does not create a row for a former slug nobody ever had', async () => {
+      const h = createHarness();
+      h.setManifest([obscura()]);
+
+      await runConnectorSync(h.service);
+
+      expect(h.rowByName('obscura')).toBeDefined();
+      expect(h.rowByName('screenshot')).toBeUndefined();
+    });
+
+    it('converts a former built-in row in place under its old name', async () => {
+      const h = createHarness();
+      h.seed({
+        id: 'old-id',
+        name: 'screenshot',
+        type: WorkerType.BUILT_IN,
+        isBuiltIn: true,
+        command: 'screenshot {{value}}',
+      });
+      h.setManifest([obscura()]);
+
+      await h.service.onModuleInit();
+
+      expect(h.rowByName('screenshot')).toEqual(
+        expect.objectContaining({ id: 'old-id', type: WorkerType.CONNECTOR, command: null }),
+      );
+      expect(h.rowByName('obscura')!.id).not.toBe('old-id');
+    });
+  });
+
   it('upserts built-in tools with their declared categories', async () => {
     const h = createHarness();
 

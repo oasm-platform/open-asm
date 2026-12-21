@@ -72,6 +72,8 @@ describe('ToolsService — readiness flags', () => {
       getConnectorSchema: jest.fn(),
       getEffectiveSchema: jest.fn(),
       getAllConnectors: jest.fn().mockReturnValue([]),
+      getFormerSlugs: jest.fn().mockReturnValue([]),
+      isFormerSlug: jest.fn().mockReturnValue(false),
     };
 
     service = new ToolsService(
@@ -843,6 +845,56 @@ describe('ToolsService — readiness flags', () => {
     });
   });
 
+  describe('former slugs — the legacy row is kept but not listed', () => {
+    beforeEach(() => {
+      connectorRegistry.getFormerSlugs = jest.fn().mockReturnValue(['screenshot']);
+      connectorRegistry.isFormerSlug = jest
+        .fn()
+        .mockImplementation((slug: string) => slug === 'screenshot');
+      toolsRepo.findAndCount.mockResolvedValue([[], 0]);
+    });
+
+    it('getManyTools excludes a former slug from the listing', async () => {
+      await service.getManyTools({ page: 1, limit: 10 } as any);
+
+      const [options] = toolsRepo.findAndCount.mock.calls[0] as [{ where: unknown }];
+      expect(options.where).toEqual({ name: Not(In(['screenshot'])) });
+    });
+
+    it('getManyTools keeps a search on the name next to the exclusion', async () => {
+      await service.getManyTools({ page: 1, limit: 10, search: 'obs' } as any);
+
+      const [options] = toolsRepo.findAndCount.mock.calls[0] as [{ where: unknown[] }];
+      expect(options.where).toEqual([
+        { name: And(Not(In(['screenshot'])), ILike('%obs%')) },
+        { name: Not(In(['screenshot'])), description: ILike('%obs%') },
+      ]);
+    });
+
+    it('getInstalledTools leaves the legacy row out, the real one stays', async () => {
+      toolsRepo.find.mockResolvedValueOnce([]);
+      workspaceToolRepo.find.mockResolvedValueOnce([
+        { tool: makeTool({ id: 'old', name: 'screenshot' }) },
+        { tool: makeTool({ id: 'new', name: 'obscura' }) },
+      ]);
+      connectorRegistry.getConnectorSchema.mockReturnValue(null);
+
+      const result = await service.getInstalledTools({}, 'ws-001');
+
+      expect(result.data.map((tool) => tool.name)).toEqual(['obscura']);
+    });
+
+    it('getToolById still returns the legacy row', async () => {
+      toolsRepo.findOne.mockResolvedValue(makeTool({ id: 'old', name: 'screenshot' }));
+      connectorRegistry.getConnector.mockReturnValue({ name: 'Obscura browser' });
+
+      const tool = await service.getToolById('old');
+
+      expect(tool.name).toBe('screenshot');
+      expect(tool.displayName).toBe('Obscura browser');
+    });
+  });
+
   describe('getInstalledTools — hasConfigProfile and isReady', () => {
     it('reads the install rows of the given workspace only', async () => {
       await service.getInstalledTools({}, 'ws-001');
@@ -1224,6 +1276,8 @@ describe('ToolsService — preinstalled connectors', () => {
         name === 'subfinder' ? { type: 'object' } : null,
       ),
       getAllConnectors: jest.fn().mockReturnValue([preinstalled]),
+      getFormerSlugs: jest.fn().mockReturnValue([]),
+      isFormerSlug: jest.fn().mockReturnValue(false),
     };
     service = new ToolsService(
       toolsRepo as unknown as Repository<Tool>,

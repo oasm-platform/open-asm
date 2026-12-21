@@ -85,6 +85,88 @@ describe('ConnectorRegistryService image registry', () => {
   });
 });
 
+describe('ConnectorRegistryService formerSlugs', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oasm-former-'));
+    fs.mkdirSync(path.join(dir, 'resources', 'connectors'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'resources', 'connectors', 'manifest.json'),
+      JSON.stringify({
+        generatedAt: 'now',
+        connectors: [
+          {
+            slug: 'obscura',
+            name: 'Obscura browser',
+            image: 'ghcr.io/oasm-platform/connector-obscura:0.2.9',
+            preinstalled: true,
+            formerSlugs: ['screenshot', 42, '', 'obscura'],
+            resourceDefaults: { cpu: '500m', memory: '1Gi', timeoutSeconds: 600 },
+          },
+          { slug: 'httpx', image: 'ghcr.io/oasm-platform/connector-httpx:1.7.1' },
+        ],
+      }),
+    );
+    jest.spyOn(process, 'cwd').mockReturnValue(dir);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const load = async () => {
+    const registry = new ConnectorRegistryService();
+    await registry.onModuleInit();
+    return registry;
+  };
+
+  it('resolves a former slug to the connector that replaced it', async () => {
+    const registry = await load();
+
+    expect(registry.getConnector('screenshot')?.slug).toBe('obscura');
+    expect(registry.getConnector('obscura')?.slug).toBe('obscura');
+    expect(registry.getResourceDefaults('screenshot').memory).toBe('1Gi');
+    expect(registry.getConnectorSchema('screenshot')).toBeNull();
+  });
+
+  it('lists a connector once, never again under a former slug', async () => {
+    const registry = await load();
+
+    expect(registry.getAllConnectors().map((c) => c.slug)).toEqual(['obscura', 'httpx']);
+    expect(registry.getPreinstalledImages()).toEqual([
+      'ghcr.io/oasm-platform/connector-obscura:0.2.9',
+    ]);
+  });
+
+  it('exposes the former slugs and ignores malformed or self-referencing ones', async () => {
+    const registry = await load();
+
+    expect(registry.getFormerSlugs()).toEqual(['screenshot']);
+    expect(registry.isFormerSlug('screenshot')).toBe(true);
+    expect(registry.isFormerSlug('obscura')).toBe(false);
+    expect(registry.isFormerSlug('httpx')).toBe(false);
+  });
+
+  it('never lets a former slug shadow a real connector', async () => {
+    fs.writeFileSync(
+      path.join(dir, 'resources', 'connectors', 'manifest.json'),
+      JSON.stringify({
+        generatedAt: 'now',
+        connectors: [
+          { slug: 'obscura', image: 'a', formerSlugs: ['httpx'] },
+          { slug: 'httpx', image: 'b' },
+        ],
+      }),
+    );
+    const registry = await load();
+
+    expect(registry.getConnector('httpx')?.image).toBe('b');
+    expect(registry.isFormerSlug('httpx')).toBe(false);
+  });
+});
+
 describe('ConnectorRegistryService.getAgentBrowser', () => {
   const navigate = {
     name: 'browser_navigate',

@@ -50,7 +50,7 @@ Rules that the tools enforce, so plan for them:
 - A field that is not in `config` is refused; so is a value of the wrong type or outside its `enum`/limits.
 - Fields marked `secret` (keys, tokens, passwords) are never set inline. They come from a config profile the user creates in the workspace. If the user pastes one in chat, do not use it: tell them to put it in a profile.
 - A connector's required fields must be covered by the profile (`configProfileId`, or the default profile) plus the inline config. If no profile covers them, stop and tell the user which fields the profile needs (`missingRequired`).
-- Built-in tools (none today) take no config. Preinstalled connectors (`subfinder`, `httpx`, `naabu`, `screenshot`) take config like any other connector; `naabu` has `topPorts` (`100`, `1000` or `full`, default `100`) and `ports`.
+- Built-in tools (none today) take no config. Preinstalled connectors (`subfinder`, `httpx`, `naabu`, `obscura`) take config like any other connector; `naabu` has `topPorts` (`100`, `1000` or `full`, default `100`) and `ports`.
 
 ## 5. Wire the stages
 

@@ -239,6 +239,11 @@ export class ToolSyncService implements OnModuleInit {
     >;
 
     const connectorEntries: Array<{ insert: ToolInsert; logoBase64?: string }> = [];
+    const formerEntries: Array<{
+      insert: ToolInsert;
+      logoBase64?: string;
+      formerSlugs: string[];
+    }> = [];
     // Every slug in the manifest, including connectors skipped below: a
     // connector this platform cannot read is not removed, and orphan cleanup
     // must not delete it (that cascades to its config profiles and jobs).
@@ -300,6 +305,48 @@ export class ToolSyncService implements OnModuleInit {
       };
 
       connectorEntries.push({ insert, logoBase64 });
+
+      // A renamed connector keeps the rows of its old slugs (jobs, findings and
+      // saved workflows reference them, and deleting one cascades), so they
+      // are protected from the orphan cleanup and kept in step with the entry.
+      const formerSlugs = Array.isArray(rawEntry['formerSlugs'])
+        ? (rawEntry['formerSlugs'] as unknown[]).filter(
+            (former): former is string =>
+              typeof former === 'string' && former !== '' && former !== slug,
+          )
+        : [];
+      manifestSlugs.push(...formerSlugs);
+      formerEntries.push({ insert, logoBase64, formerSlugs });
+    }
+
+    // Only a former slug that has a row is synced: a fresh install never gets
+    // one. The row keeps its id and name; the entry's data is applied to it
+    // like to any connector row, which also converts a former built-in.
+    const formerNames = formerEntries.flatMap((entry) => entry.formerSlugs);
+    if (formerNames.length > 0) {
+      const existingFormer = new Set(
+        (
+          await this.toolsRepository.find({
+            where: { name: In(formerNames) },
+          })
+        ).map((tool) => tool.name),
+      );
+      for (const { insert, logoBase64, formerSlugs } of formerEntries) {
+        for (const former of formerSlugs) {
+          if (!existingFormer.has(former)) continue;
+          connectorEntries.push({
+            insert: {
+              ...insert,
+              id: randomUUID(),
+              name: former,
+              logoUrl: (insert.logoUrl
+                ? `/connectors/${former}.png`
+                : null) as unknown as string,
+            },
+            logoBase64,
+          });
+        }
+      }
     }
 
     if (connectorEntries.length === 0) return manifestSlugs;

@@ -29,6 +29,12 @@ export interface ConnectorManifestEntry {
    * they cannot be uninstalled.
    */
   preinstalled?: boolean;
+  /**
+   * Slugs this connector used to have. The tools table keeps the rows under the
+   * old names (their jobs and findings reference them), so lookups by an old
+   * slug resolve to this entry and the sync never treats those rows as orphans.
+   */
+  formerSlugs?: string[];
   configSchema?: Record<string, unknown>;
   /** "direct" skips the worker egress proxy (raw port scanners); omitted = proxy. */
   egress?: 'proxy' | 'direct';
@@ -159,6 +165,8 @@ export class ConnectorRegistryService implements OnModuleInit {
   private readonly logger = new Logger(ConnectorRegistryService.name);
   private readonly connectorsBySlug = new Map<string, ConnectorManifestEntry>();
   private readonly resourceDefaultsBySlug = new Map<string, ResourceDefaults>();
+  /** Former slug → the slug of the entry that replaced it (see formerSlugs). */
+  private readonly currentSlugByFormerSlug = new Map<string, string>();
   private agentBrowser: AgentBrowser | null = null;
 
   async onModuleInit(): Promise<void> {
@@ -210,6 +218,21 @@ export class ConnectorRegistryService implements OnModuleInit {
       this.resourceDefaultsBySlug.set(entry.slug, parseResourceDefaults(entry));
       if (entry.agentBrowser !== undefined) this.loadAgentBrowser(entry);
     }
+    // After the loop, so a real slug always wins over somebody's former slug.
+    for (const entry of this.connectorsBySlug.values()) {
+      const formerSlugs: unknown = entry.formerSlugs;
+      if (!Array.isArray(formerSlugs)) continue;
+      for (const former of formerSlugs) {
+        if (
+          typeof former === 'string' &&
+          former !== '' &&
+          !this.connectorsBySlug.has(former) &&
+          !this.currentSlugByFormerSlug.has(former)
+        ) {
+          this.currentSlugByFormerSlug.set(former, entry.slug);
+        }
+      }
+    }
 
     this.logger.log(
       `Connector registry loaded ${this.connectorsBySlug.size} connector(s) from manifest` +
@@ -241,8 +264,22 @@ export class ConnectorRegistryService implements OnModuleInit {
     return this.agentBrowser;
   }
 
+  /** The entry for a slug, or for the connector that replaced that former slug. */
   getConnector(slug: string): ConnectorManifestEntry | null {
-    return this.connectorsBySlug.get(slug) ?? null;
+    return (
+      this.connectorsBySlug.get(slug) ??
+      this.connectorsBySlug.get(this.currentSlugByFormerSlug.get(slug) ?? '') ??
+      null
+    );
+  }
+
+  /** Slugs some connector used to have; their tool rows are kept, not synced. */
+  getFormerSlugs(): string[] {
+    return [...this.currentSlugByFormerSlug.keys()];
+  }
+
+  isFormerSlug(slug: string): boolean {
+    return this.currentSlugByFormerSlug.has(slug);
   }
 
   getAllConnectors(): ConnectorManifestEntry[] {
@@ -277,8 +314,9 @@ export class ConnectorRegistryService implements OnModuleInit {
    * invalidates them, or the slug is unknown.
    */
   getResourceDefaults(slug: string): ResourceDefaults {
+    const current = this.currentSlugByFormerSlug.get(slug) ?? slug;
     return (
-      this.resourceDefaultsBySlug.get(slug) ?? { ...DEFAULT_RESOURCE_DEFAULTS }
+      this.resourceDefaultsBySlug.get(current) ?? { ...DEFAULT_RESOURCE_DEFAULTS }
     );
   }
 

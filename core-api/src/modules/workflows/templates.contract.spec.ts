@@ -88,6 +88,20 @@ describe('default workflow templates', () => {
     }
   });
 
+  // `screenshot` is the former slug of obscura: old workflows still resolve it,
+  // but what we ship runs the connector under its current slug.
+  it.each(['domain_discovery.yaml', 'ip_address_discovery.yaml'])(
+    '%s takes screenshots with obscura, not the former screenshot slug',
+    (file) => {
+      const content = yaml.load(
+        fs.readFileSync(path.join(templatesDir, file), 'utf8'),
+      ) as Template;
+      const runs = jobEntries(content.jobs).map(([, job]) => job.run);
+      expect(runs).toContain('obscura');
+      expect(runs).not.toContain('screenshot');
+    },
+  );
+
   it('scans repositories only after they were synced', () => {
     const content = yaml.load(
       fs.readFileSync(path.join(templatesDir, 'repository_scan.yaml'), 'utf8'),

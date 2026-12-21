@@ -12,7 +12,7 @@ In-memory catalogue of scanner connectors (container images the worker runs), lo
 
 - `GET connectors/:file` (served as `/api/connectors/:file`): `@Public()`, no auth. Streams `connectors/<file>` from the `system` storage bucket with a long `Cache-Control`. Content-Type is set only for png/jpg/jpeg/svg/webp.
 - Exports `ConnectorRegistryService`:
-  - `getConnector(slug)` / `getAllConnectors()`: raw manifest entries, keyed by `slug`.
+  - `getConnector(slug)` / `getAllConnectors()`: raw manifest entries, keyed by `slug`. `getConnector` also answers a **former slug** (manifest `formerSlugs`, e.g. `screenshot` for `obscura`) with the entry that replaced it, so a tool row kept under an old name still finds its image, resources and config; `getAllConnectors`, `getPreinstalledImages` and the other lists never repeat an entry under its former slugs. `getFormerSlugs()` / `isFormerSlug(slug)` name them; a real slug always wins over somebody's former slug.
   - `getAgentConnectors()`: entries with `agentTool === true` **and** a non-empty `image`.
   - `getPreinstalledImages()`: distinct non-empty images of the `preinstalled` entries, in manifest order. `workers` returns them on gRPC Join (`JoinResponse.preinstalled_images`) for the worker's background pre-pull.
   - `getAgentBrowser()`: `{ image, tools: readonly AgentBrowserTool[], readOnly: ReadonlySet<string> }` or `null`, from the entry that declares `agentBrowser` (found by that field, not by slug; today the `screenshot` entry, image `connector-obscura`). `tools` (`name`, `description`, `inputSchema` only) is the Obscura MCP `tools/list` output; `readOnly` names the tools that do not change page state.

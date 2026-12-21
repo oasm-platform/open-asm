@@ -584,16 +584,31 @@ export class ToolsService {
         ? [{}]
         : this.buildAgentToolWhere(query.agentTool, query.type);
 
-    const branches: FindOptionsWhere<Tool>[] = agentBranches.flatMap((agent) =>
-      searchBranches.map((search) => ({
-        ...base,
-        ...agent,
-        ...search,
-        // Both constrain the name (slugs vs. search pattern) → need both.
-        ...(agent.name &&
-          search.name && { name: And(agent.name, search.name) }),
-      })),
-    );
+    // A renamed connector's old row is kept for its history but not listed
+    // next to its replacement.
+    const formerSlugs = this.connectorRegistry.getFormerSlugs();
+
+    const branches: FindOptionsWhere<Tool>[] = agentBranches
+      .flatMap((agent) =>
+        searchBranches.map((search) => ({
+          ...base,
+          ...agent,
+          ...search,
+          // Both constrain the name (slugs vs. search pattern) → need both.
+          ...(agent.name &&
+            search.name && { name: And(agent.name, search.name) }),
+        })),
+      )
+      .map((branch) =>
+        formerSlugs.length === 0
+          ? branch
+          : {
+              ...branch,
+              name: branch.name
+                ? And(Not(In(formerSlugs)), branch.name as FindOperator<string>)
+                : Not(In(formerSlugs)),
+            },
+      );
     if (branches.length > 1) return branches;
     return Object.keys(branches[0]).length ? branches[0] : undefined;
   }
@@ -837,7 +852,9 @@ export class ToolsService {
         })
       : [];
 
-    const installedTools = workspaceTools.map((wt) => wt.tool);
+    const installedTools = workspaceTools
+      .map((wt) => wt.tool)
+      .filter((tool) => !this.connectorRegistry.isFormerSlug(tool.name));
 
     // Combine built-in and workspace tools, ensuring no duplicates
     const combinedTools = [...builtInTools];
