@@ -441,3 +441,33 @@ export enum ArtifactStatus {
   READY = 'ready',
   DELETED = 'deleted',
 }
+
+/**
+ * The kinds of value enrichment can look up. Each has its own providers and
+ * its own settings (`settings.enrichment.<target>`); add a value here and a
+ * target under `modules/enrichment/targets/` to support a new kind.
+ */
+export enum EnrichmentTarget {
+  CVE = 'cve',
+}
+
+/**
+ * The providers of the CVE enrichment target. The order the admin saves is
+ * the priority when two providers give the same field.
+ */
+export enum CveSourceId {
+  /** CVE.org record (CNA data plus the CISA ADP "Vulnrichment" container) */
+  CVE_ORG = 'cve_org',
+  /** CISA Known Exploited Vulnerabilities catalog */
+  CISA_KEV = 'cisa_kev',
+  /** FIRST Exploit Prediction Scoring System */
+  FIRST_EPSS = 'first_epss',
+  /** NIST National Vulnerability Database (API 2.0) */
+  NVD = 'nvd',
+  /** GitHub Advisory Database */
+  GITHUB_ADVISORY = 'github_advisory',
+  /** OSV.dev (open source package advisories) */
+  OSV = 'osv',
+  /** CIRCL vulnerability-lookup */
+  CIRCL = 'circl',
+}

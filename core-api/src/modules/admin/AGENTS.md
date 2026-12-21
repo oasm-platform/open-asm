@@ -1,6 +1,6 @@
 # admin module
 
-Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), single sign-on providers, read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
+Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), single sign-on providers, enrichment settings, read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
 
 ## Layout
 
@@ -10,13 +10,14 @@ Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creat
 - `system-configs/`: `SystemConfigsModule` (exports `SystemConfigsService`), `SystemConfigsController`, `MailService`, `SignUpHook`, entity `SystemConfig`.
 - `sso/`: `SsoProvidersModule` (exports `SsoProvidersService`), `SsoProvidersController`, `SsoProvidersHook`, entity `SsoProvider`. The runtime side (what better-auth signs in with) is `modules/auth/sso/sso-registry.ts`.
 - `sso/schemas/`: one JSON Schema per provider type (`entra|google|okta|keycloak|oidc.schema.ts`, built by `defineSsoSchema` from the shared fields in `sso-fields.ts`), joined in `sso-provider.schema.ts` (`ssoProviderSchema` `oneOf` on `type`, `ssoSchemaFor`, `validateSsoConfig`). The console renders its form from it and the service validates against it. Type logos: `public/images/sso/<type>.svg`.
+- `enrichment/`: `AdminEnrichmentModule`, `AdminEnrichmentController` (no service: it calls `EnrichmentService`; see `modules/enrichment/AGENTS.md`).
 - `users/`: `AdminUsersModule`, `AdminUsersController`, `AdminUsersService` (`toAdminUserDto`), `PendingApprovalHook`.
 - `workspaces/`: `AdminWorkspacesModule`, `AdminWorkspacesController`, `AdminWorkspacesService`.
 - `workers/`: `AdminWorkersModule`, `AdminWorkersController` (no service: it calls `WorkersService` and `WorkerJoinKeyService`), `dto/admin-workers.dto.ts` (`GetManyAdminWorkersDto`).
 
 ## Public surface
 
-Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the five it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
+Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the six it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
 
 | Route | Notes |
 |---|---|
@@ -25,6 +26,7 @@ Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `adm
 | `GET/PUT /admin/system-configs` | name + logo. `GET` returns a signed logo URL, never the raw path |
 | `GET/PATCH /admin/system-configs/settings` | `GET` uses `getSettingsView()` (mail password removed, `hasPassword` added) |
 | `POST /admin/system-configs/settings/mail-server/test` | sends a test mail. SMTP errors come back as 400 |
+| `GET /admin/enrichment`, `PATCH :target`, `PUT credentials/:provider`, `POST :target/providers/:provider/test` | enrichment targets, providers and their credentials (`EnrichmentService`). A failing provider test is a 200 with `status: error` |
 | `POST logo/presign`, `POST logo/confirm`, `DELETE logo` | direct-to-storage upload into bucket `system`, prefix `logo` |
 | `GET /admin/sso-providers/schemas` | the JSON Schema union of all provider types (`{ schema }`), what the console builds the provider form from |
 | `GET/POST /admin/sso-providers`, `PATCH/DELETE :id` | single sign-on (OpenID Connect) providers. Body is `{ type, config }` (PATCH: `{ type?, config }`); `config` holds the schema's fields flat (`providerId`, `name`, `clientId`, `clientSecret`, `tenantId`/`issuerUrl`, flags, role fields, optional `logoPath`). `clientSecret` is write-only (`hasClientSecret` in responses); an empty one in a PATCH keeps the stored one. PATCH merges `config` over the stored provider and validates the result; `null` clears only `logoPath`, `adminRoleValues` and `allowedRoleValues` (`''` also clears `logoPath`), anywhere else it is refused, since a cleared field would fall back to a column default (`enabled: null` would switch the provider on); unknown keys are refused. `providerId` cannot change (it is in the callback URL and on `accounts.providerId`). Every write reloads the providers into better-auth on this instance |
@@ -53,7 +55,7 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 - `system_configs`: a single row. `findOrCreateConfig()` creates it lazily. Columns: `name`, `logoPath` (`<bucket>/<key>`), `settings` jsonb keyed by section.
 - `SystemConfigsService.DEFAULT_SETTINGS` fills in missing sections on read. Defaults: `auth.allowSignUp = false`, `adminAccess.allowedIps = []`, mail server off.
 - `settings.adminAccess.allowedIps`: IPs or CIDR ranges (validated by `isIpOrCidr`, max 100). `updateSettings` trims and de-duplicates them, and refuses (400) a non-empty list that does not cover the saving admin's own IP, so they can't lock themselves out. Recovery if locked out anyway: clear the list in the `system_configs.settings` row.
-- `updateSettings` merges per section with one SQL `jsonb` statement, so concurrent saves of different fields don't overwrite each other. Don't replace it with load-modify-save.
+- `updateSettings` merges per section with one SQL `jsonb` statement, so concurrent saves of different fields don't overwrite each other. Don't replace it with load-modify-save. `updateSections` does the same for sections another module owns and validates (`enrichment`, `enrichmentCredentials`); `getSettingsView` leaves those sections (and the legacy `cveEnrichment`) out.
 - `settings.mailServer.password` is encrypted with the global `encrypt()` (system KEK, not a workspace DEK). An empty password in a PATCH keeps the stored one. It is listed in `SECRET_COLUMNS` (`encryption-upgrade.service.ts`), so a new secret in `settings` must be added there too.
 
 - `sso_providers` validation: the type's schema (`validateSsoConfig`, Ajv) owns the field rules (tenant vs issuer URL, no multi-tenant Entra ids (names and the consumers GUID), https issuer with a host and no query/fragment, generic types may not use Microsoft's multi-tenant issuers and only the Google type may use accounts.google.com, Google sign-up needs `allowedRoleValues`, role sync needs `adminRoleValues`, `logoPath` only in the `system` bucket under `sso-logo-`). The service adds what a schema cannot see: reserved and taken ids, linked accounts (`assertSameIdentitySource`), trimming and de-duplicating. A schema's `default` is only the form's starting value: a request that omits a field gets the safe column default (sign-up off, no role sync). Changing a rule means changing the schema, not the service or the console.
@@ -73,6 +75,7 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 - `AdminGuard` injects `SystemConfigsService`, so every module with an `@Admin()` controller imports `SystemConfigsModule` (including `AdminWorkspacesModule`). Controller specs that compile a `TestingModule` must provide it.
 - The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers.
 - `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
+- `AdminEnrichmentModule` imports `EnrichmentModule`, which itself imports `SystemConfigsModule` (no cycle: the admin submodule is the only importer from this side).
 - `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.
 - `AdminModule` imports `ToolsModule` (`POST /admin/tools`), and `SystemConfigsModule` imports `StorageModule` (logo upload). Module order in `combine.module.ts` does not matter (the old tools ↔ workers ↔ jobs-registry cycle is gone).
 - `AdminWorkspacesService` writes the `workspaces` table directly and does not go through `WorkspacesService`. `AdminUsersService` reads `workspace_members` with raw SQL and presence through `UserPresenceService`.

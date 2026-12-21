@@ -355,5 +355,8 @@
   "ssoProviderIdHasLinkedAccounts": "L'ID del provider SSO \"{providerId}\" è stato usato da un provider rimosso e ha ancora account collegati. Scegli un altro ID",
   "ssoProviderIdCannotChange": "L'ID del provider non può essere modificato: è presente nell'URL di callback e negli account collegati",
   "invalidSsoProviderConfiguration": "Configurazione del provider SSO non valida: {errors}",
-  "ssoLogoAlreadyUsed": "Questo logo è già usato da un altro provider SSO"
+  "ssoLogoAlreadyUsed": "Questo logo è già usato da un altro provider SSO",
+  "unknownEnrichmentTarget": "Destinazione di arricchimento sconosciuta \"{id}\"",
+  "unknownEnrichmentProvider": "Provider di arricchimento {target} sconosciuto \"{id}\"",
+  "enrichmentProviderTakesNoCredential": "Il provider di arricchimento \"{providerId}\" non usa credenziali"
 }

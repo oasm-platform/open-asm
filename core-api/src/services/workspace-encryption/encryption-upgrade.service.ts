@@ -128,23 +128,40 @@ export const SECRET_COLUMNS: SecretColumn[] = [
       typeof value === 'string' ? reencrypt(value) : value,
   },
   {
-    // The SMTP password or API key (system-configs.service.ts)
+    // The SMTP password or API key (system-configs.service.ts), and every
+    // enrichment provider credential (enrichment.service.ts), also those
+    // still in the CVE-only section of the first release
     table: 'system_configs',
     column: 'settings',
     jsonb: true,
     systemWide: true,
     map: (value, reencrypt) => {
-      const mailServer = (value as { mailServer?: Record<string, unknown> })
-        ?.mailServer;
-      return typeof mailServer?.password === 'string'
-        ? {
-            ...(value as object),
-            mailServer: {
-              ...mailServer,
-              password: reencrypt(mailServer.password),
-            },
-          }
-        : value;
+      const sections = value as Record<
+        string,
+        Record<string, unknown> | undefined
+      > | null;
+      if (!sections) return value;
+      const reencryptFields = (
+        section: string,
+        fields: (section: Record<string, unknown>) => string[],
+      ) => {
+        const current = sections[section];
+        if (!current) return {};
+        const secrets = Object.fromEntries(
+          fields(current)
+            .filter((field) => typeof current[field] === 'string' && current[field])
+            .map((field) => [field, reencrypt(current[field] as string)]),
+        );
+        return Object.keys(secrets).length
+          ? { [section]: { ...current, ...secrets } }
+          : {};
+      };
+      const changed = {
+        ...reencryptFields('mailServer', () => ['password']),
+        ...reencryptFields('enrichmentCredentials', (s) => Object.keys(s)),
+        ...reencryptFields('cveEnrichment', () => ['nvdApiKey', 'githubToken']),
+      };
+      return Object.keys(changed).length ? { ...sections, ...changed } : value;
     },
   },
 ];

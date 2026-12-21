@@ -60,6 +60,16 @@ export class SystemConfigsService implements OnModuleInit {
       fromName: '',
     },
   };
+  /**
+   * Sections with an admin API of their own (enrichment settings and
+   * credentials): left out of {@link getSettingsView}, so secrets never
+   * leave through the generic settings route.
+   */
+  private static readonly OWN_API_SECTIONS = [
+    'enrichment',
+    'enrichmentCredentials',
+    'cveEnrichment',
+  ];
   private readonly logger = new Logger(SystemConfigsService.name);
 
   constructor(
@@ -167,10 +177,25 @@ export class SystemConfigsService implements OnModuleInit {
   async getSettingsView(): Promise<SystemSettings> {
     const settings = await this.getSettings();
     const { password, ...mailServer } = settings.mailServer ?? {};
+    for (const section of SystemConfigsService.OWN_API_SECTIONS) {
+      delete settings[section];
+    }
     return {
       ...settings,
       mailServer: { ...mailServer, hasPassword: !!password },
     };
+  }
+
+  /**
+   * Merges whole keys into sections that another module owns (and that
+   * {@link SystemSettingsDto} does not accept), one level deep like
+   * {@link updateSettings}: `{ enrichment: { cve: {...} } }` replaces only
+   * `enrichment.cve`. The caller validates and encrypts.
+   */
+  async updateSections(
+    sections: Record<string, Record<string, unknown>>,
+  ): Promise<void> {
+    await this.mergeSections(sections);
   }
 
   /** The mail server with defaults filled in; `password` stays encrypted */
@@ -224,6 +249,13 @@ export class SystemConfigsService implements OnModuleInit {
         requesterIp,
       );
     }
+    await this.mergeSections(patch);
+
+    return { message: 'System settings updated successfully' };
+  }
+
+  /** One statement, so concurrent saves of different keys don't overwrite each other */
+  private async mergeSections(patch: Record<string, unknown>): Promise<void> {
     const sections = Object.entries(patch).filter(
       ([, value]) => value !== undefined && value !== null,
     );
@@ -241,8 +273,6 @@ export class SystemConfigsService implements OnModuleInit {
         .where('id = :id', { id: config.id })
         .execute();
     }
-
-    return { message: 'System settings updated successfully' };
   }
 
   /**

@@ -355,5 +355,8 @@
   "ssoProviderIdHasLinkedAccounts": "SSO 提供方 ID \"{providerId}\" 曾被已删除的提供方使用，且仍有关联账户。请选择其他 ID",
   "ssoProviderIdCannotChange": "无法更改提供商 ID：它出现在回调 URL 和已关联的账户中",
   "invalidSsoProviderConfiguration": "SSO 提供商配置无效：{errors}",
-  "ssoLogoAlreadyUsed": "此徽标已被另一个 SSO 提供商使用"
+  "ssoLogoAlreadyUsed": "此徽标已被另一个 SSO 提供商使用",
+  "unknownEnrichmentTarget": "未知的数据丰富目标 \"{id}\"",
+  "unknownEnrichmentProvider": "未知的 {target} 数据丰富提供方 \"{id}\"",
+  "enrichmentProviderTakesNoCredential": "数据丰富提供方 \"{providerId}\" 不使用凭据"
 }

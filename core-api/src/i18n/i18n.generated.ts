@@ -2447,6 +2447,9 @@ export type I18nTranslations = {
         "ssoProviderIdCannotChange": string;
         "invalidSsoProviderConfiguration": string;
         "ssoLogoAlreadyUsed": string;
+        "unknownEnrichmentTarget": string;
+        "unknownEnrichmentProvider": string;
+        "enrichmentProviderTakesNoCredential": string;
     };
     "files": {
         "grid.folders": string;
