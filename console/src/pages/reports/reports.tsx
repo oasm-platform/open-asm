@@ -280,6 +280,7 @@ export default function Reports() {
           <DataTable
             data={reports}
             columns={columns}
+            fixedLayout
             isLoading={isLoading}
             page={page}
             pageSize={pageSize}

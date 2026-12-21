@@ -136,7 +136,7 @@ export const vulnerabilityColumns = (): ColumnDef<
     cell: ({ row }) => {
       const v = row.original;
       return (
-        <div className="flex flex-col justify-center gap-0.5 py-2 min-h-[52px] w-[420px] max-w-[420px]">
+        <div className="flex min-h-[52px] w-full min-w-0 flex-col justify-center gap-0.5 py-2">
           <div className="font-medium truncate" title={v.name}>
             {v.name}
           </div>
@@ -153,7 +153,7 @@ export const vulnerabilityColumns = (): ColumnDef<
   {
     accessorKey: 'detectionStatus',
     header: t('vulnerabilities.col.status'),
-    size: 120,
+    size: 180,
     cell: ({ row }) => {
       const v = row.original;
       return (
@@ -170,7 +170,7 @@ export const vulnerabilityColumns = (): ColumnDef<
   {
     accessorKey: 'timesDetected',
     header: t('vulnerabilities.col.detected'),
-    size: 90,
+    size: 120,
     cell: ({ row }) => {
       const v = row.original;
       return (

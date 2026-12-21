@@ -87,6 +87,8 @@ interface DataTableProps<TData, TValue> {
   minRows?: number;
   /** Error content rendered in place of the empty-message row when set */
   error?: React.ReactNode;
+  /** Size columns from their defs (`size`) so they stay put when rows change. */
+  fixedLayout?: boolean;
 }
 
 export function DataTable<TData, TValue>({
@@ -122,6 +124,7 @@ export function DataTable<TData, TValue>({
   onCheck,
   minRows,
   error,
+  fixedLayout = false,
 }: DataTableProps<TData, TValue>) {
   const t = useT();
   const [columnVisibility, setColumnVisibility] =
@@ -216,6 +219,10 @@ export function DataTable<TData, TValue>({
   };
 
   const showSkeleton = isLoading && data.length === 0;
+  const visibleColumns = table.getVisibleLeafColumns();
+  const checkboxSize = showCheckBox ? 40 : 0;
+  const columnSizeTotal =
+    visibleColumns.reduce((sum, column) => sum + column.getSize(), 0) + checkboxSize;
   return (
     <div className="w-full">
       {(toolbarComponents.length > 0 ||
@@ -250,7 +257,20 @@ export function DataTable<TData, TValue>({
 
       {/* Table */}
       <div className={cn('my-4 rounded-lg', isShowBorder && 'border')}>
-        <Table>
+        <Table className={fixedLayout ? 'table-fixed' : undefined}>
+          {fixedLayout && (
+            <colgroup>
+              {showCheckBox && (
+                <col style={{ width: `${(checkboxSize / columnSizeTotal) * 100}%` }} />
+              )}
+              {visibleColumns.map((column) => (
+                <col
+                  key={column.id}
+                  style={{ width: `${(column.getSize() / columnSizeTotal) * 100}%` }}
+                />
+              ))}
+            </colgroup>
+          )}
           {isShowHeader && (
             <TableHeader>
               {(() => {
