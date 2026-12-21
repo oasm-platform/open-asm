@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T03:21:27.208567Z",
+  "generatedAt": "2026-12-21T05:24:24.0637259Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1848,7 +1848,10 @@
     },
     {
       "name": "Obscura browser",
-      "slug": "screenshot",
+      "slug": "obscura",
+      "formerSlugs": [
+        "screenshot"
+      ],
       "version": "0.2.9",
       "image": "ghcr.io/oasm-platform/connector-obscura:0.2.9",
       "author": "oasm",
