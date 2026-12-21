@@ -257,7 +257,10 @@ export function DataTable<TData, TValue>({
 
       {/* Table */}
       <div className={cn('my-4 rounded-lg', isShowBorder && 'border')}>
-        <Table className={fixedLayout ? 'table-fixed' : undefined}>
+        <Table
+          className={fixedLayout ? 'table-fixed' : undefined}
+          style={fixedLayout ? { minWidth: columnSizeTotal } : undefined}
+        >
           {fixedLayout && (
             <colgroup>
               {showCheckBox && (
