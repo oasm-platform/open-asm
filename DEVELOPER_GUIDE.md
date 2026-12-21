@@ -105,7 +105,7 @@ This command will:
 
 It does **not** create `worker/.env` — copy `worker/.example.env` to `worker/.env` manually and set `WORKER_API_KEY` to the key core-api expects.
 
-Scanning tools are not installed by any task. Every tool except `screenshot` (built into the worker) is a connector: the worker runs it as a container. `subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors, so they are available in every workspace. Connector tools need the Docker socket, so CLI mode (no Docker) runs only `screenshot` for now. The worker no longer downloads tool binaries; `WORKER_TOOL_PATH` is only the directory the agent sandbox mounts.
+Scanning tools are not installed by any task. Every tool is a connector: the worker runs it as a container. `subfinder` (with `dnsx`), `httpx`, `naabu` and `screenshot` (Obscura) are preinstalled connectors, so they are available in every workspace. Connector tools need the Docker socket, so a CLI-mode worker (no Docker) runs no scan tool. The worker no longer downloads tool binaries; `WORKER_TOOL_PATH` is only the directory the agent sandbox mounts.
 
 After running `task init`, you can start all services using `task dev` or run them individually as described below.
 
@@ -183,11 +183,26 @@ To run workers in app mode (env-driven, the variant used by the Docker image):
 task worker:dev-app
 ```
 
-The worker downloads no scanning tools. It pulls connector images, including
-the preinstalled `subfinder`, `httpx` and `naabu`, from ghcr
-(`ghcr.io/oasm-platform/connector-*`) on first use, so the Docker daemon must
-reach ghcr or a mirror of it. Upgrading an existing install: see
-[docs/upgrading.md](docs/upgrading.md).
+The worker downloads no scanning tools. It pulls connector images from ghcr
+(`ghcr.io/oasm-platform/connector-*`), so the Docker daemon must reach ghcr or a
+mirror of it. A node-mode worker pulls the preinstalled connectors' images
+(`subfinder`, `httpx`, `naabu`, `screenshot`) in the background after each join,
+two at a time, skipping images it already has; a failed pull is logged and
+retried at the next join, and a job that needs an image still being pulled pulls
+it itself. Other connector images are pulled on first use. The pull happens
+while the job's container is created, before the connector connect timeout
+starts, so a slow first pull never fails a job with "connector did not connect".
+
+To pull from a mirror (air-gapped installs), set `CONNECTOR_IMAGE_REGISTRY` on
+core-api to the registry host and path holding the mirrored images, e.g.
+`registry.example.com/oasm`. core then hands workers
+`registry.example.com/oasm/connector-httpx:<tag>` instead of
+`ghcr.io/oasm-platform/connector-httpx:<tag>`, for every manifest image under
+`ghcr.io/oasm-platform/`; tags and digests stay as they are and other images are
+untouched. The value has no scheme (`https://` is refused) and its first segment
+must be a registry host (with a dot or a port, `localhost`, or a bracketed IPv6
+address such as `[fd00::1]:5000`): core-api refuses to boot on an invalid one. Keep the image names and tags when mirroring.
+Upgrading an existing install: see [docs/upgrading.md](docs/upgrading.md).
 
 ## Database Setup
 
@@ -390,6 +405,15 @@ task proto
 
 This installs the `protoc-gen-go` / `protoc-gen-go-grpc` plugins and writes Go
 stubs into `worker/internal/gen/`.
+
+`worker/internal/proto/connector.proto` is a copy of
+`sdk/proto/connector.proto` in oasm-connectors; change both together.
+`scripts/check-connector-proto.sh` (CI: `check-connector-proto.yml`, on PRs and
+weekly) fails when their messages, fields, numbers or types differ. It compares
+against oasm-connectors `main`, so merge the SDK change first: a PR here that
+changes the proto stays red until the matching SDK change is on `main`. Run
+`scripts/check-connector-proto.sh <path to your SDK checkout>/sdk/proto/connector.proto`
+to check a pair of unmerged changes locally.
 
 ### Connector Catalog Sync
 

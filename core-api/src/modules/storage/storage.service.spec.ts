@@ -821,13 +821,24 @@ describe('StorageService', () => {
       expect(result.url).toContain('X-Amz-Signature');
     });
 
-    it('should sign tenant screenshot key with derived ResponseContentType', async () => {
+    // Screenshot keys end in `.png` whatever the bytes; the object's stored
+    // Content-Type (set from the bytes at upload) must win.
+    it('should sign a tenant screenshot key without overriding its stored type', async () => {
       const result = await service.getClientUrlForPath('screenshot/abc123.png');
 
       expect(result.expiresIn).toBe(172800);
       expect(lastPresignInput()).toMatchObject({
         Bucket: 'screenshot',
         Key: 'abc123.png',
+      });
+      expect(lastPresignInput().ResponseContentType).toBeUndefined();
+    });
+
+    it('should still derive ResponseContentType from the key in other buckets', async () => {
+      await service.getClientUrlForPath('system/logo.png');
+
+      expect(lastPresignInput()).toMatchObject({
+        Bucket: 'system',
         ResponseContentType: 'image/png',
       });
     });
@@ -902,7 +913,6 @@ describe('StorageService', () => {
       expect(lastPresignInput()).toMatchObject({
         Bucket: 'screenshot',
         Key: 'abc123.png',
-        ResponseContentType: 'image/png',
       });
     });
 

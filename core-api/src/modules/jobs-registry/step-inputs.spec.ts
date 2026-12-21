@@ -1,4 +1,7 @@
 import { DataKind, TargetType } from '@/common/enums/enum';
+import { parseManifestCategories } from '../tools/tool-categories';
+import { resolveStepInputs } from '../tools/tool-io';
+import { resolveToolTargetTypes } from '../tools/tool-target-types';
 import {
   kindsToLoad,
   planStepInputs,
@@ -115,11 +118,84 @@ describe('planStepInputs', () => {
   });
 });
 
+describe('screenshot connector step', () => {
+  // As the manifest declares it (oasm-connectors `screenshot/obscura`).
+  const { categories } = parseManifestCategories([
+    { name: 'screenshot', targetTypes: ['domain', 'ip', 'cidr'], inputs: ['web'], produces: [] },
+  ]);
+  const inputs = resolveStepInputs('screenshot', categories[0]);
+
+  // The Obscura connector validates `target` as one absolute http(s) URL.
+  it('gets each web service URL as its connector input', () => {
+    expect(planStepInputs(inputs, scope).map((p) => p.connectorInputs)).toEqual([
+      { target: 'https://app.example.com:8443' },
+      { target: 'http://app.example.com' },
+    ]);
+  });
+
+  // A CIDR target's own asset is the range, never a URL: the jobs come from
+  // the web services of the hosts found under it.
+  it('on a CIDR target, plans one job per web service of its hosts, none for the range', () => {
+    // What jobs-registry hands the scope loader's `target.type IN (...)`.
+    expect(resolveToolTargetTypes(categories[0])).toContain(TargetType.CIDR);
+    const range: ScopeAsset = {
+      id: 'a-range',
+      value: '10.0.0.0/30',
+      isPrimary: true,
+      targetType: TargetType.CIDR,
+    };
+    const host = (n: number): ScopeAsset => ({
+      id: `a-10.0.0.${n}`,
+      value: `10.0.0.${n}`,
+      isPrimary: false,
+      targetType: TargetType.CIDR,
+    });
+    const web = (n: number, port: number, scheme: 'http' | 'https') => ({
+      id: `s-${n}-${port}`,
+      assetId: `a-10.0.0.${n}`,
+      value: `10.0.0.${n}:${port}`,
+      port,
+      scheme,
+    });
+    const cidrScope: ScopeData = {
+      assets: [range, host(1), host(2)],
+      web: new Map([
+        ['a-10.0.0.1', [web(1, 443, 'https'), web(1, 8080, 'http')]],
+        ['a-10.0.0.2', []],
+      ]),
+    };
+
+    const planned = planStepInputs(inputs, cidrScope);
+
+    expect(planned.map((p) => [p.assetId, p.serviceId, p.connectorInputs])).toEqual([
+      ['a-10.0.0.1', 's-1-443', { target: 'https://10.0.0.1' }],
+      ['a-10.0.0.1', 's-1-8080', { target: 'http://10.0.0.1:8080' }],
+    ]);
+  });
+});
+
 describe('webUrl', () => {
   it('drops the default port of the scheme', () => {
     expect(webUrl('h', 'https', 443)).toBe('https://h');
     expect(webUrl('h', 'http', 80)).toBe('http://h');
     expect(webUrl('h', 'http', 443)).toBe('http://h:443');
+  });
+
+  // An IPv6 literal needs brackets in a URL, with or without a port.
+  it('brackets an IPv6 host', () => {
+    expect(webUrl('2001:db8::1', 'https', 443)).toBe('https://[2001:db8::1]');
+    expect(webUrl('2001:db8::1', 'https', 8443)).toBe('https://[2001:db8::1]:8443');
+    expect(webUrl('[2001:db8::1]', 'http', 8080)).toBe('http://[2001:db8::1]:8080');
+  });
+
+  // Connector subdomain results are stored unvalidated: a value with a port
+  // is not an IPv6 literal and must not be bracketed.
+  it('brackets only IPv6 literals', () => {
+    expect(webUrl('a.example.com:8443', 'https', 443)).toBe('https://a.example.com:8443');
+    expect(webUrl('10.0.0.1', 'http', 8080)).toBe('http://10.0.0.1:8080');
+    expect(webUrl('::ffff:10.0.0.1', 'https', 443)).toBe('https://[::ffff:10.0.0.1]');
+    expect(webUrl('1.2.3.4:8080', 'https', 443)).toBe('https://1.2.3.4:8080');
+    expect(webUrl('cafe.de:8443', 'https', 443)).toBe('https://cafe.de:8443');
   });
 });
 

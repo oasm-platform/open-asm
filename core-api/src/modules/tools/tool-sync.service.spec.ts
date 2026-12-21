@@ -1,11 +1,22 @@
 import * as fs from 'fs/promises';
+import { Logger } from '@nestjs/common';
 import { FindOperator, type DataSource, type Repository } from 'typeorm';
 import { DataKind, TargetType, ToolCategory, WorkerType } from '@/common/enums/enum';
 import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import type { StorageService } from '../storage/storage.service';
 import type { Tool } from './entities/tools.entity';
 import type { WorkspaceTool } from './entities/workspace-tools.entity';
-import { ToolSyncService } from './tool-sync.service';
+import { isIP } from 'node:net';
+import { IPV6_LITERAL_PATTERNS, ToolSyncService } from './tool-sync.service';
+import { categorySpec } from './tool-categories';
+
+// No tool is built in; tests that need one swap the module's list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('./tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
 
 // NOTE: module-level `jest.mock('fs/promises')` is unreliable here — the SWC
 // transform hoists `require()` above the `jest.mock()` call, so the service
@@ -38,6 +49,8 @@ interface Harness {
   setRawManifest: (raw: string) => void;
   lockHeldElsewhere: (key: string) => void;
   managerQuery: jest.Mock;
+  /** `query` of the manager inside `dataSource.transaction`, its own mock. */
+  txQuery: jest.Mock;
 }
 
 /**
@@ -104,12 +117,15 @@ const createHarness = (): Harness => {
       const nameOp = where.name;
       if (nameOp instanceof FindOperator) {
         const names = (nameOp.value as string[]) ?? [];
-        return Promise.resolve([...db.values()].filter((r) => r.name !== undefined && names.includes(r.name)));
+        return Promise.resolve(
+          [...db.values()].filter((r) => r.name !== undefined && names.includes(r.name)).map((r) => ({ ...r })),
+        );
       }
       let rows = [...db.values()];
       if ('type' in where) rows = rows.filter((r) => r.type === where.type);
       if ('isOfficialSupport' in where) rows = rows.filter((r) => r.isOfficialSupport === where.isOfficialSupport);
-      return Promise.resolve(rows);
+      // Copies, like rows read from a database: changing one is not a write.
+      return Promise.resolve(rows.map((r) => ({ ...r })));
     }),
     save: jest.fn((entity: Row) => {
       const merged: Row = { ...(db.get(entity.id) ?? {}), ...entity };
@@ -133,7 +149,7 @@ const createHarness = (): Harness => {
     }),
   };
 
-  const managerQuery = jest.fn(() => Promise.resolve([]));
+  const managerQuery = jest.fn((_sql: string, _params?: unknown[]): Promise<unknown[]> => Promise.resolve([]));
   const workspaceToolRepository = {
     manager: { query: managerQuery },
     createQueryBuilder: jest.fn(() => makeBuilder()),
@@ -154,7 +170,28 @@ const createHarness = (): Harness => {
   const deleteFile = jest.fn(() => Promise.resolve());
   const storageService = { uploadFile, deleteFile };
 
-  const dataSource = { query: jest.fn(() => Promise.resolve([])) };
+  // A transaction restores every tool row when its callback throws, like a
+  // Postgres rollback (the jobs live outside this fake; their SQL is recorded).
+  // Its manager has its own `query` mock, so SQL sent outside the transaction
+  // (through `managerQuery`) is told apart.
+  const txQuery = jest.fn((_sql: string, _params?: unknown[]): Promise<unknown[]> => Promise.resolve([]));
+  const dataSource = {
+    query: jest.fn(() => Promise.resolve([])),
+    transaction: jest.fn(async (fn: (manager: unknown) => Promise<unknown>) => {
+      const snapshot = new Map([...db].map(([id, row]) => [id, { ...row }]));
+      const manager = {
+        save: (_target: unknown, entity: Row) => toolsRepository.save(entity),
+        query: txQuery,
+      };
+      try {
+        return await fn(manager);
+      } catch (error) {
+        db.clear();
+        for (const [id, row] of snapshot) db.set(id, row);
+        throw error;
+      }
+    }),
+  };
 
   const service = new ToolSyncService(
     toolsRepository as unknown as Repository<Tool>,
@@ -186,13 +223,49 @@ const createHarness = (): Harness => {
       heldLocks.add(key);
     },
     managerQuery,
+    txQuery,
   };
+};
+
+/**
+ * No tool is built in any more; the built-in sync path is exercised with a
+ * test-only entry in the mocked list for the duration of a test.
+ */
+const withBuiltInFixture = (): void => {
+  beforeEach(() => {
+    mockBuiltInTools = [{
+      name: 'host-probe',
+      categories: [
+        categorySpec(ToolCategory.SCREENSHOT, [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR], {
+          inputs: [DataKind.WEB],
+          produces: [],
+        }),
+      ],
+      description: 'Test-only built-in tool.',
+      logoUrl: '/static/images/host-probe.png',
+      version: '1.0.0',
+      command: 'host-probe {{value}}',
+    }];
+  });
+  afterEach(() => {
+    mockBuiltInTools = [];
+  });
 };
 
 const runConnectorSync = (service: ToolSyncService): Promise<string[] | undefined> =>
   (service as unknown as { syncConnectorTools: () => Promise<string[] | undefined> }).syncConnectorTools();
 
+/** The conversion's job updates must not run outside its transaction. */
+const expectNoJobUpdateOutsideTx = (h: Harness): void => {
+  const outside = h.managerQuery.mock.calls
+    .map(([q]) => String(q))
+    .filter((q) => q.includes('SET "inputs"') || q.includes('SET "command" = NULL'));
+  expect(outside).toEqual([]);
+};
+
 describe('ToolSyncService connector logo synchronization', () => {
+  withBuiltInFixture();
+
   beforeEach(() => {
     // Re-arm the module-level fs spy (never restoreAllMocks — that would also
     // restore readFileSpy and make the service read the real manifest).
@@ -259,7 +332,7 @@ describe('ToolSyncService connector logo synchronization', () => {
     // Assert (built-in regression)
     const builtInInsert = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN));
     expect(builtInInsert).toBeDefined();
-    expect(builtInInsert!.values.find((v) => v.name === 'screenshot')!.logoUrl).toBe('/static/images/screenshot.png');
+    expect(builtInInsert!.values.find((v) => v.name === 'host-probe')!.logoUrl).toBe('/static/images/host-probe.png');
     expect(h.rowByName('gau')!.logoUrl).toBeNull();
     expect(h.deleteFile).not.toHaveBeenCalled();
 
@@ -287,6 +360,8 @@ describe('ToolSyncService connector logo synchronization', () => {
 });
 
 describe('ToolSyncService categories synchronization', () => {
+  withBuiltInFixture();
+
   beforeEach(() => {
     readFileSpy.mockReset();
   });
@@ -390,6 +465,60 @@ describe('ToolSyncService categories synchronization', () => {
     expect(h.rowByName('gau')).toBeDefined();
   });
 
+  // A renamed connector keeps the rows of its old slug: jobs, findings and
+  // saved workflows reference them, and deleting one cascades.
+  describe('formerSlugs', () => {
+    const obscura = (over: Record<string, unknown> = {}) =>
+      connector({
+        slug: 'obscura',
+        formerSlugs: ['screenshot'],
+        capabilities: [{ name: 'screenshot', targetTypes: ['domain', 'ip', 'cidr'] }],
+        ...over,
+      });
+
+    it('keeps the row of a former slug and adds the new slug beside it', async () => {
+      const h = createHarness();
+      h.seed({ id: 'old-id', name: 'screenshot', type: WorkerType.CONNECTOR });
+      h.setManifest([obscura()]);
+
+      await runConnectorSync(h.service);
+
+      expect(h.rowByName('screenshot')).toEqual(expect.objectContaining({ id: 'old-id' }));
+      expect(h.rowByName('obscura')).toBeDefined();
+      expect(h.rowByName('obscura')!.id).not.toBe('old-id');
+      expect(h.deletedToolIds).not.toContain('old-id');
+    });
+
+    it('does not create a row for a former slug nobody ever had', async () => {
+      const h = createHarness();
+      h.setManifest([obscura()]);
+
+      await runConnectorSync(h.service);
+
+      expect(h.rowByName('obscura')).toBeDefined();
+      expect(h.rowByName('screenshot')).toBeUndefined();
+    });
+
+    it('converts a former built-in row in place under its old name', async () => {
+      const h = createHarness();
+      h.seed({
+        id: 'old-id',
+        name: 'screenshot',
+        type: WorkerType.BUILT_IN,
+        isBuiltIn: true,
+        command: 'screenshot {{value}}',
+      });
+      h.setManifest([obscura()]);
+
+      await h.service.onModuleInit();
+
+      expect(h.rowByName('screenshot')).toEqual(
+        expect.objectContaining({ id: 'old-id', type: WorkerType.CONNECTOR, command: null }),
+      );
+      expect(h.rowByName('obscura')!.id).not.toBe('old-id');
+    });
+  });
+
   it('upserts built-in tools with their declared categories', async () => {
     const h = createHarness();
 
@@ -398,7 +527,7 @@ describe('ToolSyncService categories synchronization', () => {
     const builtIns = h.insertCalls.find((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN))!;
     expect(builtIns.overwrite).toContain('categories');
     expect(builtIns.overwrite).not.toContain('category');
-    expect(builtIns.values.find((v) => v.name === 'screenshot')!.categories).toEqual([
+    expect(builtIns.values.find((v) => v.name === 'host-probe')!.categories).toEqual([
       {
         name: ToolCategory.SCREENSHOT,
         targetTypes: [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR],
@@ -426,6 +555,16 @@ describe('ToolSyncService built-in to connector conversion', () => {
       expect.objectContaining({ id: 'naabu-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
     );
     expect(h.deletedToolIds).not.toContain('naabu-id');
+  });
+
+  it('upserts no built-in row when no tool is built in', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'gau' })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.insertCalls.some((c) => c.values.some((v) => v.type === WorkerType.BUILT_IN))).toBe(false);
+    expect(h.rowByName('gau')).toBeDefined();
   });
 
   it('still deletes a built-in that is neither declared nor in the manifest', async () => {
@@ -481,6 +620,136 @@ describe('ToolSyncService built-in to connector conversion', () => {
   // filter treats `command IS NOT NULL` as built-in. In-progress and retryable
   // failed jobs go back to PENDING later (rejoin, stale-worker sweep), so
   // every such job is cleared, whatever its status.
+  // Decision 1 (#974 phase 2): the built-in screenshot becomes the preinstalled
+  // Obscura connector under the same slug, so its id, jobs and steps stay.
+  it('converts the built-in screenshot row in place to the preinstalled connector', async () => {
+    const h = createHarness();
+    h.seed({
+      id: 'screenshot-id',
+      name: 'screenshot',
+      type: WorkerType.BUILT_IN,
+      isBuiltIn: true,
+      command: 'screenshot {{value}}',
+    });
+    h.setManifest([
+      connector({
+        slug: 'screenshot',
+        preinstalled: true,
+        capabilities: [{ name: 'screenshot', targetTypes: ['domain', 'ip'], inputs: ['web'], produces: [] }],
+      }),
+    ]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('screenshot')).toEqual(
+      expect.objectContaining({ id: 'screenshot-id', type: WorkerType.CONNECTOR, isBuiltIn: false, command: null }),
+    );
+    expect(h.deletedToolIds).not.toContain('screenshot-id');
+    const sql = h.txQuery.mock.calls.map(([q]) => String(q));
+    expect(sql.some((q) => q.includes('SET "command" = NULL'))).toBe(true);
+    expectNoJobUpdateOutsideTx(h);
+    const backfill = (h.managerQuery.mock.calls as unknown as Array<[string, unknown[]]>).find(([q]) =>
+      q.includes('INSERT INTO "workspace_tools"'),
+    );
+    expect(backfill?.[1]).toEqual([WorkerType.CONNECTOR, ['screenshot']]);
+  });
+
+  // A screenshot job created by the built-in has no inputs; the connector
+  // needs the same web URL a new job gets from the planner (step-inputs.ts).
+  it('gives the converted screenshot jobs the web URL as connector inputs before clearing their command', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    const sql = h.txQuery.mock.calls.map(([q]) => String(q));
+    const inputs = sql.findIndex((q) => q.includes('SET "inputs"'));
+    const command = sql.findIndex((q) => q.includes('SET "command" = NULL'));
+    expect(inputs).toBeGreaterThanOrEqual(0);
+    expect(inputs).toBeLessThan(command);
+    expect(h.txQuery.mock.calls[inputs]).toEqual([expect.any(String), ['screenshot-id', 'screenshot']]);
+    expectNoJobUpdateOutsideTx(h);
+  });
+
+  // Without a good HTTP response the first UPDATE leaves inputs NULL; with the
+  // command cleared the connector would refuse the job forever, so those jobs
+  // get https://<host>[:port] instead, in the same transaction.
+  it('gives converted screenshot jobs never probed an https fallback target', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
+
+    await h.service.onModuleInit();
+
+    const sql = h.txQuery.mock.calls.map(([q]) => String(q));
+    const web = sql.findIndex((q) => q.includes('SET "inputs"') && q.includes('http_responses'));
+    const fallback = sql.findIndex((q) => q.includes('SET "inputs"') && !q.includes('http_responses'));
+    const command = sql.findIndex((q) => q.includes('SET "command" = NULL'));
+    expect(web).toBeGreaterThanOrEqual(0);
+    expect(fallback).toBeGreaterThan(web);
+    expect(fallback).toBeLessThan(command);
+    expect(sql[fallback]).toContain(`'https://'`);
+    // 80 → http://host, 443 → https://host, any other port kept on https.
+    expect(sql[fallback]).toContain(`WHEN 80 THEN 'http://'`);
+    expect(sql[fallback]).toContain('IN (80, 443)');
+    // Only an IPv6 literal is bracketed, with the same test in both URLs.
+    const ipv6 = IPV6_LITERAL_PATTERNS.map((p) => `a."value" ~ '${p}'`).join(' AND ');
+    for (const statement of [sql[web], sql[fallback]]) {
+      expect(statement).toContain(`'[' || a."value" || ']'`);
+      expect(statement).toContain(ipv6);
+    }
+    expect(sql[fallback]).toContain('"inputs" IS NULL');
+    expect(h.txQuery.mock.calls[fallback][1]).toEqual(['screenshot-id', 'screenshot']);
+    expectNoJobUpdateOutsideTx(h);
+  });
+
+  // A manifest that lost the entry (an older bundled manifest) must not delete
+  // a former built-in: the delete cascades to its jobs and findings.
+  it('keeps the screenshot row when the manifest has no screenshot entry', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true });
+    h.setManifest([connector({ slug: 'gau' })]);
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('screenshot')).toBeDefined();
+    expect(h.deletedToolIds).not.toContain('screenshot-id');
+  });
+
+  // The type change, the inputs and the command clear commit together: a
+  // failure must leave the row BUILT_IN so the next boot converts it again
+  // (`wasBuiltIn` is only true while the row is still BUILT_IN).
+  it('rolls the conversion back when a job update fails, and the next sync converts', async () => {
+    const h = createHarness();
+    h.seed({ id: 'screenshot-id', name: 'screenshot', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'screenshot {{value}}' });
+    h.setManifest([connector({ slug: 'screenshot', preinstalled: true })]);
+    let failInputs = true;
+    h.txQuery.mockImplementation((sql: string) =>
+      failInputs && sql.includes('SET "inputs"') ? Promise.reject(new Error('deadlock detected')) : Promise.resolve([]),
+    );
+
+    await h.service.onModuleInit();
+    failInputs = false;
+
+    expect(h.rowByName('screenshot')).toEqual(
+      expect.objectContaining({ id: 'screenshot-id', type: WorkerType.BUILT_IN, command: 'screenshot {{value}}' }),
+    );
+    const sql = () => h.txQuery.mock.calls.map(([q]) => String(q));
+    expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(false);
+    expect(h.deletedToolIds).not.toContain('screenshot-id');
+
+    await h.service.onModuleInit();
+
+    expect(h.rowByName('screenshot')).toEqual(
+      expect.objectContaining({ id: 'screenshot-id', type: WorkerType.CONNECTOR, command: null }),
+    );
+    // The failed web-URL UPDATE, then both inputs UPDATEs of the second run.
+    expect(sql().filter((q) => q.includes('SET "inputs"'))).toHaveLength(3);
+    expect(sql().some((q) => q.includes('SET "command" = NULL'))).toBe(true);
+    expectNoJobUpdateOutsideTx(h);
+  });
+
   it('clears the command of every job of the converted tool', async () => {
     const h = createHarness();
     h.seed({ id: 'naabu-id', name: 'naabu', type: WorkerType.BUILT_IN, isBuiltIn: true, command: 'naabu -host {{target}}' });
@@ -488,9 +757,110 @@ describe('ToolSyncService built-in to connector conversion', () => {
 
     await h.service.onModuleInit();
 
-    expect(h.managerQuery).toHaveBeenCalledWith(
+    expect(h.txQuery).toHaveBeenCalledWith(
       `UPDATE "jobs" SET "command" = NULL WHERE "toolId" = $1 AND "command" IS NOT NULL`,
       ['naabu-id'],
     );
+    expectNoJobUpdateOutsideTx(h);
+  });
+});
+
+describe('ToolSyncService preinstalled backfill', () => {
+  beforeEach(() => readFileSpy.mockReset());
+
+  const backfills = (h: Harness) =>
+    h.managerQuery.mock.calls.filter(([sql]) =>
+      String(sql).includes('INSERT INTO "workspace_tools"'),
+    ) as unknown as Array<[string, unknown[]]>;
+
+  // One set-based statement for every workspace; the unique index makes a
+  // second run (next boot, another replica) a no-op.
+  it('installs the preinstalled connectors in every workspace with one idempotent statement', async () => {
+    const h = createHarness();
+    h.setManifest([
+      connector({ slug: 'naabu', preinstalled: true }),
+      connector({ slug: 'subfinder', preinstalled: true }),
+      connector({ slug: 'nuclei' }),
+    ]);
+
+    await runConnectorSync(h.service);
+
+    const calls = backfills(h);
+    expect(calls).toHaveLength(1);
+    const [sql, params] = calls[0];
+    expect(sql).toContain('CROSS JOIN "workspaces"');
+    expect(sql).toContain('ON CONFLICT ("toolId", "workspaceId") DO NOTHING');
+    expect(params).toEqual([WorkerType.CONNECTOR, ['naabu', 'subfinder']]);
+  });
+
+  it('backfills even when every connector row is already up to date', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    await runConnectorSync(h.service);
+    h.managerQuery.mockClear();
+
+    await runConnectorSync(h.service);
+
+    expect(backfills(h)).toHaveLength(1);
+  });
+
+  it('logs a failed backfill and still finishes the sync', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    h.managerQuery.mockImplementation((sql: string) =>
+      sql.includes('INSERT INTO "workspace_tools"')
+        ? Promise.reject(new Error('deadlock detected'))
+        : Promise.resolve([]),
+    );
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await expect(runConnectorSync(h.service)).resolves.toEqual(['naabu']);
+      expect(logError).toHaveBeenCalledWith(
+        expect.stringContaining('deadlock detected'),
+      );
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
+  it('writes nothing when no connector is preinstalled', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'nuclei' })]);
+
+    await runConnectorSync(h.service);
+
+    expect(backfills(h)).toHaveLength(0);
+  });
+
+  it('writes nothing while another replica holds the connector-sync lock', async () => {
+    const h = createHarness();
+    h.setManifest([connector({ slug: 'naabu', preinstalled: true })]);
+    h.lockHeldElsewhere('connector-sync');
+
+    await runConnectorSync(h.service);
+
+    expect(backfills(h)).toHaveLength(0);
+  });
+});
+
+// The SQL test stands in for `isIP(value) === 6` (step-inputs.ts `webUrl`).
+// Its patterns use no syntax that differs between POSIX (`~`) and JS regexes,
+// so JS evaluates them as Postgres does (the e2e checks one case for real).
+describe('IPV6_LITERAL_PATTERNS', () => {
+  it.each([
+    '2001:db8::1',
+    '::ffff:10.0.0.1',
+    'fe80::1%eth0',
+    '1.2.3.4:8080',
+    'cafe.de:8443',
+    'a.example.com:8443',
+    '10.0.0.1',
+    'example.com',
+  ])('agrees with isIP for %s', (value) => {
+    const sqlMatches = IPV6_LITERAL_PATTERNS.every((p) => new RegExp(p).test(value));
+    expect(sqlMatches).toBe(isIP(value) === 6);
   });
 });

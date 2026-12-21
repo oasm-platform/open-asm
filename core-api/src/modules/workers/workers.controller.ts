@@ -134,11 +134,14 @@ export class WorkersController {
   @Post('join')
   join(@Body() dto: WorkerJoinDto) {
     // gRPC-only: an HTTP worker never routes through upstream proxies, and
-    // the structured-data capability describes the gRPC worker's results.
+    // the connector-result and browser capabilities describe what the gRPC
+    // worker does.
     return this.workersService.join({
       ...dto,
       upstreamProxy: undefined,
       structuredConnectorData: undefined,
+      singleDataFromFindings: undefined,
+      obscuraBrowser: undefined,
     });
   }
 
@@ -335,10 +338,12 @@ export class WorkersController {
       runningJobIds?: string[];
       upstreamProxy?: boolean;
       structuredConnectorData?: boolean;
+      singleDataFromFindings?: boolean;
+      obscuraBrowser?: boolean;
     },
     grpcMetadata: Metadata,
     call: GrpcCall,
-  ): Promise<{ workerId: string; workerToken: string }> {
+  ): Promise<{ workerId: string; workerToken: string; preinstalledImages: string[] }> {
     const forwardedFor = grpcMetadata?.get('x-forwarded-for')?.[0];
     const ipAddress = resolveClientIp(
       peerIp(call?.getPeer?.()),
@@ -354,6 +359,8 @@ export class WorkersController {
         encryptionPublicKey: requests.encryptionPublicKey,
         upstreamProxy: requests.upstreamProxy,
         structuredConnectorData: requests.structuredConnectorData,
+        singleDataFromFindings: requests.singleDataFromFindings,
+        obscuraBrowser: requests.obscuraBrowser,
         ipAddress,
       },
       { runningJobIds: requests.runningJobIds },
@@ -362,6 +369,7 @@ export class WorkersController {
     return {
       workerId: worker.id,
       workerToken: worker.token,
+      preinstalledImages: this.workersService.preinstalledConnectorImages(),
     };
   }
 

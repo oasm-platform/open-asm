@@ -255,7 +255,7 @@
   "connectWorker.rotated": "Đã xoay vòng API key thành công",
   "connectWorker.descriptionTabs": "Chọn môi trường và sao chép lệnh để kết nối worker:",
   "connectWorker.description": "Sao chép lệnh để kết nối worker:",
-  "connectWorker.cliModeNote": "Lệnh này khởi động worker ở chế độ CLI, chỉ chạy được screenshot. Để chạy connector, gồm cả subfinder, httpx và naabu, hãy khởi động worker với --mode node trên máy có Docker.",
+  "connectWorker.cliModeNote": "Lệnh này khởi động worker ở chế độ CLI, không chạy được công cụ quét nào. Các công cụ connector, gồm cả subfinder, httpx, naabu và screenshot, cần một worker khởi động với --mode node trên máy có Docker.",
   "connectWorker.globalTitle": "Kết nối worker global",
   "connectWorker.globalDescription": "Worker global chạy job cho mọi workspace trên nền tảng này.",
   "connectWorker.expired": "API key đã hết hạn, đang tạo key mới…",

@@ -15,8 +15,6 @@ import (
 	connectorpb "oasm-worker/internal/gen/connector"
 	pb "oasm-worker/internal/gen/jobs_registry"
 
-	"github.com/go-rod/rod"
-
 	"oasm-worker/internal/connector"
 	"oasm-worker/internal/execution"
 	"oasm-worker/internal/grpcclient"
@@ -45,8 +43,8 @@ var (
 //
 // core-api correlates a cancellation by jobId — it owns no execution id — so the
 // mapping lives here, in the bridge map, which every in-flight execution is
-// registered in. Connector (container) jobs only: a legacy in-process job has no
-// bridge entry, so cancelling one is a no-op and it ends on its own.
+// registered in. A job that never got a container (refused for a missing image
+// or engine) has no bridge entry, so cancelling it is a no-op.
 func findExecutionByJob(jobID string) (string, bool) {
 	bridgeMu.Lock()
 	defer bridgeMu.Unlock()
@@ -95,6 +93,12 @@ func upstreamRefusal(job *pb.Job) string {
 // The cleanup context MUST be detached from the session context: a worker
 // reconnect cancelling the session would abort the docker Stop/Cleanup calls
 // immediately and orphan the container.
+
+// connectorConnectTimeout is execution.ConnectorConnectTimeout, a variable so
+// tests can shorten it. Its timer starts once Submit returns, and Submit
+// creates the container, image pull included: a first-time pull, however
+// slow, never counts against it.
+var connectorConnectTimeout = execution.ConnectorConnectTimeout
 
 // newDetachedCleanupContext returns a context rooted at context.Background
 // with a bounded deadline for best-effort container cleanup. Never pass the
@@ -200,7 +204,7 @@ func splitLogChunk(chunk []byte) []string {
 // The caller owns the claim: the poll loop claims a batch up front so it can
 // fill every free concurrency slot with a single round-trip, and passing the
 // job in keeps this function free of any transport concern.
-func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, getBrowser func() (*rod.Browser, error), events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
+func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client, events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, releaseSem func()) (bool, bool) {
 	if job == nil || job.GetId() == "" {
 		return false, false
 	}
@@ -225,8 +229,8 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		if mgr != nil {
 			return processConnectorJob(ctx, job, grpcClient, events, mgr, proxy, releaseSem, startTime, category)
 		}
-		// The Docker runtime failed at startup (logged there); the legacy path
-		// would only report a missing command and hide that cause.
+		// The Docker runtime failed at startup (logged there): report that
+		// cause, not the generic no-image refusal below.
 		msg := fmt.Sprintf("container engine unavailable on this worker, cannot run %s: check the worker startup log for the Docker error (on native Linux, usually a docker.sock group mismatch)", img)
 		Emit(events, TuiEvent{
 			Type:     EventJobCompleted,
@@ -239,179 +243,12 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		return true, false
 	}
 
-	// Screenshots run on the worker host, outside the
-	// egress proxy, so they can never be routed upstream. The flag alone
-	// decides here: core sets upstream_required exactly when it delivers
-	// proxies, and screenshot jobs never carry sealed secrets.
-	if job.GetUpstreamRequired() {
-		msg := upstreamRefusal(job)
-		Emit(events, TuiEvent{
-			Type:     EventJobCompleted,
-			JobID:    job.Id,
-			Success:  false,
-			ErrorMsg: msg,
-			Duration: time.Since(startTime),
-		})
-		submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
-		return true, false
+	// Every tool, screenshot included, runs as a connector (job.Image): a job
+	// without one comes from a core-api older than this worker.
+	msg := "job has no connector image: every tool runs as a connector now; upgrade core-api"
+	if tool := firstWord(cmdStr); tool != "" {
+		msg = fmt.Sprintf("unsupported built-in tool %q: every tool runs as a connector now; upgrade core-api", tool)
 	}
-
-	// Legacy path: command-based execution (screenshot only).
-	activeJobsMu.Lock()
-	activeJobs[job.Id] = struct{}{}
-	activeJobsMu.Unlock()
-
-	var completed bool
-	defer func() {
-		activeJobsMu.Lock()
-		delete(activeJobs, job.Id)
-		activeJobsMu.Unlock()
-		if !completed {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  true,
-				Duration: time.Since(startTime),
-			})
-		}
-	}()
-
-	if cmdStr == "" {
-		completed = true
-		Emit(events, TuiEvent{
-			Type:     EventJobCompleted,
-			JobID:    job.Id,
-			Success:  false,
-			ErrorMsg: "No command provided by Core",
-			Duration: time.Since(startTime),
-		})
-		submitCategoryError(ctx, grpcClient, events, job.Id, category, "No command provided by Core")
-		return true, false
-	}
-
-	NewTuiLogger(events, "Jobs").Info("[%s] Executing: %s (category: %s)", job.Id, cmdStr, category)
-
-	if after, ok := strings.CutPrefix(cmdStr, "screenshot "); ok {
-		url := strings.TrimSpace(after)
-
-		browser, err := getBrowser()
-		if err != nil {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:          EventActivity,
-				Source:        "Jobs",
-				ActivityLevel: "warning",
-				Message:       fmt.Sprintf("Screenshot failed (browser init): %v", err),
-			})
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: fmt.Sprintf("Screenshot error (browser init): %v", err),
-				Duration: time.Since(startTime),
-			})
-			submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("Screenshot error (browser init): %v", err))
-			return true, false
-		}
-		base64Image, err := TakeScreenshotBase64(ctx, browser, url)
-		if err != nil {
-			// A page that will not render is the TARGET's condition, not the
-			// tool's failure, so this must not fail the job. Report an empty
-			// screenshot and let it complete: core's screenshot adapter returns
-			// early on an empty image, so nothing is written. The reason stays
-			// on the worker's activity log for diagnosis.
-			completed = true
-			Emit(events, TuiEvent{
-				Type:          EventActivity,
-				Source:        "Jobs",
-				ActivityLevel: "warning",
-				Message:       fmt.Sprintf("Screenshot skipped (%s): %s", formatURL(url), trimRodStack(err.Error())),
-			})
-
-			emptyPayload, marshalErr := emptyScreenshotPayload(url)
-			if marshalErr != nil {
-				Emit(events, TuiEvent{
-					Type:     EventJobCompleted,
-					JobID:    job.Id,
-					Success:  false,
-					ErrorMsg: fmt.Sprintf("Screenshot error: %v", marshalErr),
-					Duration: time.Since(startTime),
-				})
-				submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("Screenshot error: %v", marshalErr))
-				return true, false
-			}
-
-			if submitErr := submitCategoryResult(ctx, grpcClient, job.Id, category, false, emptyPayload); submitErr != nil {
-				// Reporting the empty result is an infrastructure concern — if
-				// the submission itself fails the job genuinely did not finish.
-				NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit empty screenshot result", job.Id), submitErr)
-				Emit(events, TuiEvent{
-					Type:     EventJobCompleted,
-					JobID:    job.Id,
-					Success:  false,
-					ErrorMsg: submitErr.Error(),
-					Duration: time.Since(startTime),
-				})
-				return true, false
-			}
-
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  true,
-				Duration: time.Since(startTime),
-			})
-			return true, false
-		}
-
-		resultData := struct {
-			Screenshot string `json:"screenshot"`
-			URL        string `json:"url"`
-		}{
-			Screenshot: base64Image,
-			URL:        formatURL(url),
-		}
-
-		jsonBytes, err := json.Marshal(resultData)
-		if err != nil {
-			completed = true
-			Emit(events, TuiEvent{
-				Type:          EventActivity,
-				Source:        "Jobs",
-				ActivityLevel: "error",
-				Message:       fmt.Sprintf("JSON marshal failed: %v", err),
-			})
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: fmt.Sprintf("JSON error: %v", err),
-				Duration: time.Since(startTime),
-			})
-			submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("JSON error: %v", err))
-			return true, false
-		}
-
-		if submitErr := submitCategoryResult(ctx, grpcClient, job.Id, category, false, string(jsonBytes)); submitErr != nil {
-			completed = true
-			NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit screenshot result", job.Id), submitErr)
-			Emit(events, TuiEvent{
-				Type:     EventJobCompleted,
-				JobID:    job.Id,
-				Success:  false,
-				ErrorMsg: submitErr.Error(),
-				Duration: time.Since(startTime),
-			})
-			return true, false
-		}
-		return true, false
-	}
-
-	// subfinder, httpx and naabu run as connectors (job.Image); screenshot is
-	// the only built-in left, so any other command is a core/worker mismatch.
-	completed = true
-	msg := fmt.Sprintf("unsupported built-in tool %q: subfinder, httpx and naabu run as connectors now; upgrade core-api", firstWord(cmdStr))
 	Emit(events, TuiEvent{
 		Type:     EventJobCompleted,
 		JobID:    job.Id,
@@ -422,18 +259,6 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 	submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
 	return true, false
 }
-
-// isDataCategory reports whether a connector's findings carry their result in
-// Finding.Data (one JSON object each) rather than in typed fields.
-func isDataCategory(category string) bool {
-	return category == "subdomains" || category == "http_probe"
-}
-
-// maxDataRawBytes caps the JSON array of a data category's items. core-api
-// refuses gRPC messages over 64 MiB (maxReceiveMessageLength, core-api
-// src/main.ts); 1 MiB is left for the rest of the message. A var so tests can
-// shrink it.
-var maxDataRawBytes = 63 << 20
 
 // dataItemsRaw joins the items into one JSON array, masking job secrets like
 // every other raw result. The items are already valid JSON, so they are
@@ -951,7 +776,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// monitor (Inspect poll), the log tailer (Logs stream), result draining,
 	// container cleanup and Core finalization.
 	tail := &tailBuffer{}
-	go handleConnectorResult(ctx, execID, grpcClient, events, proxy, resultCh, startTime, execution.ConnectorConnectTimeout, mgr, tail)
+	go handleConnectorResult(ctx, execID, grpcClient, events, proxy, resultCh, startTime, connectorConnectTimeout, mgr, tail)
 
 	return true, true // hadJob, usedAsync — completion handler releases semaphore
 }
@@ -1039,9 +864,28 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	// dataBytes is the length of dataItems joined as a JSON array ("[" plus
 	// each item and its trailing "," or "]").
 	dataBytes := 1
-	// dataOversized marks a job failed for its result size: the connector
+	// The last non-empty payload of a single-data category (screenshot; see
+	// singleDataPayload), submitted once at drain end.
+	var singleData string
+	mode := resultModeFor(entry.category)
+	// resultOversized marks a job failed for its result size: the connector
 	// worked, so the image is not backed off.
-	dataOversized := false
+	resultOversized := false
+	// failOversized stops a scan whose result Core would reject: truncating it
+	// would pass a partial result off as complete.
+	failOversized := func(reason string) {
+		resultOversized = true
+		log.Warning("[%s] %s exec=%s", entry.jobID, reason, execID)
+		proxy.SetError(execID, reason)
+		if mgr != nil {
+			cleanupCtx, cancel := newDetachedCleanupContext()
+			if err := mgr.Cancel(cleanupCtx, execID); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
+			}
+			cancel()
+		}
+		proxy.OnConnectorDown(execID)
+	}
 
 	// Drain results from connector until channel closes (Done or disconnect)
 	// or the connector fails to connect within connectTimeout.
@@ -1078,7 +922,23 @@ drain:
 					ports = append(ports, findingTCPPorts(f)...)
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d ports=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
-			} else if isDataCategory(entry.category) {
+			} else if mode == resultSingleData {
+				payload, dropped := singleDataPayload(msg)
+				if len(payload) > maxSingleDataBytes {
+					singleData = ""
+					failOversized(fmt.Sprintf("%s connector result exceeds %d MiB", entry.category, maxSingleDataBytes>>20))
+					break drain
+				}
+				// Each chunk replaces the previous one; an empty chunk (e.g. a
+				// progress message) must not erase a payload already received.
+				if payload != "" {
+					singleData = payload
+				}
+				if dropped > 0 {
+					log.Warning("[%s] connector result chunk: dropped %d %s finding(s); this category keeps one payload exec=%s", entry.jobID, dropped, entry.category, execID)
+				}
+				log.Info("[%s] connector result chunk: exec=%s bytes=%d", entry.jobID, execID, len(payload))
+			} else if mode == resultDataArray {
 				empty, invalid := 0, 0
 				for _, f := range msg.Findings {
 					switch d := f.GetData(); {
@@ -1087,27 +947,15 @@ drain:
 					case !json.Valid([]byte(d)):
 						invalid++
 					case dataBytes+len(d)+1 > maxDataRawBytes:
-						dataOversized = true
+						resultOversized = true
 					default:
 						dataItems = append(dataItems, json.RawMessage(d))
 						dataBytes += len(d) + 1
 					}
 				}
-				if dataOversized {
-					// Core would reject the array, and truncating it would
-					// pass a partial result off as complete: stop the scan.
-					reason := fmt.Sprintf("structured connector result exceeds %d MiB", maxDataRawBytes>>20)
+				if resultOversized {
 					dataItems = nil
-					log.Warning("[%s] %s exec=%s", entry.jobID, reason, execID)
-					proxy.SetError(execID, reason)
-					if mgr != nil {
-						cleanupCtx, cancel := newDetachedCleanupContext()
-						if err := mgr.Cancel(cleanupCtx, execID); err != nil {
-							log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
-						}
-						cancel()
-					}
-					proxy.OnConnectorDown(execID)
+					failOversized(fmt.Sprintf("structured connector result exceeds %d MiB", maxDataRawBytes>>20))
 					break drain
 				}
 				if empty > 0 {
@@ -1278,7 +1126,7 @@ drain:
 	// a success instead and record the reason in the log. With zero results
 	// the same stop stays a failure: nothing to preserve, reason still
 	// matters (e.g. "did not connect within 5m0s").
-	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0)
+	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0 || singleData != "")
 
 	// Terminal lifecycle line: execution identity + outcome + duration.
 	errDetail := errMsg
@@ -1323,7 +1171,13 @@ drain:
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
 			}
-		} else if isDataCategory(entry.category) {
+		} else if mode == resultSingleData {
+			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s result", entry.jobID, entry.category), err)
+			} else {
+				log.Warning("[%s] Connector stopped early (%s): submitted the %s result received so far", entry.jobID, reason, entry.category)
+			}
+		} else if mode == resultDataArray {
 			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s items", entry.jobID, entry.category), err)
 			} else {
@@ -1380,7 +1234,15 @@ drain:
 		} else {
 			log.Info("[%s] connector ports result submitted: exec=%s ports=%d", entry.jobID, execID, len(ports))
 		}
-	case isDataCategory(entry.category):
+	case mode == resultSingleData:
+		// Clean Done: submit the last non-empty payload exactly once; "" when
+		// none, as a connector that sent nothing has always been submitted.
+		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
+			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s result", entry.jobID, entry.category), err)
+		} else {
+			log.Info("[%s] connector %s result submitted: exec=%s bytes=%d", entry.jobID, entry.category, execID, len(singleData))
+		}
+	case mode == resultDataArray:
 		// Clean Done: submit the aggregated items exactly once, "[]" when none.
 		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s items", entry.jobID, entry.category), err)
@@ -1404,7 +1266,7 @@ drain:
 	// legitimate scan would fail every future job for that image.
 	// Fail-fast jobs never reach this point (no exec).
 	if entry.image != "" {
-		if !hadDone && !partialOK && !dataOversized {
+		if !hadDone && !partialOK && !resultOversized {
 			reason := errMsg
 			if reason == "" {
 				reason = "connector disconnected before Done"

@@ -1,86 +1,67 @@
 ---
 name: browser
-description: Drive a real headless browser on the conversation's worker with execute_remote_command and browser commands. Covers JavaScript-heavy pages, logins, multi-identity sessions, forms, clicks, tabs, iframes, cookies, storage, console and network logs. Load before testing a web app interactively.
+description: Drive a headless browser (Obscura) with the browser_* tools. Covers JavaScript-heavy pages, logins, forms, clicks, tabs, cookies, storage, console and network logs. Load before testing a web app interactively.
 ---
 
 # Browser
 
-The worker has a headless Chromium. Each command is one `execute_remote_command` call whose `command` starts with `browser `. The command does not go through a shell, so pipes, `;` and `&&` do not work. Send one browser command per call.
+The `browser_*` tools drive Obscura, a headless browser on the conversation's worker. Each tool's description is Obscura's own; read it for the arguments. Agent mode only.
 
-Use `retrieve_web_page` for a static page you only need to read. Use the browser when the page needs JavaScript, a login, clicks or form input — and when the finding depends on what the *page* does with the response rather than what the server sent.
+Use `retrieve_web_page` for a static page you only need to read. Use the browser when the page needs JavaScript, a login, clicks or form input, or when the finding depends on what the *page* does with the response rather than what the server sent.
 
-The browser is available on every worker and can load any site. A session follows redirects, iframes and popups to any host.
+## Your browser
 
-The one exception is a shared worker, which serves several workspaces. There the browser reaches only public addresses. Opening `localhost`, a private address such as `10.x` or `192.168.x`, or a host that resolves to one fails. Such requests from a page are listed under `blocked (this worker is shared ...)` in the command's output. To test an internal app, the user needs to connect a worker of their own.
+- You have one browser of your own: the main agent one per conversation, each subagent run its own. Nobody else drives it, and its cookies and storage are yours alone.
+- It starts with your first browser call (the first call can take a few seconds) and keeps its state between calls.
+- It ends after 10 minutes without calls, when the worker restarts, or when you call `browser_close` (a subagent's browser also closes when the run ends). The next call then starts a blank browser: logins are gone.
+- A worker runs at most 8 browsers; a shared worker gives one workspace at most 4 of them (your subagents' browsers count too). When a limit is reached the call says so: call `browser_close` on yours when you are done, or retry later.
+- Tabs (`browser_tab_new`, `browser_tab_switch`) live in your browser; treat them as one user. For a second identity, save the first with `browser_storage_state` and restore it later with `browser_set_storage_state`, or dispatch a subagent with its own browser.
 
-## Sessions
+## The loop
 
-1. `browser open https://app.example.com` starts a session. The first output line is `session: b-<id>`. The rest shows the page title, the URL and the interactive elements.
-2. Pass that id to every later command: `browser -s b-<id> click @e3`. The `id` field of the tool result is the id of that one command, not the browser session. Never pass it to `-s`.
-3. Keep the id. `browser sessions` shows only how many sessions are open, never their ids, so a lost id means opening a new session.
-4. A session ends after 10 minutes without commands, when the worker restarts, or when you run `browser -s b-<id> close`. It also ends when its page stops responding: the command then fails with `the page stopped responding, so browser session ... was closed`. Close a session when you are done, because a worker allows only 8 sessions at once. If a command reports `browser session ... not found`, run `browser open` again.
-5. Each session has its own cookies and storage. Sessions do not share logins.
+1. `browser_navigate` to the URL.
+2. `browser_snapshot` (or `browser_interactive_elements` for just what you can act on). Elements come with refs.
+3. Act by ref: `browser_click`, `browser_fill`, `browser_type`, `browser_fill_form`, `browser_select_option`, `browser_press_key`.
+4. Snapshot again after any navigation or change before the next action.
 
-**Two identities means two sessions.** For an authorization test, one session per account (`b-...` for alice, `b-...` for bob), never two tabs in one session — tabs share cookies, so a second tab is the same user. Verify who is signed in from the app's own account UI before comparing anything, and keep the two outcomes separate in the evidence.
+Refs are opaque and expire: use only refs from the latest snapshot of the current page, never build one yourself, and re-snapshot when one is not found. Pass a CSS `selector` only when there is no ref.
 
-## Snapshot and refs
+A reply over 64 KiB is cut with a `[truncated: ...]` note: ask for less (`max_chars`, `limit`, a narrower selector or expression) rather than dumping whole documents with `browser_evaluate`.
 
-`snapshot` prints the accessibility tree of the page. Each element you can act on gets a ref such as `[ref=e5]`. Use refs as targets: `click @e5`.
+For reading, `browser_markdown`, `browser_links`, `browser_search`, `browser_extract` and `browser_detect_forms` are cheaper than a full snapshot. `browser_network_requests` and `browser_console_messages` show what the page did; `browser_get_cookies` and `browser_storage_state` its session.
 
-- `snapshot -i` lists interactive elements only. This is the cheapest way to see what you can click.
-- `snapshot` lists the full tree, including headings and text.
-- `snapshot -s <css>` limits the tree to one region. `snapshot -d 2` limits the depth.
+## Network
 
-A ref is valid only for the page it came from. After a navigation, or when you see `ref @eN not found`, take a new snapshot. Actions such as `click` and `fill` print a single line. Run `snapshot -i` again to see what changed. A stale ref does not prove which element you are about to act on — re-snapshot and check.
+- The browser reaches the internet only through the worker's egress proxy. Private and internal addresses follow the worker's egress policy: a shared (sandboxed) worker reaches only public addresses; to test an internal app the user needs a worker of their own.
+- Page WebSockets do not work.
+- Not available while the workspace routes scans through upstream proxies.
 
-A target can also be a CSS selector (`#login`), `text=Sign in` or `xpath=//form//button`.
+## Timeouts
 
-## Commands
+A call has about 55 seconds. A call that times out reports that the page state is unknown: take a snapshot before retrying, because the action may have happened.
 
-All commands below take `-s <id>`. `<t>` is a target.
+## What the user sees
 
-| Group | Commands |
-|---|---|
-| Navigate | `open <url>`, `back`, `forward`, `reload`, `url`, `title` |
-| Look | `snapshot [-i] [-d n] [-s css]`, `get text [<t>]`, `get html [<t>]`, `get value <t>`, `get attr <t> <name>`, `get count <css>`, `get box <t>`, `is visible\|enabled\|checked <t>` |
-| Act | `click <t> [--double] [--right]`, `dblclick <t>`, `hover <t>`, `focus <t>`, `fill <t> "text"` (replaces the value), `type <t> "text"` (appends with real keystrokes), `press Enter` / `press Control+a`, `select <t> <value or label>...`, `check <t>`, `uncheck <t>`, `scroll down [px]`, `scrollintoview <t>`, `drag <t> <t>`, `mouse move x y`, `mouse down`, `mouse up`, `mouse wheel dy` |
-| Find | `find role button --name "Sign in" click`, `find label Email fill "a@b.c"`, `find placeholder Search`, `find text "Forgot password"` |
-| Wait | `wait <t>` (until visible), `wait 1000`, `wait --text "Welcome"`, `wait --url /dashboard`, `wait --load` or `wait --load idle`, `wait --fn "window.appReady === true"` |
-| JavaScript | `eval "document.cookie"`, `eval "const r = await fetch('/api/me'); return r.status"` |
-| Tabs and frames | `tab list`, `tab new [url]`, `tab 1`, `tab close [n]`, `frame <iframe t>`, `frame main` |
-| Dialogs | Handled automatically: alerts and "leave this page?" prompts are accepted, confirm and prompt dialogs are dismissed. `dialog accept ["prompt text"]` and `dialog dismiss` change that policy. Handled dialogs appear in `console`. |
-| State | `cookies`, `cookies set <name> <value> [--domain d] [--path p]`, `cookies clear`, `storage local\|session [get k \| set k v \| clear]` |
-| Network | `requests [--filter text] [--clear]`, `set headers '{"X-Api-Key":"..."}'`, `set credentials <user> <pass>` (HTTP Basic), `set offline on\|off` |
-| Emulate | `set viewport 390 844`, `set useragent "..."`, `set media dark`, `set geo 10.77 106.69` |
-| Debug | `console [--clear]`, `errors [--clear]` |
-
-Quote any argument that contains spaces, and any `;`, `|` or `&&` that is part of a value. A command fails after 30 seconds by default. Set another limit with `--timeout <ms>` before the subcommand, up to 55000.
-
-## What the browser is for
-
-- **Reaching the part of the app a request cannot**: JavaScript-rendered routes, SPA state, multi-step wizards, client-side validation, file pickers.
-- **Reading what the client does**: `requests` for the calls the page actually made (endpoints and parameters you would never guess), `console` and `errors` for leaked internals, `eval` for storage, tokens and feature flags.
-- **Proving DOM and stored XSS** where execution depends on a real render.
-- **Reproducing a flow exactly** as a user would, so the evidence is a flow and not a rail of hand-built requests.
+After every action (not after reads) the user's Browser panel shows the page. You never get the image: read the page with the tools above.
 
 ## Rules
 
 - Never invent credentials. Use only credentials the user or the task gave you.
 - Never spray payloads through the browser. Trial-heavy work belongs in a script over `execute_remote_command`; the browser is for flows that need a real render.
-- Close sessions when done; a worker holds only 8.
-- A blocked or failed request from a page, a proxy error page, or a WAF interstitial is not target behaviour and not evidence.
+- `browser_evaluate` runs in the page: use it to read state (tokens, storage, feature flags), not to fake what the user would do.
+- A blocked or failed request, a proxy error page or a WAF interstitial is not target behaviour and not evidence.
+- Close your browser with `browser_close` when you are done.
 
-## Example: log in, capture the API, test one object
+## Example: log in, capture the API
 
 ```
-browser open https://app.example.com/login
-browser -s b-1f... fill @e2 "analyst@example.com"
-browser -s b-1f... fill @e3 "<password from the user>"
-browser -s b-1f... click @e4
-browser -s b-1f... wait --url /dashboard
-browser -s b-1f... requests --filter /api/
-browser -s b-1f... eval "document.cookie"
-browser -s b-1f... close
+browser_navigate {"url": "https://app.example.com/login"}
+browser_interactive_elements {}
+browser_fill_form {"fields": [{"ref": "<email ref>", "value": "analyst@example.com"}, {"ref": "<password ref>", "value": "<password from the user>"}], "submit_ref": "<sign-in ref>"}
+browser_wait_for_text {"text": "Dashboard"}
+browser_network_requests {}
+browser_storage_state {}
+browser_close {}
 ```
 
-Then test the object ids that `requests` revealed with `curl` from a second identity, and keep both sessions' outcomes separate.
+Then test the object ids the requests revealed with `curl` from a second identity, and keep both outcomes separate in the evidence.

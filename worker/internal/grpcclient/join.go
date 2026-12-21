@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	workers "oasm-worker/internal/gen/workers"
@@ -59,6 +60,15 @@ func (c *Client) Join(ctx context.Context) error {
 	// data; without it core keeps those jobs away from this worker.
 	structured := true
 	req.StructuredConnectorData = &structured
+	// This build takes a screenshot connector's image from its finding Data
+	// (result_categories.go); without it core keeps those jobs away.
+	singleDataFromFindings := true
+	req.SingleDataFromFindings = &singleDataFromFindings
+	// Agent browser calls run in Obscura session containers, which only a
+	// worker with Docker, the egress proxy and an internal connector network
+	// can hold; without it core sends this worker no BROWSER_CALL.
+	obscuraBrowser := c.obscuraBrowser.Load()
+	req.ObscuraBrowser = &obscuraBrowser
 
 	// Core requeues this worker's IN_PROGRESS jobs that the list leaves out.
 	// No claim may land between the snapshot and core applying it: see claimMu.
@@ -73,6 +83,7 @@ func (c *Client) Join(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.workerID = resp.WorkerId
+	c.preinstalledImages = resp.GetPreinstalledImages()
 	c.mu.Unlock()
 	c.auth.setToken(resp.WorkerToken)
 
@@ -96,7 +107,30 @@ func (c *Client) persistToken(tok string) error {
 	return os.WriteFile(c.tokenFile, []byte(tok+"\n"), 0o600)
 }
 
+// SetJoinedHandler registers fn to run after every successful join (first
+// join and each rejoin) with the preinstalled connector images core listed.
+// Set it once, before Connect. fn runs on the join loop: it must not block.
+func (c *Client) SetJoinedHandler(fn func(images []string)) {
+	c.mu.Lock()
+	c.onJoined = fn
+	c.mu.Unlock()
+}
+
+// joined runs the joined handler, if any, with the images of the last join.
+func (c *Client) joined() {
+	c.mu.RLock()
+	fn, images := c.onJoined, slices.Clone(c.preinstalledImages)
+	c.mu.RUnlock()
+	if fn != nil {
+		fn(images)
+	}
+}
+
 // SetUpstreamProxy records whether this worker can hold connector egress to
 // workspace upstream proxies. Set it once, before Connect: core routes proxy
 // workspaces' jobs here on the strength of it.
 func (c *Client) SetUpstreamProxy(capable bool) { c.upstreamProxy.Store(capable) }
+
+// SetObscuraBrowser records whether this worker can run agent browser
+// session containers. Set it once, before Connect.
+func (c *Client) SetObscuraBrowser(capable bool) { c.obscuraBrowser.Store(capable) }

@@ -149,6 +149,26 @@ describe('ProjectWorkflowsService', () => {
         ctx.service.startBindingRun(binding, { jobRunType: JobRunType.MANUAL }),
       ).rejects.toThrow('Tool "nuclei" is not installed');
     });
+
+    it('checks the root tools against the workflow workspace', async () => {
+      const ctx = setup();
+      ctx.dataSource.query.mockResolvedValue([{ assetId: 'a-1' }]);
+      const { getToolByNames } = (
+        ctx.service as unknown as {
+          toolsService: { getToolByNames: jest.Mock };
+        }
+      ).toolsService;
+
+      await ctx.service.startBindingRun(binding, {
+        jobRunType: JobRunType.MANUAL,
+      });
+
+      expect(getToolByNames).toHaveBeenCalledWith({
+        names: ['nuclei'],
+        isInstalled: true,
+        workspaceId: WORKSPACE_ID,
+      });
+    });
   });
 
   describe('buildToolJobs — connector config requirement', () => {

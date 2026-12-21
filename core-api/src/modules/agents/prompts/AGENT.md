@@ -70,9 +70,10 @@ Every tool from `display_available_tools` has a `type`, and the two types run th
 
 | `type` | Run with | How |
 |---|---|---|
-| `built_in` | none in chat | Only `screenshot` is built in. It runs only in scan jobs, not through `execute_remote_command`; to show the user a page during a chat, use `browser open <url>` |
+| `built_in` | none in chat | No tool is built in today. A built-in tool runs only in scan jobs, not through `execute_remote_command` |
 | `connector` | `run_tool_connector` | Pass the tool `name` as `tool`, the `target`, and `config` with the fields the task needs; never call a connector's binary from the shell |
 
+- Scan screenshots come from the `obscura` connector, which runs only in scan jobs and is not in this list; to show the user a page during a chat, use `browser_navigate`.
 - `subfinder`, `httpx` and `naabu` are connectors, always installed in every workspace. Run them with `run_tool_connector`, never with `execute_remote_command`: the worker has no such binaries, and the connector call is the one that applies the workspace's egress rules.
 - Pick the call from `type` only, not from the tool's name or what it does. A tool that is not in the list cannot run either way.
 - Keep each `execute_remote_command` bounded (about 60 seconds) and never try to install anything on the worker.

@@ -127,3 +127,47 @@ func TestManagerSubmit_RegistryLaneReplicaCapStillApplies(t *testing.T) {
 		t.Fatalf("exhausted error must carry pool diagnostics, got %v", err)
 	}
 }
+
+// Agent browser sessions (Exclusive + NoConnector) are bounded by the session
+// cap and their own Docker limits, not the connector node budget: open
+// sessions must never starve connector jobs. Cancel still removes them.
+func TestManagerSubmit_BrowserSessionsOutsideNodeBudget(t *testing.T) {
+	rt := runtime.NewFakeRuntime()
+	m := NewManager(rt, 0)
+	p := NewPoolManager(ConnectorIdleTimeout, 2, 2)
+	p.SetResourceBudget(500, 512*1024*1024)
+	m.SetPool(p)
+
+	var sessions []string
+	for i := range 3 {
+		id, err := m.Submit(context.Background(), JobSpec{
+			Tool: "browser", Image: "obscura:1", JobID: fmt.Sprintf("browser-%d", i), Lane: AgentLane,
+			Exclusive: true, NoConnector: true,
+			Limits: map[string]any{JobCPUKey: "1", JobMemoryKey: "512Mi"},
+		})
+		if err != nil {
+			t.Fatalf("session %d: %v", i, err)
+		}
+		sessions = append(sessions, id)
+	}
+	if _, err := m.Submit(context.Background(), JobSpec{
+		Tool: "httpx", Image: "httpx:1", JobID: "job-1",
+		Limits: map[string]any{JobCPUKey: "500m", JobMemoryKey: "256Mi"},
+	}); err != nil {
+		t.Fatalf("connector job refused with sessions open: %v", err)
+	}
+	if n := len(rt.CreateSpecs); n != 4 {
+		t.Fatalf("created %d containers, want 4", n)
+	}
+	for _, id := range sessions {
+		if err := m.Cancel(context.Background(), id); err != nil {
+			t.Fatalf("cancel %s: %v", id, err)
+		}
+	}
+	if n := m.ActiveCount(); n != 1 {
+		t.Fatalf("active = %d after cancelling the sessions, want 1", n)
+	}
+	if n := len(rt.CancelCalls); n != 3 {
+		t.Fatalf("stopped %d containers, want the 3 sessions", n)
+	}
+}

@@ -414,3 +414,36 @@ func TestConnect_ContextCancelled_StopsLoop(t *testing.T) {
 		t.Fatal("Connect did not return after context cancel")
 	}
 }
+
+func TestConnect_HandsPreinstalledImagesToTheJoinedHandlerOnEveryJoin(t *testing.T) {
+	// Given: core lists the preinstalled images on Join, and the alive stream
+	// ends at once so the worker rejoins
+	srv := newTestServer(t)
+	images := []string{"mirror.example.com/oasm/connector-httpx:1.7.1", "mirror.example.com/oasm/connector-naabu:2.3.4"}
+	srv.workersSrv.joinFn = func(ctx context.Context, req *workers.JoinRequest) (*workers.JoinResponse, error) {
+		return &workers.JoinResponse{WorkerId: "w-1", WorkerToken: "tok-1", PreinstalledImages: images}, nil
+	}
+	srv.workersSrv.aliveFn = func(req *workers.AliveRequest, srv workers.WorkersService_AliveServer) error {
+		return nil
+	}
+	srv.client.connectBaseDelay = 10 * time.Millisecond
+	srv.client.reconnectDelay = 5 * time.Millisecond
+	got := make(chan []string, 8)
+	srv.client.SetJoinedHandler(func(imgs []string) { got <- imgs })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go srv.client.Connect(ctx, make(chan bool, 1))
+
+	// Then: every successful join hands the list over
+	for i := 0; i < 2; i++ {
+		select {
+		case imgs := <-got:
+			if fmt.Sprint(imgs) != fmt.Sprint(images) {
+				t.Fatalf("join %d: handler got %v, want %v", i+1, imgs, images)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("handler not called for join %d", i+1)
+		}
+	}
+}

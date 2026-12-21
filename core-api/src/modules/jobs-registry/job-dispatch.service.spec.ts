@@ -5,6 +5,18 @@ import type { StorageService } from '../storage/storage.service';
 import { WorkerInstance } from '../workers/entities/worker.entity';
 import { JobDispatchService } from './job-dispatch.service';
 import type { JobsRegistryService } from './jobs-registry.service';
+import type { Tool } from '../tools/entities/tools.entity';
+
+// No tool is built in; tests that need one swap the module's list.
+let mockBuiltInTools: Tool[] = [];
+jest.mock('../tools/tools-provider/built-in-tools', () => ({
+  get builtInTools() {
+    return mockBuiltInTools;
+  },
+}));
+afterEach(() => {
+  mockBuiltInTools = [];
+});
 
 describe('JobDispatchService', () => {
   let service: JobDispatchService;
@@ -90,7 +102,8 @@ describe('JobDispatchService', () => {
     };
 
     beforeEach(() => {
-      mockConnectorRegistryService.getAllConnectors.mockReturnValue([]);
+      // A node worker claims only when some tool is claimable.
+      mockConnectorRegistryService.getAllConnectors.mockReturnValue([{ slug: 'nuclei' }]);
     });
 
     it('claims up to `limit` jobs in one query and one update', async () => {
@@ -174,8 +187,34 @@ describe('JobDispatchService', () => {
       );
     });
 
+    // No tool is built in, and a CLI worker has no Docker for connectors.
+    it('claims nothing for a cli-mode worker without opening a transaction', async () => {
+      givenWorkerAndQueue(buildWorker({ runMode: 'cli' }), []);
+      mockDataSource.createQueryRunner.mockClear();
+
+      const result = await service.getNextJobs('worker-uuid', 2);
+
+      expect(result).toEqual([]);
+      expect(mockDataSource.createQueryRunner).not.toHaveBeenCalled();
+    });
+
+    // A node worker whose connector registry is empty (unreadable manifest)
+    // has nothing to claim either; `IN ()` is invalid SQL.
+    it('claims nothing for a node-mode worker when no tool is claimable', async () => {
+      mockConnectorRegistryService.getAllConnectors.mockReturnValue([]);
+      givenWorkerAndQueue(buildWorker({ runMode: 'node' }), []);
+      mockDataSource.createQueryRunner.mockClear();
+
+      const result = await service.getNextJobs('worker-uuid', 2);
+
+      expect(result).toEqual([]);
+      expect(mockDataSource.createQueryRunner).not.toHaveBeenCalled();
+    });
+
     it('does not require the connector clause on a cli-mode worker', async () => {
-      // Given: a CLI worker that has no Docker and therefore no connector tools
+      // Given: a CLI worker that has no Docker and therefore no connector tools,
+      // and a (test-only) built-in tool it can run
+      mockBuiltInTools = [{ name: 'host-probe', command: 'host-probe {{value}}' } as Tool];
       const { qb } = givenWorkerAndQueue(buildWorker({ runMode: 'cli' }), []);
 
       // When
@@ -232,6 +271,59 @@ describe('JobDispatchService', () => {
         await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
 
         expect(structuredPredicates(qb)).toHaveLength(1);
+      });
+    });
+
+    describe('single data from findings', () => {
+      const findingsPredicates = (qb: { andWhere: jest.Mock }): unknown[][] =>
+        (qb.andWhere.mock.calls as unknown[][]).filter(([sql]) =>
+          String(sql).includes('singleDataFromFindingsCategories'),
+        );
+
+      beforeEach(() => {
+        mockConnectorRegistryService.getAllConnectors.mockReturnValue([
+          { slug: 'screenshot' },
+          { slug: 'nuclei' },
+        ]);
+      });
+
+      // The screenshot connector sends its image in a finding; an older worker
+      // reads only Result.data and would complete the job without one.
+      it('keeps screenshot connector jobs from a worker without it', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ structuredConnectorData: true, singleDataFromFindings: false }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        const [[sql, params]] = findingsPredicates(qb) as [[string, Record<string, unknown>]];
+        expect(sql).toBe(
+          'NOT (tool.name IN (:...connectorSlugs) AND jobs.category IN (:...singleDataFromFindingsCategories))',
+        );
+        expect(params).toEqual({ singleDataFromFindingsCategories: ['screenshot'] });
+      });
+
+      it('adds no restriction for a worker that has it', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ structuredConnectorData: true, singleDataFromFindings: true }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2);
+
+        expect(findingsPredicates(qb)).toHaveLength(0);
+      });
+
+      it('applies on the HTTP claim too', async () => {
+        const { qb } = givenWorkerAndQueue(
+          buildWorker({ structuredConnectorData: true, singleDataFromFindings: false }),
+          [],
+        );
+
+        await service.getNextJobs('worker-uuid', 2, { allowUpstream: false });
+
+        expect(findingsPredicates(qb)).toHaveLength(1);
       });
     });
 

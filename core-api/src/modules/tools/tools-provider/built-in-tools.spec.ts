@@ -1,9 +1,9 @@
 import { builtInTools } from './built-in-tools';
 
 describe('builtInTools', () => {
-  // subfinder, httpx and naabu ship as preinstalled connectors; the worker no
-  // longer carries their binaries, so only host-side tools stay here.
-  it('declares only the screenshot tool', () => {
-    expect(builtInTools.map((tool) => tool.name)).toEqual(['screenshot']);
+  // subfinder, httpx, naabu and screenshot ship as preinstalled connectors;
+  // the built-in path stays for a future host-side tool.
+  it('declares no tool', () => {
+    expect(builtInTools).toEqual([]);
   });
 });

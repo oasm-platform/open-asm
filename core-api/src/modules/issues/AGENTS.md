@@ -6,7 +6,7 @@ Workspace work items (`#no` per workspace), linked to findings, assets, targets,
 
 - `issues.controller.ts`: two controllers, `IssueRulesController` (`issues/rules`) and `IssuesController` (`issues`).
 - `issues.service.ts`: `IssuesService`: CRUD, `changeStatus`, links, list (`getMany`) and detail (`getById`).
-- `issue-activity.ts`: shared helpers used by every writer: `nextIssueNo`, `writeSystemComment`, `IssueEventsPublisher`, `insertLinks`, `uniqueLinks`, `assertWorkspaceMember`, `isUniqueViolation`, `ACTIVE_ISSUE_STATUSES`.
+- `issue-activity.ts`: shared helpers used by every writer: `nextIssueNo`, `writeSystemComment`, `IssueEventsPublisher`, `insertLinks`, `uniqueLinks`, `assertWorkspaceMember`, `isUniqueViolation` (re-exported from `common/errors/error-checks.ts`), `ACTIVE_ISSUE_STATUSES`.
 - `issue-links.service.ts`: `IssueLinksService`: per-type, workspace-scoped resource lookup (`RESOURCE_QUERIES`) and summaries.
 - `issue-automation.service.ts`: `IssueAutomationService`, the entry point for finding events.
 - `handlers/`: `IssueTypeHandler` interface, `IssueTypeHandlerRegistry`, `VulnerabilityRemediationHandler` (`finishedVulnerabilitySql`), `ManualIssueHandler`/`TaskHandler`.

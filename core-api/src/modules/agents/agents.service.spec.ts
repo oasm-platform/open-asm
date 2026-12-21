@@ -111,6 +111,148 @@ describe('AgentsService.deleteConversation', () => {
   });
 });
 
+describe('AgentsService closes the browser of a deleted chat', () => {
+  it("closes the main agent's browser before the row and its pin go", async () => {
+    const order: string[] = [];
+    const close = jest.fn(() => {
+      order.push('close');
+      return Promise.resolve(true);
+    });
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: {
+        findOne: jest.fn().mockResolvedValue({ id: 'c1', workerId: 'wk1' }),
+        remove: jest.fn(() => {
+          order.push('remove');
+          return Promise.resolve();
+        }),
+      },
+      approvals: { forgetConversations: jest.fn() },
+      agentsMemories: { stmClear: jest.fn() },
+      browserTools: { close },
+      logger: { warn: jest.fn() },
+    }) as AgentsService;
+
+    await service.deleteConversation('c1', 'w1', 'u1');
+
+    expect(close).toHaveBeenCalledWith('w1', 'c1');
+    expect(order).toEqual(['close', 'remove']);
+  });
+
+});
+
+describe('AgentsService closes the browsers of chats deleted in bulk', () => {
+  const chats = [
+    { id: 'c1', createdBy: 'u1', workerId: 'wk1' },
+    { id: 'c2', createdBy: 'u1', workerId: 'wk1' },
+    { id: 'c3', createdBy: 'u1', workerId: 'wk-old' },
+    { id: 'c4', createdBy: 'u1', workerId: null },
+    { id: 'c5', createdBy: 'u1', workerId: 'wk2' },
+  ];
+  const build = (
+    over: {
+      conversations?: Array<{ id: string; createdBy: string; workerId: string | null }>;
+      closeOnWorker?: jest.Mock;
+      supportsObscuraBrowser?: jest.Mock;
+    } = {},
+  ) => {
+    const close = jest.fn().mockResolvedValue(true);
+    const closeOnWorker = over.closeOnWorker ?? jest.fn().mockResolvedValue(true);
+    const supportsObscuraBrowser =
+      over.supportsObscuraBrowser ??
+      jest.fn((w: string) => Promise.resolve(w !== 'wk-old'));
+    const del = jest.fn();
+    const forgetConversations = jest.fn();
+    const service = Object.assign(Object.create(AgentsService.prototype), {
+      conversationRepository: {
+        find: jest.fn().mockResolvedValue(over.conversations ?? chats),
+        delete: del,
+      },
+      approvals: { forgetConversations },
+      agentsMemories: { stmClear: jest.fn() },
+      browserTools: { close, closeOnWorker },
+      workersService: { supportsObscuraBrowser },
+      logger: { warn: jest.fn() },
+    }) as AgentsService;
+    return { service, close, closeOnWorker, supportsObscuraBrowser, del, forgetConversations };
+  };
+
+  it('checks each pinned worker once and closes on it directly, before the rows go', async () => {
+    const { service, close, closeOnWorker, supportsObscuraBrowser, del } = build();
+
+    await service.deleteAllConversations('w1', 'u1');
+
+    expect(supportsObscuraBrowser).toHaveBeenCalledTimes(3);
+    expect(new Set(supportsObscuraBrowser.mock.calls.map(([w]) => w as string))).toEqual(
+      new Set(['wk1', 'wk-old', 'wk2']),
+    );
+    // The worker without the browser and the unpinned chat get no close
+    expect(closeOnWorker.mock.calls).toEqual(
+      expect.arrayContaining([
+        ['wk1', 'w1', 'c1'],
+        ['wk1', 'w1', 'c2'],
+        ['wk2', 'w1', 'c5'],
+      ]),
+    );
+    expect(closeOnWorker).toHaveBeenCalledTimes(3);
+    // No per-chat pin lookup
+    expect(close).not.toHaveBeenCalled();
+    const lastClose = Math.max(...closeOnWorker.mock.invocationCallOrder);
+    expect(lastClose).toBeLessThan(del.mock.invocationCallOrder[0]);
+  });
+
+  it('deletes the chats even when a capability check or a close fails', async () => {
+    const { service, del, forgetConversations } = build({
+      supportsObscuraBrowser: jest.fn((w: string) =>
+        w === 'wk2' ? Promise.reject(new Error('db down')) : Promise.resolve(true),
+      ),
+      closeOnWorker: jest.fn().mockRejectedValue(new Error('redis down')),
+    });
+
+    await expect(service.deleteAllConversations('w1', 'u1')).resolves.toBeUndefined();
+
+    expect(del).toHaveBeenCalledTimes(1);
+    expect(forgetConversations).toHaveBeenCalledWith(
+      ['c1', 'c2', 'c3', 'c4', 'c5'],
+      'w1',
+      'u1',
+    );
+  });
+
+  it('runs at most 20 closes at a time', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const closeOnWorker = jest.fn(async () => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setImmediate(r));
+      inFlight--;
+      return true;
+    });
+    const many = Array.from({ length: 45 }, (_, i) => ({
+      id: `c${i}`,
+      createdBy: 'u1',
+      workerId: 'wk1',
+    }));
+    const { service } = build({ conversations: many, closeOnWorker });
+
+    await service.deleteAllConversations('w1', 'u1');
+
+    expect(closeOnWorker).toHaveBeenCalledTimes(45);
+    expect(most).toBe(20);
+  });
+
+  it("does the same for a deleted project's chats", async () => {
+    const { service, close, closeOnWorker, supportsObscuraBrowser } = build();
+
+    await service.forgetProjectConversations({ projectId: 'p1', workspaceId: 'w1' });
+
+    expect(supportsObscuraBrowser).toHaveBeenCalledTimes(3);
+    expect(closeOnWorker).toHaveBeenCalledTimes(3);
+    expect(closeOnWorker).toHaveBeenCalledWith('wk2', 'w1', 'c5');
+    expect(close).not.toHaveBeenCalled();
+  });
+});
+
 describe('AgentsService.deleteAllConversations', () => {
   it('deletes only the chats it read, so one created meanwhile survives', async () => {
     const del = jest.fn();

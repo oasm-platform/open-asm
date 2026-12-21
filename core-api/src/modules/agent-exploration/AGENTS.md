@@ -65,7 +65,7 @@ Beyond the list:
 - `save` locks the task row, so concurrent writers serialize; Postgres `40P01` / `40001` is read as a lost optimistic write and `save` throws `ConflictError` (the service retries).
 - `save` diffs against what `load` returned (a `WeakMap` in the repository): new nodes and edges are inserted, and the only update to an existing node is a candidate's `status`. Only an aggregate that was loaded or saved by the same repository instance is diffed; a fresh `ExplorationTask.start` is inserted whole.
 - `applyVerdict` takes a verdict from the verifier's Result: the `verifies` edge goes from it, and the verdict fact (evidence) is written either way.
-- The migration generator diffs the whole schema, so a regenerated migration may show unrelated drift; keep only this module's four tables.
+- `task migration:generate` diffs the whole schema. Entities match the migrations (CI `Migration Drift` job, `scripts/check-migration-drift.sh`), so a generated migration should hold only this module's changes; anything else is drift to fix in the entities, not to delete from the file.
 
 ## Testing
 

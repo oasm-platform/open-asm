@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T07:10:00.604063211Z",
+  "generatedAt": "2026-12-21T05:24:24.0637259Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1845,6 +1845,705 @@
         "timeoutSeconds": 3600
       },
       "logo": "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"
+    },
+    {
+      "name": "Obscura browser",
+      "slug": "obscura",
+      "formerSlugs": [
+        "screenshot"
+      ],
+      "version": "0.2.9",
+      "image": "ghcr.io/oasm-platform/connector-obscura:0.2.9",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://obscura.sh",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Web service screenshots and the AI agent's browser",
+      "description": "The Obscura headless browser, in two roles. As the screenshot tool it renders one web URL through the worker egress proxy and returns a 1920x1080 JPEG of the loaded page. A page that does not load within 30 seconds yields an empty screenshot; an egress proxy failure is retried. The 1Gi memory default covers most sites; very heavy pages can need more, and a browser that runs out of memory fails the job with an error saying so. As the AI agent browser the worker starts one container per agent session and drives it through Obscura's own MCP server (navigate, snapshot, click, fill, ...), with the same egress proxy.",
+      "capabilities": [
+        {
+          "name": "screenshot",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "web"
+          ],
+          "produces": [],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "Web service to capture, as an absolute http or https URL. Lists are rejected.",
+                "examples": [
+                  "https://example.com",
+                  "http://203.0.113.10:8080"
+                ],
+                "title": "URL",
+                "type": "string",
+                "ui:placeholder": "https://example.com"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "browser",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "web"
+          ],
+          "produces": []
+        }
+      ],
+      "agentBrowser": {
+        "protocol": "mcp",
+        "readOnly": [
+          "browser_snapshot",
+          "browser_markdown",
+          "browser_links",
+          "browser_interactive_elements",
+          "browser_detect_forms",
+          "browser_get_attribute",
+          "browser_count",
+          "browser_search",
+          "browser_extract",
+          "browser_tab_list",
+          "browser_network_requests",
+          "browser_console_messages",
+          "browser_get_cookies",
+          "browser_storage_state",
+          "browser_wait_for",
+          "browser_wait_for_text"
+        ],
+        "tools": [
+          {
+            "name": "browser_back",
+            "description": "Navigate back in the page history (equivalent to the browser back button).",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_clear_cookies",
+            "description": "Wipe every cookie from the jar.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_click",
+            "description": "Click an element. Pass `ref` (preferred, from browser_snapshot / browser_interactive_elements) OR a `selector`.",
+            "inputSchema": {
+              "properties": {
+                "ref": {
+                  "description": "Element ref like 'e3' from a recent snapshot",
+                  "type": "string"
+                },
+                "selector": {
+                  "description": "CSS selector (fallback if ref unavailable)",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_close",
+            "description": "Close the current browser page and reset state",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_console_messages",
+            "description": "Return the console messages logged by the current page",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_count",
+            "description": "Count how many elements on the page match a CSS selector. Cheap existence / pagination probe.",
+            "inputSchema": {
+              "properties": {
+                "selector": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selector"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_detect_forms",
+            "description": "List every <form> on the page with its action URL, method, and a description of each input/textarea/select. Use to understand a form's structure before filling it in.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_evaluate",
+            "description": "Evaluate a JavaScript expression in the page context and return the result",
+            "inputSchema": {
+              "properties": {
+                "expression": {
+                  "description": "JavaScript expression to evaluate; a promise it returns is awaited",
+                  "type": "string"
+                },
+                "timeoutMs": {
+                  "description": "How long to wait for a returned promise, in milliseconds (default: 5000)",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "expression"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_extract",
+            "description": "Extract a structured object from the page given a map of {field_name: css_selector}. Returns one JSON object with each field set to the matching element's text content (or attribute via 'selector@attr' syntax, e.g. 'a@href'). For list extraction, append '[]' to the field name (e.g. 'rows[]') and the value will be an array.",
+            "inputSchema": {
+              "properties": {
+                "schema": {
+                  "description": "Map of field_name to CSS selector. Suffix selector with '@attr' for attribute, suffix field name with '[]' for array.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "schema"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_fill",
+            "description": "Set the value of an input element. Pass `ref` (preferred) OR `selector`.",
+            "inputSchema": {
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "selector": {
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Value to set",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_fill_form",
+            "description": "Fill multiple inputs in one call. `fields` is an array of {ref?, selector?, value, type?}. type='text' (default) sets value, type='check'/'uncheck' toggles checkboxes, type='select' picks an option by value or visible text. Saves N round-trips vs N browser_fill calls.",
+            "inputSchema": {
+              "properties": {
+                "fields": {
+                  "items": {
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "selector": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "text",
+                          "check",
+                          "uncheck",
+                          "select"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "submit_ref": {
+                  "description": "Optional: click this element after filling (e.g. submit button ref)",
+                  "type": "string"
+                },
+                "submit_selector": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fields"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_forward",
+            "description": "Navigate forward in the page history.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_get_attribute",
+            "description": "Read an attribute of an element (href, src, value, class, data-*, etc.). Returns the raw attribute value as a string, or empty string if missing.",
+            "inputSchema": {
+              "properties": {
+                "attribute": {
+                  "description": "Attribute name (e.g. href, value, src)",
+                  "type": "string"
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "selector": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "attribute"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_get_cookies",
+            "description": "Return all cookies in the browser's cookie jar as one JSON object per line.",
+            "inputSchema": {
+              "properties": {
+                "domain": {
+                  "description": "Filter to cookies on this domain (default: all)",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_interactive_elements",
+            "description": "List every clickable / typeable element on the current page with a stable ref ID and a brief description. Use this BEFORE clicking or filling so you can refer to elements by ref instead of guessing a CSS selector. Refs look like 'e3' and stay valid until the next navigation.",
+            "inputSchema": {
+              "properties": {
+                "limit": {
+                  "description": "Max number of elements (default 100)",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_links",
+            "description": "List every anchor link on the current page as one JSON object per line: {text, href}. Use when you need to enumerate where to navigate next.",
+            "inputSchema": {
+              "properties": {
+                "internal_only": {
+                  "description": "If true, only return links on the same origin as the current page",
+                  "type": "boolean"
+                },
+                "limit": {
+                  "description": "Max number of links to return (default 100)",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_markdown",
+            "description": "Extract the current page as Markdown (headings, paragraphs, lists, links, code blocks). Use this instead of browser_snapshot when you want token-dense structured content rather than plain text.",
+            "inputSchema": {
+              "properties": {
+                "max_chars": {
+                  "description": "Truncate to this many characters (default 4000)",
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_navigate",
+            "description": "Navigate to a URL and wait for the page to load",
+            "inputSchema": {
+              "properties": {
+                "url": {
+                  "description": "URL to navigate to",
+                  "type": "string"
+                },
+                "waitUntil": {
+                  "description": "Navigation wait condition (default: load)",
+                  "enum": [
+                    "load",
+                    "domcontentloaded",
+                    "networkidle0"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_network_requests",
+            "description": "Return the list of network requests made by the current page",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_press_key",
+            "description": "Dispatch a keyboard event on an element or the document",
+            "inputSchema": {
+              "properties": {
+                "key": {
+                  "description": "Key name (e.g. Enter, Tab, Escape)",
+                  "type": "string"
+                },
+                "selector": {
+                  "description": "CSS selector (optional, defaults to document)",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_reload",
+            "description": "Reload the current page.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_scroll",
+            "description": "Scroll the page or an element. `direction` is 'top'|'bottom'|'up'|'down'|'left'|'right' (default 'down'). `amount` in pixels (default viewport height). Use 'bottom' to trigger infinite-scroll loaders.",
+            "inputSchema": {
+              "properties": {
+                "amount": {
+                  "description": "Pixels (default: one viewport)",
+                  "type": "number"
+                },
+                "direction": {
+                  "enum": [
+                    "top",
+                    "bottom",
+                    "up",
+                    "down",
+                    "left",
+                    "right"
+                  ],
+                  "type": "string"
+                },
+                "ref": {
+                  "description": "Optional element to scroll into view",
+                  "type": "string"
+                },
+                "selector": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_search",
+            "description": "Find substring matches in the visible page text. Returns each match with its surrounding context. Use this to confirm content exists before scraping or to locate a section.",
+            "inputSchema": {
+              "properties": {
+                "case_sensitive": {
+                  "type": "boolean"
+                },
+                "context_chars": {
+                  "description": "Chars on each side of the match (default 80)",
+                  "type": "number"
+                },
+                "limit": {
+                  "description": "Max matches to return (default 10)",
+                  "type": "number"
+                },
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_select_option",
+            "description": "Select an option from a <select> element",
+            "inputSchema": {
+              "properties": {
+                "selector": {
+                  "description": "CSS selector of the <select> element",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Value or text of the option to select",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selector",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_set_cookie",
+            "description": "Add or replace a cookie in the jar. Use this to skip a login flow when you already have a session token.",
+            "inputSchema": {
+              "properties": {
+                "domain": {
+                  "description": "e.g. example.com or .example.com",
+                  "type": "string"
+                },
+                "http_only": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "description": "default '/'",
+                  "type": "string"
+                },
+                "secure": {
+                  "type": "boolean"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value",
+                "domain"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_set_storage_state",
+            "description": "Restore session state previously returned by browser_storage_state. Pass the JSON object. Use to bring an authenticated session back without re-logging in.",
+            "inputSchema": {
+              "properties": {
+                "state": {
+                  "description": "{cookies: [...], origins: [{origin, localStorage: [...], sessionStorage: [...]}]}",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_snapshot",
+            "description": "Get URL, title, actionable element references, control states, and visible body text",
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "max_chars": {
+                  "description": "Character budget shared by whole control descriptions and visible body text (default: 4000); URL and title are separately capped at 256 characters each",
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_storage_state",
+            "description": "Export the full authentication / session state (cookies + localStorage + sessionStorage) as a JSON object. Save this to skip a login on a subsequent run via browser_set_storage_state.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_tab_close",
+            "description": "Close a tab by ID (default: the active tab). If you close the active tab, the next remaining tab becomes active.",
+            "inputSchema": {
+              "properties": {
+                "tab_id": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_tab_list",
+            "description": "List all open tabs with their ID, URL, title, and which one is active.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_tab_new",
+            "description": "Open a new tab (isolated browser page). Returns the tab ID; subsequent tool calls operate on the most recently opened or browser_tab_switch'd tab.",
+            "inputSchema": {
+              "properties": {
+                "url": {
+                  "description": "Optional URL to navigate the new tab to",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_tab_switch",
+            "description": "Switch the active tab. All subsequent tool calls (snapshot, click, etc.) target this tab.",
+            "inputSchema": {
+              "properties": {
+                "tab_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tab_id"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_type",
+            "description": "Type text into an input element (appends to existing value). Pass `ref` (preferred) OR `selector`.",
+            "inputSchema": {
+              "properties": {
+                "ref": {
+                  "type": "string"
+                },
+                "selector": {
+                  "type": "string"
+                },
+                "text": {
+                  "description": "Text to type",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_wait_for",
+            "description": "Wait for a CSS selector to appear in the DOM",
+            "inputSchema": {
+              "properties": {
+                "selector": {
+                  "description": "CSS selector to wait for",
+                  "type": "string"
+                },
+                "timeout": {
+                  "description": "Timeout in seconds (default: 30)",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "selector"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_wait_for_function",
+            "description": "Wait until a JavaScript expression returns true, polling the page",
+            "inputSchema": {
+              "properties": {
+                "function": {
+                  "description": "JavaScript expression that must become truthy",
+                  "type": "string"
+                },
+                "pollIntervalMs": {
+                  "description": "Poll interval in milliseconds (default: 100)",
+                  "type": "number"
+                },
+                "timeout": {
+                  "description": "Timeout in milliseconds (default: 30000)",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "function"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "browser_wait_for_text",
+            "description": "Wait until a substring appears anywhere in the rendered page text. Use when you want to wait for a result message or notification rather than a specific selector.",
+            "inputSchema": {
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "timeout": {
+                  "description": "Seconds (default 30)",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "resourceDefaults": {
+        "cpu": "500m",
+        "memory": "1Gi",
+        "timeoutSeconds": 600
+      },
+      "preinstalled": true,
+      "logo": "iVBORw0KGgoAAAANSUhEUgAAAIAAAAB9CAYAAABqMmsMAAAJyElEQVR42uydWWxT2RnH/9+9ju04DpEGARW0pZRhQDAtoEpTdYoiGKRShi0BgtgRmwR9oCBAKpp5naeqD4BK2ddO1VYFBXhAoVCWAVSWEGhKIGUUsRVkhkBpfO1gX/tU5wAVms7Uduz4nuN8fykPke7m7/87557tfscCq0eLAWAAWAwAiwFg9Uz5uuOi5eXl37Rt+z0hxA8BvAPgWwCIw52TCEBcCNFmWVZrOp2+YlnWlWg0+qTQNymU/BUVFXUA5gN4n4h6sYcF1xcA/gxgWzQaPasNAKFQaCGA9ZZlvcseFU0nU6nUL+Lx+BXPAAgGg9+2bXs7EU1gP4ovIUQKwK8cx/kIgFtUAEKh0E8sy9oPoB9b4TkIZ4loZjQa/aIoAIRCoclEdJCI/Bx+bSC4aVlWTUdHxz+6FYBQKDSRiOrZfC3VDOCDXHoKOY0DVFZWvkNEB9h8bfU9IcSBXHy1c7g4+f3+PxHRcI6zviKit/1+fyKRSHyW1fHZXjgcDv8MwK85xPpLCOFYlvWDjo6O1oLUAJWVlb0B/AFAmMNrRC3gF0L0SiaT9ZmOzepdkU6nZwP4BofWKNUFAoG3CwEAEdFijqdxtUC5bdt1eQNQUVHxLoBRHFIjIajJGwAiej/H3gJLH30/EAgMzgsAIcR7HEdja4CgZVnD8wIAwGAOpdEQ5AWAD0BfDqPRAFTlA4C8gOAwGq10XgCwSlsMQA+Xr5R/XDqdhhDFfYMR0X//GAAPjX/x4oUcxEJVVVXRzEgmk3AcB7FYTD1DWVkZfD6f1jCUHACpVAqWZWHt2rWYP38++vXrV7SSL6F79uwZbt26hQsXLuDUqVO4efOmgiEQCGgJQqYn8oXD4esAjFgD4LoubNvGli1bsHDhQs+fp7OzEydOnMCmTZtw+vRpBaasFYopIcQnjuN8XPKNQGm+rG63bt2qhfl4uWoakydPxvHjx7Fnzx70798f8Xhcq7hZpWS+LPmy2tdR8+bNU6+EcePGqTYCA1Bg87dt24YFCxZo/awDBw7E4cOHMWXKFG0gsEw3X75Tt2/fjrlz5xrxzKFQCAcOHMCYMWNUG4EBKID5c+bMMerZKysr1XPLHor8HQxAF8z3+/3YuXMnZs+ebeJPwNChQ7FhwwY1dlDswSqjAXjT/FmzZsFkLV26FKNHj1YQMABZmi8HVHbt2oW6ujqYLtlNXLJkiRq88qoWsEw0f+bMmSgVTZ06VbUF5GghA5DB/N27d2PGjBkoJQ0YMMDT14D2AMjAyKpy7969mD59OkpRo0aN4hrg68wvLy9Xw6g1NTUoVQ0e/F0A8KQdYOlsvhw0kSW/lM0HgLfe6q0msQCeDv4f82UjKZOePHmipl3l8Gqxp1wty8LIkSPRp0+frpvg884Gn67m79u3T42ZZ9LBgwexfv16PHz40JMqVDZQx48fj2PHjnW5FEejUU+eXTsApPlyFY80X06jZpJceLFixQo8f/5cDQ55ISJCW1ubWgnUq5d5mfF8upm/f/9+TJo0Katz5Dy7rP7DYe++WiciVfJNWQOoZSNQmi9NlLNk2ZoPQJV8UwPPNcBXmD9x4sScSx/L4BpAjoHL9+ann/42Z/NZhgMghFB/GzduxIQJP2UnehoAsvs0bNiwkhvbZwByqP7lLJhX3TeWxwAQkacrYVgeA8BiAFgAAKhPynhFEAPgybgGA9DDxQAwACwGgMUAsBgAFgPAYgBYRZeX6xoYAA3kZbIIBkADyQWlDACLAWAxACwGAOBeAAMAcC+AAegJcl0XJ0+e9OwDUQbAY61btw6XL18ueg7h1/KxBfnr9TcOuSidTmPlypUq55HMgOJVO4ABKMDydpn4UWYyycX8ZcuWqfwHoVDI00ag0QC83hHEq2yb8v7JZBKLFi3KugqXz7p8+XL1CbzX5hsPQHV1NYYMGaJM+LpAdleAJXiy6l68eDFWrVqV1TkyN7BMZS+TWuhgvqcAFGIV7NixY9HY2IhEIpH3tb58fjbvdJm6TuY0yEZynwCZMr6+vl4b8z0F4PUWK/lKvn91lzRfZjOXqeJ1Mh9edgMty0J7e7t2O2h0xyCPzGauo/meAxCJRBCJRErWfLmBlMxpfPToUS3N9xwAGaCmpqaSNP/p06fq03eZPUxX8+H118GyG3XkyJGSM7+9vV2Zf+bMmawbiT0OAAAqN0BDQwPu379fMuY/fvxYmX/27FlV8nWXpwDYto1IJKI2fCoFPXjwQOU3PHfunBHmew4AXvWl5f45LS0tRpt/7949ldP46tWrOQ0L93gAZC0gG4OrV6/2dOuUfHT37l1l/rVr14wyH7pMB8shVTknvmbNGuPMb2lpUcktm5ubjTNfGwAAqODJbV9NguDGjRuora1Fa2urgthEaQMAEakgbt68We0G9ujRI60D19TUhNraWpUo2lTztQLgTQgOHTqE6upqlT7W640Vv0oXL17EtGnTcOfOHaPNB4BMCe4tv9+/EkCfYkIg59Zlw1COnzc0NCgI+vbti6qqKs8Ddv78eVVDRSIR1YMxQJ8lk8m/aDcbmEkSAiEEGhsbcenSJbUjx4gRI9QGS4MGDVL/vz6mGFDK+zQ1NWHHjh0KTkPMz6hMA9S+cDh8HcBwLx9SBl8OG8uaQC7Bwqu5hGJLPoM03qv9fboYu08cx/nYuBrgyyVQBv3NwHuRV68U09MbuySM9woojPi7AAaAxQD8HwkhGJIS9tjKcLIL4AnH0FwRUTQfAACgjcNoroQQn+cLwBUOo7HmJ4ioOS8AhBDnOZRmiog+j0ajt/MCIBaL/Q1AM4fTSB0H4OYFAAA3nU7/nmNpnEQqlfpdpoOsrK4kxD4hxDOOqVE6GY/HL2c6KKtZDdd1OwKBQBDAWI6rGUqlUvNc131QkBoAL/e4/yWAGxxa/SWE+E08Hv9rNsfmNKMSDAZ/bNv2aSLizCL66no0Gh0DIJrNwTlNbLuue7+srOwREU3lOGtZ8p8R0YeJROJhtufYud4kmUxefbXdK7cH9DL/X6lUanIsFsvpa1u7KzdLJBJnfD7fPwF8SEQ8WeS9+W3pdHpaZ2fnxVzPtbt6U1kT2LZ9iojGEFFvtsEz8+sB1MRisdtdOL3rAOBlm+BeMpncX1ZWJgCMIqIAW1I0428D+LnjOB8lk8kubzhQsHVVwWBwoG3bKwDMJqLvsEXdYroL4IoQYmcsFvsjgI58r9kdC+tCFRUVPwLwAYCRAAYDKAfQm4hsALxnfGaRECIG4N8AZMu+VQhxCcAJx3H+XtAbFeHHlAHwB4PB3oFAgBuM2Ylc1405jvMcwAsuNKxuE5dIBoDFALAYABYDwGIAWD1N/xkAxW26s3Ya4WcAAAAASUVORK5CYII="
     },
     {
       "name": "RustScan - Port Scanner",

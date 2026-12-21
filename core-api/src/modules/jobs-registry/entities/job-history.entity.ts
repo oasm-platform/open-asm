@@ -28,6 +28,8 @@ import { Job } from './job.entity';
 @Index('IDX_job_histories_projectId_createdAt', ['projectId', 'createdAt'])
 @Index('IDX_job_histories_projectWorkflowId', ['projectWorkflowId'])
 @Index('IDX_job_histories_causedByRunId', ['causedByRunId'])
+// ("workflowId", "createdAt" DESC): TypeORM cannot express the sort order.
+@Index('IDX_job_histories_workflowId_createdAt', { synchronize: false })
 export class JobHistory extends BaseEntity {
   @OneToMany(() => Job, (job) => job.jobHistory, {
     onDelete: 'CASCADE',

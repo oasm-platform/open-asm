@@ -16,7 +16,7 @@ import { AgentsSkillsService } from './agents.skills';
 import { READ_ONLY_TOOLS } from './agents.tools';
 import { SUBMIT_RESULT_TOOL } from './agents.workflow';
 import type { AgentDefinitionResponseDto } from './dto/agent-definition.dto';
-import { AgentApprovalMode, SubagentStatus } from './enums/agent.enums';
+import { AgentApprovalMode, AgentMode, SubagentStatus } from './enums/agent.enums';
 
 jest.mock('ai', () => ({
   ...jest.requireActual<Record<string, unknown>>('ai'),
@@ -226,6 +226,17 @@ describe('AgentsSubagentsService', () => {
           ),
         ),
       ),
+      getBrowserTools: jest.fn(() =>
+        Promise.resolve(
+          Object.fromEntries(
+            ['browser_navigate', 'browser_snapshot'].map((t) => [
+              t,
+              { description: t, execute: jest.fn() },
+            ]),
+          ),
+        ),
+      ),
+      closeBrowser: jest.fn(() => Promise.resolve(true)),
     };
     definitions = {
       listSubagents: jest.fn(() => Promise.resolve([definition()])),
@@ -347,6 +358,90 @@ describe('AgentsSubagentsService', () => {
     unsubscribe();
     emitter.emit('browser-screenshot', shot);
     expect(shots).toHaveLength(1);
+  });
+
+  it('gives a definition with the browser skill its own browser and closes it when the run ends', async () => {
+    definitions.listSubagents.mockResolvedValue([
+      definition({ metadata: { tools: ['inspect_issue'], skills: ['browser'] } }),
+    ]);
+    (streamText as jest.Mock).mockReturnValue(
+      streamResult({ text: 'ok', steps: [] }),
+    );
+    await (service as unknown as { run: (j: unknown) => Promise<void> }).run({
+      id: 's1',
+      conversationId: 'c1',
+      name: 'researcher',
+      task: 't',
+    });
+
+    expect(agentTool.getBrowserTools).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: 'w1',
+        userId: 'u1',
+        mode: AgentMode.AGENT,
+        conversationId: 'c1',
+        subagentId: 's1',
+        // Built-in: auto-allowed, so its actions are offered too
+        approval: { userId: 'u1', mode: 'auto', unattended: true },
+        emitter: agentTool.getTools.mock.calls[0][3],
+      }),
+    );
+    const call = (streamText as jest.Mock).mock.calls[0][0];
+    expect(Object.keys(call.tools)).toEqual(
+      expect.arrayContaining(['browser_navigate', 'browser_snapshot']),
+    );
+    expect(agentTool.closeBrowser).toHaveBeenCalledWith('w1', 'c1', 's1');
+  });
+
+  it('gives the browser to a definition that lists the browser tools token', async () => {
+    definitions.listSubagents.mockResolvedValue([
+      definition({ metadata: { tools: ['inspect_issue', 'browser'] } }),
+    ]);
+    (streamText as jest.Mock).mockReturnValue(
+      streamResult({ text: 'ok', steps: [] }),
+    );
+    await (service as unknown as { run: (j: unknown) => Promise<void> }).run({
+      id: 's1',
+      conversationId: 'c1',
+      name: 'researcher',
+      task: 't',
+    });
+    const call = (streamText as jest.Mock).mock.calls[0][0];
+    expect(Object.keys(call.tools)).toEqual(
+      expect.arrayContaining(['browser_navigate']),
+    );
+    expect(call.tools).not.toHaveProperty('browser');
+  });
+
+  it('closes the browser of a run that failed', async () => {
+    definitions.listSubagents.mockResolvedValue([
+      definition({ metadata: { skills: ['browser'] } }),
+    ]);
+    (streamText as jest.Mock).mockImplementation(() => {
+      throw new Error('model down');
+    });
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    await (service as unknown as { run: (j: unknown) => Promise<void> }).run({
+      id: 's1',
+      conversationId: 'c1',
+      name: 'researcher',
+      task: 't',
+    });
+    expect(agentTool.closeBrowser).toHaveBeenCalledWith('w1', 'c1', 's1');
+  });
+
+  it('gives no browser to a definition that does not ask for it', async () => {
+    (streamText as jest.Mock).mockReturnValue(
+      streamResult({ text: 'ok', steps: [] }),
+    );
+    await (service as unknown as { run: (j: unknown) => Promise<void> }).run({
+      id: 's1',
+      conversationId: 'c1',
+      name: 'researcher',
+      task: 't',
+    });
+    expect(agentTool.getBrowserTools).not.toHaveBeenCalled();
+    expect(agentTool.closeBrowser).not.toHaveBeenCalled();
   });
 
   it('gives a built-in subagent its declared write/exec tools even in a non-auto conversation', async () => {

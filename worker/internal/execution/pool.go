@@ -58,8 +58,8 @@ type poolEntry struct {
 	// and outside the egress proxy; never reused by a routed job.
 	Direct bool
 	// route is routeFingerprint of the creating job's upstream route ("" =
-	// direct); only a job with the same route reuses the container. A digest,
-	// but still never log it.
+	// direct), suffixed "+public-only" for a public-only job; only a job with
+	// the same route reuses the container. A digest, but still never log it.
 	route          string
 	Stream         string    // connector stream identity; set once the SDK registers
 	State          PoolState // idle | busy

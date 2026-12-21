@@ -173,7 +173,7 @@ export class ToolsController {
   @Get('installed')
   async getInstalledTools(
     @Query() dto: GetInstalledToolsDto,
-    @WorkspaceId() workspaceId?: string,
+    @WorkspaceId() workspaceId: string,
   ) {
     return this.toolsService.getInstalledTools(dto, workspaceId);
   }

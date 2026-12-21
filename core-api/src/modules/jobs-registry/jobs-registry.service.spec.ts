@@ -1329,7 +1329,7 @@ describe('JobsRegistryService', () => {
 
     describe('connector with no node-mode worker in the workspace', () => {
       const NO_NODE_WORKER =
-        'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker.';
+        'No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node and access to Docker.';
       const naabu = tool('naabu', [{ name: ToolCategory.PORTS_SCANNER, targetTypes: HOST }]);
 
       beforeEach(() => {
@@ -1388,12 +1388,30 @@ describe('JobsRegistryService', () => {
         expect(mockJobRepo.insert).not.toHaveBeenCalled();
       });
 
+      it('asks for a worker that reads finding data for a screenshot step', async () => {
+        const screenshot = tool('screenshot', [{ name: ToolCategory.SCREENSHOT, targetTypes: HOST }]);
+        mockConnectorRegistryService.getConnector.mockReturnValue({ image: 'ghcr.io/obscura' });
+        mockToolsService.hasConnectorWorker.mockImplementation(
+          (_ws: string, opts?: { singleDataFromFindings?: boolean }) =>
+            Promise.resolve(!opts?.singleDataFromFindings),
+        );
+
+        await expect(run({ tool: screenshot })).rejects.toThrow(
+          'No connected node-mode worker in this workspace can run screenshot connectors. Upgrade the worker.',
+        );
+        expect(mockToolsService.hasConnectorWorker).toHaveBeenCalledWith('ws-1', {
+          singleDataFromFindings: true,
+        });
+        expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      });
+
       it('does not ask for the capability for other categories', async () => {
         mockToolsService.hasConnectorWorker.mockResolvedValue(true);
 
         await run({ tool: naabu });
 
         expect(mockToolsService.hasConnectorWorker).toHaveBeenCalledWith('ws-1', { structuredData: false });
+        expect(mockToolsService.hasConnectorWorker).toHaveBeenCalledTimes(1);
       });
 
       it('still creates built-in jobs', async () => {

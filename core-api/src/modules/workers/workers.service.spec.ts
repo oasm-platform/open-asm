@@ -1043,6 +1043,42 @@ describe('WorkersService', () => {
           expect.objectContaining({ upstreamProxyCapable: true }),
         );
       });
+
+      describe('with a global join key', () => {
+        beforeEach(() => {
+          mockJoinKeyService.consume.mockResolvedValue({
+            id: 'gk-1',
+            scope: WorkerScope.CLOUD,
+            createdBy: 'admin-1',
+          });
+        });
+
+        it('stores the capability on a new global worker', async () => {
+          (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-g' });
+
+          await service.join({ apiKey: 'global-key', upstreamProxy: true });
+
+          const saved = (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0];
+          expect(saved.upstreamProxyCapable).toBe(true);
+        });
+
+        it('records the capability when a global worker rejoins', async () => {
+          (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+            id: 'w-1',
+            token: 'tok-1',
+            scope: WorkerScope.CLOUD,
+            type: WorkerType.BUILT_IN,
+            upstreamProxyCapable: false,
+          });
+          (mockWorkerInstanceRepository.update as jest.Mock).mockResolvedValue(undefined);
+
+          await service.join({ apiKey: 'global-key', token: 'tok-1', upstreamProxy: true });
+
+          expect(updatedFields()).toContainEqual(
+            expect.objectContaining({ upstreamProxyCapable: true }),
+          );
+        });
+      });
     });
 
     describe('structured connector data capability', () => {
@@ -1126,6 +1162,168 @@ describe('WorkersService', () => {
         expect(updatedFields()).toContainEqual(
           expect.objectContaining({ structuredConnectorData: false }),
         );
+      });
+    });
+
+    describe('single data from findings capability', () => {
+      const savedRow = () =>
+        (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0] as Record<string, unknown>;
+      const updatedFields = () =>
+        (mockWorkerInstanceRepository.update as jest.Mock).mock.calls.map(
+          ([, fields]: [unknown, Record<string, unknown>]) => fields,
+        );
+      const rejoinAs = (worker: Record<string, unknown>) => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-1',
+          token: 'tok-1',
+          ...worker,
+        });
+        (mockWorkerInstanceRepository.update as jest.Mock).mockResolvedValue(undefined);
+      };
+
+      it('a workspace worker that reports it is stored as capable', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1', singleDataFromFindings: true });
+
+        expect(savedRow().singleDataFromFindings).toBe(true);
+      });
+
+      // A Phase 1 worker sends structured_connector_data but not this flag.
+      it('a worker that does not report it is stored as not capable', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1', structuredConnectorData: true });
+
+        expect(savedRow().singleDataFromFindings).toBe(false);
+      });
+
+      it('a cloud worker stores it', async () => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-cloud' });
+
+        await service.join({ apiKey: 'cloud-key', singleDataFromFindings: true });
+
+        expect(savedRow().singleDataFromFindings).toBe(true);
+      });
+
+      it('a global worker stores it on create and on rejoin', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'gk-1',
+          scope: WorkerScope.CLOUD,
+          createdBy: 'admin-1',
+        });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-g' });
+
+        await service.join({ apiKey: 'global-key', singleDataFromFindings: true });
+        expect(savedRow().singleDataFromFindings).toBe(true);
+
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'gk-2',
+          scope: WorkerScope.CLOUD,
+          createdBy: 'admin-1',
+        });
+        rejoinAs({
+          scope: WorkerScope.CLOUD,
+          type: WorkerType.BUILT_IN,
+          singleDataFromFindings: false,
+        });
+
+        await service.join({ apiKey: 'global-key-2', token: 'tok-1', singleDataFromFindings: true });
+
+        expect(updatedFields()).toContainEqual(
+          expect.objectContaining({ singleDataFromFindings: true }),
+        );
+      });
+
+      it('a token rejoin follows what the build reports now', async () => {
+        rejoinAs({ singleDataFromFindings: true });
+
+        await service.join({ apiKey: 'x', token: 'tok-1' });
+
+        expect(updatedFields()).toContainEqual(
+          expect.objectContaining({ singleDataFromFindings: false }),
+        );
+      });
+    });
+
+    describe('obscura browser capability', () => {
+      const savedRow = () =>
+        (mockWorkerInstanceRepository.save as jest.Mock).mock.calls[0][0] as Record<string, unknown>;
+      const updatedFields = () =>
+        (mockWorkerInstanceRepository.update as jest.Mock).mock.calls.map(
+          ([, fields]: [unknown, Record<string, unknown>]) => fields,
+        );
+      const rejoinAs = (worker: Record<string, unknown>) => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({
+          id: 'w-1',
+          token: 'tok-1',
+          ...worker,
+        });
+        (mockWorkerInstanceRepository.update as jest.Mock).mockResolvedValue(undefined);
+      };
+
+      it('a workspace worker that reports it is stored as capable', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1', obscuraBrowser: true });
+
+        expect(savedRow().obscuraBrowser).toBe(true);
+      });
+
+      // A worker from before the Obscura browser sends the other flags only.
+      it('a worker that does not report it is stored as not capable', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({ id: 'jk-1', workspaceId: 'ws-1' });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-1' });
+
+        await service.join({ apiKey: 'join-key-1', singleDataFromFindings: true });
+
+        expect(savedRow().obscuraBrowser).toBe(false);
+      });
+
+      it('a cloud worker stores it', async () => {
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-cloud' });
+
+        await service.join({ apiKey: 'cloud-key', obscuraBrowser: true });
+
+        expect(savedRow().obscuraBrowser).toBe(true);
+      });
+
+      it('a global worker stores it on create and on rejoin', async () => {
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'gk-1',
+          scope: WorkerScope.CLOUD,
+          createdBy: 'admin-1',
+        });
+        (mockWorkerInstanceRepository.findOne as jest.Mock).mockResolvedValue({ id: 'w-g' });
+
+        await service.join({ apiKey: 'global-key', obscuraBrowser: true });
+        expect(savedRow().obscuraBrowser).toBe(true);
+
+        mockJoinKeyService.consume.mockResolvedValue({
+          id: 'gk-2',
+          scope: WorkerScope.CLOUD,
+          createdBy: 'admin-1',
+        });
+        rejoinAs({
+          scope: WorkerScope.CLOUD,
+          type: WorkerType.BUILT_IN,
+          obscuraBrowser: false,
+        });
+
+        await service.join({ apiKey: 'global-key-2', token: 'tok-1', obscuraBrowser: true });
+
+        expect(updatedFields()).toContainEqual(expect.objectContaining({ obscuraBrowser: true }));
+      });
+
+      it('a token rejoin follows what the build reports now', async () => {
+        rejoinAs({ obscuraBrowser: true });
+
+        await service.join({ apiKey: 'x', token: 'tok-1' });
+
+        expect(updatedFields()).toContainEqual(expect.objectContaining({ obscuraBrowser: false }));
       });
     });
 
@@ -1671,7 +1869,7 @@ describe('WorkersService', () => {
     it('getWorkers returns toolsCount without the tools array', async () => {
       const result = await runGetWorkers(
         [{ id: 'w-1' }, { id: 'w-2' }, { id: 'w-3' }],
-        [{ id: 'bt-1', name: 'screenshot', type: WorkerType.BUILT_IN }],
+        [{ id: 'bt-1', name: 'host-probe', type: WorkerType.BUILT_IN }],
       );
 
       expect(mockToolsService.getBuiltInTools).toHaveBeenCalledTimes(1);
@@ -1686,7 +1884,7 @@ describe('WorkersService', () => {
       const result = await runGetWorkers(
         [{ id: 'w-node', runMode: 'node' }, { id: 'w-cli' }],
         [
-          { id: 'bt-1', name: 'screenshot', type: WorkerType.BUILT_IN },
+          { id: 'bt-1', name: 'host-probe', type: WorkerType.BUILT_IN },
           { id: 'bt-2', name: 'nuclei', type: WorkerType.BUILT_IN },
         ],
         [
@@ -2258,6 +2456,19 @@ describe('WorkersService', () => {
             enabledAgentMode: true,
           },
         ],
+      });
+    });
+  });
+
+  describe('supportsObscuraBrowser', () => {
+    it('reads the capability from the database', async () => {
+      (mockWorkerInstanceRepository.exists as jest.Mock).mockResolvedValue(
+        false,
+      );
+
+      await expect(service.supportsObscuraBrowser('w1')).resolves.toBe(false);
+      expect(mockWorkerInstanceRepository.exists).toHaveBeenCalledWith({
+        where: { id: 'w1', obscuraBrowser: true },
       });
     });
   });

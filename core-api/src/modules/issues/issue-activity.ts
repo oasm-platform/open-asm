@@ -11,7 +11,7 @@ import type { CatalogEvent } from '@/modules/event-bridge/contracts/event-catalo
 import type { EventEnvelopeData } from '@/modules/event-bridge/contracts/event-envelope';
 import { EventBridgeService } from '@/modules/event-bridge/publishing/event-bridge.service';
 import { Injectable } from '@nestjs/common';
-import { type EntityManager, QueryFailedError } from 'typeorm';
+import type { EntityManager } from 'typeorm';
 import { IssueLink } from './entities/issue-link.entity';
 import { InvalidInputError } from '@/common/errors/domain.errors';
 
@@ -46,13 +46,7 @@ export async function nextIssueNo(
   return Number(rows[0]?.lastNo ?? 1);
 }
 
-/** Postgres unique violation (23505), e.g. the open-groupKey index. */
-export function isUniqueViolation(error: unknown): boolean {
-  return (
-    error instanceof QueryFailedError &&
-    (error.driverError as { code?: string } | undefined)?.code === '23505'
-  );
-}
+export { isUniqueViolation } from '@/common/errors/error-checks';
 
 /**
  * Writes a system comment on an issue: not editable or deletable. Automation

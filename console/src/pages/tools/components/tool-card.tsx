@@ -68,7 +68,7 @@ const ToolCard = ({ tool, onNavigate, openFrom = 'tools' }: ToolCardProps) => {
     <div className="relative flex h-full flex-col items-start gap-2 rounded-lg border p-5 text-left transition-colors hover:bg-accent/70 dark:bg-card-surface dark:hover:bg-accent/70">
       <button
         type="button"
-        aria-label={tool.name}
+        aria-label={tool.displayName ?? tool.name}
         onClick={() => openDetail()}
         className="absolute inset-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
@@ -77,7 +77,7 @@ const ToolCard = ({ tool, onNavigate, openFrom = 'tools' }: ToolCardProps) => {
           <LogoFrame className="shrink-0 overflow-hidden">
             <ToolLogo name={tool.name} logoUrl={tool.logoUrl} size={24} />
           </LogoFrame>
-          <h3 className="text-base font-semibold">{tool.name}</h3>
+          <h3 className="text-base font-semibold">{tool.displayName ?? tool.name}</h3>
           {tool.isOfficialSupport && (
             <span title={t('tools.card.official')} className="inline-flex shrink-0">
               <BadgeCheck className="size-4 text-blue-500" />

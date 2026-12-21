@@ -667,7 +667,10 @@ export class StorageService implements OnModuleInit {
       };
     }
 
-    const contentType = this.deriveContentTypeFromKey(key);
+    // Screenshot keys end in `.png` whatever the bytes (JPEG today); their
+    // stored Content-Type, set from the bytes at upload, is the right one.
+    const contentType =
+      bucket === 'screenshot' ? undefined : this.deriveContentTypeFromKey(key);
     return this.getPresignedDownloadUrl({
       bucket,
       key,
