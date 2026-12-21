@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-20T07:57:07.08064922Z",
+  "generatedAt": "2026-12-21T03:21:27.208567Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1855,6 +1855,7 @@
       "pricingTier": [
         "free"
       ],
+      "homepage": "https://obscura.sh",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Web service screenshots and the AI agent's browser",
@@ -1890,6 +1891,18 @@
             ],
             "type": "object"
           }
+        },
+        {
+          "name": "browser",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "web"
+          ],
+          "produces": []
         }
       ],
       "agentBrowser": {
@@ -2526,7 +2539,8 @@
         "memory": "1Gi",
         "timeoutSeconds": 600
       },
-      "preinstalled": true
+      "preinstalled": true,
+      "logo": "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"
     },
     {
       "name": "RustScan - Port Scanner",
