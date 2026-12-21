@@ -505,9 +505,39 @@ describe('ChatSidePanel', () => {
       />,
     );
     expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByText('browser_press_key {"key":"Enter"}')).toBeInTheDocument();
+    // The raw command is not shown: only the page, its pointer and the state
+    expect(screen.queryByText('browser_press_key {"key":"Enter"}')).not.toBeInTheDocument();
     // The last picture stays until the running call brings a new one
     expect(screen.getByRole('img', { name: /browser_click/ })).toBeInTheDocument();
+  });
+
+  it('frames the page with its URL and draws the pointer of the action', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        messages={[]}
+        browserScreenshots={[
+          {
+            ...liveShot,
+            url: 'https://example.com/login',
+            pointer: { x: 0.25, y: 0.5, action: 'click' },
+          },
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.getByTitle('https://example.com/login')).toBeInTheDocument();
+    const pointer = screen.getByTestId('browser-pointer');
+    expect(pointer).toHaveStyle({ left: '25%', top: '50%' });
+    expect(pointer).toHaveAttribute('data-action', 'click');
+  });
+
+  it('draws no pointer and shows about:blank for a page with neither', async () => {
+    const user = userEvent.setup();
+    render(<Harness messages={[]} browserScreenshots={[liveShot]} />);
+    await user.click(screen.getByRole('tab', { name: /Browser/ }));
+    expect(screen.queryByTestId('browser-pointer')).not.toBeInTheDocument();
+    expect(screen.getByTitle('about:blank')).toBeInTheDocument();
   });
 
   it("shows every browser session, the main agent's and the subagents'", async () => {
@@ -545,10 +575,8 @@ describe('ChatSidePanel', () => {
     // Only the main agent's calls are in the chat
     expect(screen.getAllByRole('button', { name: 'Show in chat' })).toHaveLength(1);
     // The main agent's one browser is busy with the running call
-    expect(
-      screen.getByText('browser_navigate {"url":"https://admin.example.com"}'),
-    ).toBeInTheDocument();
     expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText(/browser_navigate/)).toBeNull();
   });
 
   it('ignores an external MCP tool whose name only starts with browser_', async () => {
@@ -585,10 +613,8 @@ describe('ChatSidePanel', () => {
       />,
     );
     await user.click(screen.getByRole('tab', { name: /Browser/ }));
-    expect(
-      screen.getByText('browser_navigate {"url":"https://example.com"}'),
-    ).toBeInTheDocument();
     expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.queryByText(/browser_navigate/)).toBeNull();
   });
 
   it('says so when a tab has nothing to show', async () => {

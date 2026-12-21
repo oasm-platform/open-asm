@@ -28,6 +28,21 @@ const logger = new Logger('BrowserTools');
  */
 export const BROWSER_TOOL_GROUP = 'browser';
 
+/** What the agent did to the element the pointer is on */
+export type BrowserPointerAction = 'click' | 'type' | 'scroll';
+
+/**
+ * Where an action landed on the page: the center of its element as a fraction
+ * (0..1) of the viewport, so the console can draw it on a screenshot of any
+ * size. Obscura drives the page through the DOM, so this is derived, not a
+ * real mouse position.
+ */
+export interface BrowserPointer {
+  x: number;
+  y: number;
+  action: BrowserPointerAction;
+}
+
 /** The page after a browser action, for the user's Browser panel. */
 export interface BrowserScreenshotEvent {
   toolCallId: string;
@@ -39,7 +54,37 @@ export interface BrowserScreenshotEvent {
   browserSessionId: string;
   /** The subagent that ran the action; unset for the main agent */
   subagent?: { id: string; name: string };
+  /** Where the action landed; unset when its element could not be located */
+  pointer?: BrowserPointer;
 }
+
+/** The tools that act on one element, and what the pointer shows for each */
+const POINTER_ACTIONS: Readonly<Record<string, BrowserPointerAction>> = {
+  browser_click: 'click',
+  browser_fill: 'type',
+  browser_type: 'type',
+  browser_select_option: 'click',
+  browser_scroll: 'scroll',
+};
+
+/**
+ * The most one pointer lookup call may take. The page is untrusted and may
+ * block its JS thread, so a lookup must never hold the action for long.
+ */
+const PROBE_BUDGET_MS = 3_000;
+
+/** What a call returns when its run was cancelled before the action was sent */
+const CANCELLED_MESSAGE = 'Not executed: the run was cancelled';
+
+/** The CSS selector an action names, if it names one */
+const selectorOf = (args: Record<string, unknown>): string | null =>
+  typeof args.selector === 'string' && args.selector.trim() !== ''
+    ? args.selector
+    : null;
+
+/** Whether an action names an element by ref */
+const hasRef = (args: Record<string, unknown>): boolean =>
+  typeof args.ref === 'string' && args.ref !== '';
 
 /**
  * The browser session of one agent: the main agent of a conversation, or one
@@ -116,6 +161,47 @@ export function mcpResultForModel(response: unknown): BrowserToolResult {
     return { error: text || 'the browser tool failed' };
   }
   return text;
+}
+
+/**
+ * Records where the next click lands, as fractions of the viewport, under a
+ * key of this call alone (concurrent clicks in one session never share a
+ * value). The listener is capture-phase and removes itself.
+ */
+export function armClickExpression(key: string): string {
+  const k = JSON.stringify(key);
+  return `(() => { const k = ${k}; const h = (e) => { window[k] = JSON.stringify({ x: e.clientX / innerWidth, y: e.clientY / innerHeight }); document.removeEventListener('click', h, true); }; window[k + 'h'] = h; document.addEventListener('click', h, true); return 'armed'; })()`;
+}
+
+/** Reads what `armClickExpression` recorded and removes its key and listener */
+export function readClickExpression(key: string): string {
+  const k = JSON.stringify(key);
+  return `(() => { const k = ${k}; const v = window[k]; document.removeEventListener('click', window[k + 'h'], true); delete window[k]; delete window[k + 'h']; return v || null; })()`;
+}
+
+/** The in-page expression that reads the viewport position of a selector's element */
+export function pointerExpression(selector: string): string {
+  return `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return JSON.stringify({ x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight }); })()`;
+}
+
+/** The position `pointerExpression` returned, from the MCP text; null when unusable */
+export function parsePointerPosition(text: string): { x: number; y: number } | null {
+  let value: unknown = text.trim();
+  // The result may arrive as the JSON string itself or JSON-encoded again
+  for (let i = 0; i < 2 && typeof value === 'string'; i++) {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!isRecord(value)) return null;
+  const { x, y } = value;
+  if (typeof x !== 'number' || typeof y !== 'number') return null;
+  const inView = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
+  // (0, 0) is what an engine without layout reports for every event
+  if (x === 0 && y === 0) return null;
+  return inView(x) && inView(y) ? { x, y } : null;
 }
 
 /**
@@ -255,6 +341,20 @@ export class BrowserTools {
     if (!image) return { error: 'the browser is not available on this platform' };
     const sessionKey = browserSessionKey(conversationId, ctx.subagentId);
     const toolArgs = isRecord(args) ? args : {};
+    const action = liveView ? POINTER_ACTIONS[name] : undefined;
+    const selector = action ? selectorOf(toolArgs) : null;
+    let pointer: BrowserPointer | undefined;
+    let clickKey: string | undefined;
+    if (action === 'click') {
+      // Before the click: it may navigate away from the element
+      if (selector) pointer = await this.measure(selector, action, sessionKey, ctx, call);
+      // An opaque ref cannot be measured: the page reports where the click lands
+      if (!pointer && (selector || hasRef(toolArgs))) {
+        clickKey = await this.armClick(sessionKey, ctx, call);
+      }
+    }
+    // A lookup that ran out the run's patience is not an action that was sent
+    if (call?.abortSignal?.aborted) return { error: CANCELLED_MESSAGE };
     let reply: { response: unknown; image?: string };
     try {
       reply = await this.remoteExecuteService.callBrowser({
@@ -277,15 +377,130 @@ export class BrowserTools {
       return { error: errorMessage(error) };
     }
     onSent?.();
+    // After the action the page is as the screenshot shows it: a fill, a type
+    // or a scroll may have moved the element into view
+    if (action && action !== 'click' && selector) {
+      pointer = await this.measure(selector, action, sessionKey, ctx, call);
+    }
+    if (clickKey) pointer = await this.readClick(clickKey, sessionKey, ctx, call);
     if (reply.image) {
       ctx.emitter?.emit('browser-screenshot', {
         toolCallId: call?.toolCallId ?? '',
         command: `${name} ${stableStringify(toolArgs)}`,
         image: reply.image,
         browserSessionId: sessionKey,
+        ...(pointer ? { pointer } : {}),
       } satisfies BrowserScreenshotEvent);
     }
     return this.capped(mcpResultForModel(reply.response), conversationId);
+  }
+
+  /** One read-only tool call in the agent's session, for the pointer lookup: its text, or null */
+  private async probe(
+    name: string,
+    args: Record<string, unknown>,
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<string | null> {
+    const image = this.connectorRegistry.getAgentBrowser()?.image;
+    if (!image) return null;
+    const reply = await this.remoteExecuteService.callBrowser({
+      workspaceId: ctx.workspaceId,
+      conversationId: ctx.conversationId ?? '',
+      sessionKey,
+      body: {
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method: 'tools/call',
+        params: { name, arguments: args },
+      },
+      liveView: false,
+      image,
+      abortSignal: call?.abortSignal
+        ? AbortSignal.any([call.abortSignal, AbortSignal.timeout(PROBE_BUDGET_MS)])
+        : AbortSignal.timeout(PROBE_BUDGET_MS),
+    });
+    const result = mcpResultForModel(reply.response);
+    return typeof result === 'string' ? result : null;
+  }
+
+  /**
+   * The viewport position of a selector's element, for the live view's
+   * pointer; undefined when it is not on the page or the lookup failed. Best
+   * effort: it never fails the action, and each call stops at PROBE_BUDGET_MS.
+   */
+  private async measure(
+    selector: string,
+    action: BrowserPointerAction,
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<BrowserPointer | undefined> {
+    try {
+      const text = await this.probe(
+        'browser_evaluate',
+        { expression: pointerExpression(selector) },
+        sessionKey,
+        ctx,
+        call,
+      );
+      const position = text ? parsePointerPosition(text) : null;
+      return position ? { ...position, action } : undefined;
+    } catch (error) {
+      logger.debug(`Pointer not measured: ${errorMessage(error)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * Obscura's refs are opaque tokens the page cannot resolve, so a click on
+   * one cannot be measured: this leaves a listener in the page that records
+   * where the click lands, under a key of this call. Returns the key, or
+   * undefined when the page did not take it.
+   */
+  private async armClick(
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<string | undefined> {
+    const key = `__oasm_${randomUUID().replace(/-/g, '')}`;
+    try {
+      const armed = await this.probe(
+        'browser_evaluate',
+        { expression: armClickExpression(key) },
+        sessionKey,
+        ctx,
+        call,
+      );
+      return armed ? key : undefined;
+    } catch (error) {
+      logger.debug(`Click listener not armed: ${errorMessage(error)}`);
+      return undefined;
+    }
+  }
+
+  /** Where the armed listener saw the click land, if the page still has it; removes the listener */
+  private async readClick(
+    key: string,
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<BrowserPointer | undefined> {
+    try {
+      const text = await this.probe(
+        'browser_evaluate',
+        { expression: readClickExpression(key) },
+        sessionKey,
+        ctx,
+        call,
+      );
+      const position = text ? parsePointerPosition(text) : null;
+      return position ? { ...position, action: 'click' } : undefined;
+    } catch (error) {
+      logger.debug(`Click position not read: ${errorMessage(error)}`);
+      return undefined;
+    }
   }
 
   /**
