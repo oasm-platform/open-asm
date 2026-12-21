@@ -222,7 +222,7 @@ const ToolInstallButton = ({
               t('tools.install.removing')
             ) : (
               <>
-                <CheckCircle className="mr-2 h-4 w-4" />
+                <CheckCircle className="size-4" />
                 {isBuiltIn ? t('tools.install.builtIn') : t('tools.install.installedLabel')}
               </>
             )}

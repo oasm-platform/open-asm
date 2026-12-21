@@ -277,7 +277,7 @@ const ScheduleRow = memo(function ScheduleRow({
     [onCron, schedule.id],
   );
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3">
+    <div className="flex flex-col gap-2.5">
       <div className="flex items-center gap-3">
         <span className="text-sm font-medium">
           {t('projects.triggers.scheduleN', { n: index + 1 })}
@@ -305,6 +305,7 @@ const ScheduleRow = memo(function ScheduleRow({
         key={schedule.id}
         defaultValue={schedule.cron}
         onChange={handleChange}
+        embedded
       />
       {duplicateOf >= 0 && (
         <p className="text-sm text-destructive">
@@ -332,9 +333,9 @@ function CheckboxList<T extends string>({
   hint?: string;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       <span className="text-sm">{label}</span>
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
         {options.map((option) => (
           <label key={option.value} className="flex items-center gap-2 text-sm">
             <Checkbox
@@ -379,7 +380,9 @@ function EventCard({
 }) {
   const t = useT();
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3">
+    <div
+      className={`flex flex-col ${draft.on ? 'gap-2' : 'gap-1.5'}`}
+    >
       <div className="flex items-center gap-3">
         <label className="flex items-center gap-2 text-sm font-medium">
           <Checkbox
@@ -424,8 +427,8 @@ function GatherFields({
 }) {
   const t = useT();
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="flex flex-col gap-2">
+    <div className="grid gap-2 sm:grid-cols-2">
+      <div className="flex flex-col gap-1">
         <Label htmlFor={`${id}-window`}>{t('projects.triggers.gatherFor')}</Label>
         <Input
           id={`${id}-window`}
@@ -440,7 +443,7 @@ function GatherFields({
           {t('projects.triggers.gatherHint')}
         </span>
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
         <Label htmlFor={`${id}-max`}>{t('projects.triggers.maxAssets')}</Label>
         <Input
           id={`${id}-max`}

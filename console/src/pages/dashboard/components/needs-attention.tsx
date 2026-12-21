@@ -126,7 +126,7 @@ export default function NeedsAttention() {
               <div key={insight.kind} className="flex items-center gap-3 py-2.5 text-sm">
                 <Icon className={cn('size-4 shrink-0', className)} />
                 <span className="min-w-0 flex-1">{text}</span>
-                <Button variant="outline" size="sm" className="h-7 shrink-0" onClick={onAction}>
+                <Button variant="outline" size="sm" className="h-7 w-24 shrink-0" onClick={onAction}>
                   {action}
                 </Button>
               </div>
