@@ -40,6 +40,7 @@ import {
 } from '../project-utils';
 import { NoInstalledToolsState } from './no-installed-tools-state';
 import { PipelineSteps } from './pipeline-steps';
+import { WorkflowTemplateList } from './workflow-template-list';
 import {
   isPipelineValid,
   ToolPipelineBuilder,
@@ -220,29 +221,12 @@ export function WorkflowEditorSheet({
                 <TabsTrigger value="tools">{t('projects.create.pickTools')}</TabsTrigger>
                 <TabsTrigger value="copy">{t('projects.workflowEditor.copyFromProject')}</TabsTrigger>
               </TabsList>
-              <TabsContent value="template" className="flex flex-col gap-2 pt-3">
-                {(templatesQuery.data ?? []).map((tpl) => (
-                  <button
-                    key={tpl.filePath}
-                    type="button"
-                    onClick={() => setTemplate(tpl.filePath)}
-                    aria-pressed={template === tpl.filePath}
-                    className={cn(
-                      'flex flex-col gap-2 rounded-md border p-3 text-left hover:bg-accent/50',
-                      template === tpl.filePath && 'border-primary bg-primary/5',
-                    )}
-                  >
-                    <span className="text-sm font-medium">{tpl.name}</span>
-                    <PipelineSteps
-                      steps={pipelineSteps({
-                        name: tpl.name,
-                        jobs: Object.fromEntries(
-                          tpl.jobs.map((job) => [job.id, { run: job.run, needs: job.needs }]),
-                        ),
-                      })}
-                    />
-                  </button>
-                ))}
+              <TabsContent value="template" className="pt-3">
+                <WorkflowTemplateList
+                  templates={templatesQuery.data ?? []}
+                  value={template}
+                  onChange={setTemplate}
+                />
               </TabsContent>
               <TabsContent value="tools" className="pt-3">
                 {builder}

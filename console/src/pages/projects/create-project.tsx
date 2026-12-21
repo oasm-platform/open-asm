@@ -27,7 +27,6 @@ import {
 } from '@/components/reui/stepper';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
 import { useT } from '@/lib/i18n-dictionary';
-import { cn } from '@/lib/utils';
 import {
   useAssetsControllerGetHostAssets,
   useProjectsControllerCreate,
@@ -47,7 +46,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMemo, useState } from 'react';
-import { PipelineSteps } from './components/pipeline-steps';
 import {
   isCompleteRule,
   ScopeRulesEditor,
@@ -60,7 +58,8 @@ import {
   WorkflowTriggersForm,
   type TriggersDraft,
 } from './components/workflow-triggers-form';
-import { apiErrorMessage, pipelineSteps, toToolInputs } from './project-utils';
+import { WorkflowTemplateList } from './components/workflow-template-list';
+import { apiErrorMessage, toToolInputs } from './project-utils';
 
 const STEPS = [
   { titleKey: 'projects.create.steps.info', icon: <FileTextIcon className="size-4" /> },
@@ -341,29 +340,12 @@ export function CreateProject() {
                     <TabsTrigger value="template">{t('projects.create.fromTemplate')}</TabsTrigger>
                     <TabsTrigger value="tools">{t('projects.create.pickTools')}</TabsTrigger>
                   </TabsList>
-                  <TabsContent value="template" className="flex flex-col gap-2 pt-3">
-                    {(templatesQuery.data ?? []).map((tpl) => (
-                      <button
-                        key={tpl.filePath}
-                        type="button"
-                        onClick={() => setTemplate(tpl.filePath)}
-                        aria-pressed={template === tpl.filePath}
-                        className={cn(
-                          'flex flex-col gap-2 rounded-md border p-3 text-left hover:bg-accent/50',
-                          template === tpl.filePath && 'border-primary bg-primary/5',
-                        )}
-                      >
-                        <span className="text-sm font-medium">{tpl.name}</span>
-                        <PipelineSteps
-                          steps={pipelineSteps({
-                            name: tpl.name,
-                            jobs: Object.fromEntries(
-                              tpl.jobs.map((job) => [job.id, { run: job.run, needs: job.needs }]),
-                            ),
-                          })}
-                        />
-                      </button>
-                    ))}
+                  <TabsContent value="template" className="pt-3">
+                    <WorkflowTemplateList
+                      templates={templatesQuery.data ?? []}
+                      value={template}
+                      onChange={setTemplate}
+                    />
                   </TabsContent>
                   <TabsContent value="tools" className="pt-3">
                     {toolsQuery.isLoading ? (
