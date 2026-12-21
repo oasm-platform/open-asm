@@ -4097,6 +4097,118 @@ export type VulnerabilityDetailDto = {
   fixClaimedByUser: VulnerabilityUserRefDto | null;
 };
 
+export type CveCvssDto = {
+  /** CVSS version: 2.0, 3.0, 3.1 or 4.0 */
+  version: string;
+  score?: number;
+  vector?: string;
+  severity?: string;
+  /** Provider that gave the score, e.g. "nvd" */
+  source: string;
+  /** Who scored it inside the source, e.g. the CNA or "CISA-ADP" */
+  provider?: string;
+};
+
+export type CveAffectedDto = {
+  vendor?: string;
+  product?: string;
+  /** Package ecosystem (OSV, GitHub) */
+  ecosystem?: string;
+  /** Affected versions or ranges, as the source words them */
+  versions: string[];
+  fixedIn?: string;
+};
+
+export type CveKevDto = {
+  dateAdded: string;
+  dueDate?: string;
+  requiredAction?: string;
+  knownRansomwareCampaignUse?: string;
+  vulnerabilityName?: string;
+  notes?: string;
+};
+
+export type CveEpssDto = {
+  /** Probability of exploitation in the next 30 days (0-1) */
+  score: number;
+  /** Percentile among all scored CVEs (0-1) */
+  percentile?: number;
+  date?: string;
+};
+
+export type CveSsvcDto = {
+  /** none, poc or active */
+  exploitation?: string;
+  automatable?: string;
+  technicalImpact?: string;
+};
+
+export type CveDetailsDto = {
+  title?: string;
+  description?: string;
+  /** PUBLISHED or REJECTED */
+  state?: string;
+  publishedAt?: string;
+  modifiedAt?: string;
+  /** Every distinct score; the first is the one to show */
+  cvss: CveCvssDto[];
+  cwe: string[];
+  /** Vulnerable CPE match strings */
+  cpe: string[];
+  affected: CveAffectedDto[];
+  references: string[];
+  /** Other ids, e.g. GHSA-… */
+  aliases: string[];
+  /** Set when CISA lists it as known exploited */
+  kev?: CveKevDto;
+  epss?: CveEpssDto;
+  /** CISA SSVC decision points */
+  ssvc?: CveSsvcDto;
+};
+
+export type EnrichmentLookupStatus =
+  (typeof EnrichmentLookupStatus)[keyof typeof EnrichmentLookupStatus];
+
+export const EnrichmentLookupStatus = {
+  ok: 'ok',
+  not_found: 'not_found',
+  error: 'error',
+} as const;
+
+export type EnrichmentSourceResultDto = {
+  /** Provider id, e.g. "nvd" */
+  source: string;
+  /** Provider display name, e.g. "NIST NVD" */
+  name: string;
+  status: EnrichmentLookupStatus;
+  /** Page of this value at the source */
+  url?: string;
+  /** Why the lookup failed */
+  error?: string;
+  /** When this answer was fetched (it may come from the cache) */
+  fetchedAt: string;
+};
+
+/**
+ * Which provider each merged field came from, e.g. { description: "cve_org" }
+ */
+export type CveRecordDtoFieldSources = { [key: string]: string };
+
+export type CveRecordDto = {
+  cveId: string;
+  details: CveDetailsDto;
+  /** Which provider each merged field came from, e.g. { description: "cve_org" } */
+  fieldSources: CveRecordDtoFieldSources;
+  /** One entry per enabled provider, in priority order */
+  sources: EnrichmentSourceResultDto[];
+};
+
+export type CveEnrichmentResponseDto = {
+  /** Whether an admin turned CVE enrichment on */
+  enabled: boolean;
+  records: CveRecordDto[];
+};
+
 /**
  * @nullable
  */
@@ -6128,6 +6240,94 @@ export type UpdateStorageQuotaDto = {
    * @nullable
    */
   quotaBytes: number | null;
+};
+
+export type EnrichmentTarget =
+  (typeof EnrichmentTarget)[keyof typeof EnrichmentTarget];
+
+export const EnrichmentTarget = {
+  cve: 'cve',
+} as const;
+
+export type EnrichmentCredentialDto = {
+  /** The provider does not answer without one */
+  required: boolean;
+  /** Where to get one */
+  helpUrl?: string;
+  /** Whether one is saved (the value is never returned) */
+  configured: boolean;
+};
+
+export type EnrichmentProviderDto = {
+  id: string;
+  name: string;
+  /** English description; translated in the console when it knows the provider */
+  description: string;
+  homepage: string;
+  enabled: boolean;
+  /** Set when the provider takes an API key or token */
+  credential?: EnrichmentCredentialDto;
+};
+
+export type EnrichmentTargetDto = {
+  id: EnrichmentTarget;
+  enabled: boolean;
+  /** How long an answer is reused, in hours */
+  cacheHours: number;
+  /** Value the Test button looks up */
+  sampleValue: string;
+  /** Every provider of the target, highest priority first */
+  providers: EnrichmentProviderDto[];
+};
+
+export type EnrichmentCatalogDto = {
+  targets: EnrichmentTargetDto[];
+};
+
+export type EnrichmentProviderSettingDto = {
+  id: string;
+  enabled: boolean;
+};
+
+export type UpdateEnrichmentTargetDto = {
+  enabled?: boolean;
+  /**
+   * @minimum 1
+   * @maximum 720
+   */
+  cacheHours?: number;
+  /** Providers in priority order. Unknown ids are dropped; providers left out are appended in their default state. */
+  providers?: EnrichmentProviderSettingDto[];
+};
+
+export type SetEnrichmentCredentialDto = {
+  /**
+   * The API key or token; null removes the saved one. Stored encrypted and never returned.
+   * @nullable
+   */
+  value: string | null;
+};
+
+/**
+ * The answer as the target merges it (the target's record shape)
+ */
+export type TestEnrichmentProviderResponseDtoRecord = {
+  [key: string]: unknown;
+};
+
+export type TestEnrichmentProviderResponseDto = {
+  result: EnrichmentSourceResultDto;
+  /** Round trip in milliseconds */
+  durationMs: number;
+  /** The value that was looked up */
+  value: string;
+  /** The answer as the target merges it (the target's record shape) */
+  record?: TestEnrichmentProviderResponseDtoRecord;
+};
+
+export type TestEnrichmentProviderDto = {
+  /** Value to look up; the target's sample value when left out */
+  value?: string;
 };
 
 export type GetManyInternalNetworksResponseDtoDataItem = {
@@ -9744,6 +9944,13 @@ export type VulnerabilitiesControllerGetActivityParams = {
    * Only these event types; all when left out
    */
   types?: VulnerabilityEventType[];
+};
+
+export type VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams = {
+  /**
+   * Skip the cache and ask every enabled provider again
+   */
+  refresh?: boolean;
 };
 
 export type ApiKeysControllerListWorkspaceParams = {
@@ -39237,6 +39444,266 @@ export function useVulnerabilitiesControllerGetVulnerabilityById<
 }
 
 /**
+ * Looks the finding's CVE ids up at the CVE enrichment providers an admin enabled and merges the answers (description, CVSS, CWE, affected products, CISA KEV, EPSS, references). Answers are cached per provider; refresh=true asks again. `enabled` is false and `records` empty while enrichment is off.
+ * @summary Get CVE details of a vulnerability
+ */
+export const vulnerabilitiesControllerGetVulnerabilityCveEnrichment = (
+  id: string,
+  params?: VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveEnrichmentResponseDto>(
+    {
+      url: `/api/vulnerabilities/${id}/cve-enrichment`,
+      method: 'GET',
+      params,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getVulnerabilitiesControllerGetVulnerabilityCveEnrichmentQueryKey =
+  (
+    id: string,
+    params?: VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+  ) => {
+    return [
+      `/api/vulnerabilities/${id}/cve-enrichment`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getVulnerabilitiesControllerGetVulnerabilityCveEnrichmentQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment>
+    >,
+    TError = unknown,
+  >(
+    id: string,
+    params?: VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+      request?: SecondParameter<typeof orvalClient>;
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getVulnerabilitiesControllerGetVulnerabilityCveEnrichmentQueryKey(
+        id,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+        >
+      >
+    > = ({ signal }) =>
+      vulnerabilitiesControllerGetVulnerabilityCveEnrichment(
+        id,
+        params,
+        requestOptions,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: id !== null && id !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type VulnerabilitiesControllerGetVulnerabilityCveEnrichmentQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment>
+    >
+  >;
+export type VulnerabilitiesControllerGetVulnerabilityCveEnrichmentQueryError =
+  unknown;
+
+export function useVulnerabilitiesControllerGetVulnerabilityCveEnrichment<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params:
+    undefined | VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+            >
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useVulnerabilitiesControllerGetVulnerabilityCveEnrichment<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+            >
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useVulnerabilitiesControllerGetVulnerabilityCveEnrichment<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get CVE details of a vulnerability
+ */
+
+export function useVulnerabilitiesControllerGetVulnerabilityCveEnrichment<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: VulnerabilitiesControllerGetVulnerabilityCveEnrichmentParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof vulnerabilitiesControllerGetVulnerabilityCveEnrichment
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getVulnerabilitiesControllerGetVulnerabilityCveEnrichmentQueryOptions(
+      id,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
  * What happened to the finding, newest first: detection, status changes, dismissals, fix claims, review decisions.
  * @summary Get vulnerability timeline
  */
@@ -55644,6 +56111,460 @@ export const useAdminWorkspacesControllerUpdateStorageQuota = <
 > => {
   return useMutation(
     getAdminWorkspacesControllerUpdateStorageQuotaMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Every kind of value enrichment knows (CVE ids, ...) with its providers in priority order, their state and whether a credential is saved.
+ * @summary List enrichment targets and providers
+ */
+export const adminEnrichmentControllerGetCatalog = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<EnrichmentCatalogDto>(
+    { url: `/api/admin/enrichment`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getAdminEnrichmentControllerGetCatalogQueryKey = () => {
+  return [`/api/admin/enrichment`] as const;
+};
+
+export const getAdminEnrichmentControllerGetCatalogQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getAdminEnrichmentControllerGetCatalogQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>
+  > = ({ signal }) =>
+    adminEnrichmentControllerGetCatalog(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminEnrichmentControllerGetCatalogQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>
+>;
+export type AdminEnrichmentControllerGetCatalogQueryError = unknown;
+
+export function useAdminEnrichmentControllerGetCatalog<
+  TData = Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+          TError,
+          Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminEnrichmentControllerGetCatalog<
+  TData = Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+          TError,
+          Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminEnrichmentControllerGetCatalog<
+  TData = Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List enrichment targets and providers
+ */
+
+export function useAdminEnrichmentControllerGetCatalog<
+  TData = Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminEnrichmentControllerGetCatalog>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAdminEnrichmentControllerGetCatalogQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Turns the target on or off, sets its cache time and orders or toggles its providers. Fields left out keep their value.
+ * @summary Update an enrichment target
+ */
+export const adminEnrichmentControllerUpdateTarget = (
+  target: string,
+  updateEnrichmentTargetDto: UpdateEnrichmentTargetDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<EnrichmentCatalogDto>(
+    {
+      url: `/api/admin/enrichment/${target}`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateEnrichmentTargetDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminEnrichmentControllerUpdateTargetMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminEnrichmentControllerUpdateTarget>>,
+    TError,
+    { target: string; data: UpdateEnrichmentTargetDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminEnrichmentControllerUpdateTarget>>,
+  TError,
+  { target: string; data: UpdateEnrichmentTargetDto },
+  TContext
+> => {
+  const mutationKey = ['adminEnrichmentControllerUpdateTarget'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminEnrichmentControllerUpdateTarget>>,
+    { target: string; data: UpdateEnrichmentTargetDto }
+  > = (props) => {
+    const { target, data } = props ?? {};
+
+    return adminEnrichmentControllerUpdateTarget(target, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminEnrichmentControllerUpdateTargetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminEnrichmentControllerUpdateTarget>>
+>;
+export type AdminEnrichmentControllerUpdateTargetMutationBody =
+  UpdateEnrichmentTargetDto;
+export type AdminEnrichmentControllerUpdateTargetMutationError = unknown;
+
+/**
+ * @summary Update an enrichment target
+ */
+export const useAdminEnrichmentControllerUpdateTarget = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminEnrichmentControllerUpdateTarget>>,
+      TError,
+      { target: string; data: UpdateEnrichmentTargetDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminEnrichmentControllerUpdateTarget>>,
+  TError,
+  { target: string; data: UpdateEnrichmentTargetDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminEnrichmentControllerUpdateTargetMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Saves the API key or token encrypted; null removes it. The value is never returned.
+ * @summary Set or remove an enrichment provider credential
+ */
+export const adminEnrichmentControllerSetCredential = (
+  provider: string,
+  setEnrichmentCredentialDto: SetEnrichmentCredentialDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<EnrichmentCatalogDto>(
+    {
+      url: `/api/admin/enrichment/credentials/${provider}`,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      data: setEnrichmentCredentialDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminEnrichmentControllerSetCredentialMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminEnrichmentControllerSetCredential>>,
+    TError,
+    { provider: string; data: SetEnrichmentCredentialDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminEnrichmentControllerSetCredential>>,
+  TError,
+  { provider: string; data: SetEnrichmentCredentialDto },
+  TContext
+> => {
+  const mutationKey = ['adminEnrichmentControllerSetCredential'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminEnrichmentControllerSetCredential>>,
+    { provider: string; data: SetEnrichmentCredentialDto }
+  > = (props) => {
+    const { provider, data } = props ?? {};
+
+    return adminEnrichmentControllerSetCredential(
+      provider,
+      data,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminEnrichmentControllerSetCredentialMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminEnrichmentControllerSetCredential>>
+>;
+export type AdminEnrichmentControllerSetCredentialMutationBody =
+  SetEnrichmentCredentialDto;
+export type AdminEnrichmentControllerSetCredentialMutationError = unknown;
+
+/**
+ * @summary Set or remove an enrichment provider credential
+ */
+export const useAdminEnrichmentControllerSetCredential = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminEnrichmentControllerSetCredential>>,
+      TError,
+      { provider: string; data: SetEnrichmentCredentialDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminEnrichmentControllerSetCredential>>,
+  TError,
+  { provider: string; data: SetEnrichmentCredentialDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminEnrichmentControllerSetCredentialMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Looks one value (the target's sample when left out) up at one provider with the saved credential, without the cache. Works while the provider is off. A failing provider answers 200 with status "error" and the reason.
+ * @summary Test an enrichment provider
+ */
+export const adminEnrichmentControllerTestProvider = (
+  target: string,
+  provider: string,
+  testEnrichmentProviderDto: TestEnrichmentProviderDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<TestEnrichmentProviderResponseDto>(
+    {
+      url: `/api/admin/enrichment/${target}/providers/${provider}/test`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: testEnrichmentProviderDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminEnrichmentControllerTestProviderMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminEnrichmentControllerTestProvider>>,
+    TError,
+    { target: string; provider: string; data: TestEnrichmentProviderDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminEnrichmentControllerTestProvider>>,
+  TError,
+  { target: string; provider: string; data: TestEnrichmentProviderDto },
+  TContext
+> => {
+  const mutationKey = ['adminEnrichmentControllerTestProvider'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminEnrichmentControllerTestProvider>>,
+    { target: string; provider: string; data: TestEnrichmentProviderDto }
+  > = (props) => {
+    const { target, provider, data } = props ?? {};
+
+    return adminEnrichmentControllerTestProvider(
+      target,
+      provider,
+      data,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminEnrichmentControllerTestProviderMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminEnrichmentControllerTestProvider>>
+>;
+export type AdminEnrichmentControllerTestProviderMutationBody =
+  TestEnrichmentProviderDto;
+export type AdminEnrichmentControllerTestProviderMutationError = unknown;
+
+/**
+ * @summary Test an enrichment provider
+ */
+export const useAdminEnrichmentControllerTestProvider = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminEnrichmentControllerTestProvider>>,
+      TError,
+      { target: string; provider: string; data: TestEnrichmentProviderDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminEnrichmentControllerTestProvider>>,
+  TError,
+  { target: string; provider: string; data: TestEnrichmentProviderDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminEnrichmentControllerTestProviderMutationOptions(options),
     queryClient,
   );
 };
