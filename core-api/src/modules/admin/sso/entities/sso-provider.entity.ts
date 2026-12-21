@@ -42,8 +42,12 @@ export class SsoProvider extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   pkce: boolean;
 
-  /** Create an account for a person signing in for the first time */
-  @Column({ type: 'boolean', default: true })
+  /**
+   * Create an account, active at once, for a person signing in for the first
+   * time. Separate from the public sign-up setting and its approval queue, so
+   * it starts off and the admin turns it on per provider.
+   */
+  @Column({ type: 'boolean', default: false })
   allowSignUp: boolean;
 
   /** Attach a sign-in to an existing account with the same email */
