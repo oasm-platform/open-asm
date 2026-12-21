@@ -240,6 +240,10 @@ export const EVENT_CATALOG = {
       name: 'vulnerability.proposed',
       summary: 'AI agent proposed a vulnerability for review',
     },
+    created: {
+      name: 'vulnerability.created',
+      summary: 'Vulnerability created manually',
+    },
     review: {
       approved: {
         name: 'vulnerability.review.approved',

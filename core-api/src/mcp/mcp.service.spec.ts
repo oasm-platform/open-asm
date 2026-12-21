@@ -8,6 +8,7 @@ import type {
   ApiKeyPrincipal,
 } from '@/common/interfaces/api-key-principal.interface';
 import { MCP_FIXED_READ_SET, type AgentTool } from '@/modules/agents/agents.tools';
+import type { McpCaller } from '@/modules/agents/tools/types';
 import type { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -603,8 +604,32 @@ describe('McpService', () => {
       });
 
       await expect(ceiling()).resolves.toEqual([]);
-      expect(h.authenticator.isActive).toHaveBeenCalledTimes(2);
+      // Plus the read that picked the session's write tools when it opened
+      expect(h.authenticator.isActive).toHaveBeenCalledTimes(3);
       expect(h.authenticator.isActive).toHaveBeenCalledWith('key-1');
+    });
+
+    it('passes the caller with the ceiling read when the session opened', async () => {
+      const h = harness();
+      await ceilingOf(h);
+      const caller = h.agentTool.getMcpTools.mock.calls[0][2] as McpCaller;
+
+      expect(caller).toMatchObject({
+        apiKeyId: 'key-1',
+        userId: 'user-1',
+        permissions: ['asset.read'],
+      });
+      // No initialize has reached the server yet
+      expect(caller.clientName()).toBeUndefined();
+    });
+
+    it('still opens the session, with no write tools, when the ceiling fails', async () => {
+      const h = harness();
+      h.authenticator.isActive.mockResolvedValueOnce(false);
+      await ceilingOf(h);
+      const caller = h.agentTool.getMcpTools.mock.calls[0][2] as McpCaller;
+
+      expect(caller.permissions).toEqual([]);
     });
 
     it('rejects when the key is no longer active', async () => {

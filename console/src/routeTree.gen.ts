@@ -51,6 +51,7 @@ import { Route as AuthedToolsIndexRouteImport } from './routes/_authed/tools/ind
 import { Route as AuthedToolsIdRouteImport } from './routes/_authed/tools/$id'
 import { Route as AuthedVulnerabilitiesIndexRouteImport } from './routes/_authed/vulnerabilities/index'
 import { Route as AuthedVulnerabilitiesIdRouteImport } from './routes/_authed/vulnerabilities/$id'
+import { Route as AuthedVulnerabilitiesCreateRouteImport } from './routes/_authed/vulnerabilities/create'
 import { Route as AuthedWorkersIndexRouteImport } from './routes/_authed/workers/index'
 import { Route as AuthedWorkersIdRouteImport } from './routes/_authed/workers/$id'
 import { Route as AuthedWorkspacesIndexRouteImport } from './routes/_authed/workspaces/index'
@@ -293,6 +294,12 @@ const AuthedVulnerabilitiesIdRoute = AuthedVulnerabilitiesIdRouteImport.update({
   path: '/vulnerabilities/$id',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedVulnerabilitiesCreateRoute =
+  AuthedVulnerabilitiesCreateRouteImport.update({
+    id: '/vulnerabilities/create',
+    path: '/vulnerabilities/create',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const AuthedWorkersIndexRoute = AuthedWorkersIndexRouteImport.update({
   id: '/workers/',
   path: '/workers/',
@@ -455,6 +462,7 @@ export interface FileRoutesByFullPath {
   '/targets/start-discovery': typeof AuthedTargetsStartDiscoveryRoute
   '/tools/$id': typeof AuthedToolsIdRoute
   '/vulnerabilities/$id': typeof AuthedVulnerabilitiesIdRoute
+  '/vulnerabilities/create': typeof AuthedVulnerabilitiesCreateRoute
   '/workers/$id': typeof AuthedWorkersIdRoute
   '/workspaces/create': typeof AuthedWorkspacesCreateRoute
   '/admin/users/$id': typeof AdminUsersIdRoute
@@ -521,6 +529,7 @@ export interface FileRoutesByTo {
   '/targets/start-discovery': typeof AuthedTargetsStartDiscoveryRoute
   '/tools/$id': typeof AuthedToolsIdRoute
   '/vulnerabilities/$id': typeof AuthedVulnerabilitiesIdRoute
+  '/vulnerabilities/create': typeof AuthedVulnerabilitiesCreateRoute
   '/workers/$id': typeof AuthedWorkersIdRoute
   '/workspaces/create': typeof AuthedWorkspacesCreateRoute
   '/admin/users/$id': typeof AdminUsersIdRoute
@@ -591,6 +600,7 @@ export interface FileRoutesById {
   '/_authed/targets/start-discovery': typeof AuthedTargetsStartDiscoveryRoute
   '/_authed/tools/$id': typeof AuthedToolsIdRoute
   '/_authed/vulnerabilities/$id': typeof AuthedVulnerabilitiesIdRoute
+  '/_authed/vulnerabilities/create': typeof AuthedVulnerabilitiesCreateRoute
   '/_authed/workers/$id': typeof AuthedWorkersIdRoute
   '/_authed/workspaces/create': typeof AuthedWorkspacesCreateRoute
   '/admin/users/$id': typeof AdminUsersIdRoute
@@ -661,6 +671,7 @@ export interface FileRouteTypes {
     | '/targets/start-discovery'
     | '/tools/$id'
     | '/vulnerabilities/$id'
+    | '/vulnerabilities/create'
     | '/workers/$id'
     | '/workspaces/create'
     | '/admin/users/$id'
@@ -727,6 +738,7 @@ export interface FileRouteTypes {
     | '/targets/start-discovery'
     | '/tools/$id'
     | '/vulnerabilities/$id'
+    | '/vulnerabilities/create'
     | '/workers/$id'
     | '/workspaces/create'
     | '/admin/users/$id'
@@ -796,6 +808,7 @@ export interface FileRouteTypes {
     | '/_authed/targets/start-discovery'
     | '/_authed/tools/$id'
     | '/_authed/vulnerabilities/$id'
+    | '/_authed/vulnerabilities/create'
     | '/_authed/workers/$id'
     | '/_authed/workspaces/create'
     | '/admin/users/$id'
@@ -1141,6 +1154,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedVulnerabilitiesIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/vulnerabilities/create': {
+      id: '/_authed/vulnerabilities/create'
+      path: '/vulnerabilities/create'
+      fullPath: '/vulnerabilities/create'
+      preLoaderRoute: typeof AuthedVulnerabilitiesCreateRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/workers/': {
       id: '/_authed/workers/'
       path: '/workers'
@@ -1336,6 +1356,7 @@ interface AuthedRouteChildren {
   AuthedTargetsStartDiscoveryRoute: typeof AuthedTargetsStartDiscoveryRoute
   AuthedToolsIdRoute: typeof AuthedToolsIdRoute
   AuthedVulnerabilitiesIdRoute: typeof AuthedVulnerabilitiesIdRoute
+  AuthedVulnerabilitiesCreateRoute: typeof AuthedVulnerabilitiesCreateRoute
   AuthedWorkersIdRoute: typeof AuthedWorkersIdRoute
   AuthedWorkspacesCreateRoute: typeof AuthedWorkspacesCreateRoute
   AuthedAistudioIndexRoute: typeof AuthedAistudioIndexRoute
@@ -1383,6 +1404,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedTargetsStartDiscoveryRoute: AuthedTargetsStartDiscoveryRoute,
   AuthedToolsIdRoute: AuthedToolsIdRoute,
   AuthedVulnerabilitiesIdRoute: AuthedVulnerabilitiesIdRoute,
+  AuthedVulnerabilitiesCreateRoute: AuthedVulnerabilitiesCreateRoute,
   AuthedWorkersIdRoute: AuthedWorkersIdRoute,
   AuthedWorkspacesCreateRoute: AuthedWorkspacesCreateRoute,
   AuthedAistudioIndexRoute: AuthedAistudioIndexRoute,

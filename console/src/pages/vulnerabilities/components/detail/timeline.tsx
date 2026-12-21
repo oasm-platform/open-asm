@@ -3,6 +3,7 @@ import {
   DETECTION_STATUS_LABELS,
   DISMISS_REASON_LABELS,
   labelOf,
+  SOURCE_CHANNEL_LABELS,
 } from '@/components/vulnerabilities/lifecycle';
 import { t, useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,7 @@ import {
   BellRing,
   CheckCheck,
   CheckCircle2,
+  CirclePlus,
   ClipboardList,
   GitMerge,
   History,
@@ -159,6 +161,17 @@ export function describeEvent(e: VulnerabilityTimelineEventDto): EventView {
         icon: ClipboardList,
         tone: TONES.primary,
         title: `${t('vulnerabilities.tl.linkedToIssue')}${typeof no === 'number' || typeof no === 'string' ? ` #${no}` : ''}`,
+      };
+    }
+    case 'created': {
+      const channel = labelOf(SOURCE_CHANNEL_LABELS, str(data.channel) ?? '');
+      return {
+        icon: CirclePlus,
+        tone: TONES.cyan,
+        title: data.mergedIntoExisting
+          ? t('vulnerabilities.tl.reportedVia', { channel })
+          : t('vulnerabilities.tl.createdVia', { channel }),
+        detail: quote(data.clientName),
       };
     }
     default:

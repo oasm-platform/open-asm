@@ -393,6 +393,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/tools -> modules/workspaces',
   'modules/users -> modules/auth',
   'modules/vulnerabilities -> modules/agents',
+  'modules/vulnerabilities -> modules/apikeys',
   'modules/vulnerabilities -> modules/assets',
   'modules/vulnerabilities -> modules/auth',
   'modules/vulnerabilities -> modules/event-bridge',

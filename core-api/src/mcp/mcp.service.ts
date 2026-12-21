@@ -11,6 +11,7 @@ import {
 } from '@/common/interfaces/api-key-principal.interface';
 import { effectivePermissions } from '@/common/utils/permission-keys.util';
 import { AgentTool } from '@/modules/agents/agents.tools';
+import type { McpCaller } from '@/modules/agents/tools/types';
 import { WorkspacesService } from '@/modules/workspaces/workspaces.service';
 import {
   HttpException,
@@ -58,6 +59,13 @@ function describeError(error: unknown): string {
   return error instanceof Error
     ? `${error.constructor.name}: ${error.message}`
     : 'a non-Error value was thrown';
+}
+
+/** `clientInfo` name + version the client sent on `initialize`, capped to the column; undefined before it. */
+function clientNameOf(server: McpServer): string | undefined {
+  const info = server.server.getClientVersion();
+  if (!info) return undefined;
+  return `${info.name} ${info.version}`.trim().slice(0, 200) || undefined;
 }
 
 /** Extracts the raw object shape expected by the MCP SDK tool API. */
@@ -182,11 +190,13 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
     _req: NodeRequest,
     res: NodeResponse,
   ): Promise<void> {
+    // Read before makeRoom: nothing may await between its check and the store
+    const permissions = await this.sessionPermissions(workspaceId, apiKey);
     const evicted = this.makeRoom(workspaceId, apiKey);
 
     const messageEndpoint = `/${API_GLOBAL_PREFIX}/mcp/message`;
     const transport = new SSEServerTransport(messageEndpoint, res);
-    const server = this.createMcpServer(workspaceId, apiKey);
+    const server = this.createMcpServer(workspaceId, apiKey, permissions);
     const sessionId = transport.sessionId;
 
     const now = Date.now();
@@ -342,11 +352,12 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    const permissions = await this.sessionPermissions(workspaceId, apiKey);
     // Refuses with 429 before any transport exists. The slot is taken when the
     // session id is issued, so concurrent initializes can overshoot a cap briefly.
     const evicted = this.makeRoom(workspaceId, apiKey);
 
-    const server = this.createMcpServer(workspaceId, apiKey);
+    const server = this.createMcpServer(workspaceId, apiKey, permissions);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (id) => {
@@ -393,15 +404,39 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
   private createMcpServer(
     workspaceId: string,
     apiKey: ApiKeyPrincipal,
+    permissions: readonly string[],
   ): McpServer {
     const server = new McpServer({
       name: 'oasm-server',
       version: '1.0.0',
     });
 
-    this.registerTools(server, workspaceId, apiKey);
+    this.registerTools(server, workspaceId, apiKey, {
+      apiKeyId: apiKey.apiKeyId,
+      userId: apiKey.userId,
+      permissions,
+      clientName: () => clientNameOf(server),
+    });
 
     return server;
+  }
+
+  /**
+   * The key's ceiling when a session opens, which decides the write tools it
+   * is shown. A key that cannot be resolved gets none (each call re-checks).
+   */
+  private async sessionPermissions(
+    workspaceId: string,
+    apiKey: ApiKeyPrincipal,
+  ): Promise<string[]> {
+    try {
+      return await this.permissionCeiling(workspaceId, apiKey)();
+    } catch (error) {
+      this.logger.warn(
+        `MCP session opened without write tools, ceiling unavailable: ${describeError(error)}`,
+      );
+      return [];
+    }
   }
 
   /**
@@ -443,10 +478,12 @@ export class McpService implements OnModuleInit, OnModuleDestroy {
     server: McpServer,
     workspaceId: string,
     apiKey: ApiKeyPrincipal,
+    caller: McpCaller,
   ): void {
     const allTools = this.agentTool.getMcpTools(
       workspaceId,
       this.permissionCeiling(workspaceId, apiKey),
+      caller,
     );
 
     for (const [name, toolInstance] of Object.entries(allTools)) {

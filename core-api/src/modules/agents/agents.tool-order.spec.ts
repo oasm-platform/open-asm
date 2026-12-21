@@ -149,6 +149,8 @@ const LEGACY_TOOL_PERMISSIONS: Record<string, string[]> = {
   add_targets: ['target.write'],
   install_tool: ['workspace.write'],
   propose_vulnerability: ['vulnerability.write'],
+  // MCP only (mcpWrite): same key as POST /vulnerabilities
+  create_vulnerability: ['vulnerability.write'],
   execute_remote_command: ['worker.write'],
   run_tool_connector: ['job.write'],
   // Same key as GET agents/http-requests[/:id]

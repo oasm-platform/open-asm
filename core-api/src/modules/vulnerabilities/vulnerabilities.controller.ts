@@ -4,6 +4,8 @@ import { ApiKeyAccess } from '@/common/decorators/api-key-access.decorator';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
+import { VulnerabilitySourceChannel } from '@/common/enums/enum';
+import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
 import {
   Body,
@@ -17,6 +19,9 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import { User } from '../auth/entities/user.entity';
 import { AnalyzeVulnerabilityDto } from './dto/analyze-vulnerability.dto';
@@ -56,11 +61,16 @@ import {
   UpdateVulnerabilitySettingsDto,
   VulnerabilitySettingsDto,
 } from './dto/vulnerability-settings.dto';
+import {
+  CreateVulnerabilityDto,
+  CreateVulnerabilityResponseDto,
+} from './dto/create-vulnerability.dto';
 import { ScanDto } from './dto/scan.dto';
 import { VulnerabilityDismissal } from './entities/vulnerability-dismissal.entity';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
 import { PublishEvent } from '../event-bridge/publishing/publish-event.decorator';
 import { VulnerabilitiesService } from './vulnerabilities.service';
+import { VulnerabilityIntakeService } from './vulnerability-intake.service';
 import { VulnerabilityLifecycleService } from './vulnerability-lifecycle.service';
 import { VulnerabilityReviewService } from './vulnerability-review.service';
 
@@ -84,7 +94,90 @@ export class VulnerabilitiesController {
     private readonly vulnerabilitiesService: VulnerabilitiesService,
     private readonly lifecycleService: VulnerabilityLifecycleService,
     private readonly reviewService: VulnerabilityReviewService,
+    private readonly intakeService: VulnerabilityIntakeService,
   ) {}
+
+  @Doc({
+    summary: 'Create a vulnerability manually',
+    description:
+      'Records a finding by hand (pentest, bug bounty, audit). It always waits in the review queue (pending review) and only counts as a finding once a reviewer approves it. Channel is derived from the principal and cannot be set in the body.',
+    response: {
+      serialization: CreateVulnerabilityResponseDto,
+      httpStatus: HttpStatus.CREATED,
+    },
+    request: {
+      getWorkspaceId: true,
+    },
+  })
+  @PublishEvent(EVENT_CATALOG.vulnerability.created, {
+    resourceId: (result) =>
+      (result as CreateVulnerabilityResponseDto | undefined)?.vulnerabilityId,
+    metadata: (_body, result) => {
+      const row = result as CreateVulnerabilityResponseDto | undefined;
+      return row
+        ? { status: row.status, reviewStatus: row.reviewStatus }
+        : undefined;
+    },
+    skipWhen: (result) => {
+      const status = (result as CreateVulnerabilityResponseDto | undefined)
+        ?.status;
+      return status === 'previously_rejected' || status === 'already_recorded';
+    },
+  })
+  @ApiKeyAccess()
+  @WorkspaceAccess('vulnerability.write')
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @UsePipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  )
+  createVulnerability(
+    @Body() dto: CreateVulnerabilityDto,
+    @WorkspaceId() workspaceId: string,
+    @UserContext() user: User,
+    @Req() req: RequestWithMetadata,
+  ): Promise<CreateVulnerabilityResponseDto> {
+    const channel = req.apiKey
+      ? VulnerabilitySourceChannel.API
+      : VulnerabilitySourceChannel.CONSOLE;
+    const upper = (values?: string[]) =>
+      values?.length
+        ? [...new Set(values.map((v) => v.trim().toUpperCase()))]
+        : undefined;
+    return this.intakeService.createManual(
+      {
+        assetId: dto.assetId,
+        name: dto.name.trim(),
+        severity: dto.severity,
+        description: dto.description,
+        synopsis: dto.synopsis,
+        solution: dto.solution,
+        affectedUrl: dto.affectedUrl?.trim() || undefined,
+        ipAddress: dto.ipAddress,
+        ports: dto.ports,
+        cveId: upper(dto.cveId),
+        cweId: upper(dto.cweId),
+        cvssScore: dto.cvssScore,
+        cvssMetric: dto.cvssMetric,
+        references: dto.references,
+        tags: dto.tags,
+        evidence: dto.evidence ? { ...dto.evidence } : undefined,
+        externalRef: dto.externalRef,
+      },
+      {
+        workspaceId,
+        actorUserId: user.id,
+        channel,
+        apiKeyId: req.apiKey?.apiKeyId,
+        // REST interceptor owns the audit event
+        publishEvent: false,
+      },
+    );
+  }
 
   @Doc({
     summary: 'Scan targets',

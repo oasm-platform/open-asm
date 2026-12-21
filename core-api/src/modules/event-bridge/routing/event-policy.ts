@@ -116,6 +116,7 @@ export const EVENT_POLICY: Record<EventName, EventPolicy> = {
   'vulnerability.resurfaced': { persist: false, severity: 'important' },
   'vulnerability.fixed': { persist: false, severity: 'normal' },
   'vulnerability.proposed': { persist: false, severity: 'normal' },
+  'vulnerability.created': { persist: true, severity: 'normal' },
   'vulnerability.comment.created': { persist: false, severity: 'normal' },
   'vulnerability.analysis.started': { persist: false, severity: 'normal' },
   'vulnerability.analysis.completed': { persist: false, severity: 'normal' },

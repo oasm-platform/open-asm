@@ -294,6 +294,8 @@
   "toolRequiresConfigurationProfileInlineConfig": "Công cụ \"{name}\" yêu cầu hồ sơ cấu hình hoặc cấu hình nội tuyến.",
   "toolRuleNotFound": "Không tìm thấy quy tắc công cụ",
   "tooManyFailedApiKeyAttempts": "Quá nhiều lần thử khóa API không thành công",
+  "tooManyManualVulnerabilities": "Đã tạo quá nhiều lỗ hổng bằng khóa API này, vui lòng thử lại sau",
+  "externalRefReused": "externalRef này đã được dùng cho một lỗ hổng khác; hãy gửi externalRef duy nhất cho mỗi lỗ hổng",
   "triggerNotFound": "Không tìm thấy trigger \"{triggerId}\"",
   "unauthorized": "Chưa xác thực",
   "unknownApiKeyPreset": "Preset khóa API không xác định: {preset}",

@@ -1973,6 +1973,18 @@ export const VulnerabilitySourceKindProperty = {
   tool: 'tool',
   ai_agent: 'ai_agent',
   user: 'user',
+  external_agent: 'external_agent',
+} as const;
+
+export type VulnerabilitySourceChannelProperty =
+  (typeof VulnerabilitySourceChannelProperty)[keyof typeof VulnerabilitySourceChannelProperty];
+
+export const VulnerabilitySourceChannelProperty = {
+  scanner: 'scanner',
+  agent: 'agent',
+  console: 'console',
+  api: 'api',
+  mcp: 'mcp',
 } as const;
 
 /**
@@ -1986,6 +1998,13 @@ export type VulnerabilitySource = {
   updatedAt: string;
   vulnerabilityId: string;
   kind: VulnerabilitySourceKindProperty;
+  channel: VulnerabilitySourceChannelProperty;
+  /** @nullable */
+  apiKeyId?: string | null;
+  /** @nullable */
+  clientName?: string | null;
+  /** @nullable */
+  externalRef?: string | null;
   /** @nullable */
   toolId?: string | null;
   tool?: Tool;
@@ -3331,6 +3350,76 @@ export type DeleteResponseDto = {
   success: boolean;
 };
 
+export type VulnerabilityReviewStatus =
+  (typeof VulnerabilityReviewStatus)[keyof typeof VulnerabilityReviewStatus];
+
+export const VulnerabilityReviewStatus = {
+  pending_review: 'pending_review',
+  approved: 'approved',
+  rejected: 'rejected',
+} as const;
+
+export type CreateVulnerabilityResponseDtoStatus =
+  (typeof CreateVulnerabilityResponseDtoStatus)[keyof typeof CreateVulnerabilityResponseDtoStatus];
+
+export const CreateVulnerabilityResponseDtoStatus = {
+  created: 'created',
+  merged_into_existing: 'merged_into_existing',
+  updated: 'updated',
+  previously_rejected: 'previously_rejected',
+  already_recorded: 'already_recorded',
+} as const;
+
+export type CreateVulnerabilityResponseDto = {
+  status: CreateVulnerabilityResponseDtoStatus;
+  vulnerabilityId: string;
+  reviewStatus: VulnerabilityReviewStatus;
+};
+
+export type CreateVulnerabilityEvidenceDto = {
+  requests?: string[];
+  responses?: string[];
+  notes?: string;
+};
+
+export type CreateVulnerabilityDto = {
+  assetId: string;
+  /**
+   * @minLength 3
+   * @maxLength 300
+   */
+  name: string;
+  severity: Severity;
+  /** @maxLength 20000 */
+  description?: string;
+  /** @maxLength 20000 */
+  synopsis?: string;
+  /** @maxLength 20000 */
+  solution?: string;
+  /** @maxLength 2048 */
+  affectedUrl?: string;
+  /** IPv4 or IPv6 address */
+  ipAddress?: string;
+  ports?: string[];
+  cveId?: string[];
+  cweId?: string[];
+  /**
+   * @minimum 0
+   * @maximum 10
+   */
+  cvssScore?: number;
+  /** CVSS vector string */
+  cvssMetric?: string;
+  references?: string[];
+  tags?: string[];
+  evidence?: CreateVulnerabilityEvidenceDto;
+  /**
+   * Caller reference; idempotency key when combined with the API key. Must be unique per finding: a replay of the same finding returns the recorded one, the same ref on a different finding is a 409.
+   * @maxLength 255
+   */
+  externalRef?: string;
+};
+
 export type ScanDto = {
   /** IDs of the targets to scan */
   targetIds: string[];
@@ -3343,14 +3432,32 @@ export const VulnerabilitySourceKind = {
   tool: 'tool',
   ai_agent: 'ai_agent',
   user: 'user',
+  external_agent: 'external_agent',
+} as const;
+
+export type VulnerabilitySourceChannel =
+  (typeof VulnerabilitySourceChannel)[keyof typeof VulnerabilitySourceChannel];
+
+export const VulnerabilitySourceChannel = {
+  scanner: 'scanner',
+  agent: 'agent',
+  console: 'console',
+  api: 'api',
+  mcp: 'mcp',
 } as const;
 
 export type VulnerabilitySourceSummaryDto = {
   kind: VulnerabilitySourceKind;
+  channel: VulnerabilitySourceChannel;
   /** @nullable */
   toolName?: string | null;
   /** @nullable */
   agentName?: string | null;
+  /**
+   * MCP client name and version
+   * @nullable
+   */
+  clientName?: string | null;
 };
 
 export type DismissReason = (typeof DismissReason)[keyof typeof DismissReason];
@@ -3676,6 +3783,7 @@ export const VulnerabilityEventType = {
   merged: 'merged',
   verified_by_ai: 'verified_by_ai',
   issue_linked: 'issue_linked',
+  created: 'created',
 } as const;
 
 export type VulnerabilityActivityFindingDto = {
@@ -3807,6 +3915,11 @@ export type ClaimFixDto = {
   note?: string;
 };
 
+export type VulnerabilityApiKeyRefDto = {
+  id: string;
+  name: string;
+};
+
 export type VulnerabilityToolRefDto = {
   id: string;
   name: string;
@@ -3824,6 +3937,19 @@ export type VulnerabilitySourceDetailDtoEvidence = {
 export type VulnerabilitySourceDetailDto = {
   id: string;
   kind: VulnerabilitySourceKind;
+  channel: VulnerabilitySourceChannel;
+  /**
+   * Null for console, scanner and agent sources, or once the key is deleted
+   * @nullable
+   */
+  apiKey: VulnerabilityApiKeyRefDto | null;
+  /**
+   * MCP client name and version
+   * @nullable
+   */
+  clientName?: string | null;
+  /** @nullable */
+  externalRef?: string | null;
   /** @nullable */
   tool: VulnerabilityToolRefDto | null;
   /** @nullable */
@@ -4010,15 +4136,6 @@ export type VulnerabilityTimelineEventDto = {
 export type VulnerabilityTimelineResponseDto = {
   data: VulnerabilityTimelineEventDto[];
 };
-
-export type VulnerabilityReviewStatus =
-  (typeof VulnerabilityReviewStatus)[keyof typeof VulnerabilityReviewStatus];
-
-export const VulnerabilityReviewStatus = {
-  pending_review: 'pending_review',
-  approved: 'approved',
-  rejected: 'rejected',
-} as const;
 
 export type VulnerabilityDetectionStatus =
   (typeof VulnerabilityDetectionStatus)[keyof typeof VulnerabilityDetectionStatus];
@@ -37057,44 +37174,44 @@ export const useSearchControllerDeleteSearchHistory = <
 };
 
 /**
- * Initiates a vulnerability scan for one or more targets. Domain, CIDR and IP targets run the vulnerability_scan_basic workflow (nuclei); Git organization targets run the repository_scan workflow.
- * @summary Scan targets
+ * Records a finding by hand (pentest, bug bounty, audit). It always waits in the review queue (pending review) and only counts as a finding once a reviewer approves it. Channel is derived from the principal and cannot be set in the body.
+ * @summary Create a vulnerability manually
  */
-export const vulnerabilitiesControllerScan = (
-  scanDto: ScanDto,
+export const vulnerabilitiesControllerCreateVulnerability = (
+  createVulnerabilityDto: CreateVulnerabilityDto,
   options?: SecondParameter<typeof orvalClient>,
   signal?: AbortSignal,
 ) => {
-  return orvalClient<AppResponseSerialization>(
+  return orvalClient<CreateVulnerabilityResponseDto>(
     {
-      url: `/api/vulnerabilities/scan`,
+      url: `/api/vulnerabilities`,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      data: scanDto,
+      data: createVulnerabilityDto,
       signal,
     },
     options,
   );
 };
 
-export const getVulnerabilitiesControllerScanMutationOptions = <
+export const getVulnerabilitiesControllerCreateVulnerabilityMutationOptions = <
   TError = unknown,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+    Awaited<ReturnType<typeof vulnerabilitiesControllerCreateVulnerability>>,
     TError,
-    { data: ScanDto },
+    { data: CreateVulnerabilityDto },
     TContext
   >;
   request?: SecondParameter<typeof orvalClient>;
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+  Awaited<ReturnType<typeof vulnerabilitiesControllerCreateVulnerability>>,
   TError,
-  { data: ScanDto },
+  { data: CreateVulnerabilityDto },
   TContext
 > => {
-  const mutationKey = ['vulnerabilitiesControllerScan'];
+  const mutationKey = ['vulnerabilitiesControllerCreateVulnerability'];
   const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation &&
       'mutationKey' in options.mutation &&
@@ -37104,48 +37221,50 @@ export const getVulnerabilitiesControllerScanMutationOptions = <
     : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
-    { data: ScanDto }
+    Awaited<ReturnType<typeof vulnerabilitiesControllerCreateVulnerability>>,
+    { data: CreateVulnerabilityDto }
   > = (props) => {
     const { data } = props ?? {};
 
-    return vulnerabilitiesControllerScan(data, requestOptions);
+    return vulnerabilitiesControllerCreateVulnerability(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
 };
 
-export type VulnerabilitiesControllerScanMutationResult = NonNullable<
-  Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>
->;
-export type VulnerabilitiesControllerScanMutationBody = ScanDto;
-export type VulnerabilitiesControllerScanMutationError = unknown;
+export type VulnerabilitiesControllerCreateVulnerabilityMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof vulnerabilitiesControllerCreateVulnerability>>
+  >;
+export type VulnerabilitiesControllerCreateVulnerabilityMutationBody =
+  CreateVulnerabilityDto;
+export type VulnerabilitiesControllerCreateVulnerabilityMutationError = unknown;
 
 /**
- * @summary Scan targets
+ * @summary Create a vulnerability manually
  */
-export const useVulnerabilitiesControllerScan = <
+export const useVulnerabilitiesControllerCreateVulnerability = <
   TError = unknown,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+      Awaited<ReturnType<typeof vulnerabilitiesControllerCreateVulnerability>>,
       TError,
-      { data: ScanDto },
+      { data: CreateVulnerabilityDto },
       TContext
     >;
     request?: SecondParameter<typeof orvalClient>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
-  Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+  Awaited<ReturnType<typeof vulnerabilitiesControllerCreateVulnerability>>,
   TError,
-  { data: ScanDto },
+  { data: CreateVulnerabilityDto },
   TContext
 > => {
   return useMutation(
-    getVulnerabilitiesControllerScanMutationOptions(options),
+    getVulnerabilitiesControllerCreateVulnerabilityMutationOptions(options),
     queryClient,
   );
 };
@@ -37544,6 +37663,100 @@ export function useVulnerabilitiesControllerGetVulnerabilities<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * Initiates a vulnerability scan for one or more targets. Domain, CIDR and IP targets run the vulnerability_scan_basic workflow (nuclei); Git organization targets run the repository_scan workflow.
+ * @summary Scan targets
+ */
+export const vulnerabilitiesControllerScan = (
+  scanDto: ScanDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<AppResponseSerialization>(
+    {
+      url: `/api/vulnerabilities/scan`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: scanDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getVulnerabilitiesControllerScanMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+    TError,
+    { data: ScanDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+  TError,
+  { data: ScanDto },
+  TContext
+> => {
+  const mutationKey = ['vulnerabilitiesControllerScan'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+    { data: ScanDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return vulnerabilitiesControllerScan(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type VulnerabilitiesControllerScanMutationResult = NonNullable<
+  Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>
+>;
+export type VulnerabilitiesControllerScanMutationBody = ScanDto;
+export type VulnerabilitiesControllerScanMutationError = unknown;
+
+/**
+ * @summary Scan targets
+ */
+export const useVulnerabilitiesControllerScan = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+      TError,
+      { data: ScanDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof vulnerabilitiesControllerScan>>,
+  TError,
+  { data: ScanDto },
+  TContext
+> => {
+  return useMutation(
+    getVulnerabilitiesControllerScanMutationOptions(options),
+    queryClient,
+  );
+};
 
 /**
  * Open findings per severity, plus lifecycle counts: per detection status, new in 7 days, resurfaced and fixed in 30 days, overdue, AI proposals pending review, and mean time to remediate per severity (findings fixed in the last 90 days).
@@ -71186,6 +71399,162 @@ export function useMcpControllerHandleSSE<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const mcpControllerHandleStreamable = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<void>(
+    { url: `/api/mcp`, method: 'POST', signal },
+    options,
+  );
+};
+
+export const getMcpControllerHandleStreamableMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof mcpControllerHandleStreamable>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof mcpControllerHandleStreamable>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['mcpControllerHandleStreamable'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof mcpControllerHandleStreamable>>,
+    void
+  > = () => {
+    return mcpControllerHandleStreamable(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type McpControllerHandleStreamableMutationResult = NonNullable<
+  Awaited<ReturnType<typeof mcpControllerHandleStreamable>>
+>;
+
+export type McpControllerHandleStreamableMutationError = unknown;
+
+export const useMcpControllerHandleStreamable = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof mcpControllerHandleStreamable>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof mcpControllerHandleStreamable>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getMcpControllerHandleStreamableMutationOptions(options),
+    queryClient,
+  );
+};
+
+export const mcpControllerHandleStreamableDelete = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<void>(
+    { url: `/api/mcp`, method: 'DELETE', signal },
+    options,
+  );
+};
+
+export const getMcpControllerHandleStreamableDeleteMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof mcpControllerHandleStreamableDelete>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof mcpControllerHandleStreamableDelete>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['mcpControllerHandleStreamableDelete'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof mcpControllerHandleStreamableDelete>>,
+    void
+  > = () => {
+    return mcpControllerHandleStreamableDelete(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type McpControllerHandleStreamableDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof mcpControllerHandleStreamableDelete>>
+>;
+
+export type McpControllerHandleStreamableDeleteMutationError = unknown;
+
+export const useMcpControllerHandleStreamableDelete = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof mcpControllerHandleStreamableDelete>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof mcpControllerHandleStreamableDelete>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getMcpControllerHandleStreamableDeleteMutationOptions(options),
+    queryClient,
+  );
+};
 
 export const mcpControllerHandleMessage = (
   options?: SecondParameter<typeof orvalClient>,

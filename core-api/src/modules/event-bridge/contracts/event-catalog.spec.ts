@@ -98,7 +98,7 @@ describe('event catalog', () => {
       // `.enabled`, `.updated` and `.deleted` are new (net +3).
       // Asserting the
       // count means the removal cannot be half-reverted without failing here.
-      expect(EVENT_DEFINITIONS).toHaveLength(128);
+      expect(EVENT_DEFINITIONS).toHaveLength(129);
     });
 
     it('has no worker.alive leaf, so nothing can publish a heartbeat', () => {
@@ -245,7 +245,7 @@ describe('event catalog', () => {
       // - job.secrets.released + worker.removed + the 6 proxy.* actions
       // - workspace.api_key.rotated + api_key.auth_failed (net zero)
       // - api_key.revoked + api_key.{disabled,enabled,updated,deleted} (net +3)
-      expect(AUDIT_ACTION_CATALOG).toHaveLength(61);
+      expect(AUDIT_ACTION_CATALOG).toHaveLength(62);
     });
   });
 

@@ -268,6 +268,17 @@ export enum VulnerabilitySourceKind {
   TOOL = 'tool',
   AI_AGENT = 'ai_agent',
   USER = 'user',
+  /** External MCP agent (Claude Code, Cursor, …). */
+  EXTERNAL_AGENT = 'external_agent',
+}
+
+/** How a finding source reached the platform. */
+export enum VulnerabilitySourceChannel {
+  SCANNER = 'scanner',
+  AGENT = 'agent',
+  CONSOLE = 'console',
+  API = 'api',
+  MCP = 'mcp',
 }
 
 export enum VulnerabilityEventType {
@@ -283,6 +294,8 @@ export enum VulnerabilityEventType {
   MERGED = 'merged',
   VERIFIED_BY_AI = 'verified_by_ai',
   ISSUE_LINKED = 'issue_linked',
+  /** Manual create via console, REST API key, or MCP. */
+  CREATED = 'created',
 }
 
 export enum JobRunType {
