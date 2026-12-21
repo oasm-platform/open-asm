@@ -1,3 +1,20 @@
+import type { EntityManager } from 'typeorm';
+
+/**
+ * In-process hook emitted (with `emitAsync`, and awaited) inside the
+ * transaction that creates a workspace, after its row is written. Listeners
+ * write their own rows for the new workspace through `manager`, so they
+ * commit or roll back with it (the tools module installs the preinstalled
+ * connectors). A listener registered with `suppressErrors: false` that throws
+ * rolls the creation back.
+ */
+export const WORKSPACE_CREATING_EVENT = 'workspace.creating';
+
+export interface WorkspaceCreatingEvent {
+  workspaceId: string;
+  manager: EntityManager;
+}
+
 /**
  * In-process hook emitted (with `emitAsync`, and awaited) once a new
  * workspace, its owner membership and Admin group are committed. Other

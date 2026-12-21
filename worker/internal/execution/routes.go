@@ -21,12 +21,13 @@ import (
 type Route struct {
 	Upstream    []upstream.Proxy
 	WorkspaceID string
+	PublicOnly  bool // ignore WORKER_EGRESS_ALLOW: public addresses only
 }
 
 // setRoute registers id's route from its spec. Called before the container
 // exists, so the container's first connection finds it.
 func (m *Manager) setRoute(id string, spec JobSpec) {
-	r := Route{Upstream: slices.Clone(spec.Upstream), WorkspaceID: spec.WorkspaceID}
+	r := Route{Upstream: slices.Clone(spec.Upstream), WorkspaceID: spec.WorkspaceID, PublicOnly: spec.PublicOnly}
 	m.routeMu.Lock()
 	m.routes[id] = r
 	m.routeMu.Unlock()

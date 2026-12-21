@@ -28,9 +28,17 @@ describe('upstreamDispatchDenial', () => {
     [
       'proxies on, built-in job',
       capable,
-      { isBuiltIn: true, toolName: 'screenshot', directEgress: false },
+      { isBuiltIn: true, toolName: 'host-probe', directEgress: false },
       true,
-      'screenshot cannot run through upstream proxies, which are enabled in this workspace',
+      'host-probe cannot run through upstream proxies, which are enabled in this workspace',
+    ],
+    // The Obscura screenshot connector goes through the egress proxy.
+    [
+      'proxies on, capable worker, screenshot connector',
+      capable,
+      { isBuiltIn: false, toolName: 'screenshot', directEgress: false },
+      true,
+      null,
     ],
     [
       'proxies on, direct-egress connector',

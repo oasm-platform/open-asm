@@ -21,6 +21,26 @@ export interface StreamEntry {
  * RedisService provides a wrapper around ioredis
  * to simplify publishing, subscribing, and key management.
  */
+/**
+ * How a mark `other` (shaped `<owner>:<id>:<stampMs>`) compares with ours,
+ * `value` with stamp `stampMs`: the rule of setUnlessNewerStamp's script, for
+ * code that decides without writing. Newer = a later stamp, or the same
+ * stamp and a greater value (byte order, as Lua compares these ASCII marks).
+ * Keep both in step: `stamped-mark.cases.json` is checked against each.
+ */
+export function compareStampedMark(
+  other: string,
+  value: string,
+  stampMs: number,
+): 'newer' | 'older' | 'unstamped' {
+  const match = /^[^:]+:[^:]+:(\d+)$/.exec(other);
+  if (!match) return 'unstamped';
+  const stamp = Number(match[1]);
+  return stamp > stampMs || (stamp === stampMs && other > value)
+    ? 'newer'
+    : 'older';
+}
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   /**
@@ -786,11 +806,94 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    *
    * The primitive idempotency needs on a transport that delivers at-least-once:
    * exactly one caller observes `true` for a given key, whoever gets there
-   * first, with no read-then-write race.
+   * first, with no read-then-write race. With `ttlSeconds` the key expires.
    */
-  public async setIfAbsent(key: string, value: string): Promise<boolean> {
-    const result = await this.client.set(key, value, 'NX');
+  public async setIfAbsent(
+    key: string,
+    value: string,
+    ttlSeconds?: number,
+  ): Promise<boolean> {
+    const result =
+      ttlSeconds === undefined
+        ? await this.client.set(key, value, 'NX')
+        : await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
     return result === 'OK';
+  }
+
+  /**
+   * `SET key value NX EX ttl`, atomically, only while `guardKey` holds
+   * `guardValue`. `guard-mismatch` = the guard differs (or is missing) and
+   * nothing was written; `exists` = `key` was already set.
+   */
+  public async setIfAbsentWhileEquals(
+    guardKey: string,
+    guardValue: string,
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<'set' | 'exists' | 'guard-mismatch'> {
+    const result = await this.client.eval(
+      [
+        "if redis.call('get', KEYS[1]) ~= ARGV[1] then return -1 end",
+        "if redis.call('set', KEYS[2], ARGV[2], 'EX', ARGV[3], 'NX') then return 1 end",
+        'return 0',
+      ].join('\n'),
+      2,
+      guardKey,
+      key,
+      guardValue,
+      value,
+      ttlSeconds,
+    );
+    if (result === 1) return 'set';
+    return result === 0 ? 'exists' : 'guard-mismatch';
+  }
+
+  /**
+   * For marks shaped `<owner>:<id>:<stampMs>`: sets `key` to `value` with a
+   * TTL, atomically, unless another mark with a newer stamp is there. A
+   * missing key, `value` itself, an older stamp or a value without a stamp is
+   * overwritten. Equal stamps: the greater value stays, so exactly one of two
+   * writers yields. False = a newer mark, left untouched.
+   */
+  public async setUnlessNewerStamp(
+    key: string,
+    ttlSeconds: number,
+    value: string,
+    stampMs: number,
+  ): Promise<boolean> {
+    const set = await this.client.eval(
+      [
+        "local v = redis.call('get', KEYS[1])",
+        'if v and v ~= ARGV[1] then',
+        "  local s = tonumber(string.match(v, '^[^:]+:[^:]+:(%d+)$'))",
+        '  local mine = tonumber(ARGV[3])',
+        '  if s and (s > mine or (s == mine and v > ARGV[1])) then return 0 end',
+        'end',
+        "redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[2])",
+        'return 1',
+      ].join('\n'),
+      1,
+      key,
+      value,
+      ttlSeconds,
+      stampMs,
+    );
+    return set === 1;
+  }
+
+  /**
+   * Deletes `key` only while it still holds `value`, atomically: a mark that
+   * another owner has since overwritten is left alone.
+   */
+  public async deleteIfEquals(key: string, value: string): Promise<boolean> {
+    const deleted = await this.client.eval(
+      "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+      1,
+      key,
+      value,
+    );
+    return deleted === 1;
   }
 
   /**

@@ -149,6 +149,13 @@ export class Tool {
   @ApiProperty({ required: false })
   agentTool?: boolean;
 
+  /**
+   * From the connector manifest `name` (e.g. "Obscura browser"). `name` stays the
+   * slug, which jobs and workflows reference; clients show this when present.
+   */
+  @ApiProperty({ required: false })
+  displayName?: string;
+
   /** From the connector manifest: installed in every workspace and cannot be uninstalled. */
   @ApiProperty({ required: false })
   preinstalled?: boolean;

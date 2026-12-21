@@ -64,10 +64,13 @@ type Manager struct {
 	// tokenMu guards tokens: per-execution single-use connector auth tokens
 	// (one token = one execution). They are minted before container creation
 	// and deleted on Release/Cancel (single-use lifecycle). Notably separate
-	// from mu: ExecToken is read concurrently by the connector server's
+	// from mu: RegisterToken is read concurrently by the connector server's
 	// Register handshake goroutines.
 	tokenMu sync.RWMutex
 	tokens  map[string]string
+	// noConnector marks executions whose container never registers on the
+	// connector gateway (JobSpec.NoConnector). Guarded by tokenMu.
+	noConnector map[string]struct{}
 
 	// pending holds the IDs of Submits holding a reserved maxConcurrency slot
 	// whose execution is not yet in execs: with the lock narrowed (rt.Create/
@@ -107,6 +110,7 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		maxConcurrency: maxConcurrency,
 		execs:          map[string]*Execution{},
 		tokens:         map[string]string{},
+		noConnector:    map[string]struct{}{},
 		pending:        map[string]struct{}{},
 		routes:         map[string]Route{},
 	}
@@ -217,6 +221,14 @@ var ErrMaxConcurrency = errors.New("max concurrency reached")
 // If spec.Limits[JobTimeoutSecondsKey] is set (>0), a timer auto-cancels the execution.
 // The 1:1 model: exactly one container per execution, never shared.
 func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
+	// Direct egress bypasses the proxy that enforces PublicOnly.
+	if spec.PublicOnly && spec.DirectEgress {
+		return "", errors.New("execution: public-only egress cannot run with direct egress")
+	}
+	// Back in the warm pool, a connector job would take the container over.
+	if spec.NoConnector && !spec.Exclusive {
+		return "", errors.New("execution: a no-connector container must be exclusive")
+	}
 	m.mu.Lock()
 	// maxConcurrency <= 0 means unlimited — worker semaphore is the sole concurrency gate.
 	// Admission counts Submits holding a reserved slot too (m.pending): with
@@ -247,6 +259,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	token := generateExecToken()
 	m.tokenMu.Lock()
 	m.tokens[id] = token
+	if spec.NoConnector {
+		m.noConnector[id] = struct{}{}
+	}
 	m.tokenMu.Unlock()
 	spec.ConnectorToken = token
 	// The egress route is registered with the token, for the same reason:
@@ -257,6 +272,12 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// the flag the runtime refuses an unroutable container on.
 	upstreamRouted := len(spec.Upstream) > 0
 	route := routeFingerprint(spec.Upstream)
+	// Reuse skips rt.Create and its refusal of a public-only container that
+	// could go around the egress proxy; the suffix keeps public-only jobs on
+	// containers whose creator was public-only and so passed that check.
+	if spec.PublicOnly {
+		route += "+public-only"
+	}
 	spec.Upstream = nil
 
 	// Manifest resource limits → runtime opts. Malformed values must never
@@ -288,6 +309,13 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	p := m.pool
 	binder := m.binder
 	evictor := m.evictor
+	// An agent browser session (exclusive, no connector) is never reused and
+	// is bounded by the session cap and its own Docker limits: kept out of
+	// the pool, it holds none of the node budget connector jobs need.
+	// Cancel/Release remove it like any exclusive container.
+	if spec.Exclusive && spec.NoConnector {
+		p = nil
+	}
 
 	// Reserve the concurrency slot across the Create/Start window (see the
 	// admission check above): the execution is not in m.execs yet.
@@ -324,7 +352,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// A registry job that carries config but no workspace (older core-api)
 	// never reuses a warm container: there is no telling whose credentials it
 	// still holds.
-	reusable := spec.Lane == AgentLane || spec.WorkspaceID != "" || len(spec.Config) == 0
+	reusable := !spec.Exclusive && (spec.Lane == AgentLane || spec.WorkspaceID != "" || len(spec.Config) == 0)
 	if p != nil {
 		var acquired runtime.Handle
 		ok := false
@@ -432,6 +460,13 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			WorkspaceID:    spec.WorkspaceID,
 			ConfigInband:   spec.ConfigInband,
 			UpstreamRouted: upstreamRouted,
+			PublicOnly:     spec.PublicOnly,
+			Lane:           spec.Lane,
+			Exclusive:      spec.Exclusive,
+			Env:            spec.Env,
+			Labels:         spec.Labels,
+			ProxyEnv:       spec.ProxyEnv,
+			NoConnector:    spec.NoConnector,
 		}
 	}
 	m.mu.Unlock()
@@ -514,6 +549,19 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			}
 			if binder != nil {
 				binder.ReleaseExec(id)
+			}
+			// Out of the pool (exclusive no-connector, or pool disabled) no
+			// sweeper ever sees the container: remove it here. Detached, as
+			// a cancelled ctx is the usual cause of the failure.
+			if p == nil {
+				dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
+				if cerr := m.rt.Cancel(dctx, h); cerr != nil {
+					m.logError("start-fail stop failed", cerr)
+				}
+				if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
+					m.logError("start-fail cleanup failed", cerr)
+				}
+				dcancel()
 			}
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
@@ -671,9 +719,17 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 // Release retires an execution's claim on its container. With a pool wired the
 // container is handed back IDLE for reuse (no Cleanup — it stays alive for the
 // next execution of the same image); without a pool the legacy 1:1 teardown
-// (immediate Cleanup) runs. OnConnectorDown is the legacy name for this
-// signal.
+// (immediate Cleanup) runs, as it does for an Exclusive execution.
+// OnConnectorDown is the legacy name for this signal.
 func (m *Manager) Release(ctx context.Context, execID string) error {
+	// An exclusive container never goes back to the pool: it is removed.
+	m.mu.Lock()
+	cur, tracked := m.execs[execID]
+	exclusive := tracked && cur.Spec.Exclusive
+	m.mu.Unlock()
+	if exclusive {
+		return m.Cancel(ctx, execID)
+	}
 	// Unlike its token, the route goes now even when the container is kept,
 	// and before the container turns idle: an idle container's label (its
 	// creator) must never route. No lock is held here (routeMu is a leaf).
@@ -928,18 +984,37 @@ func (m *Manager) gcEgressTokens() {
 			delete(m.tokens, id)
 		}
 	}
+	// Exec ids are never reused, so a stale mark only costs memory.
+	for id := range m.noConnector {
+		if _, ok := m.tokens[id]; !ok {
+			delete(m.noConnector, id)
+		}
+	}
 	m.tokenMu.Unlock()
 }
 
-// ExecToken returns the per-execution single-use connector auth token for an
-// execution, and whether one exists. It structurally implements the
-// connector.TokenLookup contract (the connector server calls it from its
-// Register handshake goroutines). Any concurrently deleted token (Release/
-// Cancel/Submit failure) reads as not-found.
+// ExecToken returns the per-execution token for an execution (the egress
+// proxy credential, and the connector auth token unless the execution is
+// no-connector; see RegisterToken), and whether one exists. Any concurrently
+// deleted token (Release/Cancel/Submit failure) reads as not-found.
 func (m *Manager) ExecToken(execID string) (string, bool) {
 	m.tokenMu.RLock()
 	defer m.tokenMu.RUnlock()
 	tok, ok := m.tokens[execID]
+	return tok, ok
+}
+
+// RegisterToken implements connector.TokenLookup: the token the gateway
+// checks a Register against, read from its handshake goroutines. A
+// no-connector execution reads as known with an empty token, which matches
+// nothing and never falls back to the shared secret.
+func (m *Manager) RegisterToken(execID string) (string, bool) {
+	m.tokenMu.RLock()
+	defer m.tokenMu.RUnlock()
+	tok, ok := m.tokens[execID]
+	if _, no := m.noConnector[execID]; no {
+		return "", ok
+	}
 	return tok, ok
 }
 

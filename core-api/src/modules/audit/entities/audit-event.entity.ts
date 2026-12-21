@@ -1,5 +1,6 @@
 import { AuditActorType, AuditOutcome } from '@/common/enums/enum';
 import {
+  Check,
   Column,
   Entity,
   Generated,
@@ -17,6 +18,8 @@ import {
  * DDL (synchronize: false); the decorators below document the schema.
  */
 @Entity('audit_events')
+@Check('CHK_ae_actorType', `"actorType" IN ('user','api_key','system','agent')`)
+@Check('CHK_ae_outcome', `"outcome" IN ('success','failure','denied')`)
 @Index('IDX_ae_workspace_time', ['workspaceId', 'occurredAt'])
 @Index('IDX_ae_workspace_action', ['workspaceId', 'action', 'occurredAt'])
 @Index('IDX_ae_workspace_resource', [

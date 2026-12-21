@@ -76,6 +76,16 @@ export class WorkerJoinDto {
   @IsBoolean()
   @IsOptional()
   structuredConnectorData?: boolean;
+
+  /** gRPC Join only: the worker takes a screenshot connector's image from its finding Data. */
+  @IsBoolean()
+  @IsOptional()
+  singleDataFromFindings?: boolean;
+
+  /** gRPC Join only: the worker runs agent browser calls in an Obscura session. */
+  @IsBoolean()
+  @IsOptional()
+  obscuraBrowser?: boolean;
 }
 
 export class WorkerAliveDto {

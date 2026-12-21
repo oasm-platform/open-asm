@@ -18,6 +18,7 @@ import { ArtifactsService } from '../artifacts/artifacts.service';
 import { AuditService } from '../audit/audit.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
+  WORKSPACE_CREATING_EVENT,
   WORKSPACE_DELETING_EVENT,
   WORKSPACE_INITIALIZING_EVENT,
 } from './workspace.events';
@@ -830,6 +831,38 @@ describe('WorkspacesService', () => {
       );
       expect(mockDataSource.transaction.mock.invocationCallOrder[0]).toBeLessThan(
         mockEvents.emitAsync.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('lets other modules write their rows inside the creation transaction', async () => {
+      (mockWorkspaceRepository.count as jest.Mock).mockResolvedValue(0);
+      (mockWorkspaceRepository.findOne as jest.Mock).mockResolvedValue({
+        id: 'ws-new',
+        name: 'New Workspace',
+      });
+
+      await service.createWorkspace({ name: 'New Workspace' }, testUserContext);
+
+      expect(mockEvents.emitAsync).toHaveBeenCalledWith(
+        WORKSPACE_CREATING_EVENT,
+        { workspaceId: expect.any(String) as string, manager: mockManager },
+      );
+    });
+
+    it('rolls the creation back when an in-transaction listener fails', async () => {
+      (mockWorkspaceRepository.count as jest.Mock).mockResolvedValue(0);
+      mockEvents.emitAsync.mockImplementation((event: string) =>
+        event === WORKSPACE_CREATING_EVENT
+          ? Promise.reject(new Error('tools insert failed'))
+          : Promise.resolve([]),
+      );
+
+      await expect(
+        service.createWorkspace({ name: 'New Workspace' }, testUserContext),
+      ).rejects.toThrow('tools insert failed');
+      expect(mockEvents.emitAsync).not.toHaveBeenCalledWith(
+        WORKSPACE_INITIALIZING_EVENT,
+        expect.anything(),
       );
     });
 

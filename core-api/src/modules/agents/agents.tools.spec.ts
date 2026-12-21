@@ -281,7 +281,7 @@ describe('AgentTool run_tool_connector', () => {
         pickConversationWorker: jest
           .fn()
           .mockResolvedValue({ workerId: 'wk-1', pin: false }),
-        pinConversationWorker: jest.fn().mockResolvedValue(undefined),
+        claimConversationPin: jest.fn().mockResolvedValue(true),
       },
       toolConfigProfiles: {
         resolveConfigForJob: jest.fn().mockResolvedValue({ rate: 10 }),
@@ -448,12 +448,13 @@ describe('AgentTool run_tool_connector', () => {
     });
   });
 
-  it('pins a fallback worker once the run is pushed', async () => {
+  it('claims the pin for a fallback worker once the run is pushed, first writer wins', async () => {
     const agentTool = createAgentTool();
     const subscribe = (agentTool as any).remoteExecuteSubscribe;
     subscribe.pickConversationWorker.mockResolvedValue({
       workerId: 'wk-2',
       pin: true,
+      replaces: 'wk-gone',
     });
     await runnable(agentTool).execute(
       { tool: 'nmap', target: 'example.com' },
@@ -463,9 +464,16 @@ describe('AgentTool run_tool_connector', () => {
     const wait = (agentTool as any).remoteExecuteService
       .waitForToolRun as jest.Mock;
     const opts = wait.mock.calls[0][4] as { onPushed: () => Promise<void> };
-    expect(subscribe.pinConversationWorker).not.toHaveBeenCalled();
+    expect(subscribe.claimConversationPin).not.toHaveBeenCalled();
     await opts.onPushed();
-    expect(subscribe.pinConversationWorker).toHaveBeenCalledWith('c1', 'wk-2');
+    expect(subscribe.claimConversationPin).toHaveBeenCalledWith(
+      'c1',
+      'wk-2',
+      'wk-gone',
+    );
+    // A lost claim (a browser call pinned first) is not an error for the run
+    subscribe.claimConversationPin.mockResolvedValueOnce(false);
+    await expect(opts.onPushed()).resolves.toBeUndefined();
   });
 
   describe('inline config', () => {

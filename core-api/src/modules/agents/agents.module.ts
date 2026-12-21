@@ -47,6 +47,7 @@ import { AgentsWorkflowService, SubmitResultTools } from './agents.workflow';
 import { AgentsUsageService } from './agents.usage';
 import { AgentsService } from './agents.service';
 import { AGENT_TOOL_CLASSES, AgentTool } from './agents.tools';
+import { BrowserTools } from './tools/browser.tools';
 import { validateAgentFunctions } from './tools/agent-function';
 import { AgentsMcpService } from './agents.mcp';
 import { AgentsSkillsService } from './agents.skills';
@@ -166,6 +167,7 @@ export const AGENT_FUNCTION_HOSTS = [
     ExplorationUpdateNotifier,
     ExplorationApiService,
     ExplorationTaskFinisher,
+    BrowserTools,
     ...AGENT_TOOL_CLASSES,
   ],
   exports: [

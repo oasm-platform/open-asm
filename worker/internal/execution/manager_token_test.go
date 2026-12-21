@@ -173,3 +173,37 @@ func TestSubmitLogsTokenSetOnly(t *testing.T) {
 		t.Fatalf("token value must never be logged, got %q", joined)
 	}
 }
+
+// A container that never speaks the connector protocol (an agent browser
+// session) keeps its token as the egress proxy credential, but the gateway
+// refuses every Register for its execution, shared secret included.
+func TestNoConnectorExecRefusedOnRegister(t *testing.T) {
+	m := NewManager(runtime.NewFakeRuntime(), 2)
+	id, err := m.Submit(context.Background(), JobSpec{Tool: "browser", Image: "obscura:1", Exclusive: true, NoConnector: true})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	tok, ok := m.ExecToken(id)
+	if !ok || tok == "" {
+		t.Fatal("a no-connector execution still needs its token (egress credential, log masking)")
+	}
+	if _, ok := m.ProxyAuth(tok); !ok {
+		t.Fatal("the egress proxy must accept a no-connector execution's token")
+	}
+	if got, ok := m.RegisterToken(id); !ok || got != "" {
+		t.Fatalf("RegisterToken = %q, %t; want \"\", true (known execution, nothing matches)", got, ok)
+	}
+}
+
+// A no-connector container must never go back to the warm pool, where a
+// connector job would take it over.
+func TestNoConnectorRequiresExclusive(t *testing.T) {
+	rt := runtime.NewFakeRuntime()
+	m := NewManager(rt, 2)
+	if _, err := m.Submit(context.Background(), JobSpec{Tool: "browser", Image: "obscura:1", NoConnector: true}); err == nil {
+		t.Fatal("Submit of a pooled no-connector container succeeded")
+	}
+	if len(rt.CreateSpecs) != 0 {
+		t.Fatalf("created %d containers", len(rt.CreateSpecs))
+	}
+}

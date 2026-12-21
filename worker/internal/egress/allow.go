@@ -9,10 +9,8 @@ import (
 )
 
 // IsPublicAddr reports whether ip is a unicast address on the internet.
-// Single source of truth for both proxies: the egress proxy (this package,
-// the enforcement point for connector containers) and the browser proxy
-// (worker/internal/worker, sandboxed browser sessions); the rules live in
-// netrules so the upstream proxy client shares them without an import cycle.
+// The rules live in netrules so the upstream proxy client shares them
+// without an import cycle.
 func IsPublicAddr(ip netip.Addr) bool { return netrules.IsPublicAddr(ip) }
 
 // denyTarget reports whether an egress target host must be refused before

@@ -6,19 +6,21 @@ import {
   Index,
   ManyToOne,
   OneToMany,
+  JoinColumn,
   Relation,
-  Unique,
 } from 'typeorm';
 import { Workspace } from './workspace.entity';
 import { WorkspaceMemberPermission } from './workspace-member-permission.entity';
 
 @Entity('workspace_permissions')
-@Unique('UQ_wp_workspace_name', ['workspace', 'name'])
+@Index('IDX_wp_workspace_name', ['workspace', 'name'], { unique: true })
 @Index('IDX_wp_workspaceId', ['workspace'])
 export class WorkspacePermission extends BaseEntity {
   @ManyToOne(() => Workspace, (workspace) => workspace.permissions, {
     onDelete: 'CASCADE',
+    nullable: false,
   })
+  @JoinColumn({ foreignKeyConstraintName: 'FK_wp_workspace' })
   workspace: Relation<Workspace>;
 
   @ApiProperty({ example: 'Viewer', description: 'Permission group name' })

@@ -1,0 +1,35 @@
+name: Check Connector Proto
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+    paths:
+      - 'worker/internal/proto/connector.proto'
+      - 'scripts/check-connector-proto.sh'
+      - 'scripts/check-connector-proto.test.sh'
+      - '.github/workflows/check-connector-proto.yml'
+  # The SDK copy lives in oasm-connectors and can drift without a PR here.
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: connector.proto matches the SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Test the parity check
+        run: bash scripts/check-connector-proto.test.sh
+
+      - name: Compare with oasm-connectors main
+        run: bash scripts/check-connector-proto.sh

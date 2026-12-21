@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 )
 
 type FakeRuntime struct {
@@ -20,6 +21,11 @@ type FakeRuntime struct {
 	LogLines [][]byte
 	// CreateErr, when set, fails every Create (nothing is recorded).
 	CreateErr error
+	// CreateDelay makes every Create take this long, like a first-time image
+	// pull. Set it before the first Create.
+	CreateDelay time.Duration
+	// StartErr, when set, fails every Start.
+	StartErr error
 }
 
 func NewFakeRuntime() *FakeRuntime {
@@ -44,7 +50,14 @@ func (f *FakeRuntime) InspectCallCount() int {
 	return f.inspectCount
 }
 
-func (f *FakeRuntime) Create(_ context.Context, spec JobSpec, _ RuntimeOpts) (Handle, error) {
+func (f *FakeRuntime) Create(ctx context.Context, spec JobSpec, _ RuntimeOpts) (Handle, error) {
+	if f.CreateDelay > 0 {
+		select {
+		case <-time.After(f.CreateDelay):
+		case <-ctx.Done():
+			return Handle{}, ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.CreateErr != nil {
@@ -57,7 +70,18 @@ func (f *FakeRuntime) Create(_ context.Context, spec JobSpec, _ RuntimeOpts) (Ha
 	return h, nil
 }
 
-func (f *FakeRuntime) Start(_ context.Context, _ Handle) error { return nil }
+func (f *FakeRuntime) Start(_ context.Context, _ Handle) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.StartErr
+}
+
+// LiveCount is how many created containers were not cleaned up.
+func (f *FakeRuntime) LiveCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.handles)
+}
 
 func (f *FakeRuntime) Stop(_ context.Context, _ Handle) error { return nil }
 

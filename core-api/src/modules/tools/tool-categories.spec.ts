@@ -15,6 +15,7 @@ describe('capabilityToCategory', () => {
     ['port_scanner', ToolCategory.PORTS_SCANNER],
     ['secrets', ToolCategory.VULNERABILITIES],
     ['URL_DISCOVERY', ToolCategory.URL_DISCOVERY],
+    ['browser', ToolCategory.BROWSER],
   ])('%s → %s', (cap, cat) => expect(capabilityToCategory(cap)).toBe(cat));
 
   it('returns undefined for an unknown capability', () => {
@@ -42,6 +43,24 @@ describe('parseManifestCategories', () => {
         produces: [DataKind.VULNERABILITY],
       },
     ]);
+  });
+
+  it('keeps screenshot the default when browser is declared after it', () => {
+    const { categories, skipped } = parseManifestCategories([
+      { name: 'screenshot', targetTypes: ['domain', 'ip', 'cidr'], inputs: ['web'], produces: [] },
+      { name: 'browser', targetTypes: ['domain', 'ip', 'cidr'], inputs: ['web'], produces: [] },
+    ]);
+    expect(skipped).toEqual([]);
+    expect(categories.map((c) => c.name)).toEqual([
+      ToolCategory.SCREENSHOT,
+      ToolCategory.BROWSER,
+    ]);
+    expect(resolveToolCategory({ name: 'screenshot', categories }).name).toBe(
+      ToolCategory.SCREENSHOT,
+    );
+    expect(
+      resolveToolCategory({ name: 'screenshot', categories }, 'browser').name,
+    ).toBe(ToolCategory.BROWSER);
   });
 
   it('reads declared inputs and outputs, keeping the order of the inputs', () => {

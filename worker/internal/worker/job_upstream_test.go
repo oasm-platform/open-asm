@@ -5,14 +5,9 @@ import (
 	"crypto/ecdh"
 	"crypto/hpke"
 	"encoding/base64"
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/go-rod/rod"
 
 	"oasm-worker/internal/connector"
 	"oasm-worker/internal/execution"
@@ -68,7 +63,7 @@ func runRefusedConnectorJob(t *testing.T, job func(*grpcclient.Client) *pb.Job, 
 	j := job(client)
 	jobsSrv.nextFn = func() (*pb.Job, error) { return j, nil }
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, make(chan TuiEvent, 64),
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 64),
 		execution.NewManager(fakeRT, 0), connector.NewProxy(), func() { t.Error("semaphore released by an async drain") })
 
 	if !hadJob || usedAsync {
@@ -152,7 +147,7 @@ func TestProcessConnectorJobInvalidProxyFails(t *testing.T) {
 	j := upstreamJob(t, client, "job-up-invalid", plain, func(j *pb.Job) { j.UpstreamRequired = true })
 	jobsSrv.nextFn = func() (*pb.Job, error) { return j, nil }
 
-	processJob(context.Background(), pullJob(t, client), client, nil, make(chan TuiEvent, 64),
+	processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 64),
 		execution.NewManager(fakeRT, 0), connector.NewProxy(), nil)
 
 	if n := fakeRT.CreateCallCount(); n != 0 {
@@ -183,7 +178,7 @@ func TestProcessConnectorJobUpstreamRouted(t *testing.T) {
 	mgr := execution.NewManager(fakeRT, 0)
 	proxy := connector.NewProxy()
 	released := make(chan struct{}, 1)
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, make(chan TuiEvent, 64),
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 64),
 		mgr, proxy, func() { released <- struct{}{} })
 	t.Cleanup(func() {
 		proxy.OnConnectorDown("exec-1")
@@ -219,44 +214,6 @@ func TestProcessConnectorJobUpstreamRouted(t *testing.T) {
 	}
 }
 
-// Built-in jobs run on the worker host, outside the egress proxy: one that
-// needs an upstream route is failed before anything runs.
-func TestProcessJobBuiltinUpstreamRequiredFails(t *testing.T) {
-	setUpstreamCapable(t, true)
-	marker := filepath.Join(t.TempDir(), "ran")
-	noBrowser := func() (*rod.Browser, error) {
-		t.Error("browser acquired for a refused job")
-		return nil, errors.New("refused")
-	}
-
-	for name, tc := range map[string]struct {
-		job  *pb.Job
-		want string
-	}{
-		"shell":      {&pb.Job{Id: "job-up-shell", Tool: "subfinder", Category: "subdomains", Command: strPtr("touch " + marker)}, "subfinder cannot run through upstream proxies"},
-		"screenshot": {&pb.Job{Id: "job-up-shot", Tool: "screenshot", Category: "screenshot", Command: strPtr("screenshot https://example.com")}, "screenshot cannot run through upstream proxies"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			client, jobsSrv, _ := newWorkerTestSetup(t)
-			tc.job.UpstreamRequired = true
-			jobsSrv.nextFn = func() (*pb.Job, error) { return tc.job, nil }
-
-			hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, noBrowser, make(chan TuiEvent, 64), nil, nil, nil)
-
-			if !hadJob || usedAsync {
-				t.Fatalf("expected (true, false), got (%v, %v)", hadJob, usedAsync)
-			}
-			if _, err := os.Stat(marker); err == nil {
-				t.Fatal("the command ran")
-			}
-			results := jobsSrv.getResults()
-			if len(results) != 1 || !results[0].isError || results[0].raw != tc.want {
-				t.Fatalf("results = %+v, want one error %q", results, tc.want)
-			}
-		})
-	}
-}
-
 // The runtime refusing an unroutable container is a worker setup problem,
 // not an image defect: the job fails, the image is not backed off.
 func TestProcessConnectorJobUnroutableCreateDoesNotBackOffImage(t *testing.T) {
@@ -272,7 +229,7 @@ func TestProcessConnectorJobUnroutableCreateDoesNotBackOffImage(t *testing.T) {
 	j := upstreamJob(t, client, "job-up-unroutable", plain, func(j *pb.Job) { j.UpstreamRequired = true; j.WorkspaceId = "ws-1" })
 	jobsSrv.nextFn = func() (*pb.Job, error) { return j, nil }
 
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, make(chan TuiEvent, 64),
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 64),
 		execution.NewManager(fakeRT, 0), connector.NewProxy(), nil)
 
 	if !hadJob || usedAsync {

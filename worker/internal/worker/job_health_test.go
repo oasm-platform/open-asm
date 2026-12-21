@@ -377,7 +377,7 @@ func TestProcessConnectorJobWaitsOutBackoffThenRuns(t *testing.T) {
 	}()
 
 	start := time.Now()
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, mgr, proxy, releaseSem)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
 
 	if !hadJob {
 		t.Fatal("expected hadJob=true")
@@ -425,7 +425,7 @@ func TestProcessConnectorJobGivesUpAfterBackoffBudget(t *testing.T) {
 	}
 
 	start := time.Now()
-	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, nil, events, mgr, proxy, func() {})
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, func() {})
 
 	if !hadJob {
 		t.Fatal("expected hadJob=true")

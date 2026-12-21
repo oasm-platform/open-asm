@@ -177,7 +177,7 @@ func runAgentTool(ctx context.Context, sessionID, ownerID string, run *pb.ToolRu
 	if secs := run.GetTimeoutSeconds(); secs > 0 {
 		maxRun = time.Duration(secs) * time.Second
 	}
-	drainAgentTool(ctx, sessionID, execID, spec.Image, maxRun, execution.ConnectorConnectTimeout, mgr, proxy, resultCh, send, log)
+	drainAgentTool(ctx, sessionID, execID, spec.Image, maxRun, connectorConnectTimeout, mgr, proxy, resultCh, send, log)
 }
 
 // drainAgentTool streams the connector's results raw until Done/disconnect,

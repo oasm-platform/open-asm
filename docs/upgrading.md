@@ -2,19 +2,48 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## screenshot becomes a connector
+
+`screenshot` is a preinstalled connector now, like subfinder, httpx and naabu. It renders pages in the Obscura headless browser inside a container (image `ghcr.io/oasm-platform/connector-obscura`) instead of the worker's own Chromium. No tool is built in any more. The AI agent's browser moves to the same image: the worker image no longer contains Chromium, and each agent browser runs as its own Obscura container. Details: [Screenshot connector](worker/screenshot.md), [Agent Browser](worker/browser.md).
+
+**Before you upgrade**
+
+- **Make the image pullable.** Mirror `ghcr.io/oasm-platform/connector-obscura` along with `connector-subfinder`, `connector-httpx` and `connector-naabu` on an air-gapped install, keeping names and tags, and set `CONNECTOR_IMAGE_REGISTRY` as described in the next section. The agent browser uses the same image.
+- **Snapshot the database.** A migration makes `workspace_tools` unique per tool and workspace and deletes duplicate rows first. Rolling it back restores the old index, not the deleted rows. Rolling core back to an earlier release after this upgrade, or an older core replica booting after it, also deletes the `screenshot` tool row and, by cascade, its job history and config profiles. Take a database snapshot first and restore it if you roll back.
+
+**Upgrade**
+
+- **Stop every older core replica first.** Start the new release only once no replica of the previous one runs (a `Recreate` strategy, or scale the old deployment to 0). An older replica that consumes the shared job result queue marks screenshot connector jobs completed with no image. It also creates workspaces without the preinstalled connectors; the new release installs them within 10 minutes.
+- **Upgrade workers with core.** A current worker accepts connector results up to 16 MiB and forwards one screenshot per job. The screenshot connector sends its image as a finding, which a worker from the previous release drops, so core dispatches screenshot jobs only to workers that advertise on Join that they read finding data. Until a worker is upgraded its workspace's screenshot jobs stay pending; with only older node-mode workers registered, new screenshot steps fail at once with "No connected node-mode worker in this workspace can run screenshot connectors. Upgrade the worker." If a job still reaches an old worker, core fails it with "screenshot result arrived without image data; upgrade the worker" instead of recording an empty screenshot.
+- **Upgrade workers with core for the agent browser too.** The agent's `browser_*` tools run only on workers that advertise `obscura_browser` on Join. In a conversation pinned to an older worker every browser tool fails with "this worker does not support the browser; upgrade the worker". A worker from this release still refuses a `browser ...` shell line an older core sends.
+- **No rolling core deploy for this release.** Do not run core instances of the old and the new version side by side: stop every old core instance before you start a new one. Mixed, the two versions write different stream holder marks for a worker (the new one adds a stream id and time, the old one a plain token), so the instances can keep closing each other's worker streams, and a browser action forwarded between them can run twice.
+- **Rolling a worker back to a build without the agent browser:** do it only once every core instance runs this release. The new core resets `workers.obscuraBrowser` when the older worker rejoins; an older core's rejoin does not touch it, so the flag stays `true` and core keeps sending browser calls to that worker, which ignores them: each browser tool then fails after 60 s with "the browser call timed out; the page state is unknown — take a snapshot before retrying" instead of "this worker does not support the browser; upgrade the worker".
+- **Run a node-mode worker with Docker.** A CLI-mode worker (the console's one-line install) runs no scan tool now, not even `screenshot`, and no agent browser. Screenshot jobs need a worker started with `--mode node` and access to the Docker socket, like the other connectors; the agent browser also needs the egress proxy and an internal `WORKER_CONNECTOR_NETWORK` (see [Agent Browser](worker/browser.md#requirements)).
+- **Allow internal targets.** Every request of the page goes through the worker egress proxy, so screenshots of RFC1918 targets are denied unless the ranges are in `WORKER_EGRESS_ALLOW`. A denied target is retried and then fails; it does not give an empty screenshot.
+- **Upstream proxies apply.** In a workspace with enabled upstream proxies, screenshots load through them. Before, a screenshot job in such a workspace was failed because built-in tools cannot be routed.
+
+**After you upgrade**
+
+- Tool sync converts the `screenshot` row in place on the first boot of core. It keeps its id, so workflows, pipelines and stored screenshots stay. Pending screenshot jobs are given the web URL as their connector input; a job whose service never had a successful HTTP probe gets `http://<host>` on port 80, `https://<host>` on 443 and `https://<host>:<port>` otherwise.
+- **Agent browser.** The worker no longer contains Chromium, go-rod or the `browser ...` command; the agent drives Obscura's own MCP tools instead. `WORKER_BROWSER_BACKEND` and `WORKER_BROWSER_IMAGE` are not read; remove them from `worker/.env` and the compose file if you set them. Private targets of the agent browser follow `WORKER_EGRESS_ALLOW` (public addresses only on a sandboxed worker), and the browser is refused in a workspace with enabled upstream proxies. See [Agent Browser](worker/browser.md).
+
 ## subfinder, httpx and naabu become connectors
 
-`subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors now: every workspace has them, and a worker runs them as containers. They used to be built-in CLIs that the worker downloaded and ran on its host. `screenshot` is the only built-in tool left.
+`subfinder` (with `dnsx`), `httpx` and `naabu` are preinstalled connectors now: every workspace has them, and a worker runs them as containers. They used to be built-in CLIs that the worker downloaded and ran on its host. (`screenshot` was the only built-in tool left after this release; a later release made it a connector too.)
 
 **Before you upgrade**
 
 - **Snapshot the database.** Rolling core back to an earlier release after this upgrade deletes the `subfinder`, `httpx` and `naabu` tool rows and, by cascade, their job history. Take a database snapshot first and restore it if you roll back.
-- **Make the images pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your own registry or preload them on every worker before you upgrade.
+- **Make the images pullable.** Each worker pulls `ghcr.io/oasm-platform/connector-subfinder`, `connector-httpx` and `connector-naabu` from ghcr. On an air-gapped install, mirror them to your own registry, keeping their names and tags, and set `CONNECTOR_IMAGE_REGISTRY` on core-api to it (e.g. `registry.example.com/oasm`): core then sends workers that registry instead of `ghcr.io/oasm-platform`. Or preload the images on every worker before you upgrade.
+
+**Pulls after an upgrade**
+
+A node-mode worker pulls the images of the preinstalled connectors (subfinder, httpx, naabu and screenshot) in the background once it has joined core, two at a time, so the first discovery job does not wait for them. A failed pull is logged as a warning and retried the next time the worker joins. A job that starts before the pull ends pulls the image itself. Either way the pull is not counted against the connector connect timeout (5 minutes): that timer starts once the container exists. A slow first pull only delays the job. An agent `run_tool_connector` call is the exception: core waits a fixed time for it, and a cold pull of a connector that is not preinstalled uses up part of that wait.
 
 **Upgrade**
 
 - **Upgrade core and workers together.** core dispatches `subdomains` and `http_probe` connector jobs only to workers that advertise structured connector data on Join, so an older worker gets none of them. If a job still reaches an old worker, core fails it with "<tool> result arrived without structured data; upgrade the worker" instead of recording an empty scan.
-- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) runs only `screenshot`. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx and naabu, need a worker started with --mode node and access to Docker."
+- **Run at least one node-mode worker with Docker.** Connectors, these three included, need a worker started with `--mode node` (`WORKER_MODE=node`) and access to the Docker socket. A CLI-mode worker (the console's one-line install) ran only `screenshot` in this release. When a workspace has no connected node-mode worker, connector jobs fail immediately with: "No node-mode worker is connected to this workspace. Connectors, including subfinder, httpx, naabu and screenshot, need a worker started with --mode node and access to Docker." (The message named only subfinder, httpx and naabu in this release.)
 - **Allow internal targets.** naabu and httpx obey the worker egress policy now, so an RFC1918 target that is not allowed shows its ports as closed. Add the ranges you scan to `WORKER_EGRESS_ALLOW`.
 - **Check DNS.** Connector DNS used to come from the host `resolv.conf`. It now goes to 1.1.1.1 and 8.8.8.8 over TCP/53 through the egress proxy. Where public DNS is blocked or names are split-horizon, set `WORKER_DNS_RESOLVERS`; a private resolver IP must also be in `WORKER_EGRESS_ALLOW`. With workspace upstream proxies, see [DNS through upstream proxies](worker/upstream-proxies.md#known-limitations).
 

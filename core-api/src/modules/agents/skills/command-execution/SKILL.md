@@ -19,7 +19,8 @@ Run only the commands the current todo needs, and check their output against the
 
 | Need | Use |
 |---|---|
-| A tool with `type: built_in` (only `screenshot`) | nothing in chat: it runs only in scan jobs. To show the user a page, `execute_remote_command` with `browser open <url>` |
+| A tool with `type: built_in` (none today) | nothing in chat: it runs only in scan jobs |
+| A page view | `browser_navigate` (load the `browser` skill; the `obscura` connector runs only in scan jobs) |
 | A tool with `type: connector` (including `subfinder`, `httpx`, `naabu`) | `run_tool_connector` with the tool's `name` and a target |
 | A basic OS utility (DNS lookup, simple HTTP request, `ping`, `whois`) | `execute_remote_command` |
 | A scripted spray or a loop of requests | `execute_remote_command` with a script file, not one command per payload |
@@ -35,7 +36,7 @@ If the tool you need is not listed, tell the user which one and that it can be i
 
 ## 2. Built-in tools and shell commands: `execute_remote_command`
 
-Only `screenshot` is built in, and it runs only in scan jobs: `execute_remote_command` hands commands to a shell, which has no `screenshot`. To show the user a page during a chat, run `browser open <url>` (load the `browser` skill); the page appears in the user's Browser tab, and you get its text, not the image. `subfinder`, `httpx` and `naabu` are connectors (section 3): the worker has no binaries for them, so do not run them here.
+No tool is built in today; a built-in tool would run only in scan jobs. Scan screenshots come from the `obscura` connector, which also runs only in scan jobs, and the shell has no `screenshot`. To show the user a page during a chat, use `browser_navigate` (load the `browser` skill); there is no `browser` shell command. The page appears in the user's Browser tab, and you get its text, not the image. `subfinder`, `httpx` and `naabu` are connectors (section 3): the worker has no binaries for them, so do not run them here.
 
 - Non-interactive, no PTY, about 60 seconds per command: keep scope small (one target, rate limits, timeouts).
 - Check `exitCode`, `stdout` and `stderr`; a "command not found" means the tool is not there — do not retry variants of it, and never install anything.

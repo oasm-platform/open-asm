@@ -23,5 +23,5 @@ jobs:
 
   take_screenshot:
     name: Take Screenshot
-    run: screenshot
+    run: obscura
     needs: [http_probe]

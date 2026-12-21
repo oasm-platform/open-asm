@@ -40,8 +40,10 @@ import {
 } from './workspace-permission-groups.service';
 import { Workspace } from './entities/workspace.entity';
 import {
+  WORKSPACE_CREATING_EVENT,
   WORKSPACE_DELETING_EVENT,
   WORKSPACE_INITIALIZING_EVENT,
+  type WorkspaceCreatingEvent,
   type WorkspaceDeletingEvent,
   type WorkspaceInitializingEvent,
 } from './workspace.events';
@@ -128,6 +130,11 @@ export class WorkspacesService implements OnModuleInit {
       });
 
       await this.permissionGroups.seedOwnerPermissionGroup(newWorkspaceId, id, manager);
+
+      await this.events.emitAsync(WORKSPACE_CREATING_EVENT, {
+        workspaceId: newWorkspaceId,
+        manager,
+      } satisfies WorkspaceCreatingEvent);
     });
 
     await this.events.emitAsync(WORKSPACE_INITIALIZING_EVENT, {

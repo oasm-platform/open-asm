@@ -3,7 +3,14 @@ import { User } from '@/modules/auth/entities/user.entity';
 import { Workspace } from '@/modules/workspaces/entities/workspace.entity';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
-import { Column, Entity, Index, JoinColumn, ManyToOne, Relation } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  Relation,
+} from 'typeorm';
 import { LLMProvider, ReasoningEffort } from '../enums/agent.enums';
 
 @Entity('agent_llm_configs')
@@ -24,7 +31,10 @@ export class AgentLLMConfig extends BaseEntity {
   userId: string;
 
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'userId' })
+  @JoinColumn({
+    name: 'userId',
+    foreignKeyConstraintName: 'FK_llm_config_user',
+  })
   user: Relation<User>;
 
   @ApiProperty({ example: 'My OpenAI key', required: false })

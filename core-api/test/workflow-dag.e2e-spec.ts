@@ -114,7 +114,7 @@ describe('Workflow DAG run (e2e)', () => {
       },
       take_screenshot: {
         name: 'Take Screenshot',
-        run: 'screenshot',
+        run: 'obscura',
         needs: ['http_probe'],
       },
     });

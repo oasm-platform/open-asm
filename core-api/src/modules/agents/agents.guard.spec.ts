@@ -6,6 +6,7 @@ describe('AgentsGuardService.evaluate', () => {
   let rules: Partial<AgentToolRule>[];
   let projectId: string | null;
   let projectRules: Array<{ mode: string; type: string; value: string; resolved: string | null }>;
+  let workspaceTargets: string[];
 
   const service = () => {
     const dataSource = {
@@ -13,7 +14,7 @@ describe('AgentsGuardService.evaluate', () => {
         if (sql.includes('FROM agent_conversations')) return Promise.resolve([{ projectId }]);
         if (sql.includes('FROM project_scope_rules')) return Promise.resolve(projectRules);
         if (sql.includes('FROM targets WHERE')) {
-          return Promise.resolve([{ value: 'acme.io' }, { value: '10.0.0.0/24' }]);
+          return Promise.resolve(workspaceTargets.map((value) => ({ value })));
         }
         // known assets: only 203.0.113.9 is one
         const values = params[1] as string[];
@@ -37,6 +38,7 @@ describe('AgentsGuardService.evaluate', () => {
     rules = [];
     projectId = null;
     projectRules = [];
+    workspaceTargets = ['acme.io', '10.0.0.0/24'];
   });
 
   it('refuses a built-in deny before anything else, even with an allow rule', async () => {
@@ -104,6 +106,101 @@ describe('AgentsGuardService.evaluate', () => {
     });
     await expect(call('execute_remote_command', { command: 'nmap 10.0.0.5' }, true)).resolves.toEqual({
       action: 'default',
+    });
+  });
+
+  it('checks the URL a browser tool loads like the hosts of a command', async () => {
+    await expect(call('browser_navigate', { url: 'https://app.acme.io/login' })).resolves.toEqual({
+      action: 'default',
+    });
+    await expect(call('browser_navigate', { url: 'https://evil.com/' })).resolves.toMatchObject({
+      action: 'ask',
+      policy: { source: 'scope', reason: 'evil.com may be outside the workspace targets' },
+    });
+    await expect(call('browser_tab_new', { url: 'http://evil.com' })).resolves.toMatchObject({ action: 'ask' });
+    // A new blank tab and the other tools name no host
+    await expect(call('browser_tab_new', {})).resolves.toEqual({ action: 'default' });
+    await expect(call('browser_click', { ref: 'https://evil.com' })).resolves.toEqual({ action: 'default' });
+  });
+
+  it('refuses a browser URL excluded from the project scope', async () => {
+    projectId = 'p1';
+    projectRules = [
+      { mode: 'include', type: 'hostname', value: '*.shop.io', resolved: null },
+      { mode: 'exclude', type: 'hostname', value: 'admin.shop.io', resolved: null },
+    ];
+    await expect(call('browser_navigate', { url: 'https://admin.shop.io/' })).resolves.toMatchObject({
+      action: 'deny',
+      policy: { reason: "admin.shop.io is excluded from the project's scope" },
+    });
+  });
+
+  describe('browser URL parsed like the browser (WHATWG URL)', () => {
+    const navigate = (url: string) => call('browser_navigate', { url });
+    const asks = { action: 'ask', policy: { decision: 'ask', source: 'scope' } };
+
+    it('still lets an ordinary in-scope URL through without approval', async () => {
+      await expect(navigate('https://app.acme.io:8443/a?b=c#d')).resolves.toEqual({ action: 'default' });
+      await expect(navigate('http://10.0.0.7/')).resolves.toEqual({ action: 'default' });
+    });
+
+    it.each([
+      ['https:evil.com', 'evil.com'],
+      ['https://%65vil.com', 'evil.com'],
+      ['https://ev\til.com', 'evil.com'],
+      ['https://evil.com\\@app.acme.io/', 'evil.com'],
+      ['HTTPS://EVIL.com./x', 'evil.com'],
+    ])('reads %j as the host the browser loads', async (url, host) => {
+      await expect(navigate(url)).resolves.toMatchObject({
+        ...asks,
+        policy: { reason: `${host} may be outside the workspace targets` },
+      });
+    });
+
+    it('compares an IDN host in its punycode (ASCII) form', async () => {
+      await expect(navigate('https://évil.com/')).resolves.toMatchObject({
+        ...asks,
+        policy: { reason: 'xn--vil-9la.com may be outside the workspace targets' },
+      });
+      workspaceTargets = ['xn--vil-9la.com'];
+      await expect(navigate('https://évil.com/')).resolves.toEqual({ action: 'default' });
+      await expect(navigate('https://xn--vil-9la.com/')).resolves.toEqual({ action: 'default' });
+    });
+
+    it.each([
+      'javascript:fetch("https://evil.com")',
+      'file:///etc/passwd',
+      'data:text/html,<script>1</script>',
+      'about:blank',
+      'not a url',
+      '',
+      'https://',
+    ])('treats %j (no http(s) host) as out of scope, not as no target', async (url) => {
+      await expect(navigate(url)).resolves.toMatchObject(asks);
+      await expect(call('browser_tab_new', { url })).resolves.toMatchObject(asks);
+    });
+
+    it('treats a URL that is not a string as out of scope', async () => {
+      await expect(call('browser_navigate', { url: 42 })).resolves.toMatchObject(asks);
+    });
+
+    it('still refuses an excluded host however the URL spells it', async () => {
+      projectId = 'p1';
+      projectRules = [
+        { mode: 'include', type: 'hostname', value: '*.shop.io', resolved: null },
+        { mode: 'exclude', type: 'hostname', value: 'admin.shop.io', resolved: null },
+        { mode: 'exclude', type: 'hostname', value: 'xn--vil-9la.shop.io', resolved: null },
+      ];
+      for (const url of [
+        'https://%61dmin.shop.io/',
+        'https:admin.shop.io',
+        'https://ADMIN.shop.io./',
+        'https://admin.shop.io\\@www.shop.io/',
+      ]) {
+        await expect(navigate(url)).resolves.toMatchObject({ action: 'deny', policy: { source: 'scope' } });
+      }
+      await expect(navigate('https://évil.shop.io/')).resolves.toMatchObject({ action: 'deny' });
+      await expect(navigate('https://www.shop.io/')).resolves.toEqual({ action: 'default' });
     });
   });
 });
