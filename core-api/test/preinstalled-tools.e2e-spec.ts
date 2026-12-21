@@ -223,16 +223,21 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
   // #974 phase 2, decision 1: an upgraded install still has the built-in
   // screenshot row and its jobs. The sync converts the row in place and gives
   // the jobs the web URL the planner would give a new one (step-inputs.ts).
-  it('converts a built-in screenshot row and gives its jobs web URL inputs', async () => {
+  it('converts a built-in screenshot row (former slug of obscura) and gives its jobs web URL inputs', async () => {
     const one = async (sql: string, params: unknown[]): Promise<string> =>
       (await testApp.dataSource.query<Array<{ id: string }>>(sql, params))[0].id;
     const domain = `e2e-shot-${randomUUID()}.example.com`;
+    // The connector is now `obscura`; `screenshot` is its former slug, so a
+    // fresh install has no such row. Recreate the one an upgraded install keeps.
     const [tool] = await testApp.dataSource.query<Array<{ id: string }>>(
-      `SELECT id FROM tools WHERE name = 'screenshot'`,
-    );
-    await testApp.dataSource.query(
-      `UPDATE tools SET type = $1, "isBuiltIn" = true, command = 'screenshot {{value}}' WHERE id = $2`,
-      [WorkerType.BUILT_IN, tool.id],
+      `INSERT INTO tools (name, type, "isBuiltIn", command, categories)
+       VALUES ('screenshot', $1, true, 'screenshot {{value}}', $2::jsonb) RETURNING id`,
+      [
+        WorkerType.BUILT_IN,
+        JSON.stringify([
+          { name: 'screenshot', inputs: ['web'], produces: [], targetTypes: ['DOMAIN', 'IP', 'CIDR'] },
+        ]),
+      ],
     );
     const targetId = await one(
       `INSERT INTO targets (value, "workspaceId", type) VALUES ($1, $2, 'DOMAIN') RETURNING id`,
@@ -329,6 +334,7 @@ describe('Preinstalled connectors as workspace_tools rows (e2e)', () => {
     } finally {
       // Cascades to the asset, its services and jobs.
       await testApp.dataSource.query('DELETE FROM targets WHERE id = $1', [targetId]);
+      await testApp.dataSource.query('DELETE FROM tools WHERE id = $1', [tool.id]);
     }
   });
 });

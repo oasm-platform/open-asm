@@ -913,10 +913,11 @@ describe('Job registry at scale (e2e)', () => {
     let screenshotTool: Tool;
 
     beforeAll(async () => {
-      // ToolSyncService wrote the preinstalled screenshot connector at boot.
+      // ToolSyncService wrote the preinstalled obscura connector (once
+      // `screenshot`) at boot.
       screenshotTool = await dataSource
         .getRepository(Tool)
-        .findOneByOrFail({ name: 'screenshot', type: WorkerType.CONNECTOR });
+        .findOneByOrFail({ name: 'obscura', type: WorkerType.CONNECTOR });
     });
 
     /** A node-mode worker of the outer workspace (no upstream proxies). */
