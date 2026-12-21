@@ -18,6 +18,7 @@ import {
   BrowserTools,
   browserSessionKey,
   mcpResultForModel,
+  parsePointerPosition,
   wantsBrowser,
 } from './browser.tools';
 import { toolOutputKey } from './tool-output-store';
@@ -192,7 +193,13 @@ describe('AgentTool.getBrowserTools', () => {
       expect.objectContaining({ tool: 'browser_click', readOnly: false }),
       undefined,
     );
-    expect(callBrowser).toHaveBeenCalledTimes(1);
+    expect(callBrowser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          params: { name: 'browser_click', arguments: { ref: 'e3' } },
+        }),
+      }),
+    );
   });
 
   it('does not call the browser when the user rejects the action', async () => {
@@ -328,6 +335,134 @@ describe('AgentTool.getBrowserTools', () => {
   });
 });
 
+describe('pointer of the live view', () => {
+  const called = (callBrowser: jest.Mock) =>
+    callBrowser.mock.calls.map(
+      ([o]: [{ body: { params: { name: string } } }]) => o.body.params.name,
+    );
+
+  /** A browser that answers the probes by tool name and shows a picture after the action */
+  const browserWith = (reads: Record<string, string>) =>
+    jest.fn().mockImplementation(
+      ({ body, liveView }: { body: { params: { name: string } }; liveView: boolean }) =>
+        Promise.resolve({
+          response: textResponse(reads[body.params.name] ?? 'done'),
+          image: liveView ? 'iVBOR' : undefined,
+        }),
+    );
+
+  const shotsOf = async (
+    callBrowser: jest.Mock,
+    tool: string,
+    args: unknown,
+  ): Promise<unknown[]> => {
+    const fill = {
+      name: 'browser_fill',
+      description: 'Set the value of an input',
+      inputSchema: { type: 'object', properties: { ref: { type: 'string' } } },
+    };
+    const { agentTool } = setup({
+      callBrowser,
+      browser: {
+        image: IMAGE,
+        tools: [navigate, snapshot, click, fill],
+        readOnly: new Set(['browser_snapshot']),
+      },
+    });
+    const emitter = new EventEmitter();
+    const shots: unknown[] = [];
+    emitter.on('browser-screenshot', (shot) => shots.push(shot));
+    const tools = await agentTool.getBrowserTools(ctx({ emitter }));
+    await run(tools[tool], args, 'call-1');
+    return shots;
+  };
+
+  it('points at the element of a selector, read before the action', async () => {
+    const callBrowser = browserWith({ browser_evaluate: '{"x":0.25,"y":0.5}' });
+    const shots = await shotsOf(callBrowser, 'browser_click', { selector: '#buy' });
+    expect(called(callBrowser)).toEqual(['browser_evaluate', 'browser_click']);
+    expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.25, y: 0.5, action: 'click' } })]);
+  });
+
+  it('rebuilds a selector from the id of a ref element', async () => {
+    const callBrowser = browserWith({
+      browser_get_attribute: 'login',
+      browser_evaluate: '"{\\"x\\":0.1,\\"y\\":0.2}"',
+    });
+    const shots = await shotsOf(callBrowser, 'browser_fill', { ref: 'e3', value: 'a' });
+    const evaluate = callBrowser.mock.calls[1][0].body.params.arguments.expression as string;
+    expect(evaluate).toContain('document.querySelector("#login")');
+    expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.1, y: 0.2, action: 'type' } })]);
+  });
+
+  it('sends no pointer for a ref without an id, an unfound element or a read-only tool', async () => {
+    const noId = browserWith({ browser_get_attribute: '' });
+    expect(await shotsOf(noId, 'browser_click', { ref: 'e3' })).toEqual([
+      expect.not.objectContaining({ pointer: expect.anything() }),
+    ]);
+    // The ref has no id, so a listener is armed and read back after the click
+    expect(called(noId)).toEqual([
+      'browser_get_attribute',
+      'browser_evaluate',
+      'browser_click',
+      'browser_evaluate',
+    ]);
+
+    const missing = browserWith({ browser_evaluate: 'null' });
+    expect(await shotsOf(missing, 'browser_click', { selector: '#gone' })).toEqual([
+      expect.not.objectContaining({ pointer: expect.anything() }),
+    ]);
+
+    const snapshot = browserWith({});
+    await shotsOf(snapshot, 'browser_navigate', { url: 'https://acme.io' });
+    expect(called(snapshot)).toEqual(['browser_navigate']);
+  });
+
+  it('reads where a click of an opaque ref landed from the page', async () => {
+    const callBrowser = browserWith({
+      browser_get_attribute: '',
+      browser_evaluate: '{"x":0.4,"y":0.6}',
+    });
+    const shots = await shotsOf(callBrowser, 'browser_click', { ref: 'e3' });
+    const expressions = callBrowser.mock.calls
+      .map(([o]) => o.body.params.arguments.expression as string | undefined)
+      .filter(Boolean);
+    expect(expressions[0]).toContain("addEventListener('click'");
+    expect(expressions[1]).toBe('window.__oasmPointer || null');
+    expect(shots).toEqual([expect.objectContaining({ pointer: { x: 0.4, y: 0.6, action: 'click' } })]);
+  });
+
+  it('does not arm a listener for a ref that is typed into or scrolled', async () => {
+    const callBrowser = browserWith({ browser_get_attribute: '' });
+    await shotsOf(callBrowser, 'browser_fill', { ref: 'e3', value: 'a' });
+    expect(called(callBrowser)).toEqual(['browser_get_attribute', 'browser_fill']);
+  });
+
+  it('still runs the action when the lookup fails', async () => {
+    const callBrowser = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('probe down'))
+      .mockResolvedValue({ response: textResponse('clicked'), image: 'iVBOR' });
+    const shots = await shotsOf(callBrowser, 'browser_click', { selector: '#buy' });
+    expect(shots).toEqual([expect.not.objectContaining({ pointer: expect.anything() })]);
+  });
+});
+
+describe('parsePointerPosition', () => {
+  it('reads a position as a bare or doubly encoded JSON string', () => {
+    expect(parsePointerPosition('{"x":0.5,"y":0.25}')).toEqual({ x: 0.5, y: 0.25 });
+    expect(parsePointerPosition('"{\\"x\\":0.5,\\"y\\":0.25}"')).toEqual({ x: 0.5, y: 0.25 });
+  });
+
+  it('refuses null, garbage and positions outside the viewport', () => {
+    expect(parsePointerPosition('null')).toBeNull();
+    expect(parsePointerPosition('nope')).toBeNull();
+    expect(parsePointerPosition('{"x":1.4,"y":0.2}')).toBeNull();
+    expect(parsePointerPosition('{"x":"1","y":0.2}')).toBeNull();
+    expect(parsePointerPosition('{"x":0,"y":0}')).toBeNull();
+  });
+});
+
 describe('browser tool output and retries', () => {
   it('cuts a huge reply for the model and keeps the full text for read_tool_output', async () => {
     const big = 'x'.repeat(BROWSER_RESULT_MAX_CHARS + 500);
@@ -362,10 +497,10 @@ describe('browser tool output and retries', () => {
   it('runs an action once per tool call id: a retry gets the stored result', async () => {
     const { agentTool, callBrowser } = setup();
     const tools = await agentTool.getBrowserTools(ctx());
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
+    expect(await run(tools.browser_click, {}, 'call-1')).toBe('ok');
+    expect(await run(tools.browser_click, {}, 'call-1')).toBe('ok');
     expect(callBrowser).toHaveBeenCalledTimes(1);
-    await run(tools.browser_click, { ref: 'e3' }, 'call-2');
+    await run(tools.browser_click, {}, 'call-2');
     expect(callBrowser).toHaveBeenCalledTimes(2);
   });
 
@@ -378,17 +513,17 @@ describe('browser tool output and retries', () => {
       .mockResolvedValue({ response: textResponse('ok') });
     const { agentTool } = setup({ callBrowser });
     const tools = await agentTool.getBrowserTools(ctx());
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+    expect(await run(tools.browser_click, {}, 'call-1')).toEqual({
       error: 'No available worker for remote execution',
     });
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+    expect(await run(tools.browser_click, {}, 'call-1')).toEqual({
       error: BROWSER_UNSUPPORTED_MESSAGE,
     });
     // A forwarded call no core instance accepted never reached the worker
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+    expect(await run(tools.browser_click, {}, 'call-1')).toEqual({
       error: BROWSER_NOT_DELIVERED_MESSAGE,
     });
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toBe('ok');
+    expect(await run(tools.browser_click, {}, 'call-1')).toBe('ok');
     expect(callBrowser).toHaveBeenCalledTimes(4);
   });
 
@@ -398,8 +533,8 @@ describe('browser tool output and retries', () => {
       .mockRejectedValue(new BrowserCallError(BROWSER_CALL_TIMEOUT_MESSAGE));
     const { agentTool } = setup({ callBrowser });
     const tools = await agentTool.getBrowserTools(ctx());
-    await run(tools.browser_click, { ref: 'e3' }, 'call-1');
-    expect(await run(tools.browser_click, { ref: 'e3' }, 'call-1')).toEqual({
+    await run(tools.browser_click, {}, 'call-1');
+    expect(await run(tools.browser_click, {}, 'call-1')).toEqual({
       error: BROWSER_CALL_TIMEOUT_MESSAGE,
     });
     expect(callBrowser).toHaveBeenCalledTimes(1);
@@ -420,7 +555,7 @@ describe('browser tool output and retries', () => {
     };
     const { agentTool, callBrowser } = setup({ redis });
     const tools = await agentTool.getBrowserTools(ctx());
-    expect(await run(tools.browser_click, { ref: 'e3' })).toBe('ok');
+    expect(await run(tools.browser_click, {})).toBe('ok');
     expect(callBrowser).toHaveBeenCalledTimes(1);
   });
 

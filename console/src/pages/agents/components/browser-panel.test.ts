@@ -5,6 +5,7 @@ import {
   AGENT_BROWSER_TOOLS,
   MAX_BROWSER_VIEWS,
   mergeBrowserScreenshot,
+  urlOfCommand,
   type LiveBrowserScreenshot,
 } from './browser-panel';
 
@@ -65,6 +66,39 @@ describe('mergeBrowserScreenshot', () => {
     expect(next).toHaveLength(MAX_BROWSER_VIEWS);
     expect(next.map((v) => v.toolCallId)).not.toContain('v3');
     expect(next.at(-1)?.toolCallId).toBe('new');
+  });
+});
+
+describe('page URL of a view', () => {
+  const navigate = (id: string, url: string) =>
+    shot(id, { command: `browser_navigate {"url":"${url}"}` });
+
+  it('reads the url of a navigation', () => {
+    expect(urlOfCommand('browser_navigate {"url":"https://a.test/x"}')).toBe(
+      'https://a.test/x',
+    );
+    expect(urlOfCommand('browser_tab_new {"url":"http://b.test"}')).toBe(
+      'http://b.test',
+    );
+  });
+
+  it('reads no url from other tools, bad JSON or a non-string url', () => {
+    expect(urlOfCommand('browser_click {"url":"https://a.test"}')).toBeNull();
+    expect(urlOfCommand('browser_navigate {oops')).toBeNull();
+    expect(urlOfCommand('browser_navigate {"url":3}')).toBeNull();
+    expect(urlOfCommand('browser_navigate')).toBeNull();
+  });
+
+  it('keeps the last navigation url across later actions of the session', () => {
+    const first = mergeBrowserScreenshot([], navigate('n1', 'https://a.test'));
+    const next = mergeBrowserScreenshot(first, shot('c1'));
+    expect(next[0].url).toBe('https://a.test');
+    const moved = mergeBrowserScreenshot(next, navigate('n2', 'https://b.test'));
+    expect(moved[0].url).toBe('https://b.test');
+  });
+
+  it('leaves the url unset until the session navigates', () => {
+    expect(mergeBrowserScreenshot([], shot('c1'))[0].url).toBeUndefined();
   });
 });
 

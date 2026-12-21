@@ -28,6 +28,21 @@ const logger = new Logger('BrowserTools');
  */
 export const BROWSER_TOOL_GROUP = 'browser';
 
+/** What the agent did to the element the pointer is on */
+export type BrowserPointerAction = 'click' | 'type' | 'scroll';
+
+/**
+ * Where an action landed on the page: the center of its element as a fraction
+ * (0..1) of the viewport, so the console can draw it on a screenshot of any
+ * size. Obscura drives the page through the DOM, so this is derived, not a
+ * real mouse position.
+ */
+export interface BrowserPointer {
+  x: number;
+  y: number;
+  action: BrowserPointerAction;
+}
+
 /** The page after a browser action, for the user's Browser panel. */
 export interface BrowserScreenshotEvent {
   toolCallId: string;
@@ -39,7 +54,21 @@ export interface BrowserScreenshotEvent {
   browserSessionId: string;
   /** The subagent that ran the action; unset for the main agent */
   subagent?: { id: string; name: string };
+  /** Where the action landed; unset when its element could not be located */
+  pointer?: BrowserPointer;
 }
+
+/** The tools that act on one element, and what the pointer shows for each */
+const POINTER_ACTIONS: Readonly<Record<string, BrowserPointerAction>> = {
+  browser_click: 'click',
+  browser_fill: 'type',
+  browser_type: 'type',
+  browser_select_option: 'click',
+  browser_scroll: 'scroll',
+};
+
+/** A CSS id the pointer lookup may rebuild a selector from */
+const SAFE_ID = /^[A-Za-z][\w-]{0,127}$/;
 
 /**
  * The browser session of one agent: the main agent of a conversation, or one
@@ -116,6 +145,40 @@ export function mcpResultForModel(response: unknown): BrowserToolResult {
     return { error: text || 'the browser tool failed' };
   }
   return text;
+}
+
+/** A lookup that found no element but left a one-shot click listener in the page */
+const CAPTURE_ARMED = Symbol('click-capture-armed');
+
+/** Records where the next click lands, as fractions of the viewport (capture phase, once) */
+const CAPTURE_CLICK_EXPRESSION =
+  "(() => { window.__oasmPointer = null; document.addEventListener('click', (e) => { window.__oasmPointer = JSON.stringify({ x: e.clientX / innerWidth, y: e.clientY / innerHeight }); }, { capture: true, once: true }); return 'armed'; })()";
+
+const READ_CLICK_EXPRESSION = 'window.__oasmPointer || null';
+
+/** The in-page expression that reads the viewport position of a selector's element */
+export function pointerExpression(selector: string): string {
+  return `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return JSON.stringify({ x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight }); })()`;
+}
+
+/** The position `pointerExpression` returned, from the MCP text; null when unusable */
+export function parsePointerPosition(text: string): { x: number; y: number } | null {
+  let value: unknown = text.trim();
+  // The result may arrive as the JSON string itself or JSON-encoded again
+  for (let i = 0; i < 2 && typeof value === 'string'; i++) {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!isRecord(value)) return null;
+  const { x, y } = value;
+  if (typeof x !== 'number' || typeof y !== 'number') return null;
+  const inView = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
+  // (0, 0) is what an engine without layout reports for every event
+  if (x === 0 && y === 0) return null;
+  return inView(x) && inView(y) ? { x, y } : null;
 }
 
 /**
@@ -255,6 +318,12 @@ export class BrowserTools {
     if (!image) return { error: 'the browser is not available on this platform' };
     const sessionKey = browserSessionKey(conversationId, ctx.subagentId);
     const toolArgs = isRecord(args) ? args : {};
+    // Before the action: the element is where the agent saw it, and a click
+    // may navigate away from it
+    const located = liveView
+      ? await this.locatePointer(name, toolArgs, sessionKey, ctx, call)
+      : undefined;
+    let pointer = located === CAPTURE_ARMED ? undefined : located;
     let reply: { response: unknown; image?: string };
     try {
       reply = await this.remoteExecuteService.callBrowser({
@@ -277,15 +346,129 @@ export class BrowserTools {
       return { error: errorMessage(error) };
     }
     onSent?.();
+    if (located === CAPTURE_ARMED) {
+      pointer = await this.readCapturedPointer(sessionKey, ctx, call);
+    }
     if (reply.image) {
       ctx.emitter?.emit('browser-screenshot', {
         toolCallId: call?.toolCallId ?? '',
         command: `${name} ${stableStringify(toolArgs)}`,
         image: reply.image,
         browserSessionId: sessionKey,
+        ...(pointer ? { pointer } : {}),
       } satisfies BrowserScreenshotEvent);
     }
     return this.capped(mcpResultForModel(reply.response), conversationId);
+  }
+
+  /** One read-only tool call in the agent's session, for the pointer lookup: its text, or null */
+  private async probe(
+    name: string,
+    args: Record<string, unknown>,
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<string | null> {
+    const image = this.connectorRegistry.getAgentBrowser()?.image;
+    if (!image) return null;
+    const reply = await this.remoteExecuteService.callBrowser({
+      workspaceId: ctx.workspaceId,
+      conversationId: ctx.conversationId ?? '',
+      sessionKey,
+      body: {
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method: 'tools/call',
+        params: { name, arguments: args },
+      },
+      liveView: false,
+      image,
+      abortSignal: call?.abortSignal,
+    });
+    const result = mcpResultForModel(reply.response);
+    return typeof result === 'string' ? result : null;
+  }
+
+  /**
+   * Where the action is about to land, for the live view's pointer; undefined
+   * when it has no element or the element cannot be found. Obscura's refs are
+   * opaque tokens the page cannot resolve, so a `ref` only works for an
+   * element with an `id` (read through `browser_get_attribute`). Best effort:
+   * it never fails nor delays the action beyond two quick reads.
+   */
+  private async locatePointer(
+    name: string,
+    args: Record<string, unknown>,
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<BrowserPointer | typeof CAPTURE_ARMED | undefined> {
+    const action = POINTER_ACTIONS[name];
+    if (!action) return undefined;
+    try {
+      let selector =
+        typeof args.selector === 'string' && args.selector.trim()
+          ? args.selector
+          : null;
+      if (!selector && typeof args.ref === 'string' && args.ref) {
+        const id = await this.probe(
+          'browser_get_attribute',
+          { ref: args.ref, attribute: 'id' },
+          sessionKey,
+          ctx,
+          call,
+        );
+        if (id && SAFE_ID.test(id.trim())) selector = `#${id.trim()}`;
+      }
+      if (selector) {
+        const text = await this.probe(
+          'browser_evaluate',
+          { expression: pointerExpression(selector) },
+          sessionKey,
+          ctx,
+          call,
+        );
+        const position = text ? parsePointerPosition(text) : null;
+        if (position) return { ...position, action };
+      }
+      // No element to measure (an opaque ref): a click reports where it lands
+      const hasTarget =
+        typeof args.ref === 'string' || typeof args.selector === 'string';
+      if (action !== 'click' || !hasTarget) return undefined;
+      const armed = await this.probe(
+        'browser_evaluate',
+        { expression: CAPTURE_CLICK_EXPRESSION },
+        sessionKey,
+        ctx,
+        call,
+      );
+      return armed ? CAPTURE_ARMED : undefined;
+    } catch (error) {
+      logger.debug(`Pointer of ${name} not located: ${errorMessage(error)}`);
+      return undefined;
+    }
+  }
+
+  /** The position the armed listener saw the click land at, if the page still has it */
+  private async readCapturedPointer(
+    sessionKey: string,
+    ctx: AgentFunctionBuildContext,
+    call?: Partial<ToolCallOptions>,
+  ): Promise<BrowserPointer | undefined> {
+    try {
+      const text = await this.probe(
+        'browser_evaluate',
+        { expression: READ_CLICK_EXPRESSION },
+        sessionKey,
+        ctx,
+        call,
+      );
+      const position = text ? parsePointerPosition(text) : null;
+      return position ? { ...position, action: 'click' } : undefined;
+    } catch (error) {
+      logger.debug(`Click position not read: ${errorMessage(error)}`);
+      return undefined;
+    }
   }
 
   /**

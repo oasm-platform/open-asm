@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Loader2, LocateFixed } from 'lucide-react';
+import { Globe, Loader2, LocateFixed, Lock, MousePointer2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { SidePanelSection } from './side-panel-layout';
 import type { ToolCallEntry } from './tool-call-history-panel';
@@ -23,10 +23,74 @@ export interface LiveBrowserScreenshot {
   subagent?: { id: string; name: string };
   /** When this page received it */
   receivedAt?: number;
+  /**
+   * The last URL the session was sent to (`browser_navigate`, `browser_tab_new`).
+   * Set client-side: the stream carries no page URL, so a click or scroll keeps
+   * the URL of the navigation before it.
+   */
+  url?: string;
+  /** Where the action landed, as a fraction (0..1) of the page; unset when unknown */
+  pointer?: BrowserPointer;
+}
+
+/** The element an action acted on: its center on the page, and what was done to it */
+export interface BrowserPointer {
+  x: number;
+  y: number;
+  action: 'click' | 'type' | 'scroll';
+}
+
+const clampUnit = (n: number): number => Math.min(1, Math.max(0, n));
+
+/** A cursor on the screenshot, with a ripple for a click and a caret ring for typing */
+function PointerOverlay({ pointer }: { pointer: BrowserPointer }) {
+  return (
+    <div
+      className="pointer-events-none absolute z-10"
+      style={{
+        left: `${clampUnit(pointer.x) * 100}%`,
+        top: `${clampUnit(pointer.y) * 100}%`,
+      }}
+      aria-hidden
+      data-testid="browser-pointer"
+      data-action={pointer.action}
+    >
+      {pointer.action !== 'scroll' && (
+        <span
+          className={cn(
+            'absolute -left-3 -top-3 size-6 animate-ping rounded-full border-2',
+            pointer.action === 'click'
+              ? 'border-sky-500 bg-sky-500/30'
+              : 'border-amber-500 bg-amber-500/20',
+          )}
+        />
+      )}
+      <MousePointer2 className="relative size-5 fill-black stroke-white drop-shadow" />
+    </div>
+  );
 }
 
 /** Sessions kept at once: a worker runs at most 8 browser sessions */
 export const MAX_BROWSER_VIEWS = 8;
+
+const NAVIGATION_TOOLS: ReadonlySet<string> = new Set([
+  'browser_navigate',
+  'browser_tab_new',
+]);
+
+/** The `url` argument of a navigation command (`<tool> <json args>`), else null */
+export function urlOfCommand(command: string): string | null {
+  const space = command.indexOf(' ');
+  if (space < 0 || !NAVIGATION_TOOLS.has(command.slice(0, space))) return null;
+  try {
+    const args: unknown = JSON.parse(command.slice(space + 1));
+    if (typeof args !== 'object' || args === null) return null;
+    const url = (args as { url?: unknown }).url;
+    return typeof url === 'string' && url.trim() ? url.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The views with `shot` in place of its session's previous picture, or added
@@ -39,10 +103,12 @@ export function mergeBrowserScreenshot(
   const index = views.findIndex(
     (v) => v.browserSessionId === shot.browserSessionId,
   );
+  const url = urlOfCommand(shot.command) ?? shot.url ?? views[index]?.url;
+  const merged = url ? { ...shot, url } : shot;
   const next =
     index >= 0
-      ? views.map((v, i) => (i === index ? shot : v))
-      : [...views, shot];
+      ? views.map((v, i) => (i === index ? merged : v))
+      : [...views, merged];
   if (next.length <= MAX_BROWSER_VIEWS) return next;
   let stalest = 0;
   next.forEach((v, i) => {
@@ -180,44 +246,66 @@ function BrowserView({
           >
             {shortSessionId(shot.browserSessionId)}
           </code>
+          {onSelectToolCall && !shot.subagent && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-6 shrink-0 text-muted-foreground hover:cursor-pointer"
+              aria-label={t('agents.browser.showInChat')}
+              title={t('agents.browser.showInChat')}
+              onClick={() => onSelectToolCall(shot.toolCallId)}
+            >
+              <LocateFixed />
+            </Button>
+          )}
         </span>
       }
     >
-      <div className="flex items-center gap-2 px-2">
-        <code
-          className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
-          title={running ?? shot.command}
-        >
-          {running ?? shot.command}
-        </code>
-        {onSelectToolCall && !shot.subagent && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 text-muted-foreground hover:cursor-pointer"
-            aria-label={t('agents.browser.showInChat')}
-            title={t('agents.browser.showInChat')}
-            onClick={() => onSelectToolCall(shot.toolCallId)}
-          >
-            <LocateFixed />
-          </Button>
-        )}
-      </div>
       <div
         className={cn(
           'mx-2 overflow-hidden rounded-lg border bg-muted',
           latest && 'border-sky-500/60',
         )}
       >
-        <img
-          key={shot.toolCallId}
-          src={src}
-          alt={t('agents.browser.screenshotAlt', {
-            agent,
-            command: shot.command,
-          })}
-          className="block h-auto w-full animate-in fade-in-0 duration-200"
-        />
+        <div className="flex items-center gap-2 border-b bg-muted/60 px-2.5 py-1.5">
+          <div className="flex shrink-0 items-center gap-1.5" aria-hidden>
+            <span className="size-2.5 rounded-full bg-red-400/80" />
+            <span className="size-2.5 rounded-full bg-amber-400/80" />
+            <span className="size-2.5 rounded-full bg-emerald-400/80" />
+          </div>
+          <div
+            className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border bg-background px-2 py-0.5"
+            title={shot.url ?? 'about:blank'}
+          >
+            {shot.url?.startsWith('https://') ? (
+              <Lock className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Globe className="size-3 shrink-0 text-muted-foreground" />
+            )}
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate font-mono text-[11px]',
+                shot.url ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {shot.url ?? 'about:blank'}
+            </span>
+          </div>
+        </div>
+        <div className="relative">
+          <img
+            key={shot.toolCallId}
+            src={src}
+            alt={t('agents.browser.screenshotAlt', {
+              agent,
+              command: shot.command,
+            })}
+            className="block h-auto w-full animate-in fade-in-0 duration-200"
+          />
+          {shot.pointer && (
+            <PointerOverlay key={shot.toolCallId} pointer={shot.pointer} />
+          )}
+        </div>
       </div>
     </SidePanelSection>
   );
@@ -249,12 +337,7 @@ export function BrowserPanel({
           title={t('agents.browser.mainAgent')}
           meta={<RunningLabel />}
         >
-          <code
-            className="block truncate px-2 font-mono text-xs text-muted-foreground"
-            title={opening}
-          >
-            {opening}
-          </code>
+          {null}
         </SidePanelSection>
       )}
       {screenshots.map((shot) => (
