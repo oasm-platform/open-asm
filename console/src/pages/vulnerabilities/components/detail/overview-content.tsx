@@ -121,10 +121,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Findings can be written through the API, so a URL field is data, not a safe
+ * link: only http(s) becomes an anchor (never `javascript:` or `data:`).
+ */
+const isHttpUrl = (value: string) => /^https?:\/\//i.test(value.trim());
+
 function CopyValue({ value, href }: { value: string; href?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1">
-      {href ? (
+      {href && isHttpUrl(href) ? (
         <OpenLink
           href={href}
           target="_blank"
@@ -155,6 +161,11 @@ function referenceParts(url: string): { host: string; rest: string } {
 }
 
 function ReferenceLink({ url }: { url: string }) {
+  if (!isHttpUrl(url)) {
+    return (
+      <li className="break-all py-1.5 text-sm text-muted-foreground">{url}</li>
+    );
+  }
   const { host, rest } = referenceParts(url);
   return (
     <li>
