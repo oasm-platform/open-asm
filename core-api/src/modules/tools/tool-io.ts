@@ -45,6 +45,7 @@ export function defaultInputs(
     case ToolCategory.HTTP_PROBE:
       return [DataKind.SERVICE];
     case ToolCategory.SCREENSHOT:
+    case ToolCategory.BROWSER:
     case ToolCategory.URL_DISCOVERY:
       return [DataKind.WEB];
     case ToolCategory.VULNERABILITIES:
@@ -66,6 +67,7 @@ export function defaultProduces(category: ToolCategory): DataKind[] {
     case ToolCategory.HTTP_PROBE:
       return [DataKind.WEB];
     case ToolCategory.SCREENSHOT:
+    case ToolCategory.BROWSER:
       return [];
     case ToolCategory.URL_DISCOVERY:
       return [DataKind.URL];

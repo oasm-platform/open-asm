@@ -102,6 +102,8 @@ export function capabilityToCategory(
       return ToolCategory.SCREENSHOT;
     case 'url_discovery':
       return ToolCategory.URL_DISCOVERY;
+    case 'browser':
+      return ToolCategory.BROWSER;
     default:
       return undefined;
   }

@@ -722,6 +722,28 @@ describe('ToolsService — readiness flags', () => {
 
       expect(result.data.map((t) => t.agentTool)).toEqual([true, false]);
     });
+
+    it('returns the manifest name as displayName for connectors only', async () => {
+      toolsRepo.findAndCount.mockResolvedValue([
+        [
+          makeTool({ id: 't1', name: 'screenshot' }),
+          makeTool({ id: 't2', name: 'host-probe', type: WorkerType.BUILT_IN }),
+          makeTool({ id: 't3', name: 'gone' }),
+        ],
+        3,
+      ]);
+      connectorRegistry.getConnector.mockImplementation((name: string) =>
+        name === 'screenshot' ? { name: 'Obscura browser' } : null,
+      );
+
+      const result = await service.getManyTools({ page: 1, limit: 10 } as any);
+
+      expect(result.data.map((t) => t.displayName)).toEqual([
+        'Obscura browser',
+        undefined,
+        undefined,
+      ]);
+    });
   });
 
   // ── End search tests ────────────────────────────────────────────────

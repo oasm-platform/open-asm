@@ -41,6 +41,8 @@ export enum ToolCategory {
   VULNERABILITIES = 'vulnerabilities',
   SCREENSHOT = 'screenshot',
   URL_DISCOVERY = 'url_discovery',
+  /** A browser tool (Obscura). No job registry endpoint yet: it is declared so the catalogue can label it. */
+  BROWSER = 'browser',
 }
 
 /**

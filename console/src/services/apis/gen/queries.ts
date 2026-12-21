@@ -1527,6 +1527,7 @@ export const ToolCategory = {
   vulnerabilities: 'vulnerabilities',
   screenshot: 'screenshot',
   url_discovery: 'url_discovery',
+  browser: 'browser',
 } as const;
 
 export type DataKind = (typeof DataKind)[keyof typeof DataKind];
@@ -1678,6 +1679,7 @@ export const JobListItemDtoCategory = {
   vulnerabilities: 'vulnerabilities',
   screenshot: 'screenshot',
   url_discovery: 'url_discovery',
+  browser: 'browser',
 } as const;
 
 export type JobListItemDtoConfig = { [key: string]: unknown };
@@ -1734,6 +1736,7 @@ export const JobTimelineItemToolCategory = {
   vulnerabilities: 'vulnerabilities',
   screenshot: 'screenshot',
   url_discovery: 'url_discovery',
+  browser: 'browser',
 } as const;
 
 export type JobTimelineItem = {
@@ -1783,6 +1786,7 @@ export const GetNextJobResponseDtoCategory = {
   vulnerabilities: 'vulnerabilities',
   screenshot: 'screenshot',
   url_discovery: 'url_discovery',
+  browser: 'browser',
 } as const;
 
 export type GetNextJobResponseDtoStatus =
@@ -1919,6 +1923,8 @@ export type ToolCategorySpec = {
   produces: DataKind[];
 };
 
+export type ToolCommand = { [key: string]: unknown };
+
 export type ToolType = (typeof ToolType)[keyof typeof ToolType];
 
 export const ToolType = {
@@ -1935,7 +1941,7 @@ export type Tool = {
   updatedAt: string;
   name: string;
   description: string;
-  command: string;
+  command: ToolCommand;
   categories: ToolCategorySpec[];
   version: string;
   /** @nullable */
@@ -1949,6 +1955,7 @@ export type Tool = {
   hasConfigProfile?: ToolHasConfigProfile;
   isReady?: boolean;
   agentTool?: boolean;
+  displayName?: string;
   preinstalled?: boolean;
 };
 
@@ -2573,6 +2580,9 @@ export type WorkerInstance = {
   /** @nullable */
   runMode?: WorkerInstanceRunMode;
   upstreamProxyCapable?: boolean;
+  structuredConnectorData?: boolean;
+  singleDataFromFindings?: boolean;
+  obscuraBrowser?: boolean;
   isOnline?: boolean;
 };
 
@@ -9444,6 +9454,7 @@ export const ToolsControllerGetManyToolsCategory = {
   vulnerabilities: 'vulnerabilities',
   screenshot: 'screenshot',
   url_discovery: 'url_discovery',
+  browser: 'browser',
 } as const;
 
 export type ToolsControllerGetInstalledToolsParams = {
@@ -9460,6 +9471,7 @@ export const ToolsControllerGetInstalledToolsCategory = {
   vulnerabilities: 'vulnerabilities',
   screenshot: 'screenshot',
   url_discovery: 'url_discovery',
+  browser: 'browser',
 } as const;
 
 export type WorkersControllerGetWorkersParams = {

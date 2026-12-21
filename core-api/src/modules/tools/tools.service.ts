@@ -223,6 +223,12 @@ export class ToolsService {
     );
   }
 
+  /** The connector's manifest name; `undefined` for built-in and provider tools. */
+  private displayName(tool: Pick<Tool, 'name' | 'type'>): string | undefined {
+    if (tool.type !== WorkerType.CONNECTOR) return undefined;
+    return this.connectorRegistry.getConnector(tool.name)?.name || undefined;
+  }
+
   /**
    * A connector the manifest marks `preinstalled`: it gets a `workspace_tools`
    * row in every workspace (`installPreinstalledTools`), cannot be uninstalled
@@ -739,6 +745,7 @@ export class ToolsService {
         data: toolsWithProfiles.map((tool) => ({
           ...tool,
           agentTool: this.isAgentTool(tool),
+          displayName: this.displayName(tool),
         })),
         total,
       });
@@ -756,6 +763,7 @@ export class ToolsService {
       });
       for (const tool of data) {
         tool.agentTool = this.isAgentTool(tool);
+        tool.displayName = this.displayName(tool);
       }
       return getManyResponse({ query, data, total });
     }
@@ -854,6 +862,7 @@ export class ToolsService {
       ...tool,
       ...this.installedFlags(tool, profileToolIds),
       agentTool: this.isAgentTool(tool),
+      displayName: this.displayName(tool),
     }));
 
     return {
@@ -879,6 +888,7 @@ export class ToolsService {
     }
 
     tool.agentTool = this.isAgentTool(tool);
+    tool.displayName = this.displayName(tool);
 
     tool.preinstalled = this.isPreinstalled(tool);
 

@@ -75,6 +75,7 @@ const Marketplace = ({
       ? tools?.filter(
           (tool) =>
             tool.name.toLowerCase().includes(normalizedSearch) ||
+            (tool.displayName ?? '').toLowerCase().includes(normalizedSearch) ||
             (tool.description ?? '').toLowerCase().includes(normalizedSearch),
         )
       : tools;
