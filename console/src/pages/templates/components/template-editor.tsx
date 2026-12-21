@@ -332,12 +332,13 @@ function TemplatePane({ tab }: { tab: TemplateTab }) {
             editable={!readOnly}
             className="text-sm h-full"
             height="100%"
-            onStatistics={(s) =>
-              setCursor({
-                line: s.line.number,
-                col: s.selectionAsSingle.head - s.line.from + 1,
-              })
-            }
+            onStatistics={(s) => {
+              const line = s.line.number;
+              const col = s.selectionAsSingle.head - s.line.from + 1;
+              setCursor((prev) =>
+                prev.line === line && prev.col === col ? prev : { line, col },
+              );
+            }}
           />
         </div>
       )}
