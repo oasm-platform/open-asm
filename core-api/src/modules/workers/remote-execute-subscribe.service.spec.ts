@@ -548,8 +548,8 @@ describe('RemoteExecuteSubscribeService — agent worker scoping', () => {
       it('breaks an equal registration time on the full mark value, like the Lua', async () => {
         const { mine, completed } = await setup();
         const [, , stamp] = mine.split(':');
-        // Instance tokens are hex UUIDs: '0' sorts before them, '~' after
-        redis.get.mockResolvedValueOnce(`0:s9:${stamp}`);
+        // Instance tokens are hex UUIDs: '!' sorts before them, '~' after
+        redis.get.mockResolvedValueOnce(`!:s9:${stamp}`);
         await expect(service.yieldIfHeldElsewhere('w-own')).resolves.toBe(false);
         expect(completed()).toBe(false);
 
