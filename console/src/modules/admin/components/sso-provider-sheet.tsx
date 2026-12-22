@@ -65,7 +65,9 @@ function CopyField({ value, label }: { value: string; label: string }) {
     <div className="space-y-2">
       <Label>{label}</Label>
       <div className="flex gap-2">
-        <Input readOnly value={value} className="flex-1 font-mono text-xs" />
+        <div className="min-w-0 flex-1">
+          <Input readOnly value={value} className="font-mono text-xs" />
+        </div>
         <Button
           type="button"
           variant="outline"
