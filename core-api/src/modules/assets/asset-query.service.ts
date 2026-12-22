@@ -247,8 +247,11 @@ export class AssetQueryService {
     unique.forEach((tech, i) => {
       const e = enriched[i];
       if (e?.name === undefined) return;
+      // The catalogue has no versions: keep the detected one from "name:version".
+      const idx = tech.indexOf(':');
       byTech.set(tech, {
         name: e.name,
+        version: idx < 0 ? undefined : tech.slice(idx + 1),
         description: e.description,
         iconUrl: e.iconUrl,
         categoryNames: e.categoryNames,

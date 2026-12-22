@@ -264,7 +264,10 @@ export default function AssetDetail({ id }: { id: string }) {
                 ).map(
                   (item) =>
                     item.name && (
-                      <TechnologyTooltip tech={item} key={item.name} />
+                      <TechnologyTooltip
+                        tech={item}
+                        key={`${item.name}:${item.version ?? ''}`}
+                      />
                     ),
                 )}
               </div>

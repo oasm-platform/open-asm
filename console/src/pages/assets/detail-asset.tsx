@@ -425,7 +425,10 @@ export default function DetailAsset() {
                 <CardContent className="px-6 pt-4 pb-6">
                   <div className="flex flex-wrap gap-2">
                     {techs.map((item) => (
-                      <TechnologyTooltip tech={item} key={item.name} />
+                      <TechnologyTooltip
+                        tech={item}
+                        key={`${item.name}:${item.version ?? ''}`}
+                      />
                     ))}
                   </div>
                 </CardContent>

@@ -374,7 +374,9 @@ export class TechnologyForwarderService implements OnModuleInit {
 
   /**
    * Enrich technology names with full information using batch Redis Lua script
-   * @param techNames Array of technology names
+   * @param techNames Array of technology names, optionally suffixed with
+   * `:version`. The catalogue is keyed by bare name, so versions are stripped
+   * before the cache lookup.
    * @returns Array of enriched technology information
    */
   async enrichTechnologies(
@@ -383,16 +385,21 @@ export class TechnologyForwarderService implements OnModuleInit {
     if (techNames.length === 0) {
       return [];
     }
+    // Asset list/detail callers pass "name:version" (the same value they
+    // display), while the catalogue is cached under the bare "name". Strip the
+    // version before the MGET so those lookups do not miss; keep one result
+    // per input entry.
+    const names = techNames.map((techName) => techName.split(':')[0]);
     try {
-      const cachedResults = await this.batchGetCachedTechnologies(techNames);
+      const cachedResults = await this.batchGetCachedTechnologies(names);
       return await Promise.all(
-        techNames.map((techName, index) =>
+        names.map((techName, index) =>
           this.enrichSingleTechnology(techName, cachedResults[index]),
         ),
       );
     } catch (error) {
       this.logger.error('Error in batch enriching technologies:', error);
-      return techNames.map(() => new TechnologyDetailDTO());
+      return names.map(() => new TechnologyDetailDTO());
     }
   }
 

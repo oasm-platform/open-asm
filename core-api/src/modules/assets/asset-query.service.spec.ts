@@ -250,6 +250,51 @@ describe('AssetQueryService', () => {
       expect(res.data[2].httpResponses?.tech).toEqual([]);
     });
 
+    it('keeps the detected version of each technology in techList', async () => {
+      (mockAssetServiceRepository as any).getManyAndCount = jest
+        .fn()
+        .mockResolvedValue([
+          [
+            {
+              id: 'svc-1',
+              value: 's1.example.com',
+              asset: { id: 'asset-1', targetId: 't' },
+              httpResponses: [{ id: 'hr-1' }],
+            },
+          ],
+          1,
+        ]);
+      (mockIpObservationRepository.find as jest.Mock).mockResolvedValue([]);
+      (mockHttpResponseTechnologyRepository.find as jest.Mock).mockResolvedValue([
+        { httpResponseId: 'hr-1', name: 'Nginx', version: '1.14.1' },
+        { httpResponseId: 'hr-1', name: 'Nginx', version: null },
+        // Only the first colon separates the name from the version.
+        { httpResponseId: 'hr-1', name: 'Acme', version: '2:3.1' },
+      ]);
+      (mockTlsCertificateRepository.find as jest.Mock).mockResolvedValue([]);
+      (mockTechnologyForwarderService.enrichTechnologies as jest.Mock).mockResolvedValue([
+        { name: 'Nginx' },
+        { name: 'Nginx' },
+        { name: 'Acme' },
+      ]);
+
+      const res = await service.getManyAsssetServices(
+        { page: 1, limit: 10, sortBy: 'createdAt', sortOrder: 'DESC' } as any,
+        'workspace-uuid',
+      );
+
+      expect(
+        res.data[0].httpResponses?.techList?.map(({ name, version }) => [
+          name,
+          version,
+        ]),
+      ).toEqual([
+        ['Nginx', '1.14.1'],
+        ['Nginx', undefined],
+        ['Acme', '2:3.1'],
+      ]);
+    });
+
     it('emits a signed absolute screenshot URL per item via signStoragePaths batch', async () => {
       const signedUrl =
         'https://s3.example/screenshot/abc123.png?X-Amz-Signature=abc';
