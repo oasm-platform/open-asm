@@ -1,5 +1,4 @@
 import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
 import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import {
   DetectionStatusBadge,
@@ -87,37 +86,6 @@ export const vulnerabilityColumns = (): ColumnDef<
   VulnerabilityListItemDto,
   unknown
 >[] => [
-  {
-    id: 'select',
-    header: ({ table }) => (
-      <div className="flex items-center justify-center">
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label={t('vulnerabilities.col.selectAll')}
-          onClick={(e) => e.stopPropagation()}
-        />
-      </div>
-    ),
-    cell: ({ row }) => (
-      <div
-        className={`${cellBox} justify-center`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label={t('vulnerabilities.col.selectRow')}
-        />
-      </div>
-    ),
-    size: 40,
-    enableSorting: false,
-    enableHiding: false,
-  },
   {
     accessorKey: 'severity',
     header: t('vulnerabilities.col.severity'),

@@ -38,6 +38,13 @@ import {
   PaginationPrevious,
 } from './pagination';
 
+/**
+ * The checkbox column: one width and one centring for the header, the selection bar and every row, so the select-all
+ * box sits right above the row boxes. `px-0` replaces the cell padding that `[&:has([role=checkbox])]:pr-0` would
+ * leave one-sided.
+ */
+const CHECKBOX_CELL = 'w-10 min-w-10 max-w-10 px-0';
+
 // Define props interface
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -46,7 +53,7 @@ interface DataTableProps<TData, TValue> {
   filterColumnKey?: string;
   filterValue?: string;
   onRowClick?: (row: TData) => void;
-  rowClassName?: string;
+  rowClassName?: string | ((row: TData) => string | undefined);
   onFilterChange?: (value: string) => void;
   filterPlaceholder?: string;
   showColumnVisibility?: boolean;
@@ -74,14 +81,29 @@ interface DataTableProps<TData, TValue> {
   getRowId?: (row: TData, index: number) => string;
   rowSelection?: Record<string, boolean>;
   onRowSelectionChange?: (rowSelection: Record<string, boolean>) => void;
-  /** Render custom header when rows are selected (GitHub-style) */
-  selectionHeader?: (
-    selectedCount: number,
-    table: ReturnType<typeof useReactTable<TData>>,
+  /**
+   * Action buttons shown in place of the column headers while rows are selected (GitHub-style). It receives the
+   * selected records themselves, not row ids, and `clear` to drop the selection (e.g. after a bulk action). Needs
+   * `showCheckBox`.
+   */
+  selectionActions?: (
+    selectedRows: TData[],
+    controls: { clear: () => void },
   ) => React.ReactNode;
-  /** Show a checkbox column with select-all header */
+  /** Show a checkbox column (select-all in the header, one box per row) */
   showCheckBox?: boolean;
-  /** Callback fired when checkbox selection changes, returns array of selected row data */
+  /** Rows this returns false for keep a disabled box and are skipped by select-all. Default: every row. */
+  isRowSelectable?: (row: TData) => boolean;
+  /** Accessible name of a row's checkbox (e.g. the record's name). Default: "Select row". */
+  getRowLabel?: (row: TData) => string;
+  /** Accessible name of the select-all checkbox. Default: "Select all". */
+  selectAllLabel?: string;
+  /** `data-testid` put on every body row. */
+  rowTestId?: string;
+  /**
+   * Fired when the selection changes, with the selected records. With `getRowId` the selection also covers rows of
+   * pages already left, as long as they were shown by this table.
+   */
   onCheck?: (selectedRows: TData[]) => void;
   /** Minimum number of rows to display (fills with empty placeholder rows) */
   minRows?: number;
@@ -119,8 +141,12 @@ export function DataTable<TData, TValue>({
   getRowId,
   rowSelection: externalRowSelection,
   onRowSelectionChange,
-  selectionHeader,
+  selectionActions,
   showCheckBox = false,
+  isRowSelectable,
+  getRowLabel,
+  selectAllLabel,
+  rowTestId,
   onCheck,
   minRows,
   error,
@@ -175,21 +201,54 @@ export function DataTable<TData, TValue>({
     manualPagination: true,
     manualFiltering: true,
     manualSorting: true,
-    enableRowSelection: true,
+    enableRowSelection: isRowSelectable
+      ? (row) => isRowSelectable(row.original)
+      : true,
     getRowId,
     onRowSelectionChange: setRowSelection,
     onColumnVisibilityChange: setColumnVisibility,
     getCoreRowModel: getCoreRowModel(),
   });
 
+  // Records by row id, so a selection kept across pages still resolves to records once its page is gone. Without
+  // `getRowId` ids are page indexes, which mean nothing off the page: only the rows shown can be selected records.
+  const recordsById = React.useRef(new Map<string, TData>());
+  const pageRows = table.getRowModel().rows;
+  if (getRowId) {
+    for (const row of pageRows) recordsById.current.set(row.id, row.original);
+  }
+  const selectedRows: TData[] = getRowId
+    ? Object.keys(rowSelection).flatMap((id) => {
+        const record = rowSelection[id] ? recordsById.current.get(id) : undefined;
+        return record === undefined ? [] : [record];
+      })
+    : pageRows.filter((row) => row.getIsSelected()).map((row) => row.original);
+
+  // Drop records that are neither selected nor on the page (they can only come back by being shown again).
   React.useEffect(() => {
-    if (showCheckBox && onCheck) {
-      const selectedRows = table
-        .getSelectedRowModel()
-        .rows.map((row) => row.original);
-      onCheck(selectedRows);
+    const shown = new Set(pageRows.map((row) => row.id));
+    for (const id of recordsById.current.keys()) {
+      if (!rowSelection[id] && !shown.has(id)) recordsById.current.delete(id);
     }
-  }, [rowSelection, showCheckBox, onCheck, table]);
+  });
+
+  // Fires when the selected records change, not on every render: callers set state from it.
+  const lastChecked = React.useRef<TData[] | null>(null);
+  React.useEffect(() => {
+    if (!showCheckBox || !onCheck) return;
+    const last = lastChecked.current;
+    if (
+      last &&
+      last.length === selectedRows.length &&
+      last.every((record, i) => record === selectedRows[i])
+    ) {
+      return;
+    }
+    lastChecked.current = selectedRows;
+    onCheck(selectedRows);
+  });
+
+  const clearSelection = React.useCallback(() => setRowSelection({}), [setRowSelection]);
 
   // Handle column sorting
   const handleSort = (columnId: string) => {
@@ -277,35 +336,35 @@ export function DataTable<TData, TValue>({
           {isShowHeader && (
             <TableHeader>
               {(() => {
-                const selectedCount =
-                  Object.values(rowSelection).filter(Boolean).length;
-                const hasSelection = selectedCount > 0 && selectionHeader;
+                const selectAllCheckbox = (
+                  <TableHead className={CHECKBOX_CELL}>
+                    <div className="flex items-center justify-center">
+                      <Checkbox
+                        checked={
+                          table.getIsAllPageRowsSelected() ||
+                          (table.getIsSomePageRowsSelected() && 'indeterminate')
+                        }
+                        onCheckedChange={(value) =>
+                          table.toggleAllPageRowsSelected(!!value)
+                        }
+                        aria-label={
+                          selectAllLabel ?? t('components.dataTable.selectAll')
+                        }
+                      />
+                    </div>
+                  </TableHead>
+                );
 
-                if (hasSelection) {
-                  // GitHub-style: Show selection header instead of normal header
+                if (showCheckBox && selectionActions && selectedRows.length > 0) {
+                  // GitHub-style: the actions replace the column headers. The select-all box keeps the cell (and so
+                  // the x position) it has in the normal header and in every row.
                   return (
                     <TableRow className="border-b! bg-muted/30">
-                      <TableHead
-                        colSpan={
-                          table.getAllLeafColumns().length +
-                          (showCheckBox ? 1 : 0)
-                        }
-                        className="h-10"
-                      >
-                        <div className="flex items-center gap-3">
-                          <Checkbox
-                            checked={
-                              table.getIsAllPageRowsSelected() ||
-                              (table.getIsSomePageRowsSelected() &&
-                                'indeterminate')
-                            }
-                            onCheckedChange={(value) =>
-                              table.toggleAllPageRowsSelected(!!value)
-                            }
-                            aria-label={t('components.dataTable.selectAll')}
-                          />
-                          {selectionHeader(selectedCount, table)}
-                        </div>
+                      {selectAllCheckbox}
+                      <TableHead colSpan={visibleColumns.length} className="h-10">
+                        {selectionActions(selectedRows, {
+                          clear: clearSelection,
+                        })}
                       </TableHead>
                     </TableRow>
                   );
@@ -314,21 +373,7 @@ export function DataTable<TData, TValue>({
                 // Normal header
                 return table.getHeaderGroups().map((headerGroup) => (
                   <TableRow key={headerGroup.id} className="border-b!">
-                    {showCheckBox && (
-                      <TableHead className="w-10 cursor-pointer">
-                        <Checkbox
-                          checked={
-                            table.getIsAllPageRowsSelected() ||
-                            (table.getIsSomePageRowsSelected() &&
-                              'indeterminate')
-                          }
-                          onCheckedChange={(value) =>
-                            table.toggleAllPageRowsSelected(!!value)
-                          }
-                          aria-label={t('components.dataTable.selectAll')}
-                        />
-                      </TableHead>
-                    )}
+                    {showCheckBox && selectAllCheckbox}
                     {headerGroup.headers.map((header) => (
                       <TableHead
                         key={header.id}
@@ -362,8 +407,8 @@ export function DataTable<TData, TValue>({
               [...Array(pageSize)].map((_, rowIndex) => (
                 <TableRow key={`skeleton-${rowIndex}`}>
                   {showCheckBox && (
-                    <TableCell className="w-10">
-                      <div className="h-4 w-4 bg-muted rounded animate-pulse" />
+                    <TableCell className={CHECKBOX_CELL}>
+                      <div className="mx-auto h-4 w-4 bg-muted rounded animate-pulse" />
                     </TableCell>
                   )}
                   {[...Array(table.getAllLeafColumns().length)].map(
@@ -380,21 +425,33 @@ export function DataTable<TData, TValue>({
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() && 'selected'}
+                  data-testid={rowTestId}
                   className={cn(
-                    rowClassName,
+                    typeof rowClassName === 'function'
+                      ? rowClassName(row.original)
+                      : rowClassName,
                     onRowClick && 'cursor-pointer hover:bg-muted/50',
                   )}
                   onClick={() => onRowClick?.(row.original)}
                 >
                   {showCheckBox && (
-                    <TableCell className="w-10 cursor-pointer" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        checked={row.getIsSelected()}
-                        onCheckedChange={(value) =>
-                          row.toggleSelected(!!value)
-                        }
-                        aria-label={t('components.dataTable.selectRow')}
-                      />
+                    <TableCell
+                      className={cn(CHECKBOX_CELL, 'cursor-pointer')}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-center">
+                        <Checkbox
+                          checked={row.getIsSelected()}
+                          disabled={!row.getCanSelect()}
+                          onCheckedChange={(value) =>
+                            row.toggleSelected(!!value)
+                          }
+                          aria-label={
+                            getRowLabel?.(row.original) ??
+                            t('components.dataTable.selectRow')
+                          }
+                        />
+                      </div>
                     </TableCell>
                   )}
                   {row.getVisibleCells().map((cell) => (
@@ -424,9 +481,7 @@ export function DataTable<TData, TValue>({
               [...Array(minRows - table.getRowModel().rows.length)].map(
                 (_, idx) => (
                   <TableRow key={`placeholder-${idx}`}>
-                    {showCheckBox && (
-                      <TableCell className="w-10" />
-                    )}
+                    {showCheckBox && <TableCell className={CHECKBOX_CELL} />}
                     {[...Array(table.getAllLeafColumns().length)].map(
                       (_, colIndex) => (
                         <TableCell key={`placeholder-cell-${colIndex}`}>

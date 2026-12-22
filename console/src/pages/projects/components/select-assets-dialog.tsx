@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
 import {
   Dialog,
@@ -12,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
 import { useT } from '@/lib/i18n-dictionary';
+import { idsToRowSelection, rowSelectionToIds } from '@/lib/row-selection';
 import {
   useProjectsControllerAddAssets,
   useProjectsControllerGetAssetCandidates,
@@ -91,76 +91,9 @@ export const SelectAssetsDialog: React.FC<SelectAssetsDialogProps> = ({
     );
   }, [selectedAssets, addAsset, projectId, invalidate, onAssetsAdded]);
 
-  // Columns for assets not in the project, with selection
+  // Columns for assets not in the project; the checkbox column is the table's own
   const assetsNotInProjectColumns: ColumnDef<Asset>[] = useMemo(
     () => [
-      {
-        id: 'select',
-        header: () => {
-          // Calculate if all page rows are selected based on our selectedAssets state
-          const allIds =
-            assetsNotInProjectQuery.data?.data?.map((asset) => asset.id) || [];
-          const allPageRowsSelected =
-            allIds.length > 0 && allIds.every((id) => selectedAssets.has(id));
-          const somePageRowsSelected = allIds.some((id) =>
-            selectedAssets.has(id),
-          );
-
-          return (
-            <Checkbox
-              checked={
-                allPageRowsSelected || (somePageRowsSelected && 'indeterminate')
-              }
-              onCheckedChange={(value) => {
-                if (value) {
-                  // When selecting all, add all visible assets that aren't already selected
-                  const allIds =
-                    assetsNotInProjectQuery.data?.data?.map(
-                      (asset) => asset.id,
-                    ) || [];
-                  setSelectedAssets((prev) => new Set([...prev, ...allIds]));
-                } else {
-                  // When deselecting all, remove all visible assets from selection
-                  const allIds =
-                    assetsNotInProjectQuery.data?.data?.map(
-                      (asset) => asset.id,
-                    ) || [];
-                  setSelectedAssets((prev) => {
-                    const newSet = new Set(prev);
-                    allIds.forEach((id) => newSet.delete(id));
-                    return newSet;
-                  });
-                }
-              }}
-              aria-label={t('projects.create.selectAll')}
-            />
-          );
-        },
-        cell: ({ row }) => {
-          const assetId = row.original.id;
-          const isSelected = selectedAssets.has(assetId);
-
-          return (
-            <Checkbox
-              checked={isSelected}
-              onCheckedChange={(value) => {
-                setSelectedAssets((prev) => {
-                  const newSet = new Set(prev);
-                  if (value) {
-                    newSet.add(assetId);
-                  } else {
-                    newSet.delete(assetId);
-                  }
-                  return newSet;
-                });
-              }}
-              aria-label={t('projects.create.selectRow')}
-            />
-          );
-        },
-        enableSorting: false,
-        enableHiding: false,
-      },
       {
         accessorKey: 'value',
         header: t('projects.selectAssets.hostValue'),
@@ -172,32 +105,23 @@ export const SelectAssetsDialog: React.FC<SelectAssetsDialogProps> = ({
           new Date(row.original.createdAt).toLocaleDateString(),
       },
     ],
-    [selectedAssets, assetsNotInProjectQuery.data, t],
+    [t],
   );
 
-  const handleRowClick = useCallback(
-    (row: Asset) => {
-      const assetId = (row as Asset).id;
-      const isSelected = selectedAssets.has(assetId);
-      setSelectedAssets((prev) => {
-        const newSet = new Set(prev);
-        if (isSelected) {
-          newSet.delete(assetId);
-        } else {
-          newSet.add(assetId);
-        }
-        return newSet;
-      });
-    },
-    [selectedAssets],
-  );
+  const handleRowClick = useCallback((row: Asset) => {
+    setSelectedAssets((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(row.id)) {
+        newSet.delete(row.id);
+      } else {
+        newSet.add(row.id);
+      }
+      return newSet;
+    });
+  }, []);
 
-  const tableState = useMemo(
-    () => ({
-      rowSelection: Object.fromEntries(
-        Array.from(selectedAssets).map((id) => [id, true]),
-      ),
-    }),
+  const rowSelection = useMemo(
+    () => idsToRowSelection(selectedAssets),
     [selectedAssets],
   );
 
@@ -237,8 +161,12 @@ export const SelectAssetsDialog: React.FC<SelectAssetsDialogProps> = ({
             }}
             totalItems={assetsNotInProjectQuery.data?.total || 0}
             onRowClick={handleRowClick}
-            tableState={tableState}
+            showCheckBox
             getRowId={(row) => row.id}
+            rowSelection={rowSelection}
+            onRowSelectionChange={(next) =>
+              setSelectedAssets(rowSelectionToIds(next))
+            }
           />
         </div>
         <DialogFooter className="flex sm:justify-between">

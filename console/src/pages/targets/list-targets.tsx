@@ -354,7 +354,7 @@ export function ListTargets() {
   const targets = useMemo(() => data?.data ?? [], [data]);
   const total = data?.total ?? 0;
   // By target id: the list refetches every 3 s, and by position a check would follow whatever moved into its row.
-  const { rowSelection, setRowSelection, selected, clear } = useRowSelectionById(
+  const { rowSelection, setRowSelection } = useRowSelectionById(
     targets,
     [
       selectedWorkspaceId,
@@ -427,10 +427,10 @@ export function ListTargets() {
         getRowId={(row) => row.id}
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}
-        selectionHeader={() => (
+        selectionActions={(selectedTargets, { clear: clearSelection }) => (
           <TargetBulkActions
-            targets={selected}
-            onDone={clear}
+            targets={selectedTargets}
+            onDone={clearSelection}
           />
         )}
       />

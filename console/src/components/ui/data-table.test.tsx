@@ -49,9 +49,56 @@ describe('DataTable row selection source', () => {
     expect(onCheck).toHaveBeenLastCalledWith([rows[1]]);
   });
 
-  it('counts the rows of the selection it shows for the selection header', () => {
-    render(table({ tableState: { rowSelection: { a: true, b: true } }, selectionHeader: (count) => <span>{count} chosen</span> }));
-    expect(screen.getByText('2 chosen')).toBeInTheDocument();
+  it('hands the selected records to selectionActions, which replace the column headers', () => {
+    const actions = vi.fn((selected: Row[]) => <span>{selected.map((r) => r.name).join('+')}</span>);
+    render(table({ tableState: { rowSelection: { a: true, b: true } }, selectionActions: actions }));
+    expect(screen.getByText('Alpha+Beta')).toBeInTheDocument();
+    expect(actions).toHaveBeenLastCalledWith(rows, expect.objectContaining({ clear: expect.any(Function) }));
+    expect(screen.queryByRole('columnheader', { name: 'Name' })).not.toBeInTheDocument();
+  });
+
+  it('clears the selection through the clear control of selectionActions', () => {
+    const onChange = vi.fn();
+    render(
+      table({
+        tableState: { rowSelection: { a: true } },
+        onRowSelectionChange: onChange,
+        selectionActions: (_selected, { clear }) => <button onClick={clear}>clear</button>,
+      }),
+    );
+    screen.getByText('clear').click();
+    expect(onChange).toHaveBeenLastCalledWith({});
+  });
+
+  it('keeps the records of a selection made on a page that is no longer shown', () => {
+    const onCheck = vi.fn();
+    const { rerender } = render(table({ onCheck, rowSelection: { a: true } }));
+    rerender(table({ onCheck, rowSelection: { a: true }, data: [{ id: 'c', name: 'Gamma' }] }));
+    expect(onCheck).toHaveBeenLastCalledWith([rows[0]]);
+  });
+
+  it('does not report the same records again on a re-render', () => {
+    const onCheck = vi.fn();
+    const { rerender } = render(table({ onCheck, rowSelection: { a: true } }));
+    rerender(table({ onCheck, rowSelection: { a: true } }));
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks the box of a row that is not selectable and skips it on select-all', () => {
+    const onChange = vi.fn();
+    render(table({ isRowSelectable: (row) => row.id !== 'a', onRowSelectionChange: onChange }));
+    expect(checks()[0]).toBeDisabled();
+    screen.getByRole('checkbox', { name: 'Select all' }).click();
+    expect(onChange).toHaveBeenLastCalledWith({ b: true });
+  });
+
+  it('gives the header box and the row boxes the same cell, so they line up', () => {
+    render(table());
+    const header = screen.getByRole('checkbox', { name: 'Select all' }).closest('th');
+    const cell = checks()[0].closest('td');
+    for (const el of [header, cell]) {
+      expect(el).toHaveClass('w-10', 'px-0');
+    }
   });
 
   it('hands a change to onRowSelectionChange, computed from the selection it shows', () => {

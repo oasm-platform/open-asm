@@ -27,6 +27,7 @@ import {
 } from '@/components/reui/stepper';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
 import { useT } from '@/lib/i18n-dictionary';
+import { idsToRowSelection, rowSelectionToIds } from '@/lib/row-selection';
 import {
   useAssetsControllerGetHostAssets,
   useProjectsControllerCreate,
@@ -173,39 +174,6 @@ export function CreateProject() {
   };
 
   const hostColumns: ColumnDef<HostAssetRow>[] = [
-    {
-      id: 'select',
-      header: () => {
-        const ids = hostsQuery.data?.data?.map((h) => h.id) || [];
-        const allSelected = ids.length > 0 && ids.every((id) => hostIds.has(id));
-        const someSelected = ids.some((id) => hostIds.has(id));
-        return (
-          <Checkbox
-            checked={allSelected || (someSelected && 'indeterminate')}
-            onCheckedChange={(value) => {
-              setHostIds((prev) => {
-                const next = new Set(prev);
-                ids.forEach((id) => {
-                  if (value) next.add(id);
-                  else next.delete(id);
-                });
-                return next;
-              });
-            }}
-            aria-label={t('projects.create.selectAll')}
-          />
-        );
-      },
-      cell: ({ row }) => (
-        <Checkbox
-          checked={hostIds.has(row.original.id)}
-          onCheckedChange={() => setHostIds((prev) => toggleId(prev, row.original.id))}
-          aria-label={t('projects.create.selectRow')}
-        />
-      ),
-      enableSorting: false,
-      enableHiding: false,
-    },
     { accessorKey: 'host', header: t('projects.create.host') },
     { accessorKey: 'assetCount', header: t('projects.create.services') },
   ];
@@ -315,16 +283,10 @@ export function CreateProject() {
                       onPageChange={setPage}
                       onPageSizeChange={setPageSize}
                       onRowClick={(row) => setHostIds((prev) => toggleId(prev, row.id))}
+                      showCheckBox
                       getRowId={(row) => row.id}
-                      tableState={{
-                        rowSelection: Array.from(hostIds).reduce(
-                          (acc, id) => {
-                            acc[id] = true;
-                            return acc;
-                          },
-                          {} as Record<string, boolean>,
-                        ),
-                      }}
+                      rowSelection={idsToRowSelection(hostIds)}
+                      onRowSelectionChange={(next) => setHostIds(rowSelectionToIds(next))}
                       emptyMessage={t('projects.create.noHosts')}
                     />
                   </TabsContent>
