@@ -212,21 +212,29 @@ export function DataTable<TData, TValue>({
 
   // Records by row id, so a selection kept across pages still resolves to records once its page is gone. Without
   // `getRowId` ids are page indexes, which mean nothing off the page: only the rows shown can be selected records.
+  // The cache is only written in an effect (after the page it holds was shown), so rendering stays pure: a row on the
+  // page is read from the page, any other selected id from the cache.
   const recordsById = React.useRef(new Map<string, TData>());
   const pageRows = table.getRowModel().rows;
-  if (getRowId) {
-    for (const row of pageRows) recordsById.current.set(row.id, row.original);
-  }
   const selectedRows: TData[] = getRowId
     ? Object.keys(rowSelection).flatMap((id) => {
-        const record = rowSelection[id] ? recordsById.current.get(id) : undefined;
+        if (!rowSelection[id]) return [];
+        const record =
+          pageRows.find((row) => row.id === id)?.original ??
+          recordsById.current.get(id);
         return record === undefined ? [] : [record];
       })
     : pageRows.filter((row) => row.getIsSelected()).map((row) => row.original);
 
-  // Drop records that are neither selected nor on the page (they can only come back by being shown again).
+  // Remember the page's records; drop those that are neither selected nor on the page (they can only come back by
+  // being shown again).
   React.useEffect(() => {
-    const shown = new Set(pageRows.map((row) => row.id));
+    if (!getRowId) return;
+    const shown = new Set<string>();
+    for (const row of pageRows) {
+      shown.add(row.id);
+      recordsById.current.set(row.id, row.original);
+    }
     for (const id of recordsById.current.keys()) {
       if (!rowSelection[id] && !shown.has(id)) recordsById.current.delete(id);
     }
