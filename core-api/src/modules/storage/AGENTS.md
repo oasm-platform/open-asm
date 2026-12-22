@@ -26,7 +26,7 @@ S3-compatible object storage (RustFS locally, any S3 in the cloud): bucket setup
 
 | Bucket | Class | Written by |
 |---|---|---|
-| `system` | public | admin logo upload, connector logos (`tools/tool-sync.service.ts`) |
+| `system` | public | admin logo upload, SSO provider logos (`admin/sso`, keys `sso-logo-<uuid>.<ext>`), connector logos (`tools/tool-sync.service.ts`) |
 | `cached-static` | authenticated | technology icons (`technology-forwarder.service.ts`) |
 | `screenshot` | tenant | `DataAdapterService.screenshot` |
 | `job-results` | private | `jobs-registry` result files (cleaned by `job-result-cleanup.service.ts`) |
@@ -49,7 +49,7 @@ S3-compatible object storage (RustFS locally, any S3 in the cloud): bucket setup
 
 ## Coupling
 
-- Used by: `admin/system-configs`, `artifacts`, `assets`, `connectors/connector-logo.controller.ts`, `data-adapter`, `jobs-registry`, `projects/project-files.service.ts`, `reports`, `root`, `technology`, `templates`, `tools/tool-sync.service.ts`.
+- Used by: `admin/system-configs`, `admin/sso` (`SsoProvidersService`: logo upload and signed URLs), `artifacts`, `assets`, `connectors/connector-logo.controller.ts`, `data-adapter`, `jobs-registry`, `projects/project-files.service.ts`, `reports`, `root`, `technology`, `templates`, `tools/tool-sync.service.ts`.
 - `StorageService` queries `asset_services`/`assets`/`targets` with raw SQL for tenant reads, and `StorageController` uses `WorkspacesService.getMembershipWithPermissions`.
 
 ## Gotchas

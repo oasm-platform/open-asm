@@ -348,5 +348,12 @@
   "workspaceIdRequired": "工作区 ID 为必填项",
   "workspaceMemberNotFound": "未找到工作区成员",
   "workspaceNotFound": "未找到工作区",
-  "workspaceOwnerCannotModified": "不能修改工作区所有者"
+  "workspaceOwnerCannotModified": "不能修改工作区所有者",
+  "ssoProviderIdAlreadyInUse": "SSO 提供商 ID \"{providerId}\" 已被使用",
+  "ssoProviderNotFound": "未找到 SSO 提供商",
+  "ssoIdentitySourceLocked": "已有人通过此提供商登录：其类型、租户和颁发者不能再更改。请改为添加新的提供商",
+  "ssoProviderIdHasLinkedAccounts": "SSO 提供方 ID \"{providerId}\" 曾被已删除的提供方使用，且仍有关联账户。请选择其他 ID",
+  "ssoProviderIdCannotChange": "无法更改提供商 ID：它出现在回调 URL 和已关联的账户中",
+  "invalidSsoProviderConfiguration": "SSO 提供商配置无效：{errors}",
+  "ssoLogoAlreadyUsed": "此徽标已被另一个 SSO 提供商使用"
 }

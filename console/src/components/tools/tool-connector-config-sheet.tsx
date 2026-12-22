@@ -6,14 +6,8 @@ import { Button } from '@/components/ui/button';
 import Image from '@/components/ui/image';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import LogoFrame from '@/components/ui/logo-frame';
-import {
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { SheetBrandHeader } from '@/components/common/sheet-brand-header';
+import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
 import { useToolSchema } from '@/hooks/use-tool-schema';
 import type { Tool } from '@/services/apis/gen/queries';
 import {
@@ -184,28 +178,24 @@ export function ToolConnectorConfigSheet({
       onOpenChange={(next) => (next ? onOpenChange(true) : dismiss())}
     >
       <SheetContent side="right" className="w-full sm:max-w-lg">
-        <SheetHeader>
-          {/* Logo chip mirrors the integration sheets' header: white/black tile
-              behind the 24px icon; Image falls back to a generic icon when the
-              tool has no logoUrl. */}
-          <div className="flex items-center gap-2">
-            <LogoFrame className="shrink-0">
-              <Image
-                className="rounded"
-                url={tool.logoUrl}
-                width={24}
-                height={24}
-              />
-            </LogoFrame>
-            <SheetTitle>
-              {mode === 'inline'
-                ? t('tools.configSheet.configureTool')
-                : isEdit
-                  ? t('tools.configSheet.editTitle')
-                  : t('tools.configSheet.createTitle')}
-            </SheetTitle>
-          </div>
-        </SheetHeader>
+        <SheetBrandHeader
+          // Image falls back to a generic icon when the tool has no logoUrl
+          logo={
+            <Image
+              className="rounded"
+              url={tool.logoUrl}
+              width={24}
+              height={24}
+            />
+          }
+          title={
+            mode === 'inline'
+              ? t('tools.configSheet.configureTool')
+              : isEdit
+                ? t('tools.configSheet.editTitle')
+                : t('tools.configSheet.createTitle')
+          }
+        />
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-2">
           {!isEdit && schema && (

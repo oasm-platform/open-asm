@@ -348,5 +348,12 @@
   "workspaceIdRequired": "Требуется ID рабочего пространства",
   "workspaceMemberNotFound": "Участник рабочего пространства не найден",
   "workspaceNotFound": "Рабочее пространство не найдено",
-  "workspaceOwnerCannotModified": "Владельца рабочего пространства нельзя изменить"
+  "workspaceOwnerCannotModified": "Владельца рабочего пространства нельзя изменить",
+  "ssoProviderIdAlreadyInUse": "ID провайдера SSO \"{providerId}\" уже используется",
+  "ssoProviderNotFound": "Провайдер SSO не найден",
+  "ssoIdentitySourceLocked": "Через этого провайдера уже входили пользователи: его тип, клиент (tenant) и издателя больше нельзя менять. Добавьте нового провайдера",
+  "ssoProviderIdHasLinkedAccounts": "Идентификатор SSO-провайдера \"{providerId}\" использовался удалённым провайдером, и к нему всё ещё привязаны аккаунты. Выберите другой ID",
+  "ssoProviderIdCannotChange": "ID провайдера нельзя изменить: он указан в callback URL и в связанных аккаунтах",
+  "invalidSsoProviderConfiguration": "Недопустимая конфигурация SSO-провайдера: {errors}",
+  "ssoLogoAlreadyUsed": "Этот логотип уже используется другим SSO-провайдером"
 }

@@ -3,14 +3,7 @@ import { Button } from '@/components/ui/button';
 import { CronScheduleBuilder } from '@/components/ui/cron-schedule-builder';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import {
   useIntegrationsControllerCreateIntegration,
@@ -29,7 +22,8 @@ import {
 } from '../capabilities';
 import { AwsSsoConnect } from './aws-sso-connect';
 import { CapabilityPicker } from './capability-picker';
-import { IntegrationLogo } from './integration-logo';
+import Image from '@/components/ui/image';
+import { SheetBrandHeader } from '@/components/common/sheet-brand-header';
 import { SchemaField, isPropertyVisible, type SchemaProperty } from './schema-field';
 import { groupLabel } from '../schema-i18n';
 
@@ -287,17 +281,17 @@ export function ConnectIntegrationSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-lg">
-        <SheetHeader>
-          <div className="flex items-center gap-2">
-            <IntegrationLogo url={`/static/images/integrations/${appType}.svg`} />
-            <SheetTitle>
-              {t('integrations.connect.title', { name: schema.title ?? appType })}
-            </SheetTitle>
-          </div>
-          {schema.description && (
-            <SheetDescription>{schema.description}</SheetDescription>
-          )}
-        </SheetHeader>
+        <SheetBrandHeader
+          logo={
+            <Image
+              url={`/static/images/integrations/${appType}.svg`}
+              height={24}
+              width={24}
+            />
+          }
+          title={t('integrations.connect.title', { name: schema.title ?? appType })}
+          description={schema.description}
+        />
 
         {/* Form so Enter in any text field triggers Connect (U15). */}
         <form className="contents" onSubmit={handleSubmit}>

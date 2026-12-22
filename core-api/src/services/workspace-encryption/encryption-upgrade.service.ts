@@ -119,6 +119,15 @@ export const SECRET_COLUMNS: SecretColumn[] = [
     map: mapConfigStrings,
   },
   {
+    // An SSO provider's OAuth client secret (admin/sso)
+    table: 'sso_providers',
+    column: 'clientSecret',
+    jsonb: false,
+    systemWide: true,
+    map: (value, reencrypt) =>
+      typeof value === 'string' ? reencrypt(value) : value,
+  },
+  {
     // The SMTP password or API key (system-configs.service.ts)
     table: 'system_configs',
     column: 'settings',

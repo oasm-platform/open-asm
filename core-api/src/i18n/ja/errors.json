@@ -348,5 +348,12 @@
   "workspaceIdRequired": "ワークスペース ID は必須です",
   "workspaceMemberNotFound": "ワークスペースメンバーが見つかりません",
   "workspaceNotFound": "ワークスペースが見つかりません",
-  "workspaceOwnerCannotModified": "ワークスペースのオーナーは変更できません"
+  "workspaceOwnerCannotModified": "ワークスペースのオーナーは変更できません",
+  "ssoProviderIdAlreadyInUse": "SSO プロバイダー ID \"{providerId}\" は既に使用されています",
+  "ssoProviderNotFound": "SSO プロバイダーが見つかりません",
+  "ssoIdentitySourceLocked": "このプロバイダーで既にサインインした人がいるため、種類・テナント・発行者は変更できません。新しいプロバイダーを追加してください",
+  "ssoProviderIdHasLinkedAccounts": "SSO プロバイダー ID \"{providerId}\" は削除済みのプロバイダーで使われており、連携済みのアカウントが残っています。別の ID を選んでください",
+  "ssoProviderIdCannotChange": "プロバイダーIDは変更できません。コールバックURLと連携済みアカウントに使われています",
+  "invalidSsoProviderConfiguration": "SSOプロバイダーの設定が無効です: {errors}",
+  "ssoLogoAlreadyUsed": "このロゴは別のSSOプロバイダーで既に使われています"
 }

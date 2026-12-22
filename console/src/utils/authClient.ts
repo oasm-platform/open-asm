@@ -1,6 +1,7 @@
 import { createAuthClient } from 'better-auth/react';
 import {
   adminClient,
+  genericOAuthClient,
   inferAdditionalFields,
 } from 'better-auth/client/plugins';
 import type { User as BetterAuthUser } from 'better-auth';
@@ -9,6 +10,7 @@ export const authClient = createAuthClient({
   baseURL: window.location.origin,
   plugins: [
     adminClient(),
+    genericOAuthClient(),
     inferAdditionalFields({
       user: { language: { type: 'string', required: false } },
     }),

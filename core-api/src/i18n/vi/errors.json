@@ -348,5 +348,12 @@
   "workspaceIdRequired": "Workspace ID là bắt buộc",
   "workspaceMemberNotFound": "Không tìm thấy thành viên workspace",
   "workspaceNotFound": "Không tìm thấy workspace",
-  "workspaceOwnerCannotModified": "Không thể thay đổi chủ sở hữu workspace"
+  "workspaceOwnerCannotModified": "Không thể thay đổi chủ sở hữu workspace",
+  "ssoProviderIdAlreadyInUse": "ID nhà cung cấp SSO \"{providerId}\" đã được sử dụng",
+  "ssoProviderNotFound": "Không tìm thấy nhà cung cấp SSO",
+  "ssoIdentitySourceLocked": "Đã có người đăng nhập bằng nhà cung cấp này: không thể đổi loại, tenant và issuer nữa. Hãy thêm nhà cung cấp mới",
+  "ssoProviderIdHasLinkedAccounts": "ID nhà cung cấp SSO \"{providerId}\" đã được một nhà cung cấp đã xóa sử dụng và vẫn còn tài khoản liên kết. Hãy chọn ID khác",
+  "ssoProviderIdCannotChange": "Không thể đổi ID nhà cung cấp: ID này nằm trong URL callback và các tài khoản đã liên kết",
+  "invalidSsoProviderConfiguration": "Cấu hình nhà cung cấp SSO không hợp lệ: {errors}",
+  "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng"
 }
