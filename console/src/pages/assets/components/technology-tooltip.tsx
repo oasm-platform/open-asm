@@ -28,6 +28,7 @@ function TechIcon({ tech, className }: { tech: TechnologyDetailDTO; className: s
 }
 
 export function TechnologyTooltip({ tech }: TechnologyTooltipProps) {
+  const label = tech.version ? `${tech.name} ${tech.version}` : tech.name;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -37,14 +38,14 @@ export function TechnologyTooltip({ tech }: TechnologyTooltipProps) {
           className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-input bg-background hover:bg-accent hover:text-accent-foreground text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer h-7"
         >
           <TechIcon tech={tech} className="size-4" />
-          {tech.name}
+          {label}
         </OpenLink>
       </TooltipTrigger>
       <TooltipContent className="max-w-[200px] bg-background text-foreground border">
         <div className="flex gap-2">
           <TechIcon tech={tech} className="size-8" />
           <div className="flex flex-col">
-            <span className="font-medium">{tech.name}</span>
+            <span className="font-medium">{label}</span>
             {tech.categoryNames && (
               <div className="text-xs text-muted-foreground">
                 {tech.categoryNames.join(', ')}

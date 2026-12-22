@@ -19,7 +19,7 @@ import { DnsRecordDto, DnsRecordGroupDto } from './dns-record-group.dto';
 
 export type PickTechnologyDetailDTO = Pick<
   TechnologyDetailDTO,
-  'name' | 'description' | 'iconUrl' | 'categoryNames'
+  'name' | 'version' | 'description' | 'iconUrl' | 'categoryNames'
 >;
 
 class HttpResponseDTO extends HttpResponse {
