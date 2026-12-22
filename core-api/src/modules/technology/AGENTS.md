@@ -10,7 +10,7 @@ Read-only technology catalogue: turns a detected technology name into its descri
 
 ## Public surface
 
-- Exports `TechnologyForwarderService`. Outside callers only use `enrichTechnologies(names)` (`AssetsService`, `StatisticService`). `fetchTechnologyInfo` and `getCachedTechnologyInfo` have no outside callers.
+- Exports `TechnologyForwarderService`. Outside callers only use `enrichTechnologies(names)` (`AssetQueryService`, `AssetGraphService`, `StatisticService`). `fetchTechnologyInfo` and `getCachedTechnologyInfo` have no outside callers.
 - No HTTP routes, events, queues or gRPC.
 
 ## Data model (Redis)
@@ -29,7 +29,7 @@ Read-only technology catalogue: turns a detected technology name into its descri
 
 ## Gotchas
 
-- `enrichTechnologies` looks names up with one Lua `MGET` on `technology:<name as given>`, and strips `:version` only after the lookup. A `Nginx:1.25` string misses the cache and comes back empty. `getTechnologyAssets`, `getAssetGraph` and `StatisticService` strip the version first; `AssetsService.enrichTechStrings` (asset list rows) passes `name:version` as is.
+- `enrichTechnologies` accepts both bare names and `name:version` strings. It strips the `:version` suffix before the single Lua `MGET` (cache keys are bare names) and returns one DTO per input entry; callers that want to display the version keep it from their own input. Don't move the strip back after the lookup: `technology:Nginx:1.25` misses the `technology:Nginx` key and the result is dropped.
 - To force a re-import, delete `technology:initialization:completed` and the `technology:status:*` keys. Existing `technology:<name>` keys are still kept.
 
 ## Coupling
