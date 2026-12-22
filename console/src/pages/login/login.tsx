@@ -20,7 +20,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter, useSearch } from '@tanstack/react-router';
 import {
-  KeyRound,
   Loader2Icon,
   MailCheck,
   MailWarning,
@@ -31,6 +30,7 @@ import { useT, type TFunction } from '@/lib/i18n-dictionary';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { SsoProviderButton } from './sso-provider-button';
 
 const makeFormSchema = (t: TFunction) =>
   z.object({
@@ -263,8 +263,9 @@ export default function Login() {
             </form>
           </Form>
           {!!metadata?.ssoProviders?.length && (
-            <div className="space-y-3">
-              <div className="relative">
+            // The form above is 32px away; -mt-4 and mb-1 put the divider midway between it and the buttons
+            <div className="-mt-4 flex flex-col gap-3">
+              <div className="relative mb-1">
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t" />
                 </div>
@@ -275,21 +276,13 @@ export default function Login() {
                 </div>
               </div>
               {metadata.ssoProviders.map((provider) => (
-                <Button
+                <SsoProviderButton
                   key={provider.providerId}
-                  type="button"
-                  variant="outline"
-                  className="w-full"
+                  provider={provider}
+                  pending={ssoPending === provider.providerId}
                   disabled={loading || !!ssoPending}
-                  onClick={() => void signInWithSso(provider.providerId)}
-                >
-                  {ssoPending === provider.providerId ? (
-                    <Loader2Icon className="animate-spin" />
-                  ) : (
-                    <KeyRound />
-                  )}
-                  {t('auth.sso.continueWith', { name: provider.name })}
-                </Button>
+                  onSelect={(providerId) => void signInWithSso(providerId)}
+                />
               ))}
             </div>
           )}

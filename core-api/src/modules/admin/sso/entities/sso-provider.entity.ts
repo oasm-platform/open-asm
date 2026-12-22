@@ -67,4 +67,16 @@ export class SsoProvider extends BaseEntity {
   /** When not empty, sign-in needs one of these (or an admin value) in `roleClaim` */
   @Column({ type: 'text', array: true, default: '{}' })
   allowedRoleValues: string[];
+
+  /** Appearance of the sign-in button; the keys are in `SSO_METADATA_KEYS` */
+  @Column({ type: 'jsonb', default: () => `'{}'` })
+  metadata: SsoProviderMetadata;
 }
+
+/** Stored in `metadata` instead of a column each: display only, never queried */
+export interface SsoProviderMetadata {
+  /** `system/<key>` of the uploaded logo */
+  logoPath?: string;
+}
+
+export const SSO_METADATA_KEYS = ['logoPath'] as const;

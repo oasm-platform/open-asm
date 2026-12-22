@@ -13,7 +13,7 @@ Public, unauthenticated endpoints at the API root: the health check, system meta
 | Route | Notes |
 |---|---|
 | `GET /api/health` | returns `'OK'`. The Docker healthcheck uses it |
-| `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `ssoProviders` (enabled SSO providers: `providerId`, `name`, `type`), `currentVersion` (`APP_VERSION`), `storagePresignTtlSeconds`, repo/docs/home URLs |
+| `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `ssoProviders` (enabled SSO providers: `providerId`, `name`, `type`, `logoUrl`), `currentVersion` (`APP_VERSION`), `storagePresignTtlSeconds`, repo/docs/home URLs |
 | `GET /api/version/latest` | reads Redis `version:latest`, written by `SystemConfigsService.checkUpdate`. 404 when it is missing |
 
 ## Coupling

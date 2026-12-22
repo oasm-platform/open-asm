@@ -351,11 +351,9 @@
   "workspaceOwnerCannotModified": "워크스페이스 소유자는 수정할 수 없습니다",
   "ssoProviderIdAlreadyInUse": "SSO 공급자 ID \"{providerId}\"는 이미 사용 중입니다",
   "ssoProviderNotFound": "SSO 공급자를 찾을 수 없습니다",
-  "tenantIdRequiredEntraId": "Entra ID에는 테넌트 ID가 필요합니다",
-  "useOwnTenantIdMultiTenant": "자체 테넌트 ID를 사용하세요: common, organizations, consumers는 모든 Microsoft 계정의 로그인을 허용합니다",
-  "googleSignUpNeedsRequiredValues": "Google 가입에는 필수 값이 필요합니다(예: hd 클레임의 Workspace 도메인)",
   "ssoIdentitySourceLocked": "이 공급자로 이미 로그인한 사람이 있어 유형, 테넌트, 발급자를 더 이상 변경할 수 없습니다. 대신 새 공급자를 추가하세요",
   "ssoProviderIdHasLinkedAccounts": "SSO 프로바이더 ID \"{providerId}\"는 삭제된 프로바이더가 사용했고 연결된 계정이 아직 남아 있습니다. 다른 ID를 선택하세요",
-  "issuerUrlNoQueryOrFragment": "발급자 URL에는 쿼리나 프래그먼트를 포함할 수 없습니다",
-  "issuerUrlRequiredProviderType": "이 공급자 유형에는 발급자 URL이 필요합니다"
+  "ssoProviderIdCannotChange": "공급자 ID는 변경할 수 없습니다. 콜백 URL과 연결된 계정에 사용됩니다",
+  "invalidSsoProviderConfiguration": "SSO 공급자 설정이 올바르지 않습니다: {errors}",
+  "ssoLogoAlreadyUsed": "이 로고는 이미 다른 SSO 공급자가 사용 중입니다"
 }

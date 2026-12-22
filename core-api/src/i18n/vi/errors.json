@@ -351,11 +351,9 @@
   "workspaceOwnerCannotModified": "Không thể thay đổi chủ sở hữu workspace",
   "ssoProviderIdAlreadyInUse": "ID nhà cung cấp SSO \"{providerId}\" đã được sử dụng",
   "ssoProviderNotFound": "Không tìm thấy nhà cung cấp SSO",
-  "tenantIdRequiredEntraId": "Entra ID cần có tenant ID",
-  "useOwnTenantIdMultiTenant": "Hãy dùng tenant ID của bạn: common, organizations và consumers cho phép mọi tài khoản Microsoft đăng nhập",
-  "googleSignUpNeedsRequiredValues": "Đăng ký bằng Google cần có giá trị bắt buộc, ví dụ tên miền Workspace của bạn trong claim hd",
   "ssoIdentitySourceLocked": "Đã có người đăng nhập bằng nhà cung cấp này: không thể đổi loại, tenant và issuer nữa. Hãy thêm nhà cung cấp mới",
   "ssoProviderIdHasLinkedAccounts": "ID nhà cung cấp SSO \"{providerId}\" đã được một nhà cung cấp đã xóa sử dụng và vẫn còn tài khoản liên kết. Hãy chọn ID khác",
-  "issuerUrlNoQueryOrFragment": "URL của issuer không được chứa query hoặc fragment",
-  "issuerUrlRequiredProviderType": "Loại nhà cung cấp này cần có URL issuer"
+  "ssoProviderIdCannotChange": "Không thể đổi ID nhà cung cấp: ID này nằm trong URL callback và các tài khoản đã liên kết",
+  "invalidSsoProviderConfiguration": "Cấu hình nhà cung cấp SSO không hợp lệ: {errors}",
+  "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng"
 }

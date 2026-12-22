@@ -48,6 +48,10 @@ export const ssoErrorKey = (code?: string): string => {
   return 'auth.sso.error.generic';
 };
 
+/** Logo the platform ships for a provider type (the API serves `/static`) */
+export const ssoTypeIconUrl = (type: string): string | null =>
+  /^[a-z0-9-]{1,40}$/.test(type) ? `/api/static/images/sso/${type}.svg` : null;
+
 /** The API's own reason for a failed admin request, or the fallback */
 export const apiErrorMessage = (error: unknown, fallback: string): string => {
   const message = (error as AxiosError<{ message?: string | string[] }>)

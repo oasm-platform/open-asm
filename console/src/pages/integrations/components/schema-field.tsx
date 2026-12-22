@@ -11,6 +11,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Plus, X } from 'lucide-react';
+import type { ComponentType } from 'react';
 import { optionLabel } from '../schema-i18n';
 
 /** A single JSON-schema property as authored by the integration backends. */
@@ -28,11 +29,26 @@ export interface SchemaProperty {
   'ui:visibleWhen'?: { field: string; equals: unknown | unknown[] };
   /** Only shown while this capability is enabled (multi-capability apps). */
   'ui:capability'?: string;
+  /** Set once at creation; the form keeps it read-only afterwards. */
+  'ui:immutable'?: boolean;
   default?: unknown;
+  pattern?: string;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
   items?: {
     type?: string;
     [key: string]: unknown;
   };
+}
+
+/** What a custom `ui:widget` renderer receives. */
+export interface SchemaFieldWidgetProps {
+  fieldKey: string;
+  prop: SchemaProperty;
+  value: unknown;
+  onChange: (val: unknown) => void;
 }
 
 interface SchemaFieldProps {
@@ -40,6 +56,13 @@ interface SchemaFieldProps {
   prop: SchemaProperty;
   value: unknown;
   onChange: (val: unknown) => void;
+  /**
+   * Renderers for `ui:widget` values the caller owns (e.g. an upload that
+   * needs its own API calls). They win over the built-in controls.
+   */
+  widgets?: Record<string, ComponentType<SchemaFieldWidgetProps>>;
+  /** Makes the edit controls read-only (a value that is fixed once saved). */
+  disabled?: boolean;
   /** `edit` renders the interactive typed control; `view` renders a read-only value. */
   mode?: 'edit' | 'view';
   autoComplete?: string;
@@ -285,12 +308,34 @@ export function SchemaField({
   mode = 'edit',
   autoComplete,
   visible = true,
+  disabled = false,
+  widgets,
 }: SchemaFieldProps) {
   if (!visible) return null;
 
-  return mode === 'view'
-    ? renderView(fieldKey, prop, value)
-    : renderEdit(fieldKey, prop, value, onChange, autoComplete);
+  if (mode === 'view') return renderView(fieldKey, prop, value);
+
+  const widgetName = prop['ui:widget'];
+  const Widget = widgetName ? widgets?.[widgetName] : undefined;
+  const control = Widget ? (
+    <Widget
+      fieldKey={fieldKey}
+      prop={prop}
+      value={value}
+      onChange={onChange}
+    />
+  ) : (
+    renderEdit(fieldKey, prop, value, onChange, autoComplete)
+  );
+
+  // A disabled fieldset turns every control inside it read-only at once
+  return disabled ? (
+    <fieldset disabled className="contents">
+      {control}
+    </fieldset>
+  ) : (
+    control
+  );
 }
 
 /** Multi-value string input for array-typed fields. */

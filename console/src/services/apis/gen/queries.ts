@@ -3055,6 +3055,11 @@ export type PublicSsoProviderDto = {
   providerId: string;
   name: string;
   type: SsoProviderType;
+  /**
+   * URL of the uploaded logo; the type's own logo is used when null
+   * @nullable
+   */
+  logoUrl: string | null;
 };
 
 /**
@@ -3212,6 +3217,23 @@ export type ConfirmLogoRequestDto = {
   key: string;
 };
 
+/**
+ * JSON Schema (Draft 2020-12) with oneOf discriminated union by `type`
+ */
+export type SsoSchemasResponseDtoSchema = { [key: string]: unknown };
+
+export type SsoSchemasResponseDto = {
+  /** JSON Schema (Draft 2020-12) with oneOf discriminated union by `type` */
+  schema: SsoSchemasResponseDtoSchema;
+};
+
+export type SsoLogoConfirmResponseDto = {
+  /** Value for `logoPath` in the provider config */
+  path: string;
+  /** URL to preview the logo */
+  url: string;
+};
+
 export type SsoProviderResponseDto = {
   id: string;
   providerId: string;
@@ -3234,6 +3256,16 @@ export type SsoProviderResponseDto = {
   adminRoleValues: string[];
   allowedRoleValues: string[];
   /**
+   * Storage path of the uploaded logo (`system/<key>`), if any
+   * @nullable
+   */
+  logoPath: string | null;
+  /**
+   * URL of the uploaded logo, for display
+   * @nullable
+   */
+  logoUrl: string | null;
+  /**
    * Redirect URI to register at the provider. Null when BASE_URL is not set: the console then builds it from its own address
    * @nullable
    */
@@ -3244,82 +3276,27 @@ export type SsoProviderResponseDto = {
   updatedAt: string;
 };
 
+/**
+ * The provider's settings. The fields and their rules are the JSON Schema of `type` from `GET /admin/sso-providers/schemas`, which the console renders its form from and this endpoint validates against
+ */
+export type CreateSsoProviderDtoConfig = { [key: string]: unknown };
+
 export type CreateSsoProviderDto = {
-  /** Identifier in the callback URL (`/api/auth/oauth2/callback/<providerId>`): lowercase letters, digits and dashes. Cannot be changed later */
-  providerId: string;
-  /** Label of the sign-in button */
-  name: string;
   type: SsoProviderType;
-  /**
-   * Entra ID directory (tenant) id or primary domain. Required for type entra
-   * @nullable
-   */
-  tenantId?: string | null;
-  /**
-   * Issuer URL of the OpenID Connect provider (its discovery document is read from `<issuer>/.well-known/openid-configuration`). Required for every type but entra
-   * @nullable
-   */
-  issuerUrl?: string | null;
-  /** OAuth client (application) id */
-  clientId: string;
-  /** OAuth client secret */
-  clientSecret: string;
-  /** Requested scopes; `openid` is always added */
-  scopes?: string[];
-  /** Show the provider on the sign-in page */
-  enabled?: boolean;
-  /** Use PKCE */
-  pkce?: boolean;
-  /** Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this */
-  allowSignUp?: boolean;
-  /** Attach a sign-in to an existing account with the same email address. Only turn on when the provider guarantees the address belongs to the person */
-  allowAccountLinking?: boolean;
-  /** Set the platform role (admin or user) from `roleClaim` at every sign-in */
-  roleSync?: boolean;
-  /** Claim holding roles or groups; a dotted path reads nested claims (`realm_access.roles`) */
-  roleClaim?: string;
-  /** Values of `roleClaim` that make a user an admin; everyone else is a user */
-  adminRoleValues?: string[];
-  /** When not empty, only people with one of these values (or an admin value) in `roleClaim` may sign in, e.g. OASM.User. Works with or without role sync */
-  allowedRoleValues?: string[];
+  /** The provider's settings. The fields and their rules are the JSON Schema of `type` from `GET /admin/sso-providers/schemas`, which the console renders its form from and this endpoint validates against */
+  config: CreateSsoProviderDtoConfig;
 };
 
+/**
+ * The provider's settings. The fields and their rules are the JSON Schema of `type` from `GET /admin/sso-providers/schemas`, which the console renders its form from and this endpoint validates against. Only the fields to change are needed; `providerId` cannot change, and an empty `clientSecret` keeps the stored one
+ */
+export type UpdateSsoProviderDtoConfig = { [key: string]: unknown };
+
 export type UpdateSsoProviderDto = {
-  /** Label of the sign-in button */
-  name?: string;
+  /** Left out keeps the current type. It cannot change once people have signed in */
   type?: SsoProviderType;
-  /**
-   * Entra ID directory (tenant) id or primary domain. Required for type entra
-   * @nullable
-   */
-  tenantId?: string | null;
-  /**
-   * Issuer URL of the OpenID Connect provider (its discovery document is read from `<issuer>/.well-known/openid-configuration`). Required for every type but entra
-   * @nullable
-   */
-  issuerUrl?: string | null;
-  /** OAuth client (application) id */
-  clientId?: string;
-  /** Requested scopes; `openid` is always added */
-  scopes?: string[];
-  /** Show the provider on the sign-in page */
-  enabled?: boolean;
-  /** Use PKCE */
-  pkce?: boolean;
-  /** Create an account, active at once, for a person signing in for the first time. Separate from the public sign-up setting and its approval queue. Google needs required values (`hd` claim) for this */
-  allowSignUp?: boolean;
-  /** Attach a sign-in to an existing account with the same email address. Only turn on when the provider guarantees the address belongs to the person */
-  allowAccountLinking?: boolean;
-  /** Set the platform role (admin or user) from `roleClaim` at every sign-in */
-  roleSync?: boolean;
-  /** Claim holding roles or groups; a dotted path reads nested claims (`realm_access.roles`) */
-  roleClaim?: string;
-  /** Values of `roleClaim` that make a user an admin; everyone else is a user */
-  adminRoleValues?: string[];
-  /** When not empty, only people with one of these values (or an admin value) in `roleClaim` may sign in, e.g. OASM.User. Works with or without role sync */
-  allowedRoleValues?: string[];
-  /** New client secret; leave out or empty to keep the stored one */
-  clientSecret?: string;
+  /** The provider's settings. The fields and their rules are the JSON Schema of `type` from `GET /admin/sso-providers/schemas`, which the console renders its form from and this endpoint validates against. Only the fields to change are needed; `providerId` cannot change, and an empty `clientSecret` keeps the stored one */
+  config: UpdateSsoProviderDtoConfig;
 };
 
 export type SearchData = {
@@ -35860,6 +35837,350 @@ export const useSystemConfigsControllerConfirmLogoUpload = <
 };
 
 /**
+ * The JSON Schema (Draft 2020-12) of every provider type, discriminated by `type`. The console renders the provider form from it, and create and update validate against the same schema
+ * @summary Get the SSO provider schemas
+ */
+export const ssoProvidersControllerGetSchemas = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<SsoSchemasResponseDto>(
+    { url: `/api/admin/sso-providers/schemas`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerGetSchemasQueryKey = () => {
+  return [`/api/admin/sso-providers/schemas`] as const;
+};
+
+export const getSsoProvidersControllerGetSchemasQueryOptions = <
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getSsoProvidersControllerGetSchemasQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>
+  > = ({ signal }) => ssoProvidersControllerGetSchemas(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type SsoProvidersControllerGetSchemasQueryResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>
+>;
+export type SsoProvidersControllerGetSchemasQueryError = unknown;
+
+export function useSsoProvidersControllerGetSchemas<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+          TError,
+          Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useSsoProvidersControllerGetSchemas<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+          TError,
+          Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useSsoProvidersControllerGetSchemas<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get the SSO provider schemas
+ */
+
+export function useSsoProvidersControllerGetSchemas<
+  TData = Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof ssoProvidersControllerGetSchemas>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getSsoProvidersControllerGetSchemasQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Direct-to-storage upload into the system bucket. Images only. Confirm the upload next, then put the returned path in `logoPath` of the provider config
+ * @summary Create a presigned URL to upload a provider logo
+ */
+export const ssoProvidersControllerPresignLogo = (
+  logoPresignRequestDto: LogoPresignRequestDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<LogoPresignResponseDto>(
+    {
+      url: `/api/admin/sso-providers/logo/presign`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: logoPresignRequestDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerPresignLogoMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerPresignLogo>>,
+    TError,
+    { data: LogoPresignRequestDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof ssoProvidersControllerPresignLogo>>,
+  TError,
+  { data: LogoPresignRequestDto },
+  TContext
+> => {
+  const mutationKey = ['ssoProvidersControllerPresignLogo'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerPresignLogo>>,
+    { data: LogoPresignRequestDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return ssoProvidersControllerPresignLogo(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SsoProvidersControllerPresignLogoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerPresignLogo>>
+>;
+export type SsoProvidersControllerPresignLogoMutationBody =
+  LogoPresignRequestDto;
+export type SsoProvidersControllerPresignLogoMutationError = unknown;
+
+/**
+ * @summary Create a presigned URL to upload a provider logo
+ */
+export const useSsoProvidersControllerPresignLogo = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerPresignLogo>>,
+      TError,
+      { data: LogoPresignRequestDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof ssoProvidersControllerPresignLogo>>,
+  TError,
+  { data: LogoPresignRequestDto },
+  TContext
+> => {
+  return useMutation(
+    getSsoProvidersControllerPresignLogoMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Checks the uploaded object (extension, content type, size up to 5 MB) and returns the `logoPath` for the provider config. The logo belongs to a provider once that config is saved
+ * @summary Confirm an uploaded provider logo
+ */
+export const ssoProvidersControllerConfirmLogo = (
+  confirmLogoRequestDto: ConfirmLogoRequestDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<SsoLogoConfirmResponseDto>(
+    {
+      url: `/api/admin/sso-providers/logo/confirm`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: confirmLogoRequestDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSsoProvidersControllerConfirmLogoMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof ssoProvidersControllerConfirmLogo>>,
+    TError,
+    { data: ConfirmLogoRequestDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof ssoProvidersControllerConfirmLogo>>,
+  TError,
+  { data: ConfirmLogoRequestDto },
+  TContext
+> => {
+  const mutationKey = ['ssoProvidersControllerConfirmLogo'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ssoProvidersControllerConfirmLogo>>,
+    { data: ConfirmLogoRequestDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return ssoProvidersControllerConfirmLogo(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SsoProvidersControllerConfirmLogoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof ssoProvidersControllerConfirmLogo>>
+>;
+export type SsoProvidersControllerConfirmLogoMutationBody =
+  ConfirmLogoRequestDto;
+export type SsoProvidersControllerConfirmLogoMutationError = unknown;
+
+/**
+ * @summary Confirm an uploaded provider logo
+ */
+export const useSsoProvidersControllerConfirmLogo = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof ssoProvidersControllerConfirmLogo>>,
+      TError,
+      { data: ConfirmLogoRequestDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof ssoProvidersControllerConfirmLogo>>,
+  TError,
+  { data: ConfirmLogoRequestDto },
+  TContext
+> => {
+  return useMutation(
+    getSsoProvidersControllerConfirmLogoMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
  * Single sign-on (OpenID Connect) providers. Client secrets are never returned; `hasClientSecret` tells whether one is stored
  * @summary List SSO providers
  */
@@ -36014,7 +36335,7 @@ export function useSsoProvidersControllerList<
 }
 
 /**
- * Adds an OpenID Connect provider. It is offered on the sign-in page at once when enabled
+ * Adds an OpenID Connect provider of the given `type`; `config` is validated against that type's schema. It is offered on the sign-in page at once when enabled
  * @summary Create an SSO provider
  */
 export const ssoProvidersControllerCreate = (
@@ -36108,7 +36429,7 @@ export const useSsoProvidersControllerCreate = <
 };
 
 /**
- * Fields left out keep their value; an empty client secret keeps the stored one. The provider ID cannot change
+ * Only the fields in `config` change; the result is validated against the type's schema. `null` clears a field, an empty client secret keeps the stored one. The provider ID cannot change
  * @summary Update an SSO provider
  */
 export const ssoProvidersControllerUpdate = (

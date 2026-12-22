@@ -8,23 +8,28 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { Skeleton } from '@/components/ui/skeleton';
+import { DataTable } from '@/components/ui/data-table';
 import { Switch } from '@/components/ui/switch';
+import { SsoProviderIcon } from '@/components/common/sso-provider-icon';
 import { useT } from '@/lib/i18n-dictionary';
 import {
   getRootControllerGetMetadataQueryKey,
   getSsoProvidersControllerListQueryKey,
+  useSsoProvidersControllerGetSchemas,
   useSsoProvidersControllerList,
   useSsoProvidersControllerRemove,
   useSsoProvidersControllerUpdate,
   type SsoProviderResponseDto,
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { type ColumnDef } from '@tanstack/react-table';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { apiErrorMessage } from '@/utils/sso';
-import { SSO_PRESETS, SsoProviderDialog } from './sso-provider-dialog';
+import { ssoTypeSchemas } from './sso-form';
+import { SsoProviderSheet } from './sso-provider-sheet';
+import { ssoTypeTitle } from './sso-schema-i18n';
 
 /**
  * Single sign-on providers (`/admin/sso-providers`). Each enabled provider
@@ -34,6 +39,18 @@ export default function SsoProvidersSettings() {
   const t = useT();
   const queryClient = useQueryClient();
   const { data: providers, isLoading } = useSsoProvidersControllerList();
+  // The type names come from the schemas; until they load the raw type shows
+  const { data: schemas } = useSsoProvidersControllerGetSchemas();
+  const typeTitles = useMemo(
+    () =>
+      new Map(
+        ssoTypeSchemas(schemas?.schema).map((schema) => [
+          schema.$id,
+          ssoTypeTitle(t, schema),
+        ]),
+      ),
+    [schemas, t],
+  );
   const [dialog, setDialog] = useState<{
     open: boolean;
     provider?: SsoProviderResponseDto;
@@ -67,6 +84,98 @@ export default function SsoProvidersSettings() {
     },
   });
 
+  const columns = useMemo<ColumnDef<SsoProviderResponseDto>[]>(
+    () => [
+      {
+        id: 'name',
+        header: t('admin.sso.column.provider'),
+        cell: ({ row }) => {
+          const provider = row.original;
+          return (
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/30">
+                <SsoProviderIcon
+                  type={provider.type}
+                  logoUrl={provider.logoUrl}
+                  className="size-5"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-medium">{provider.name}</p>
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {provider.providerId}
+                </p>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'type',
+        header: t('admin.sso.column.type'),
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-1">
+            <Badge variant="outline">
+              {typeTitles.get(row.original.type) ?? row.original.type}
+            </Badge>
+            {row.original.roleSync && (
+              <Badge variant="secondary">{t('admin.sso.badge.roleSync')}</Badge>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'enabled',
+        header: t('admin.sso.column.enabled'),
+        cell: ({ row }) => (
+          <Switch
+            aria-label={t('admin.sso.schema.field.enabled.title')}
+            checked={row.original.enabled}
+            disabled={toggle.isPending}
+            onCheckedChange={(enabled) =>
+              toggle.mutate({
+                id: row.original.id,
+                data: { config: { enabled } },
+              })
+            }
+          />
+        ),
+      },
+      {
+        id: 'actions',
+        header: '',
+        cell: ({ row }) => (
+          <div className="flex items-center justify-end gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('common.edit')}
+              onClick={() => setDialog({ open: true, provider: row.original })}
+            >
+              <Pencil />
+            </Button>
+            <ConfirmDialog
+              title={t('admin.sso.deleteTitle', { name: row.original.name })}
+              description={t('admin.sso.deleteDescription')}
+              confirmText={t('common.delete')}
+              onConfirm={() => remove.mutate({ id: row.original.id })}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('common.delete')}
+                >
+                  <Trash2 />
+                </Button>
+              }
+            />
+          </div>
+        ),
+      },
+    ],
+    [t, typeTitles, toggle, remove],
+  );
+
   return (
     <Card className="gap-4">
       <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -83,70 +192,18 @@ export default function SsoProvidersSettings() {
           {t('admin.sso.add')}
         </Button>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {isLoading ? (
-          <Skeleton className="h-16 w-full" />
-        ) : !providers?.length ? (
-          <p className="text-sm text-muted-foreground">{t('admin.sso.empty')}</p>
-        ) : (
-          providers.map((provider) => (
-            <div
-              key={provider.id}
-              className="flex items-center justify-between gap-4 rounded-lg border p-3"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <KeyRound className="size-5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{provider.name}</span>
-                    <Badge variant="outline">{SSO_PRESETS[provider.type].label}</Badge>
-                    {provider.roleSync && (
-                      <Badge variant="secondary">{t('admin.sso.badge.roleSync')}</Badge>
-                    )}
-                  </div>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {provider.providerId}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Switch
-                  aria-label={t('admin.sso.field.enabled')}
-                  checked={provider.enabled}
-                  disabled={toggle.isPending}
-                  onCheckedChange={(enabled) =>
-                    toggle.mutate({ id: provider.id, data: { enabled } })
-                  }
-                />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('common.edit')}
-                  onClick={() => setDialog({ open: true, provider })}
-                >
-                  <Pencil />
-                </Button>
-                <ConfirmDialog
-                  title={t('admin.sso.deleteTitle', { name: provider.name })}
-                  description={t('admin.sso.deleteDescription')}
-                  confirmText={t('common.delete')}
-                  onConfirm={() => remove.mutate({ id: provider.id })}
-                  trigger={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('common.delete')}
-                    >
-                      <Trash2 />
-                    </Button>
-                  }
-                />
-              </div>
-            </div>
-          ))
-        )}
+      <CardContent>
+        <DataTable
+          data={providers ?? []}
+          columns={columns}
+          isLoading={isLoading}
+          page={1}
+          pageSize={Math.max(providers?.length ?? 0, 1)}
+          showPagination={false}
+          emptyMessage={t('admin.sso.empty')}
+        />
       </CardContent>
-      <SsoProviderDialog
+      <SsoProviderSheet
         open={dialog.open}
         provider={dialog.provider}
         onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}

@@ -351,11 +351,9 @@
   "workspaceOwnerCannotModified": "El propietario del workspace no se puede modificar",
   "ssoProviderIdAlreadyInUse": "El ID de proveedor SSO \"{providerId}\" ya está en uso",
   "ssoProviderNotFound": "Proveedor SSO no encontrado",
-  "tenantIdRequiredEntraId": "Se requiere un ID de inquilino para Entra ID",
-  "useOwnTenantIdMultiTenant": "Usa tu propio ID de inquilino: common, organizations y consumers permiten iniciar sesión a cualquier cuenta de Microsoft",
-  "googleSignUpNeedsRequiredValues": "El registro con Google necesita valores obligatorios, p. ej. tu dominio de Workspace en el claim hd",
   "ssoIdentitySourceLocked": "Ya han iniciado sesión personas con este proveedor: su tipo, inquilino y emisor ya no pueden cambiar. Añade un proveedor nuevo",
   "ssoProviderIdHasLinkedAccounts": "El ID de proveedor SSO \"{providerId}\" lo usó un proveedor eliminado y aún tiene cuentas vinculadas. Elige otro ID",
-  "issuerUrlNoQueryOrFragment": "La URL del emisor no debe contener una consulta ni un fragmento",
-  "issuerUrlRequiredProviderType": "Se requiere una URL del emisor para este tipo de proveedor"
+  "ssoProviderIdCannotChange": "El ID del proveedor no se puede cambiar: está en la URL de callback y en las cuentas vinculadas",
+  "invalidSsoProviderConfiguration": "Configuración de proveedor SSO no válida: {errors}",
+  "ssoLogoAlreadyUsed": "Este logotipo ya lo usa otro proveedor SSO"
 }
