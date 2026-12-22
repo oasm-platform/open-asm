@@ -4,13 +4,7 @@ import { Button } from '@/components/ui/button';
 import { CronScheduleBuilder } from '@/components/ui/cron-schedule-builder';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetFooter } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import {
   getIntegrationsControllerGetManyIntegrationsQueryKey,
@@ -43,7 +37,8 @@ import {
 import type { SchemaOneOfItem } from '../index';
 import { CapabilityPicker } from './capability-picker';
 import { getEffectiveRequired } from './connect-integration-sheet';
-import { IntegrationLogo } from './integration-logo';
+import Image from '@/components/ui/image';
+import { SheetBrandHeader } from '@/components/common/sheet-brand-header';
 import { RepositoryList } from './repository-list';
 import { SchemaField, isPropertyVisible, type SchemaProperty } from './schema-field';
 import { groupLabel } from '../schema-i18n';
@@ -334,12 +329,16 @@ export function IntegrationDetailSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-lg">
-        <SheetHeader>
-          <div className="flex items-center gap-2">
-            <IntegrationLogo url={`/static/images/integrations/${integration.appType}.svg`} />
-            <SheetTitle>{integration.name}</SheetTitle>
-          </div>
-        </SheetHeader>
+        <SheetBrandHeader
+          logo={
+            <Image
+              url={`/static/images/integrations/${integration.appType}.svg`}
+              height={24}
+              width={24}
+            />
+          }
+          title={integration.name}
+        />
 
         {/* Form so Enter in any text field triggers the primary action (U15). */}
         <form

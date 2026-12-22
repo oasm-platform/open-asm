@@ -1,20 +1,22 @@
 # admin module
 
-Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
+Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), single sign-on providers, read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
 
 ## Layout
 
-- `admin.module.ts`: imports the four submodules. No exports.
+- `admin.module.ts`: imports the five submodules. No exports.
 - `admin.controller.ts` / `admin.service.ts`: `POST /admin/init`, `POST /admin/tools`.
 - `admin.decorator.ts` / `admin.guard.ts`: `@Admin()` = `@Roles(Role.ADMIN)` + `@UseGuards(AdminGuard)`. `AdminGuard` holds admin-only checks beyond the role; today only the admin IP allow-list.
 - `system-configs/`: `SystemConfigsModule` (exports `SystemConfigsService`), `SystemConfigsController`, `MailService`, `SignUpHook`, entity `SystemConfig`.
+- `sso/`: `SsoProvidersModule` (exports `SsoProvidersService`), `SsoProvidersController`, `SsoProvidersHook`, entity `SsoProvider`. The runtime side (what better-auth signs in with) is `modules/auth/sso/sso-registry.ts`.
+- `sso/schemas/`: one JSON Schema per provider type (`entra|google|okta|keycloak|oidc.schema.ts`, built by `defineSsoSchema` from the shared fields in `sso-fields.ts`), joined in `sso-provider.schema.ts` (`ssoProviderSchema` `oneOf` on `type`, `ssoSchemaFor`, `validateSsoConfig`). The console renders its form from it and the service validates against it. Type logos: `public/images/sso/<type>.svg`.
 - `users/`: `AdminUsersModule`, `AdminUsersController`, `AdminUsersService` (`toAdminUserDto`), `PendingApprovalHook`.
 - `workspaces/`: `AdminWorkspacesModule`, `AdminWorkspacesController`, `AdminWorkspacesService`.
 - `workers/`: `AdminWorkersModule`, `AdminWorkersController` (no service: it calls `WorkersService` and `WorkerJoinKeyService`), `dto/admin-workers.dto.ts` (`GetManyAdminWorkersDto`).
 
 ## Public surface
 
-Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for all five). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
+Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the five it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
 
 | Route | Notes |
 |---|---|
@@ -24,6 +26,9 @@ Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `adm
 | `GET/PATCH /admin/system-configs/settings` | `GET` uses `getSettingsView()` (mail password removed, `hasPassword` added) |
 | `POST /admin/system-configs/settings/mail-server/test` | sends a test mail. SMTP errors come back as 400 |
 | `POST logo/presign`, `POST logo/confirm`, `DELETE logo` | direct-to-storage upload into bucket `system`, prefix `logo` |
+| `GET /admin/sso-providers/schemas` | the JSON Schema union of all provider types (`{ schema }`), what the console builds the provider form from |
+| `GET/POST /admin/sso-providers`, `PATCH/DELETE :id` | single sign-on (OpenID Connect) providers. Body is `{ type, config }` (PATCH: `{ type?, config }`); `config` holds the schema's fields flat (`providerId`, `name`, `clientId`, `clientSecret`, `tenantId`/`issuerUrl`, flags, role fields, optional `logoPath`). `clientSecret` is write-only (`hasClientSecret` in responses); an empty one in a PATCH keeps the stored one. PATCH merges `config` over the stored provider and validates the result; `null` clears only `logoPath`, `adminRoleValues` and `allowedRoleValues` (`''` also clears `logoPath`), anywhere else it is refused, since a cleared field would fall back to a column default (`enabled: null` would switch the provider on); unknown keys are refused. `providerId` cannot change (it is in the callback URL and on `accounts.providerId`). Every write reloads the providers into better-auth on this instance |
+| `POST /admin/sso-providers/logo/presign`, `POST logo/confirm` | direct-to-storage logo upload into bucket `system`, key `sso-logo-<uuid>.<ext>`, png/jpg/gif/webp only (no svg: the bucket is public and an svg opened on the console origin runs script), 5 MB. The upload is signed with the content type of the extension, a different `contentType` is refused. `confirm` returns the `logoPath` (`system/<key>`) for the config; nothing is attached until the provider is saved, and saving a new `logoPath` re-checks the stored object (type, size) and refuses a path another provider uses. A replaced or deleted provider's logo is deleted best-effort, never while another row still points at it |
 | `GET /admin/users[/:id]` | replaces better-auth's disabled `/admin/list-users` and `/admin/get-user`. The list excludes `Role.BOT` and accepts a `workspaceId` filter |
 | `GET /admin/workspaces[/:id]`, `PATCH :id`, `PATCH :id/archived` | all workspaces, including archived. The list takes `isArchived` and `isBanned` filters |
 | `PATCH /admin/workspaces/:id/banned` | `{ isBanned, banReason?, banExpiresIn? }`: same fields and units (seconds, at most ten years) as better-auth's ban-user, but a ban needs a reason (`InvalidInputError`). Re-banning a banned workspace is a no-op; unban clears the three columns. See the `workspaces` module for what a ban stops |
@@ -40,6 +45,7 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 
 - `SignUpHook` `@BeforeHook('/sign-up/email')`: throws `FORBIDDEN` unless `isSignUpAllowed()`, which needs **both** `settings.auth.allowSignUp` and `settings.mailServer.enabled`. It skips calls without `ctx.request`, so the server-side bootstrap passes.
 - `PendingApprovalHook` `@BeforeHook('/admin/unban-user')`: refuses to approve a pending sign-up whose email is unverified while the mail server is on. `@AfterHook('/sign-in/email')` replaces `BANNED_USER` with `EMAIL_NOT_VERIFIED` for those accounts. It runs after the password check, so it reveals nothing to someone guessing.
+- `SsoProvidersHook` `@BeforeHook('/sign-in/oauth2')` and `@BeforeHook('/oauth2/callback/:providerId')`: reloads the enabled providers from `sso_providers` (`SsoProvidersService.reload`) when the table's row count or latest `updatedAt` changed (one aggregate query otherwise), so a replica that did not serve the admin's change signs in with the current list.
 - "Pending approval" means `banned = true` and `banReason = PENDING_APPROVAL_REASON` (set in `auth.ts` `databaseHooks`). Approving is unbanning.
 
 ## Data model
@@ -49,6 +55,10 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 - `settings.adminAccess.allowedIps`: IPs or CIDR ranges (validated by `isIpOrCidr`, max 100). `updateSettings` trims and de-duplicates them, and refuses (400) a non-empty list that does not cover the saving admin's own IP, so they can't lock themselves out. Recovery if locked out anyway: clear the list in the `system_configs.settings` row.
 - `updateSettings` merges per section with one SQL `jsonb` statement, so concurrent saves of different fields don't overwrite each other. Don't replace it with load-modify-save.
 - `settings.mailServer.password` is encrypted with the global `encrypt()` (system KEK, not a workspace DEK). An empty password in a PATCH keeps the stored one. It is listed in `SECRET_COLUMNS` (`encryption-upgrade.service.ts`), so a new secret in `settings` must be added there too.
+
+- `sso_providers` validation: the type's schema (`validateSsoConfig`, Ajv) owns the field rules (tenant vs issuer URL, no multi-tenant Entra ids (names and the consumers GUID), https issuer with a host and no query/fragment, generic types may not use Microsoft's multi-tenant issuers and only the Google type may use accounts.google.com, Google sign-up needs `allowedRoleValues`, role sync needs `adminRoleValues`, `logoPath` only in the `system` bucket under `sso-logo-`). The service adds what a schema cannot see: reserved and taken ids, linked accounts (`assertSameIdentitySource`), trimming and de-duplicating. A schema's `default` is only the form's starting value: a request that omits a field gets the safe column default (sign-up off, no role sync). Changing a rule means changing the schema, not the service or the console.
+- `sso_providers.metadata` jsonb (default `{}`): `logoPath` (`SSO_METADATA_KEYS`), display only. The API shows it as flat fields (`logoPath`, `logoUrl`); `GET /metadata` carries `logoUrl` per provider. There is no per-provider button color: the console draws every sign-in button as the default outline button in the app theme.
+- `sso_providers`: one row per provider. `providerId` unique (better-auth's `credential`/`email` are refused; delete keeps the provider's `accounts` rows, so create also refuses an id that still has any, `ssoProviderIdHasLinkedAccounts`), `type` enum `sso_provider_type` (`entra` uses `tenantId`, every other type `issuerUrl`, an https URL whose `/.well-known/openid-configuration` is read), `clientSecret` encrypted with the global `encrypt()` and listed in `SECRET_COLUMNS`, `scopes` always include `openid`. Flags: `enabled`, `pkce`, `allowSignUp` (new people get an active account, not a pending one; off unless the request sets it, column default false too; Google needs `allowedRoleValues`, the Workspace domain with `roleClaim` `hd`), `allowAccountLinking` (default off), `roleSync` + `roleClaim` (dotted path) + `adminRoleValues`, and `allowedRoleValues` (when not empty, sign-in needs one of them or an admin value in `roleClaim`, with or without role sync). Entra's `common`/`organizations`/`consumers` tenants are refused: they let any Microsoft account in. The client secret is trimmed; an issuer URL with a query or fragment is refused. Disabling or deleting an enabled provider deletes the sessions of every user with an account at it, before the change is saved (a failure leaves the provider on) and once more after it, logged only (`revokeSessions`, through better-auth's `deleteUserSessions`, so Redis too); the admin making the change keeps their own sessions.
 
 ## Invariants
 
@@ -62,11 +72,15 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 
 - `AdminGuard` injects `SystemConfigsService`, so every module with an `@Admin()` controller imports `SystemConfigsModule` (including `AdminWorkspacesModule`). Controller specs that compile a `TestingModule` must provide it.
 - The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers.
-- `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
+- `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
 - `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.
 - `AdminModule` imports `ToolsModule` (`POST /admin/tools`), and `SystemConfigsModule` imports `StorageModule` (logo upload). Module order in `combine.module.ts` does not matter (the old tools ↔ workers ↔ jobs-registry cycle is gone).
 - `AdminWorkspacesService` writes the `workspaces` table directly and does not go through `WorkspacesService`. `AdminUsersService` reads `workspace_members` with raw SQL and presence through `UserPresenceService`.
 - `MailService` injects `AUTH_INSTANCE_KEY` and sets `emailVerification.sendVerificationEmail` in `onModuleInit`.
+
+- `RootModule` imports `SsoProvidersModule`: `GET /metadata` lists the enabled providers (`listPublic`) for the sign-in buttons.
+- `SsoProvidersService` writes into `modules/auth/sso/sso-registry.ts` (`applySsoProviders`); `auth.ts` reads it. Nothing in auth imports admin.
+- `SsoProvidersModule` imports `StorageModule` (logo upload, signed logo URLs) as well as `SystemConfigsModule`. Adding a provider type needs a `SsoProviderType` value (a database enum: a migration), a schema file listed in `sso-provider.schema.ts`, and `public/images/sso/<type>.svg`; `sso-provider.schema.spec.ts` fails while a type has no schema.
 
 ## Gotchas
 

@@ -13,12 +13,12 @@ Public, unauthenticated endpoints at the API root: the health check, system meta
 | Route | Notes |
 |---|---|
 | `GET /api/health` | returns `'OK'`. The Docker healthcheck uses it |
-| `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `currentVersion` (`APP_VERSION`), `storagePresignTtlSeconds`, repo/docs/home URLs |
+| `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `ssoProviders` (enabled SSO providers: `providerId`, `name`, `type`, `logoUrl`), `currentVersion` (`APP_VERSION`), `storagePresignTtlSeconds`, repo/docs/home URLs |
 | `GET /api/version/latest` | reads Redis `version:latest`, written by `SystemConfigsService.checkUpdate`. 404 when it is missing |
 
 ## Coupling
 
-- Imports `UsersModule` (`usersService.usersRepository`) and `SystemConfigsModule` (`getConfig`, `isSignUpAllowed`). It also imports `StorageModule`; `RedisService` is global.
+- Imports `UsersModule` (`usersService.usersRepository`) , `SystemConfigsModule` (`getConfig`, `isSignUpAllowed`) and `SsoProvidersModule` (`listPublic`). It also imports `StorageModule`; `RedisService` is global.
 - Imported only by `combine.module.ts`. Nothing injects `RootService`.
 
 ## Gotchas

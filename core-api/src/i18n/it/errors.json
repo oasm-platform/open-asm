@@ -348,5 +348,12 @@
   "workspaceIdRequired": "L'ID del workspace è obbligatorio",
   "workspaceMemberNotFound": "Membro del workspace non trovato",
   "workspaceNotFound": "Workspace non trovato",
-  "workspaceOwnerCannotModified": "Il proprietario del workspace non può essere modificato"
+  "workspaceOwnerCannotModified": "Il proprietario del workspace non può essere modificato",
+  "ssoProviderIdAlreadyInUse": "L'ID del provider SSO \"{providerId}\" è già in uso",
+  "ssoProviderNotFound": "Provider SSO non trovato",
+  "ssoIdentitySourceLocked": "Alcune persone hanno già effettuato l'accesso con questo provider: tipo, tenant e issuer non possono più cambiare. Aggiungi invece un nuovo provider",
+  "ssoProviderIdHasLinkedAccounts": "L'ID del provider SSO \"{providerId}\" è stato usato da un provider rimosso e ha ancora account collegati. Scegli un altro ID",
+  "ssoProviderIdCannotChange": "L'ID del provider non può essere modificato: è presente nell'URL di callback e negli account collegati",
+  "invalidSsoProviderConfiguration": "Configurazione del provider SSO non valida: {errors}",
+  "ssoLogoAlreadyUsed": "Questo logo è già usato da un altro provider SSO"
 }

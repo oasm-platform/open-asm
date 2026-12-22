@@ -14,16 +14,23 @@ import { getWorkspaceListQueryOptions } from '@/hooks/useWorkspaceSelector';
 import { useRootControllerGetMetadata } from '@/services/apis/gen/queries';
 import { authClient } from '@/utils/authClient';
 import { safeRedirectPath } from '@/utils/safe-redirect';
+import { ssoCallbackURLs, ssoErrorCode, ssoErrorKey } from '@/utils/sso';
 import { verificationCallbackURL } from '@/utils/verification-url';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter, useSearch } from '@tanstack/react-router';
-import { Loader2Icon, MailCheck, MailWarning } from 'lucide-react';
+import {
+  Loader2Icon,
+  MailCheck,
+  MailWarning,
+  ShieldAlert,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useT, type TFunction } from '@/lib/i18n-dictionary';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { SsoProviderButton } from './sso-provider-button';
 
 const makeFormSchema = (t: TFunction) =>
   z.object({
@@ -53,8 +60,14 @@ export default function Login() {
   const {
     redirect,
     verified,
-    error: verificationError,
+    error: callbackError,
+    sso,
   } = useSearch({ strict: false });
+  // The same `error` param carries better-auth's code for a failed email
+  // verification and, with `sso`, for a failed single sign-on
+  const ssoError = sso ? ssoErrorCode(callbackError) : undefined;
+  const verificationError = sso ? undefined : callbackError;
+  const [ssoPending, setSsoPending] = useState<string | null>(null);
   // Refetched on mount, so an admin's toggle shows on the next visit
   const { data: metadata } = useRootControllerGetMetadata();
 
@@ -114,6 +127,29 @@ export default function Login() {
     }
   }
 
+  async function signInWithSso(providerId: string) {
+    setSsoPending(providerId);
+    const res = await authClient.signIn
+      .oauth2({ providerId, ...ssoCallbackURLs(safeRedirectPath(redirect)) })
+      .catch(() => null);
+    // On success the browser is on its way to the provider
+    if (!res || res.error) {
+      setSsoPending(null);
+      // A server error has no message; its status and code still tell an
+      // admin where to look (e.g. 500 when the provider's discovery URL
+      // cannot be fetched from the API)
+      const detail = res?.error
+        ? [res.error.status, res.error.code ?? res.error.statusText]
+            .filter(Boolean)
+            .join(' ')
+        : '';
+      toast.error(res?.error?.message || t('auth.sso.startFailed'), {
+        description: detail || undefined,
+        richColors: true,
+      });
+    }
+  }
+
   async function resendVerification(email: string) {
     setResending(true);
     const res = await authClient
@@ -147,7 +183,15 @@ export default function Login() {
               {t('auth.login.subtitle')}
             </p>
           </div>
-          {verificationError ? (
+          {ssoError ? (
+            <Alert variant="destructive">
+              <ShieldAlert />
+              <AlertTitle>{t('auth.sso.failedTitle')}</AlertTitle>
+              <AlertDescription>
+                {t(ssoErrorKey(ssoError), { code: ssoError })}
+              </AlertDescription>
+            </Alert>
+          ) : verificationError ? (
             <Alert variant="destructive">
               <MailWarning />
               <AlertTitle>{t('auth.verify.linkFailed')}</AlertTitle>
@@ -218,6 +262,30 @@ export default function Login() {
               )}
             </form>
           </Form>
+          {!!metadata?.ssoProviders?.length && (
+            // The form above is 32px away; -mt-4 and mb-1 put the divider midway between it and the buttons
+            <div className="-mt-4 flex flex-col gap-3">
+              <div className="relative mb-1">
+                <div className="absolute inset-0 flex items-center">
+                  <span className="w-full border-t" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-background px-2 text-muted-foreground">
+                    {t('auth.sso.or')}
+                  </span>
+                </div>
+              </div>
+              {metadata.ssoProviders.map((provider) => (
+                <SsoProviderButton
+                  key={provider.providerId}
+                  provider={provider}
+                  pending={ssoPending === provider.providerId}
+                  disabled={loading || !!ssoPending}
+                  onSelect={(providerId) => void signInWithSso(providerId)}
+                />
+              ))}
+            </div>
+          )}
           {metadata?.allowSignUp && (
             <p className="text-center text-sm text-muted-foreground">
               {t('auth.login.noAccount')}{' '}
