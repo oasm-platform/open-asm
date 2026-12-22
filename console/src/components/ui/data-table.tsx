@@ -79,6 +79,10 @@ interface DataTableProps<TData, TValue> {
    * change under a selection (a refetch, a re-sort): by index, a checked box lands on whichever row moved into its place.
    */
   getRowId?: (row: TData, index: number) => string;
+  /**
+   * Controlled selection (row id -> checked). The table keeps whatever ids it is given, so a caller whose rows can
+   * disappear (a delete, a filter) should drop those ids, e.g. with `useRowSelectionById`.
+   */
   rowSelection?: Record<string, boolean>;
   onRowSelectionChange?: (rowSelection: Record<string, boolean>) => void;
   /**
@@ -240,19 +244,24 @@ export function DataTable<TData, TValue>({
     }
   });
 
-  // Fires when the selected records change, not on every render: callers set state from it.
-  const lastChecked = React.useRef<TData[] | null>(null);
+  // Fires when the selection changes, not on every render: callers set state from it, so a `data` rebuilt on every
+  // render must not make it fire again. With `getRowId` the selection is its ids; without, the records themselves.
+  const lastChecked = React.useRef<{ key: string; records: TData[] } | null>(null);
   React.useEffect(() => {
     if (!showCheckBox || !onCheck) return;
     const last = lastChecked.current;
-    if (
-      last &&
-      last.length === selectedRows.length &&
-      last.every((record, i) => record === selectedRows[i])
-    ) {
-      return;
-    }
-    lastChecked.current = selectedRows;
+    const key = getRowId
+      ? Object.keys(rowSelection)
+          .filter((id) => rowSelection[id])
+          .join('\u0000')
+      : '';
+    const same = getRowId
+      ? last?.key === key
+      : last !== null &&
+        last.records.length === selectedRows.length &&
+        last.records.every((record, i) => record === selectedRows[i]);
+    if (same) return;
+    lastChecked.current = { key, records: selectedRows };
     onCheck(selectedRows);
   });
 

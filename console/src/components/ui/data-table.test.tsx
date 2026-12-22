@@ -84,6 +84,14 @@ describe('DataTable row selection source', () => {
     expect(onCheck).toHaveBeenCalledTimes(1);
   });
 
+  it('does not report again when data is rebuilt with the same selection', () => {
+    const onCheck = vi.fn();
+    const copy = () => rows.map((row) => ({ ...row }));
+    const { rerender } = render(table({ onCheck, rowSelection: { a: true }, data: copy() }));
+    rerender(table({ onCheck, rowSelection: { a: true }, data: copy() }));
+    expect(onCheck).toHaveBeenCalledTimes(1);
+  });
+
   it('locks the box of a row that is not selectable and skips it on select-all', () => {
     const onChange = vi.fn();
     render(table({ isRowSelectable: (row) => row.id !== 'a', onRowSelectionChange: onChange }));

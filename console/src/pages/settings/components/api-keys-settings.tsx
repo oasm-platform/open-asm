@@ -388,8 +388,8 @@ function ApiKeyList({
   const { mutate: removeMany, isPending: isRemoving } = useApiKeysControllerRemove();
 
   const rows = useMemo(() => keys ?? [], [keys]);
-  // Kept by key id and derived from what is on screen, so a key a filter or a page change hides drops out of the
-  // selection.
+  // Kept by key id and shown only for the keys on screen: a key a filter or a page change hides is not selected (and
+  // not counted or acted on) until it is shown again.
   const { rowSelection, setRowSelection, selected, clear } = useRowSelectionById(rows, 'api-keys');
   const selectedIds = selected.map((key) => key.id);
   const busy = isDisabling || isRemoving;
