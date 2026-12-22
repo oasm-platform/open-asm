@@ -220,6 +220,41 @@ describe('TechnologyForwarderService', () => {
       );
     });
 
+    it('should look up a name:version input by its bare cache key', async () => {
+      // Simulate the real cache: only the bare "React" key exists.
+      mockRedisClient.eval.mockImplementation(
+        (
+          _script: string,
+          _numKeys: number,
+          _prefix: string,
+          ...names: string[]
+        ) =>
+          Promise.resolve(
+            names.map((name) =>
+              name === 'React' ? JSON.stringify(mockTechData) : null,
+            ),
+          ),
+      );
+      mockRedisClient.get.mockImplementation((key: string) => {
+        if (key === 'categories') return JSON.stringify(mockCategoryData);
+        if (key.startsWith('icon:v2:')) return null;
+        return null;
+      });
+
+      const result = await service.enrichTechnologies(['React:18.3.1']);
+
+      // The cache key is "technology:React", not "technology:React:18.3.1".
+      expect(mockRedisClient.eval).toHaveBeenCalledWith(
+        expect.any(String),
+        0,
+        'technology:',
+        'React',
+      );
+      expect(result).toHaveLength(1);
+      expect(result[0].name).toBe('React');
+      expect(result[0].iconUrl).toBe(CLIENT_ICON_URL);
+    });
+
     it('should return empty array for empty input', async () => {
       const result = await service.enrichTechnologies([]);
 

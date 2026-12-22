@@ -92,7 +92,10 @@ export const assetColumns: ColumnDef<GetAssetsResponseDto>[] = [
       return (
         <div className="flex flex-wrap gap-1 max-w-62.5 min-h-15">
           {displayList?.map((item) => (
-            <TechnologyTooltip tech={item} key={item.name} />
+            <TechnologyTooltip
+              tech={item}
+              key={`${item.name}:${item.version ?? ''}`}
+            />
           ))}
           {remainCount > 0 && (
             <Badge variant="outline" className="text-xs">

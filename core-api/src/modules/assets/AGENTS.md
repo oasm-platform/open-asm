@@ -77,7 +77,7 @@ Read side of the attack surface: hosts (`assets`), their open ports (`asset_serv
 
 - `AssetTaggingService.generateServiceTags` only **returns** suggestions and stores nothing, although its Swagger text says it replaces tags. It uses the workspace/user default LLM config (`findDefaultLLMConfig`), `generateText`, and the prompt `agents/prompts/GENERATE_SERVICE_TAGS.md`, read through `PromptRegistry` (`common/utils/prompt-registry.util.ts`), which shares one copy of that folder with the agents module.
 - Catalog events `asset.updated` and `asset.enabled_changed` have no publisher. The audit mapping `asset.deleted` → `AssetsController.deleteAsset` points at a method that does not exist.
-- Tech strings on list rows are `name:version`. See `technology/AGENTS.md` for why those miss the enrichment cache.
+- Tech strings on list rows are `name:version`. `enrichTechnologies` strips the version before its cache lookup (see `technology/AGENTS.md`); `enrichTechStrings` puts it back as `techList[].version`. A technology missing from the catalogue is left out of `techList`.
 - `POST assets/url/discover` accepts DOMAIN targets only, and returns a message (not an error) when no live HTTP service has been found yet.
 
 ## Testing
