@@ -75,6 +75,8 @@
   }
   html {
     @apply overflow-x-hidden;
+    /* Keep the gutter when a page grows/shrinks past the viewport (filters changing row count). */
+    scrollbar-gutter: stable;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

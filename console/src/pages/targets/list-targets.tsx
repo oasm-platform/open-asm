@@ -101,6 +101,7 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
   {
     accessorKey: 'value',
     header: t('targets.list.columns.target'),
+    size: 260,
     cell: ({ row }) => (
       <div className="flex items-center gap-2">
         <TargetLogo url={row.original.logo} />
@@ -124,12 +125,14 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
   {
     accessorKey: 'type',
     header: t('targets.list.columns.type'),
+    size: 100,
     enableSorting: false,
     cell: ({ row }) => <TargetTypeBadge type={row.original.type} />,
   },
   {
     accessorKey: 'totalAssetServices',
     header: t('targets.list.columns.surface'),
+    size: 180,
     cell: ({ row }) => {
       // A Git organization has no services; its size is its repositories.
       if (row.original.type === TargetType.GIT_ORG) {
@@ -154,6 +157,7 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
   {
     id: 'vulnerabilities',
     header: t('targets.list.columns.openVulnerabilities'),
+    size: 240,
     enableSorting: false,
     cell: ({ row }) => {
       const counts = row.original.openVulnerabilities;
@@ -174,13 +178,14 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
   {
     accessorKey: 'status',
     header: t('targets.list.columns.scanStatus'),
+    size: 200,
     enableSorting: false,
     cell: ({ row }) => {
       const value: JobStatus = row.getValue('status');
       const progress = row.original.scanProgress;
       return (
         <div className="flex w-36 flex-col gap-1.5">
-          <JobStatusBadge status={value} />
+          <JobStatusBadge status={value} className="w-32 justify-start pl-3" />
           {progress && progress.total > 0 && (
             <div className="flex items-center gap-2">
               <Progress
@@ -199,6 +204,7 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
   {
     accessorKey: 'lastDiscoveredAt',
     header: t('targets.list.columns.lastNextScan'),
+    size: 200,
     cell: ({ row }) => {
       const { lastDiscoveredAt, nextScanAt, scanSchedule } = row.original;
       return (
@@ -348,7 +354,7 @@ export function ListTargets() {
   const targets = useMemo(() => data?.data ?? [], [data]);
   const total = data?.total ?? 0;
   // By target id: the list refetches every 3 s, and by position a check would follow whatever moved into its row.
-  const { rowSelection, setRowSelection, selected, clear } = useRowSelectionById(
+  const { rowSelection, setRowSelection } = useRowSelectionById(
     targets,
     [
       selectedWorkspaceId,
@@ -382,6 +388,7 @@ export function ListTargets() {
       <DataTable
         data={targets}
         columns={targetColumns}
+        fixedLayout
         isLoading={isLoading}
         page={page}
         pageSize={pageSize}
@@ -420,10 +427,10 @@ export function ListTargets() {
         getRowId={(row) => row.id}
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}
-        selectionHeader={() => (
+        selectionActions={(selectedTargets, { clear: clearSelection }) => (
           <TargetBulkActions
-            targets={selected}
-            onDone={clear}
+            targets={selectedTargets}
+            onDone={clearSelection}
           />
         )}
       />

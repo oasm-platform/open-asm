@@ -1,16 +1,9 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
+import { DataTable } from '@/components/ui/data-table';
 import { useT } from '@/lib/i18n-dictionary';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { idsToRowSelection } from '@/lib/row-selection';
 import {
   useInternalNetworksControllerCreateTargetsFromInterfaces,
   useInternalNetworksControllerGetManyNetworkInterfaces,
@@ -18,9 +11,10 @@ import {
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
+import type { ColumnDef } from '@tanstack/react-table';
 import { format } from 'date-fns';
 import { TargetIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
@@ -72,31 +66,26 @@ export function NetworkInterfacesTable({
       },
     });
 
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const interfaces = useMemo(
+    () => (data?.data ?? []) as NetworkInterfaceItem[],
+    [data],
+  );
+  // Interfaces that already have a target come checked and locked (see isRowSelectable); the rest are the user's pick.
+  const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (data?.data) {
-      const initialSelected = data.data
-        .filter((iface) => (iface as NetworkInterfaceItem).targetId)
-        .map((iface) => (iface as NetworkInterfaceItem).id);
-      setSelectedIds(initialSelected);
-    }
-  }, [data]);
-
-  const toggleSelection = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
+    setRowSelection(
+      idsToRowSelection(
+        interfaces.filter((iface) => iface.targetId).map((iface) => iface.id),
+      ),
     );
-  };
+  }, [interfaces]);
+
+  const idsToCreate = interfaces
+    .filter((iface) => !iface.targetId && rowSelection[iface.id])
+    .map((iface) => iface.id);
 
   const handleStartDiscovery = () => {
-    const idsToCreate = selectedIds.filter((id) => {
-      const iface = data?.data.find(
-        (i) => (i as NetworkInterfaceItem).id === id,
-      );
-      return iface && !(iface as NetworkInterfaceItem).targetId;
-    });
-
     if (idsToCreate.length === 0) return;
 
     createTargets({
@@ -106,10 +95,33 @@ export function NetworkInterfacesTable({
     });
   };
 
-  const hasSelectableItems = selectedIds.some((id) => {
-    const iface = data?.data.find((i) => (i as NetworkInterfaceItem).id === id);
-    return iface && !(iface as NetworkInterfaceItem).targetId;
-  });
+  const columns: ColumnDef<NetworkInterfaceItem>[] = [
+    {
+      accessorKey: 'interfaceName',
+      header: t('internalNetworks.interfaces.interfaceName'),
+    },
+    {
+      accessorKey: 'ipAddress',
+      header: t('internalNetworks.interfaces.ipAddress'),
+    },
+    { accessorKey: 'cidr', header: 'CIDR' },
+    {
+      accessorKey: 'gatewayIp',
+      header: t('internalNetworks.interfaces.gatewayIp'),
+    },
+    {
+      accessorKey: 'gatewayMac',
+      header: t('internalNetworks.interfaces.gatewayMac'),
+      cell: ({ row }) => (
+        <Badge variant="outline">{row.original.gatewayMac}</Badge>
+      ),
+    },
+    {
+      accessorKey: 'createdAt',
+      header: t('internalNetworks.detail.createdAt'),
+      cell: ({ row }) => format(new Date(row.original.createdAt), 'PP'),
+    },
+  ];
 
   return (
     <Card>
@@ -117,7 +129,7 @@ export function NetworkInterfacesTable({
         <CardTitle>{t('internalNetworks.interfaces.title')}</CardTitle>
         <Button
           onClick={handleStartDiscovery}
-          disabled={isPending || !hasSelectableItems}
+          disabled={isPending || idsToCreate.length === 0}
           variant={'outline'}
           size="sm"
         >
@@ -125,54 +137,23 @@ export function NetworkInterfacesTable({
         </Button>
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10"></TableHead>
-              <TableHead>{t('internalNetworks.interfaces.interfaceName')}</TableHead>
-              <TableHead>{t('internalNetworks.interfaces.ipAddress')}</TableHead>
-              <TableHead>CIDR</TableHead>
-              <TableHead>{t('internalNetworks.interfaces.gatewayIp')}</TableHead>
-              <TableHead>{t('internalNetworks.interfaces.gatewayMac')}</TableHead>
-              <TableHead>{t('internalNetworks.detail.createdAt')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data?.data.map((iface) => {
-              const item = iface as NetworkInterfaceItem;
-              const isDisabled = !!item.targetId;
-              return (
-                <TableRow
-                  key={item.id}
-                  className={
-                    item.targetId ? 'cursor-pointer hover:bg-muted/50' : ''
-                  }
-                  onClick={() =>
-                    item.targetId && navigate({ to: `/targets/${item.targetId}` })
-                  }
-                >
-                  <TableCell>
-                    <Checkbox
-                      disabled={isDisabled}
-                      checked={selectedIds.includes(item.id)}
-                      onCheckedChange={() => toggleSelection(item.id)}
-                    />
-                  </TableCell>
-                  <TableCell>{item.interfaceName}</TableCell>
-                  <TableCell>{item.ipAddress}</TableCell>
-                  <TableCell>{item.cidr}</TableCell>
-                  <TableCell>{item.gatewayIp}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{item.gatewayMac}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {format(new Date(item.createdAt), 'PP')}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+        <DataTable
+          columns={columns}
+          data={interfaces}
+          page={1}
+          pageSize={Math.max(interfaces.length, 1)}
+          totalItems={interfaces.length}
+          showPagination={false}
+          isShowBorder={false}
+          showCheckBox
+          getRowId={(row) => row.id}
+          isRowSelectable={(row) => !row.targetId}
+          rowSelection={rowSelection}
+          onRowSelectionChange={setRowSelection}
+          onRowClick={(row) =>
+            row.targetId && navigate({ to: `/targets/${row.targetId}` })
+          }
+        />
       </CardContent>
     </Card>
   );

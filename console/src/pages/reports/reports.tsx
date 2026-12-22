@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/sheet';
 import { Tabs, TabsList, TabsTrigger, useQueryTab } from '@/components/ui/tabs';
 import { useLiveEvents } from '@/hooks/use-live-events';
+import { useRowSelectionById } from '@/hooks/use-row-selection-by-id';
 import { usePermission } from '@/hooks/usePermission';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
 import { useWorkspaceSelector, useWorkspaceState } from '@/hooks/useWorkspaceSelector';
@@ -143,22 +144,14 @@ export default function Reports() {
   );
 
   const reports = useMemo(() => data?.data ?? [], [data?.data]);
-  // Selection is kept by report id: the table speaks row indexes, and a report
-  // landing on top of the list would otherwise shift every tick onto another
-  // report. It also belongs to the page it was made on: any change of page,
-  // sort, search or type starts from an empty selection.
-  const selectionScope = [page, pageSize, sortBy, sortOrder, filter, type].join('|');
-  const [selection, setSelection] = useState({ scope: '', ids: [] as string[] });
-  const selectedIds = selection.scope === selectionScope ? selection.ids : [];
-  const selected = reports.filter((report) => selectedIds.includes(report.id));
-  const rowSelection = Object.fromEntries(
-    reports.flatMap((report, index) => (selectedIds.includes(report.id) ? [[String(index), true]] : [])),
+  // Selection is kept by report id: a report landing on top of the list would
+  // otherwise shift every tick onto another report. It also belongs to the page
+  // it was made on: any change of page, sort, search or type starts from an
+  // empty selection.
+  const { rowSelection, setRowSelection } = useRowSelectionById(
+    reports,
+    [page, pageSize, sortBy, sortOrder, filter, type].join('|'),
   );
-  const setRowSelection = (rows: Record<string, boolean>) =>
-    setSelection({
-      scope: selectionScope,
-      ids: reports.filter((_, index) => rows[String(index)]).map((report) => report.id),
-    });
   const [toDelete, setToDelete] = useState<ReportResponseDto[] | null>(null);
 
   const deleteMutation = useReportsControllerDeleteReport();
@@ -280,6 +273,7 @@ export default function Reports() {
           <DataTable
             data={reports}
             columns={columns}
+            fixedLayout
             isLoading={isLoading}
             page={page}
             pageSize={pageSize}
@@ -297,11 +291,14 @@ export default function Reports() {
             onRowClick={setPreviewed}
             rowClassName="cursor-pointer"
             showCheckBox
+            getRowId={(row) => row.id}
             rowSelection={rowSelection}
             onRowSelectionChange={setRowSelection}
-            selectionHeader={(count) => (
+            selectionActions={(selected, { clear }) => (
               <div className="flex items-center gap-3 text-sm">
-                <span className="font-medium">{t('reports.selection.count', { count })}</span>
+                <span className="font-medium">
+                  {t('reports.selection.count', { count: selected.length })}
+                </span>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -314,7 +311,7 @@ export default function Reports() {
                   size="sm"
                   variant="ghost"
                   className="h-7 text-muted-foreground"
-                  onClick={() => setRowSelection({})}
+                  onClick={clear}
                 >
                   {t('reports.selection.clear')}
                 </Button>

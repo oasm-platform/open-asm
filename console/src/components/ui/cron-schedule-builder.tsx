@@ -41,6 +41,8 @@ export interface CronScheduleBuilderProps {
   /** Called when the user picks a different timezone. */
   onTimezoneChange?: (timezone: string) => void;
   disabled?: boolean;
+  /** Drop the outer Card so the picker aligns with its parent's content. */
+  embedded?: boolean;
 }
 
 const FREQUENCIES: { value: CronFrequency; labelKey: string }[] = [
@@ -92,6 +94,7 @@ export function CronScheduleBuilder({
   onChange,
   onTimezoneChange,
   disabled,
+  embedded,
 }: CronScheduleBuilderProps) {
   const t = useT();
   const initial = useMemo(() => {
@@ -190,9 +193,8 @@ export function CronScheduleBuilder({
     );
   };
 
-  return (
-    <Card className="w-full py-4">
-      <CardContent className="flex flex-col gap-4 px-3 md:px-4">
+  const content = (
+    <>
         <div className="flex flex-wrap items-center gap-2">
           {FREQUENCIES.map((f) => (
             <button
@@ -369,7 +371,15 @@ export function CronScheduleBuilder({
             </div>
           </div>
         </div>
-      </CardContent>
+    </>
+  );
+
+  if (embedded) {
+    return <div className="flex flex-col gap-3">{content}</div>;
+  }
+  return (
+    <Card className="w-full py-4">
+      <CardContent className="flex flex-col gap-4 px-3 md:px-4">{content}</CardContent>
     </Card>
   );
 }

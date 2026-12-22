@@ -1,9 +1,9 @@
-import type { ColumnDef } from '@tanstack/react-table';
 import { Play } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
-import { t as translate, useT } from '@/lib/i18n-dictionary';
+import { useT } from '@/lib/i18n-dictionary';
+import { idsToRowSelection, rowSelectionToIds } from '@/lib/row-selection';
 
 import { BanLock } from '@/components/common/ban-lock';
 import { Button } from '@/components/ui/button';
@@ -174,36 +174,13 @@ function toggled(selected: Set<string>, ids: string[], checked: boolean) {
   return next;
 }
 
-/** Checkbox column over the current page, kept across pages and searches. */
-function selectColumn<T extends { id: string }>(
-  rows: T[],
-  { selected, onSelectedChange }: PickerProps,
-): ColumnDef<T> {
-  const toggle = (ids: string[], checked: boolean) =>
-    onSelectedChange(toggled(selected, ids, checked));
+/** The table's own checkbox column over the picked ids, kept across pages and searches. */
+function selectionProps<T extends { id: string }>({ selected, onSelectedChange }: PickerProps) {
   return {
-    id: 'select',
-    header: () => {
-      const all = rows.length > 0 && rows.every((r) => selected.has(r.id));
-      const some = rows.some((r) => selected.has(r.id));
-      return (
-        <Checkbox
-          checked={all || (some && 'indeterminate')}
-          onCheckedChange={(value) => toggle(rows.map((r) => r.id), !!value)}
-          aria-label={translate('templates.run.selectAll')}
-        />
-      );
-    },
-    cell: ({ row }) => (
-      <Checkbox
-        checked={selected.has(row.original.id)}
-        onCheckedChange={(value) => toggle([row.original.id], !!value)}
-        onClick={(e) => e.stopPropagation()}
-        aria-label={translate('templates.run.selectRow')}
-      />
-    ),
-    enableSorting: false,
-    enableHiding: false,
+    showCheckBox: true,
+    getRowId: (row: T) => row.id,
+    rowSelection: idsToRowSelection(selected),
+    onRowSelectionChange: (next: Record<string, boolean>) => onSelectedChange(rowSelectionToIds(next)),
   };
 }
 
@@ -228,8 +205,9 @@ function AssetPicker(props: PickerProps) {
 
   return (
     <DataTable
-      columns={[selectColumn(rows, props), { accessorKey: 'value', header: t('templates.run.col.asset') }]}
+      columns={[{ accessorKey: 'value', header: t('templates.run.col.asset') }]}
       data={rows}
+      {...selectionProps<(typeof rows)[number]>(props)}
       isLoading={isLoading}
       page={page}
       pageSize={pageSize}
@@ -267,11 +245,11 @@ function GroupPicker(props: PickerProps) {
   return (
     <DataTable
       columns={[
-        selectColumn(rows, props),
         { accessorKey: 'name', header: t('templates.run.col.project') },
         { accessorKey: 'assetCount', header: t('templates.run.col.assets'), enableSorting: false },
       ]}
       data={rows}
+      {...selectionProps<(typeof rows)[number]>(props)}
       isLoading={isLoading}
       page={page}
       pageSize={pageSize}

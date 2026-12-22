@@ -109,7 +109,7 @@ export function ScopeRulesEditor({
         return (
           <div
             key={index}
-            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md border p-2 sm:grid-cols-[110px_120px_minmax(0,1fr)_80px_auto]"
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md border p-2 sm:grid-cols-[110px_120px_minmax(0,1fr)_auto]"
           >
             <Select
               value={rule.mode}
@@ -118,8 +118,9 @@ export function ScopeRulesEditor({
             >
               <SelectTrigger
                 aria-label={t('projects.scopeEditor.modeLabel')}
+                size="sm"
                 className={cn(
-                  'h-8 text-xs',
+                  'h-8 w-full text-xs',
                   rule.mode === ProjectScopeRuleMode.exclude && 'text-destructive',
                 )}
               >
@@ -141,7 +142,7 @@ export function ScopeRulesEditor({
                 patch(index, { type: type as ProjectScopeRuleType, value: '', label: undefined })
               }
             >
-              <SelectTrigger aria-label={t('projects.scopeEditor.typeLabel')} className="hidden h-8 text-xs sm:flex">
+              <SelectTrigger aria-label={t('projects.scopeEditor.typeLabel')} size="sm" className="hidden h-8 w-full text-xs sm:flex">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -171,6 +172,7 @@ export function ScopeRulesEditor({
               >
                 <SelectTrigger
                   aria-label={t('projects.scope.type.target')}
+                  size="sm"
                   className="h-8 min-w-0 text-xs"
                 >
                   <SelectValue placeholder={t('projects.scopeEditor.pickTarget')} />
@@ -197,23 +199,25 @@ export function ScopeRulesEditor({
                 className="h-8"
               />
             )}
-            <span className="hidden text-right text-xs tabular-nums text-muted-foreground sm:block">
-              {count === undefined
-                ? ''
-                : rule.mode === ProjectScopeRuleMode.exclude
-                  ? `−${count}`
-                  : assetCount(count)}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              disabled={disabled}
-              aria-label={t('projects.scopeEditor.removeRule')}
-              onClick={() => onChange(rules.filter((_, i) => i !== index))}
-            >
-              <X className="size-3.5" />
-            </Button>
+            <div className="flex items-center gap-2">
+              {count !== undefined && (
+                <span className="hidden text-right text-xs tabular-nums text-muted-foreground sm:block">
+                  {rule.mode === ProjectScopeRuleMode.exclude
+                    ? `−${count}`
+                    : assetCount(count)}
+                </span>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                disabled={disabled}
+                aria-label={t('projects.scopeEditor.removeRule')}
+                onClick={() => onChange(rules.filter((_, i) => i !== index))}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
           </div>
         );
       })}

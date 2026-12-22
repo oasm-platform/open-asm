@@ -1,7 +1,6 @@
 import { useT } from '@/lib/i18n-dictionary';
 import { BanLock } from '@/components/common/ban-lock';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable } from '@/components/ui/data-table';
 import {
   Dialog,
@@ -14,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useServerDataTable } from '@/hooks/useServerDataTable';
+import { idsToRowSelection, rowSelectionToIds } from '@/lib/row-selection';
 import { TargetTypeBadge } from '@/pages/targets/components/target-type-badge';
 import {
   JobStatus,
@@ -156,30 +156,6 @@ export function TargetPicker({
   };
 
   const columns: ColumnDef<GetManyTargetResponseDto>[] = [
-    {
-      id: 'select',
-      header: () => {
-        const all = targets.length > 0 && targets.every((x) => selected.has(x.id));
-        const some = targets.some((x) => selected.has(x.id));
-        return (
-          <Checkbox
-            checked={all || (some && 'indeterminate')}
-            onCheckedChange={(value) => toggle(targets, !!value)}
-            aria-label={t('vulnerabilities.fastScan.selectAll')}
-          />
-        );
-      },
-      cell: ({ row }) => (
-        <Checkbox
-          checked={selected.has(row.original.id)}
-          onCheckedChange={(value) => toggle([row.original], !!value)}
-          onClick={(e) => e.stopPropagation()}
-          aria-label={t('vulnerabilities.fastScan.selectRow')}
-        />
-      ),
-      enableSorting: false,
-      enableHiding: false,
-    },
     { accessorKey: 'value', header: t('vulnerabilities.fastScan.colTarget') },
     {
       accessorKey: 'type',
@@ -207,6 +183,10 @@ export function TargetPicker({
       onPageChange={setPage}
       onPageSizeChange={setPageSize}
       onRowClick={(row) => toggle([row], !selected.has(row.id))}
+      showCheckBox
+      getRowId={(row) => row.id}
+      rowSelection={idsToRowSelection(selected)}
+      onRowSelectionChange={(next) => onSelectedChange(rowSelectionToIds(next))}
       emptyMessage={t('vulnerabilities.fastScan.empty')}
     />
   );

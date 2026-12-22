@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import {
@@ -21,7 +22,6 @@ import {
   Check,
   Copy,
   Globe,
-  Loader2,
   Tag,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
@@ -63,6 +63,78 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/** A label over a value, the shape of every field of the loaded page. */
+function FieldSkeleton({ valueClassName }: { valueClassName: string }) {
+  return (
+    <div className="space-y-1.5">
+      <Skeleton className="h-3 w-20" />
+      <Skeleton className={cn('h-4', valueClassName)} />
+    </div>
+  );
+}
+
+/** One card section: title and description, then a grid of fields. */
+function SectionSkeleton({ fields }: { fields: number }) {
+  return (
+    <section>
+      <div className="space-y-2 px-6 pt-6">
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-4 w-64 max-w-full" />
+      </div>
+      <div className="grid gap-x-6 gap-y-4 px-6 pt-4 pb-6 md:grid-cols-2">
+        {Array.from({ length: fields }, (_, i) => (
+          <FieldSkeleton key={i} valueClassName={i % 2 === 0 ? 'w-48' : 'w-32'} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The loaded page's layout, so nothing jumps when the asset arrives. */
+function DetailAssetSkeleton() {
+  return (
+    <Page
+      permission="asset.read"
+      title={
+        <div className="flex items-center gap-3">
+          <Skeleton className="size-7 shrink-0" />
+          <Skeleton className="h-7 w-64 max-w-full" />
+        </div>
+      }
+      header={
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Skeleton className="h-6 w-12 rounded-full" />
+          <Skeleton className="h-6 w-16 rounded-full" />
+        </div>
+      }
+    >
+      <div className="space-y-6" role="status" aria-busy="true">
+        <Card className="gap-0 overflow-hidden py-0">
+          <section className="grid md:grid-cols-[1fr_auto]">
+            <div className="min-w-0">
+              <div className="space-y-2 px-6 pt-6">
+                <Skeleton className="h-5 w-32" />
+                <Skeleton className="h-4 w-64 max-w-full" />
+              </div>
+              <div className="space-y-4 px-6 pt-4 pb-6">
+                <FieldSkeleton valueClassName="w-72 max-w-full" />
+                <FieldSkeleton valueClassName="w-56 max-w-full" />
+              </div>
+            </div>
+            <div className="px-6 pb-6 md:w-[28rem] md:box-content md:pt-6 md:pl-0">
+              <Skeleton className="aspect-video w-full rounded-lg" />
+            </div>
+          </section>
+          <Separator />
+          <SectionSkeleton fields={3} />
+          <Separator />
+          <SectionSkeleton fields={4} />
+        </Card>
+      </div>
+    </Page>
+  );
+}
+
 export default function DetailAsset() {
   const t = useT();
   const { id } = useParams({ strict: false });
@@ -77,15 +149,7 @@ export default function DetailAsset() {
 
   if (!id) return null;
 
-  if (isLoading) {
-    return (
-      <Page permission="asset.read">
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-8 h-8 animate-spin" />
-        </div>
-      </Page>
-    );
-  }
+  if (isLoading) return <DetailAssetSkeleton />;
 
   if (error || !data) {
     return (

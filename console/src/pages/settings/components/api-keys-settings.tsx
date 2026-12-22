@@ -2,10 +2,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DataTable } from '@/components/ui/data-table';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,16 +35,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useRowSelectionById } from '@/hooks/use-row-selection-by-id';
 import { useWorkspaceState } from '@/hooks/useWorkspaceSelector';
 import { usePermission } from '@/hooks/usePermission';
 import { formatDate, fromNow } from '@/lib/date-locale';
@@ -62,6 +55,7 @@ import {
   type CreateApiKeyResponseDto,
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useSession } from '@/utils/authClient';
 import {
   KeyRound,
@@ -74,7 +68,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiKeyTokenReveal } from './api-key-token-reveal';
 import { invalidateApiKeyQueries, isUnused, tokenHint } from './api-key-utils';
@@ -389,30 +383,20 @@ function ApiKeyList({
 }: ApiKeyListProps) {
   const t = useT();
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { mutate: disableMany, isPending: isDisabling } = useApiKeysControllerDisable();
   const { mutate: removeMany, isPending: isRemoving } = useApiKeysControllerRemove();
 
-  // Derived from what is on screen, so a key a filter or a page change hides drops out of the selection.
-  const selectedIds = (keys ?? []).filter((key) => selected.has(key.id)).map((key) => key.id);
-  const allSelected = !!keys && keys.length > 0 && selectedIds.length === keys.length;
-  const someSelected = selectedIds.length > 0 && !allSelected;
+  const rows = useMemo(() => keys ?? [], [keys]);
+  // Kept by key id and shown only for the keys on screen: a key a filter or a page change hides is not selected (and
+  // not counted or acted on) until it is shown again.
+  const { rowSelection, setRowSelection, selected, clear } = useRowSelectionById(rows, 'api-keys');
+  const selectedIds = selected.map((key) => key.id);
   const busy = isDisabling || isRemoving;
-
-  const toggleAll = (checked: boolean) =>
-    setSelected(checked ? new Set((keys ?? []).map((key) => key.id)) : new Set());
-  const toggleOne = (id: string, checked: boolean) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
 
   const afterBulk = (message: string) => {
     toast.success(message);
-    setSelected(new Set());
+    clear();
     void invalidateApiKeyQueries(queryClient);
   };
   const disableSelected = () =>
@@ -431,6 +415,89 @@ function ApiKeyList({
         onError: (error) => toast.error(apiMessage(error, t('settings.apiKey.delete.failed'))),
       },
     );
+
+  const columns: ColumnDef<ApiKeyDto>[] = [
+    {
+      accessorKey: 'name',
+      header: t('common.name'),
+      enableSorting: false,
+      cell: ({ row }) => <ApiKeyNameCell apiKey={row.original} />,
+    },
+    {
+      id: 'key',
+      header: t('settings.apiKey.columns.key'),
+      cell: ({ row }) => (
+        <span className="font-mono text-xs text-muted-foreground">{tokenHint(row.original)}</span>
+      ),
+    },
+    {
+      id: 'status',
+      header: t('common.status'),
+      cell: ({ row }) => (
+        <Badge tone={STATUS_TONE[row.original.status]} dot>
+          {t(`settings.apiKey.status.${row.original.status}`)}
+        </Badge>
+      ),
+    },
+    {
+      id: 'permissions',
+      header: t('settings.apiKey.create.permissions'),
+      cell: ({ row }) => <ApiKeyPermissionCell apiKey={row.original} />,
+    },
+    {
+      id: 'createdBy',
+      header: t('settings.apiKey.columns.createdBy'),
+      cell: ({ row }) => (
+        <span className="flex items-center gap-1.5 text-sm">
+          <Avatar className="size-5">
+            {row.original.owner.image && <AvatarImage src={row.original.owner.image} alt="" />}
+            <AvatarFallback className="text-[9px]">
+              {row.original.owner.name.slice(0, 1).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          {row.original.owner.name}
+        </span>
+      ),
+    },
+    {
+      id: 'created',
+      header: t('settings.apiKey.columns.created'),
+      cell: ({ row }) => (
+        <span className="text-sm text-muted-foreground">{formatDate(row.original.createdAt, 'PP')}</span>
+      ),
+    },
+    {
+      id: 'expires',
+      header: t('settings.apiKey.columns.expires'),
+      cell: ({ row }) => (
+        <span className="text-sm text-muted-foreground">
+          {row.original.expiresAt === null
+            ? t('settings.apiKey.neverExpires')
+            : formatDate(row.original.expiresAt, 'PP')}
+        </span>
+      ),
+    },
+    {
+      id: 'lastUsed',
+      header: t('settings.apiKey.columns.lastUsed'),
+      cell: ({ row }) => (
+        <span className="text-sm text-muted-foreground">
+          {row.original.lastUsedAt
+            ? t('settings.apiKey.lastUsed', { time: fromNow(row.original.lastUsedAt) })
+            : t('settings.apiKey.neverUsed')}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      cell: ({ row }) => (
+        <div className="flex justify-end">
+          <ApiKeyActions apiKey={row.original} />
+        </div>
+      ),
+    },
+  ];
 
   if (isLoading) {
     return (
@@ -470,35 +537,6 @@ function ApiKeyList({
           <AlertDescription>{t('settings.apiKey.degradedNote')}</AlertDescription>
         </Alert>
       )}
-      {selectedIds.length > 0 && (
-        <div
-          data-testid="api-keys-bulk-bar"
-          className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2"
-        >
-          <span className="text-sm font-medium">
-            {t('settings.apiKey.bulk.selected', { count: selectedIds.length })}
-          </span>
-          <div className="ml-auto flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={disableSelected} disabled={busy}>
-              <PowerOff />
-              {t('settings.apiKey.actions.disable')}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-destructive"
-              onClick={() => setConfirmingDelete(true)}
-              disabled={busy}
-            >
-              <Trash2 />
-              {t('common.delete')}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())} disabled={busy}>
-              {t('settings.apiKey.bulk.clear')}
-            </Button>
-          </div>
-        </div>
-      )}
       <ConfirmDialog
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
@@ -508,40 +546,48 @@ function ApiKeyList({
         onConfirm={deleteSelected}
         disabled={busy}
       />
-      <div className="rounded-lg border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10">
-                <Checkbox
-                  checked={allSelected || (someSelected && 'indeterminate')}
-                  onCheckedChange={(checked) => toggleAll(checked === true)}
-                  aria-label={t('settings.apiKey.bulk.selectAll')}
-                />
-              </TableHead>
-              <TableHead>{t('common.name')}</TableHead>
-              <TableHead>{t('settings.apiKey.columns.key')}</TableHead>
-              <TableHead>{t('common.status')}</TableHead>
-              <TableHead>{t('settings.apiKey.create.permissions')}</TableHead>
-              <TableHead>{t('settings.apiKey.columns.createdBy')}</TableHead>
-              <TableHead>{t('settings.apiKey.columns.created')}</TableHead>
-              <TableHead>{t('settings.apiKey.columns.expires')}</TableHead>
-              <TableHead>{t('settings.apiKey.columns.lastUsed')}</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {keys.map((key) => (
-              <ApiKeyRow
-                key={key.id}
-                apiKey={key}
-                selected={selected.has(key.id)}
-                onSelectedChange={(checked) => toggleOne(key.id, checked)}
-              />
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTable<ApiKeyDto, unknown>
+        columns={columns}
+        data={rows}
+        page={1}
+        pageSize={Math.max(rows.length, 1)}
+        totalItems={rows.length}
+        showPagination={false}
+        showCheckBox
+        getRowId={(key) => key.id}
+        getRowLabel={(key) => t('settings.apiKey.bulk.selectRow', { name: key.name })}
+        selectAllLabel={t('settings.apiKey.bulk.selectAll')}
+        rowSelection={rowSelection}
+        onRowSelectionChange={setRowSelection}
+        rowTestId="api-key-row"
+        rowClassName={(key) => (key.status === 'active' ? undefined : 'opacity-70')}
+        selectionActions={(selectedKeys, { clear: clearSelection }) => (
+          <div data-testid="api-keys-bulk-bar" className="flex flex-wrap items-center gap-2 normal-case">
+            <span className="text-sm font-medium">
+              {t('settings.apiKey.bulk.selected', { count: selectedKeys.length })}
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={disableSelected} disabled={busy}>
+                <PowerOff />
+                {t('settings.apiKey.actions.disable')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={busy}
+              >
+                <Trash2 />
+                {t('common.delete')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={clearSelection} disabled={busy}>
+                {t('settings.apiKey.bulk.clear')}
+              </Button>
+            </div>
+          </div>
+        )}
+      />
     </div>
   );
 }
@@ -559,15 +605,46 @@ const PERMISSION_LABEL: Record<ApiKeyPermissionType, string> = {
   custom: 'settings.apiKey.create.preset.custom',
 };
 
-function ApiKeyRow({
-  apiKey,
-  selected,
-  onSelectedChange,
-}: {
-  apiKey: ApiKeyDto;
-  selected: boolean;
-  onSelectedChange: (checked: boolean) => void;
-}) {
+function ApiKeyNameCell({ apiKey }: { apiKey: ApiKeyDto }) {
+  const t = useT();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="font-medium">{apiKey.name}</span>
+      {apiKey.status === 'active' && apiKey.effectiveScopes.length === 0 && (
+        <Badge tone="warning" appearance="outline">
+          {t('settings.apiKey.noPermissions')}
+        </Badge>
+      )}
+      {isUnused(apiKey) && (
+        <Badge tone="warning" appearance="outline">
+          {t('settings.apiKey.unused')}
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+function ApiKeyPermissionCell({ apiKey }: { apiKey: ApiKeyDto }) {
+  const t = useT();
+  // Only what the owner can use right now; lost permissions are not shown.
+  const scopes = apiKey.effectiveScopes;
+  // The type is an inference; the tooltip lists what the key can use right now.
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span data-testid="api-key-permission" className="inline-flex">
+          <Badge variant="outline">{t(PERMISSION_LABEL[apiKey.permissionType])}</Badge>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-80 font-mono">
+        {scopes.length > 0 ? scopes.join(', ') : t('settings.apiKey.noPermissions')}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The row menu of one key (edit, enable/disable, delete) and the dialogs it opens. */
+function ApiKeyActions({ apiKey }: { apiKey: ApiKeyDto }) {
   const t = useT();
   const queryClient = useQueryClient();
   const { data: session } = useSession();
@@ -578,12 +655,9 @@ function ApiKeyRow({
   const { mutate: remove, isPending: isRemoving } = useApiKeysControllerRemove();
   const isPending = isDisabling || isEnabling || isRemoving;
 
-  const isActive = apiKey.status === 'active';
   // Only the owner edits a key (the server refuses anyone else); an expired key cannot be switched on again.
   const canEdit = session?.user?.id === apiKey.owner.id;
   const canToggle = apiKey.status !== 'expired';
-  // Only what the owner can use right now; lost permissions are not shown.
-  const scopes = apiKey.effectiveScopes;
 
   const done = (message: string) => {
     toast.success(message);
@@ -617,139 +691,60 @@ function ApiKeyRow({
     );
 
   return (
-    <TableRow
-      data-testid="api-key-row"
-      data-state={selected ? 'selected' : undefined}
-      className={isActive ? '' : 'opacity-70'}
-    >
-      <TableCell className="w-10">
-        <Checkbox
-          checked={selected}
-          onCheckedChange={(checked) => onSelectedChange(checked === true)}
-          aria-label={t('settings.apiKey.bulk.selectRow', { name: apiKey.name })}
-        />
-      </TableCell>
-      <TableCell className="align-middle">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{apiKey.name}</span>
-          {isActive && scopes.length === 0 && (
-            <Badge tone="warning" appearance="outline">
-              {t('settings.apiKey.noPermissions')}
-            </Badge>
-          )}
-          {isUnused(apiKey) && (
-            <Badge tone="warning" appearance="outline">
-              {t('settings.apiKey.unused')}
-            </Badge>
-          )}
-        </div>
-      </TableCell>
-
-      <TableCell className="align-middle font-mono text-xs whitespace-nowrap text-muted-foreground">
-        {tokenHint(apiKey)}
-      </TableCell>
-
-      <TableCell className="align-middle">
-        <Badge tone={STATUS_TONE[apiKey.status]} dot>
-          {t(`settings.apiKey.status.${apiKey.status}`)}
-        </Badge>
-      </TableCell>
-
-      <TableCell className="align-middle">
-        {/* The type is an inference; the tooltip lists what the key can use right now. */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span data-testid="api-key-permission" className="inline-flex">
-              <Badge variant="outline">{t(PERMISSION_LABEL[apiKey.permissionType])}</Badge>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-80 font-mono">
-            {scopes.length > 0 ? scopes.join(', ') : t('settings.apiKey.noPermissions')}
-          </TooltipContent>
-        </Tooltip>
-      </TableCell>
-
-      <TableCell className="align-middle">
-        <span className="flex items-center gap-1.5 text-sm">
-          <Avatar className="size-5">
-            {apiKey.owner.image && <AvatarImage src={apiKey.owner.image} alt="" />}
-            <AvatarFallback className="text-[9px]">
-              {apiKey.owner.name.slice(0, 1).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          {apiKey.owner.name}
-        </span>
-      </TableCell>
-
-      <TableCell className="align-middle text-sm whitespace-nowrap text-muted-foreground">
-        {formatDate(apiKey.createdAt, 'PP')}
-      </TableCell>
-      <TableCell className="align-middle text-sm whitespace-nowrap text-muted-foreground">
-        {apiKey.expiresAt === null
-          ? t('settings.apiKey.neverExpires')
-          : formatDate(apiKey.expiresAt, 'PP')}
-      </TableCell>
-      <TableCell className="align-middle text-sm whitespace-nowrap text-muted-foreground">
-        {apiKey.lastUsedAt
-          ? t('settings.apiKey.lastUsed', { time: fromNow(apiKey.lastUsedAt) })
-          : t('settings.apiKey.neverUsed')}
-      </TableCell>
-
-      <TableCell className="text-right align-middle">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              aria-label={t('settings.apiKey.actions.label')}
-              disabled={isPending}
-            >
-              <MoreHorizontal className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {canEdit && (
-              <DropdownMenuItem onSelect={() => setEditing(true)}>
-                <Pencil className="size-4" />
-                {t('common.edit')}
-              </DropdownMenuItem>
-            )}
-            {canToggle && (
-              <DropdownMenuItem onSelect={onToggle}>
-                {apiKey.status === 'disabled' ? (
-                  <Power className="size-4" />
-                ) : (
-                  <PowerOff className="size-4" />
-                )}
-                {apiKey.status === 'disabled'
-                  ? t('settings.apiKey.actions.enable')
-                  : t('settings.apiKey.actions.disable')}
-              </DropdownMenuItem>
-            )}
-            {(canEdit || canToggle) && <DropdownMenuSeparator />}
-            <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
-              onSelect={() => setDeleting(true)}
-            >
-              <Trash2 className="size-4" />
-              {t('common.delete')}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            aria-label={t('settings.apiKey.actions.label')}
+            disabled={isPending}
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {canEdit && (
+            <DropdownMenuItem onSelect={() => setEditing(true)}>
+              <Pencil className="size-4" />
+              {t('common.edit')}
             </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          )}
+          {canToggle && (
+            <DropdownMenuItem onSelect={onToggle}>
+              {apiKey.status === 'disabled' ? (
+                <Power className="size-4" />
+              ) : (
+                <PowerOff className="size-4" />
+              )}
+              {apiKey.status === 'disabled'
+                ? t('settings.apiKey.actions.enable')
+                : t('settings.apiKey.actions.disable')}
+            </DropdownMenuItem>
+          )}
+          {(canEdit || canToggle) && <DropdownMenuSeparator />}
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onSelect={() => setDeleting(true)}
+          >
+            <Trash2 className="size-4" />
+            {t('common.delete')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
-        {/* Opened from the menu item, so the dialog is controlled instead of wrapping a trigger */}
-        <ConfirmDialog
-          open={deleting}
-          onOpenChange={setDeleting}
-          title={t('settings.apiKey.delete.title')}
-          description={t('settings.apiKey.delete.description', { name: apiKey.name })}
-          confirmText={t('settings.apiKey.delete.confirm')}
-          onConfirm={onDelete}
-          disabled={isPending}
-        />
-        {editing && <ApiKeySheet editing={apiKey} onOpenChange={setEditing} />}
-      </TableCell>
-    </TableRow>
+      {/* Opened from the menu item, so the dialog is controlled instead of wrapping a trigger */}
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={t('settings.apiKey.delete.title')}
+        description={t('settings.apiKey.delete.description', { name: apiKey.name })}
+        confirmText={t('settings.apiKey.delete.confirm')}
+        onConfirm={onDelete}
+        disabled={isPending}
+      />
+      {editing && <ApiKeySheet editing={apiKey} onOpenChange={setEditing} />}
+    </>
   );
 }

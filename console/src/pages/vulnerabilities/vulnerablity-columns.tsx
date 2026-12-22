@@ -1,5 +1,4 @@
 import { Badge } from '@/components/ui/badge';
-import { Checkbox } from '@/components/ui/checkbox';
 import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import {
   DetectionStatusBadge,
@@ -88,37 +87,6 @@ export const vulnerabilityColumns = (): ColumnDef<
   unknown
 >[] => [
   {
-    id: 'select',
-    header: ({ table }) => (
-      <div className="flex items-center justify-center">
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label={t('vulnerabilities.col.selectAll')}
-          onClick={(e) => e.stopPropagation()}
-        />
-      </div>
-    ),
-    cell: ({ row }) => (
-      <div
-        className={`${cellBox} justify-center`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label={t('vulnerabilities.col.selectRow')}
-        />
-      </div>
-    ),
-    size: 40,
-    enableSorting: false,
-    enableHiding: false,
-  },
-  {
     accessorKey: 'severity',
     header: t('vulnerabilities.col.severity'),
     size: 100,
@@ -136,7 +104,7 @@ export const vulnerabilityColumns = (): ColumnDef<
     cell: ({ row }) => {
       const v = row.original;
       return (
-        <div className="flex flex-col justify-center gap-0.5 py-2 min-h-[52px] w-[420px] max-w-[420px]">
+        <div className="flex min-h-[52px] w-full min-w-0 flex-col justify-center gap-0.5 py-2">
           <div className="font-medium truncate" title={v.name}>
             {v.name}
           </div>
@@ -153,7 +121,7 @@ export const vulnerabilityColumns = (): ColumnDef<
   {
     accessorKey: 'detectionStatus',
     header: t('vulnerabilities.col.status'),
-    size: 120,
+    size: 180,
     cell: ({ row }) => {
       const v = row.original;
       return (
@@ -170,7 +138,7 @@ export const vulnerabilityColumns = (): ColumnDef<
   {
     accessorKey: 'timesDetected',
     header: t('vulnerabilities.col.detected'),
-    size: 90,
+    size: 120,
     cell: ({ row }) => {
       const v = row.original;
       return (

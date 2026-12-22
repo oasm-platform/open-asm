@@ -107,6 +107,7 @@ const buildColumns = (): ColumnDef<IssueListItemDto>[] => [
     id: 'no',
     accessorKey: 'no',
     header: tPlain('issues.col.no'),
+    size: 80,
     cell: ({ row }) => (
       <span className="font-mono text-xs text-muted-foreground">
         {formatIssueNo(row.original.no)}
@@ -116,9 +117,10 @@ const buildColumns = (): ColumnDef<IssueListItemDto>[] => [
   {
     id: 'title',
     header: tPlain('issues.col.title'),
+    size: 340,
     enableSorting: false,
     cell: ({ row }) => (
-      <div className="flex min-w-48 max-w-md flex-col">
+      <div className="flex w-full min-w-0 flex-col">
         <span className="truncate font-medium">{row.original.title}</span>
         <span className="truncate text-xs text-muted-foreground">
           {linkSummary(row.original)}
@@ -129,12 +131,14 @@ const buildColumns = (): ColumnDef<IssueListItemDto>[] => [
   {
     id: 'type',
     header: tPlain('issues.col.type'),
+    size: 150,
     enableSorting: false,
     cell: ({ row }) => <IssueTypeChip type={row.original.type} />,
   },
   {
     id: 'status',
     header: tPlain('issues.col.status'),
+    size: 140,
     enableSorting: false,
     cell: ({ row }) => <IssueStatusBadge status={row.original.status} />,
   },
@@ -142,11 +146,13 @@ const buildColumns = (): ColumnDef<IssueListItemDto>[] => [
     id: 'priority',
     accessorKey: 'priority',
     header: tPlain('issues.col.priority'),
+    size: 90,
     cell: ({ row }) => <PriorityBadge priority={row.original.priority} />,
   },
   {
     id: 'assignee',
     header: tPlain('issues.col.assignee'),
+    size: 170,
     enableSorting: false,
     cell: ({ row }) => <AssigneeCell user={row.original.assignee} />,
   },
@@ -154,6 +160,7 @@ const buildColumns = (): ColumnDef<IssueListItemDto>[] => [
     id: 'dueAt',
     accessorKey: 'dueAt',
     header: tPlain('issues.col.due'),
+    size: 130,
     cell: ({ row }) => (
       <DueLabel dueAt={row.original.dueAt} status={row.original.status} />
     ),
@@ -161,12 +168,14 @@ const buildColumns = (): ColumnDef<IssueListItemDto>[] => [
   {
     id: 'progress',
     header: tPlain('issues.col.progress'),
+    size: 140,
     enableSorting: false,
     cell: ({ row }) => <ProgressCell progress={row.original.progress} />,
   },
   {
     id: 'source',
     header: tPlain('issues.col.source'),
+    size: 100,
     enableSorting: false,
     cell: ({ row }) => (
       <span className="text-xs text-muted-foreground">
@@ -374,6 +383,7 @@ export default function Issues() {
           ]}
           data={data?.data ?? []}
           columns={columns}
+          fixedLayout
           isLoading={isLoading}
           page={page}
           pageSize={pageSize}

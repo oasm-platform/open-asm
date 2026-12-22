@@ -3,6 +3,7 @@ import { useT } from '@/lib/i18n-dictionary';
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   JobStatus,
@@ -10,7 +11,7 @@ import {
   useTargetsControllerGetTargetById,
 } from '@/services/apis/gen/queries';
 import { getRouteApi, useNavigate, useParams } from '@tanstack/react-router';
-import { CalendarClock, Loader2 } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import { useEffect } from 'react';
 import AssetProvider from '../assets/context/asset-context';
 import { DiscoverUrlsDialog } from '../assets/components/discover-urls-dialog';
@@ -32,6 +33,36 @@ import {
 } from './target-utils';
 
 const routeApi = getRouteApi('/_authed/targets/$id/$tab');
+
+/** The loaded page's layout (title, schedule badge, tab row, content), so nothing jumps when the target arrives. */
+function DetailTargetSkeleton() {
+  return (
+    <Page
+      permission="target.read"
+      title={<Skeleton className="h-8 w-64 max-w-full" />}
+      header={
+        <div className="flex flex-wrap items-center gap-3">
+          <Skeleton className="h-6 w-24 rounded-full" />
+          <Skeleton className="hidden h-4 w-40 md:block" />
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4" role="status" aria-busy="true">
+        <div className="flex gap-6 border-b pb-2">
+          {TARGET_TABS.map((item) => (
+            <Skeleton key={item.value} className="h-5 w-16" />
+          ))}
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-24 w-full rounded-xl" />
+          ))}
+        </div>
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    </Page>
+  );
+}
 
 export function DetailTarget() {
   const { id, tab } = useParams({ from: '/_authed/targets/$id/$tab' });
@@ -66,13 +97,7 @@ export function DetailTarget() {
     });
   }, [redirectTab, redirectInner, id, navigate, search]);
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin" />
-      </div>
-    );
-  }
+  if (isLoading) return <DetailTargetSkeleton />;
 
   if (error || !target) {
     return (

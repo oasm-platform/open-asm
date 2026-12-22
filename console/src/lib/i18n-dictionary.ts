@@ -109,7 +109,14 @@ export async function initI18n(): Promise<void> {
 
 // Every evaluation refreshes, including a Vite HMR reload of this module,
 // which would otherwise keep serving the cached copy it booted with.
-if (import.meta.env.MODE !== 'test') void initI18n();
+if (import.meta.env.MODE !== 'test') {
+  void initI18n();
+  // A long-lived tab keeps the dictionary it booted with; refresh on return
+  // so keys added by a deploy replace raw fallback keys.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void initI18n();
+  });
+}
 
 // In-flight/fresh fetches started ahead of a switch (see prefetchLanguages).
 const prefetched = new Map<string, Promise<string>>();

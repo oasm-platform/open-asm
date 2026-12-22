@@ -3248,6 +3248,11 @@ export type I18nTranslations = {
         "create.loadingTools": string;
         "create.runNow": string;
         "create.creating": string;
+        "templates.domainDiscovery": string;
+        "templates.ipAddressDiscovery": string;
+        "templates.repositoryScan": string;
+        "templates.urlDiscovery": string;
+        "templates.vulnerabilityScanBasic": string;
         "schedule.workflowFallback": string;
         "schedule.next7Days": string;
         "schedule.next7DaysHint": string;
