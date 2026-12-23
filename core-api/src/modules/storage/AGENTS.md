@@ -17,8 +17,8 @@ S3-compatible object storage (RustFS locally, any S3 in the cloud): bucket setup
 | `POST storage/presign/upload` | `@Roles(Role.ADMIN)`; bucket must exist and not be `private` |
 | `GET storage/presign/download?bucket&path&fileName` | authenticated session (global guard); then `authorizeRead` by bucket class |
 
-- Registered in `app.module.ts` (not in `combine.module.ts`) and imported by every module that injects `StorageService` (artifacts, assets, connectors, data-adapter, jobs-registry, projects, reports, root, admin system-configs, technology, templates, tools). Exports `StorageService` only. `StorageController` uses `WorkspacesService` from the global `WorkspacesModule`.
-- Main methods: `uploadFile(fileName, buffer, bucket, contentType?)`, `getFile(key, bucket)`, `headObject(bucket, key)`, `deleteFile(key, bucket)`, `deleteByPrefix(bucket, prefix)`, `listFiles(bucket)`, `readJsonFile(key, bucket)`, `getPresignedUploadUrl`, `getPresignedDownloadUrl`, `getPresignedPost`, `getClientUrlForPath`, `signStoragePath(s)`, `forwardImage(url)`, `generateObjectKey`.
+- Registered in `app.module.ts` (not in `combine.module.ts`) and imported by every module that injects `StorageService` (artifacts, assets, connectors, data-adapter, jobs-registry, projects, reports, root, admin system-configs, templates, tools). Exports `StorageService` only. `StorageController` uses `WorkspacesService` from the global `WorkspacesModule`.
+- Main methods: `uploadFile(fileName, buffer, bucket, contentType?)`, `getFile(key, bucket)`, `headObject(bucket, key)`, `deleteFile(key, bucket)`, `deleteByPrefix(bucket, prefix)`, `listFiles(bucket)`, `readJsonFile(key, bucket)`, `getPresignedUploadUrl`, `getPresignedDownloadUrl`, `getPresignedPost`, `getClientUrlForPath`, `signStoragePath(s)`, `generateObjectKey`.
 
 ## Buckets
 
@@ -27,7 +27,7 @@ S3-compatible object storage (RustFS locally, any S3 in the cloud): bucket setup
 | Bucket | Class | Written by |
 |---|---|---|
 | `system` | public | admin logo upload, SSO provider logos (`admin/sso`, keys `sso-logo-<uuid>.<ext>`), connector logos (`tools/tool-sync.service.ts`) |
-| `cached-static` | authenticated | technology icons (`technology-forwarder.service.ts`) |
+| `cached-static` | authenticated | no writer any more (held technology icons, now static files); kept for existing installs |
 | `screenshot` | tenant | `DataAdapterService.screenshot` |
 | `job-results` | private | `jobs-registry` result files (cleaned by `job-result-cleanup.service.ts`) |
 | `reports` | private | `ReportsService` PDFs |
@@ -49,7 +49,7 @@ S3-compatible object storage (RustFS locally, any S3 in the cloud): bucket setup
 
 ## Coupling
 
-- Used by: `admin/system-configs`, `admin/sso` (`SsoProvidersService`: logo upload and signed URLs), `artifacts`, `assets`, `connectors/connector-logo.controller.ts`, `data-adapter`, `jobs-registry`, `projects/project-files.service.ts`, `reports`, `root`, `technology`, `templates`, `tools/tool-sync.service.ts`.
+- Used by: `admin/system-configs`, `admin/sso` (`SsoProvidersService`: logo upload and signed URLs), `artifacts`, `assets`, `connectors/connector-logo.controller.ts`, `data-adapter`, `jobs-registry`, `projects/project-files.service.ts`, `reports`, `root`, `templates`, `tools/tool-sync.service.ts`.
 - `StorageService` queries `asset_services`/`assets`/`targets` with raw SQL for tenant reads, and `StorageController` uses `WorkspacesService.getMembershipWithPermissions`.
 
 ## Gotchas

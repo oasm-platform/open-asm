@@ -124,7 +124,6 @@ describe('DataAdapterService', () => {
               .mockReturnValue({ path: 'mock/path/file.png' }),
             getFile: jest.fn(),
             deleteFile: jest.fn(),
-            forwardImage: jest.fn(),
             readJsonFile: jest.fn(),
           },
         },

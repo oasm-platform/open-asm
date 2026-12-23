@@ -1,7 +1,7 @@
 import { InvalidInputError } from '@/common/errors/domain.errors';
 import type { DataSource, Repository } from 'typeorm';
 import type { Target } from '../targets/entities/target.entity';
-import type { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import type { TechnologyService } from '../technology/technology.service';
 import { AssetGraphService } from './asset-graph.service';
 import type { AssetService } from './entities/asset-services.entity';
 import type { Asset } from './entities/assets.entity';
@@ -21,7 +21,7 @@ describe('AssetGraphService', () => {
   let mockAssetRepository: Partial<Repository<Asset>>;
   let mockAssetServiceRepository: Partial<Repository<AssetService>>;
   let mockTargetRepository: Partial<Repository<Target>>;
-  let mockTechnologyForwarderService: Partial<TechnologyForwarderService>;
+  let mockTechnologyService: Partial<TechnologyService>;
   let mockDataSource: Partial<DataSource>;
 
   beforeEach(() => {
@@ -57,7 +57,7 @@ describe('AssetGraphService', () => {
       update: jest.fn(),
     };
 
-    mockTechnologyForwarderService = {
+    mockTechnologyService = {
       enrichTechnologies: jest.fn(),
     };
 
@@ -80,7 +80,7 @@ describe('AssetGraphService', () => {
       mockAssetServiceRepository as Repository<AssetService>,
       mockTargetRepository as Repository<Target>,
       mockDataSource as DataSource,
-      mockTechnologyForwarderService as TechnologyForwarderService,
+      mockTechnologyService as TechnologyService,
     );
   });
 
@@ -109,7 +109,7 @@ describe('AssetGraphService', () => {
       (mockAssetRepository as any).createQueryBuilder = jest.fn().mockReturnValue(qbs[1]);
       (mockAssetServiceRepository as any).createQueryBuilder = jest.fn().mockReturnValue(qbs[2]);
       mockDataSource.query = jest.fn().mockResolvedValue([]);
-      mockTechnologyForwarderService.enrichTechnologies = jest.fn().mockResolvedValue([]);
+      mockTechnologyService.enrichTechnologies = jest.fn().mockResolvedValue([]);
 
       await service.getAssetGraph({}, 'ws-1');
 
@@ -207,7 +207,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce(tlsRecords)
         .mockResolvedValueOnce(statusRows);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue(enrichedTechs);
 
@@ -301,7 +301,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 
@@ -336,7 +336,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 
@@ -389,7 +389,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 
@@ -482,7 +482,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce(tlsRecords)
         .mockResolvedValueOnce(statusRows);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 
@@ -574,7 +574,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([]);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([
           { name: 'nginx', description: '', iconUrl: '', categoryNames: [] },
@@ -627,7 +627,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce(statusRows);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 
@@ -698,7 +698,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce(statusRows);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 
@@ -756,7 +756,7 @@ describe('AssetGraphService', () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce(statusRows);
 
-      mockTechnologyForwarderService.enrichTechnologies = jest
+      mockTechnologyService.enrichTechnologies = jest
         .fn()
         .mockResolvedValue([]);
 

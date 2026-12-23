@@ -8,7 +8,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
-import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import { TechnologyService } from '../technology/technology.service';
 import {
   compileAssetFilter,
   countryRowFilter,
@@ -158,7 +158,7 @@ export class AssetQueryService {
     @InjectRepository(IpObservation)
     private readonly ipObservationRepo: Repository<IpObservation>,
     private readonly dataSource: DataSource,
-    private readonly technologyForwarderService: TechnologyForwarderService,
+    private readonly technologyService: TechnologyService,
     private readonly geoIpService: GeoIpService,
     private readonly storageService: StorageService,
   ) {}
@@ -239,7 +239,7 @@ export class AssetQueryService {
   ): Promise<Map<string, PickTechnologyDetailDTO & { website?: string }>> {
     const unique = [...new Set(techs)];
     const enriched =
-      (await this.technologyForwarderService.enrichTechnologies(unique)) ?? [];
+      (await this.technologyService.enrichTechnologies(unique)) ?? [];
     const byTech = new Map<
       string,
       PickTechnologyDetailDTO & { website?: string }
@@ -1141,7 +1141,7 @@ export class AssetQueryService {
     );
 
     const enrichedTechs =
-      await this.technologyForwarderService.enrichTechnologies(techNames);
+      await this.technologyService.enrichTechnologies(techNames);
 
     const data = list.map(
       (item: { technology: string; assetCount: string }) => {
