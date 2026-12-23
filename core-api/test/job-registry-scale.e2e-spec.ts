@@ -880,8 +880,12 @@ describe('Job registry at scale (e2e)', () => {
     }
 
     it('replays a cancel published while no stream was held, until the job is re-run', async () => {
-      const workerId = randomUUID();
-      const jobId = randomUUID();
+      const workerId = (await createWorker()).id;
+      const [job] = await createPendingJobs(1);
+      const jobId = job.id;
+      await dataSource
+        .getRepository(Job)
+        .update({ id: jobId }, { status: JobStatus.CANCELLED, workerId });
       const registry = app.app.get(WorkerStreamRegistry);
       try {
         await registry.publishCancel({ workerId, jobId, reason: 'cancelled by user' });
@@ -892,7 +896,11 @@ describe('Job registry at scale (e2e)', () => {
           { cancel: { jobId, reason: CANCEL_REPLAY_REASON } },
         ]);
 
-        await registry.forgetCancel(workerId, jobId);
+        // Re-run, claimed again by the same worker: same job id, not cancelled.
+        await app.app.get(JobsRegistryService).reRunJob(workspaceId, jobId);
+        await dataSource
+          .getRepository(Job)
+          .update({ id: jobId }, { status: JobStatus.IN_PROGRESS, workerId });
         expect(await framesOfNewStream(workerId)).toEqual([]);
       } finally {
         await app.app

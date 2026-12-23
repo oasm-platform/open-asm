@@ -805,7 +805,6 @@ export class JobsRegistryService {
     try {
       // Verify job exists and belongs to workspace
       const job = await this.verifyJobBelongsToWorkspace(jobId, workspaceId);
-      const previousWorkerId = job.workerId;
 
       // Update job status, clear workerId, and increment retryCount
       job.status = JobStatus.PENDING;
@@ -813,21 +812,6 @@ export class JobsRegistryService {
       job.retryCount = job.retryCount + 1;
 
       await queryRunner.manager.save(job);
-
-      if (previousWorkerId) {
-        // The re-run keeps the job id: a cancel of the previous run replayed
-        // to that worker after a reconnect must not stop this one. Before the
-        // commit, so the re-run is never claimable while the entry remains.
-        await this.workerStreamRegistry
-          .forgetCancel(previousWorkerId, jobId)
-          .catch((error: unknown) =>
-            this.logger.warn(
-              `Failed to forget the cancel of job ${jobId} on worker ${previousWorkerId}: ${
-                error instanceof Error ? error.message : 'unknown error'
-              }`,
-            ),
-          );
-      }
 
       await queryRunner.commitTransaction();
       this.notifyJobsAvailable(workspaceId);

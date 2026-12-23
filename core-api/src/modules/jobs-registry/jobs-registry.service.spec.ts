@@ -121,7 +121,6 @@ describe('JobsRegistryService', () => {
 
   const mockWorkerStreamRegistry = {
     publishCancel: jest.fn().mockResolvedValue(undefined),
-    forgetCancel: jest.fn().mockResolvedValue(undefined),
     publishJobsAvailable: jest.fn().mockResolvedValue(undefined),
     register: jest.fn(),
     unregister: jest.fn(),
@@ -206,7 +205,6 @@ describe('JobsRegistryService', () => {
     (service as any).toolsService = mockToolsService;
     // The mocks are module-scoped, so cancel pushes must not leak between tests.
     mockWorkerStreamRegistry.publishCancel.mockClear();
-    mockWorkerStreamRegistry.forgetCancel.mockClear();
   });
 
   describe('reRunJob', () => {
@@ -263,73 +261,6 @@ describe('JobsRegistryService', () => {
         workerId: undefined,
         retryCount: 1,
       });
-    });
-
-    it('forgets the cancel of the previous run on its worker before the re-run is claimable', async () => {
-      // A re-run keeps the job id: a cancel replayed to the previous worker
-      // after a reconnect would otherwise stop the re-run there.
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: { save: jest.fn() },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
-      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockJobRepository.getOne.mockResolvedValue({
-        ...mockJob,
-        status: JobStatus.CANCELLED,
-        workerId: 'worker-uuid',
-      });
-
-      await service.reRunJob(mockWorkspaceId, mockJobId);
-
-      expect(mockWorkerStreamRegistry.forgetCancel).toHaveBeenCalledWith(
-        'worker-uuid',
-        mockJobId,
-      );
-      expect(
-        mockWorkerStreamRegistry.forgetCancel.mock.invocationCallOrder[0],
-      ).toBeLessThan(mockQueryRunner.commitTransaction.mock.invocationCallOrder[0]);
-    });
-
-    it('still re-runs when forgetting the cancel fails', async () => {
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: { save: jest.fn() },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
-      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockJobRepository.getOne.mockResolvedValue({ ...mockJob, workerId: 'worker-uuid' });
-      mockWorkerStreamRegistry.forgetCancel.mockRejectedValueOnce(
-        new Error('redis down'),
-      );
-
-      await expect(service.reRunJob(mockWorkspaceId, mockJobId)).resolves.toEqual({
-        message: 'Job re-run successfully',
-      });
-      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
-    });
-
-    it('forgets nothing for a job no worker ran', async () => {
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: { save: jest.fn() },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
-      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockJobRepository.getOne.mockResolvedValue({ ...mockJob, workerId: undefined });
-
-      await service.reRunJob(mockWorkspaceId, mockJobId);
-
-      expect(mockWorkerStreamRegistry.forgetCancel).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException when job not found in workspace', async () => {

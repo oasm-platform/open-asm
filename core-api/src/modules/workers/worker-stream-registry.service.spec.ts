@@ -1,6 +1,9 @@
 import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import { Subject } from 'rxjs';
-import { WorkerScope } from '@/common/enums/enum';
+import type { FindOperator } from 'typeorm';
+import { JobStatus, WorkerScope } from '@/common/enums/enum';
+import { Job } from '@/modules/jobs-registry/entities/job.entity';
 import { RedisService } from '@/services/redis/redis.service';
 import {
   CANCEL_REPLAY_MAX,
@@ -19,7 +22,10 @@ describe('WorkerStreamRegistry', () => {
   let tx: Record<'zadd' | 'zremrangebyscore' | 'zremrangebyrank' | 'pexpire', jest.Mock> & {
     exec: jest.Mock;
   };
-  let client: { multi: jest.Mock; zrangebyscore: jest.Mock; zrem: jest.Mock };
+  let client: { multi: jest.Mock; zrangebyscore: jest.Mock };
+  // Answers the replay filter: every asked job is still cancelled unless the
+  // test says otherwise.
+  let findJobs: jest.Mock;
   const order: string[] = [];
 
   const deliver = (message: unknown) => {
@@ -49,8 +55,10 @@ describe('WorkerStreamRegistry', () => {
     client = {
       multi: jest.fn(() => tx),
       zrangebyscore: jest.fn().mockResolvedValue([]),
-      zrem: jest.fn().mockResolvedValue(1),
     };
+    findJobs = jest.fn(({ where }: { where: { id: FindOperator<string[]> } }) =>
+      Promise.resolve((where.id.value).map((id) => ({ id }))),
+    );
     const redis = {
       client,
       publish,
@@ -64,7 +72,11 @@ describe('WorkerStreamRegistry', () => {
     } as unknown as RedisService;
 
     const module = await Test.createTestingModule({
-      providers: [WorkerStreamRegistry, { provide: RedisService, useValue: redis }],
+      providers: [
+        WorkerStreamRegistry,
+        { provide: RedisService, useValue: redis },
+        { provide: getRepositoryToken(Job), useValue: { find: findJobs } },
+      ],
     }).compile();
 
     registry = module.get(WorkerStreamRegistry);
@@ -316,13 +328,49 @@ describe('WorkerStreamRegistry', () => {
       ]);
     });
 
-    it('forgets a cancel, so a re-run of the job is never replayed a stop', async () => {
-      await registry.forgetCancel('worker-1', 'job-1');
+    it('replays only the jobs still cancelled on that worker', async () => {
+      // job-2 was re-run since its cancel (it keeps its id): stopping it on
+      // this worker would kill the new run.
+      client.zrangebyscore.mockResolvedValueOnce(['job-1', 'job-2']);
+      findJobs.mockResolvedValueOnce([{ id: 'job-1' }]);
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
 
-      expect(client.zrem).toHaveBeenCalledWith(
-        `${WORKER_STREAM_CANCEL_REPLAY_PREFIX}worker-1`,
-        'job-1',
-      );
+      registry.register('worker-1', subject);
+      await flush();
+
+      const [{ where }] = findJobs.mock.calls[0] as [
+        { where: { id: FindOperator<string[]>; status: JobStatus; workerId: string } },
+      ];
+      expect(where.id.value).toEqual(['job-1', 'job-2']);
+      expect(where.status).toBe(JobStatus.CANCELLED);
+      expect(where.workerId).toBe('worker-1');
+      expect(received).toEqual([
+        { cancel: { jobId: 'job-1', reason: CANCEL_REPLAY_REASON } },
+      ]);
+    });
+
+    it('reads no job when there is nothing to replay', async () => {
+      registry.register('worker-1', new Subject<Record<string, unknown>>());
+      await flush();
+
+      expect(findJobs).not.toHaveBeenCalled();
+    });
+
+    it('replays nothing when the job read fails', async () => {
+      client.zrangebyscore.mockResolvedValueOnce(['job-1']);
+      findJobs.mockRejectedValueOnce(new Error('db down'));
+      const warn = jest.spyOn(registry['logger'], 'warn').mockImplementation();
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
+
+      registry.register('worker-1', subject);
+      await flush();
+
+      expect(received).toHaveLength(0);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('db down'));
     });
   });
 });

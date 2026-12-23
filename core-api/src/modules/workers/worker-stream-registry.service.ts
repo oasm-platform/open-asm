@@ -1,7 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { Subject } from 'rxjs';
+import { In, Repository } from 'typeorm';
 import { RedisService } from '@/services/redis/redis.service';
-import { WorkerScope } from '@/common/enums/enum';
+import { JobStatus, WorkerScope } from '@/common/enums/enum';
+import { Job } from '../jobs-registry/entities/job.entity';
 
 /**
  * Redis channel carrying "stop this job" events. Published by
@@ -20,7 +23,8 @@ export const WORKER_STREAM_JOBS_CHANNEL = 'worker:stream:jobs';
  * Sorted set per worker (`<prefix><workerId>`, member job id, score ms) of its
  * recent cancels. A cancel published while no instance holds the worker's
  * stream (reconnecting worker, restarting core-api) reaches nobody; the stream
- * that opens next gets these replayed, so the container still stops.
+ * that opens next gets these replayed, so the container still stops. Only the
+ * jobs still cancelled on that worker are replayed: a re-run keeps the job id.
  */
 export const WORKER_STREAM_CANCEL_REPLAY_PREFIX = 'worker:stream:cancels:';
 /** Covers a reconnect or a core-api restart; older cancels are dropped. */
@@ -69,7 +73,10 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkerStreamRegistry.name);
   private readonly outbound = new Map<string, WorkerStream>();
 
-  constructor(private readonly redis: RedisService) {}
+  constructor(
+    private readonly redis: RedisService,
+    @InjectRepository(Job) private readonly jobs: Repository<Job>,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     // RedisService fans every message to every callback, so each handler must
@@ -150,14 +157,6 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  /**
-   * Drops a job from its former worker's replay set. A re-run keeps the job
-   * id, so a replayed cancel would otherwise stop the re-run on that worker.
-   */
-  async forgetCancel(workerId: string, jobId: string): Promise<void> {
-    await this.redis.client.zrem(cancelReplayKey(workerId), jobId);
-  }
-
   private async rememberCancel(workerId: string, jobId: string): Promise<void> {
     const key = cancelReplayKey(workerId);
     const now = Date.now();
@@ -180,11 +179,21 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     let jobIds: string[];
     try {
-      jobIds = await this.redis.client.zrangebyscore(
+      const recent = await this.redis.client.zrangebyscore(
         cancelReplayKey(workerId),
         Date.now() - CANCEL_REPLAY_TTL_MS,
         '+inf',
       );
+      // A job re-run since its cancel keeps its id: only the jobs still
+      // cancelled on this worker may be stopped.
+      const stillCancelled = recent.length
+        ? await this.jobs.find({
+            select: { id: true },
+            where: { id: In(recent), status: JobStatus.CANCELLED, workerId },
+          })
+        : [];
+      const cancelled = new Set(stillCancelled.map((job) => job.id));
+      jobIds = recent.filter((id) => cancelled.has(id));
     } catch (error) {
       this.logger.warn(
         `[worker-stream] cannot replay cancels to worker ${workerId}: ${errorMessage(error)}`,
