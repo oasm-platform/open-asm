@@ -14,7 +14,7 @@ core-api reads the DB-IP Lite databases itself now. The API image contains them,
 
 **After you upgrade**
 
-- The data is as new as the image: DB-IP publishes once a month, and a new image brings the new month. Admin → About shows the month in use.
+- The data is as new as the image: DB-IP publishes once a month, and a new image brings the new month. Admin → About shows the month in use. If you build the image yourself, pass `--build-arg GEOIP_DB_MONTH=YYYY-MM`: without it Docker reuses the cached databases of an earlier build.
 - To use your own copy, mount a directory with `dbip-city-lite.mmdb` and `dbip-asn-lite.mmdb` and set `GEOIP_DB_DIR` to it. Never change a file in place while the API runs, which can crash it: replace it whole, then restart.
 - Without readable databases the API still starts and logs one warning; new IPs get no location until the files are there.
 
