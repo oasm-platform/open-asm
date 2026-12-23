@@ -4,7 +4,10 @@ import { Test } from '@nestjs/testing';
 import { Subject, firstValueFrom, of, throwError } from 'rxjs';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { WorkerInstance } from './entities/worker.entity';
-import { WorkerStreamController } from './worker-stream.controller';
+import {
+  MAX_EARLY_FRAMES,
+  WorkerStreamController,
+} from './worker-stream.controller';
 import { WorkerStreamRegistry } from './worker-stream-registry.service';
 
 describe('WorkerStreamController', () => {
@@ -137,6 +140,38 @@ describe('WorkerStreamController', () => {
       'worker-1',
       expect.anything(),
     );
+  });
+
+  it('unregisters the stream when the inbound source errors', async () => {
+    // A registered dead subject would keep taking cancels and hints.
+    const inbound$ = new Subject<Record<string, unknown>>();
+    const outbound$ = controller.connect(inbound$, metadataWithToken());
+    outbound$.subscribe({ error: () => undefined });
+    inbound$.next({ register: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    inbound$.error(new Error('transport gone'));
+
+    expect(registry.unregister).toHaveBeenCalledWith('worker-1', expect.anything());
+  });
+
+  it('holds at most MAX_EARLY_FRAMES before the first subscriber', async () => {
+    const warn = jest.spyOn(controller['logger'], 'warn').mockImplementation();
+    const inbound$ = new Subject<Record<string, unknown>>();
+    const outbound$ = controller.connect(inbound$, metadataWithToken());
+    inbound$.next({ register: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    for (let i = 0; i < MAX_EARLY_FRAMES + 50; i++) {
+      inbound$.next({ heartbeat: { sequence: i } });
+    }
+
+    const received: Record<string, unknown>[] = [];
+    outbound$.subscribe((value) => received.push(value));
+
+    expect(received).toHaveLength(MAX_EARLY_FRAMES);
+    expect(received[0]).toEqual({ registerResp: expect.anything() });
+    // One warning per stream, not one per dropped frame.
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces an authentication lookup failure to the stream', async () => {

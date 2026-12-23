@@ -1298,6 +1298,7 @@ export class WorkersService {
           )
         )
         OR (
+          -- isRetriedFailedJob: cancelJob uses it to stop these retries.
           j.status = '${JobStatus.FAILED}'
           AND j."retryCount" < ${JOB_MAX_RETRIES}
           AND j."assetId" IS NOT NULL

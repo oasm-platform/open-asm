@@ -3,6 +3,7 @@ import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
 import {
   JOB_INSERT_CHUNK,
   JOB_MAX_RETRIES,
+  isRetriedFailedJob,
 } from '@/common/constants/app.constants';
 import { BullMQName, EventTriggerType, JobPriority, JobStatus, ToolCategory, WorkerType } from '@/common/enums/enum';
 import bindingCommand from '@/common/utils/binding-command.util';
@@ -16,7 +17,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
-import { DataSource, DeepPartial, EntityManager, Repository, SelectQueryBuilder } from 'typeorm';
+import { DataSource, DeepPartial, EntityManager, In, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { StorageService } from '../storage/storage.service';
@@ -74,6 +75,9 @@ const NO_SINGLE_DATA_CONNECTOR_WORKER_MESSAGE =
 
 /** `cancelJob`'s answer for a job it left alone; the audit skips it. */
 export const JOB_ALREADY_FINISHED_MESSAGE = 'Job already finished';
+
+/** `reRunJob`'s answer for a job it left alone. */
+export const JOB_STILL_ACTIVE_MESSAGE = 'Job is still queued or running';
 
 /** Platform-set config keys: from TemplatesService.run and claim-time signing only. */
 const TEMPLATE_CONFIG_KEYS = ['customTemplateIds', 'customTemplates'];
@@ -507,7 +511,9 @@ export class JobsRegistryService {
         // a `cancelJobHistory` committing between autocommitted chunks left the
         // later ones pending, and a worker scanned a cancelled run. NO KEY
         // UPDATE, since the inserts' FK KEY SHARE on this row would deadlock
-        // against FOR UPDATE.
+        // against FOR UPDATE. The cost: the inserts also hold KEY SHARE on
+        // their assets until the commit, so a target delete waits for the
+        // whole step, and a deadlock rolls the whole step back, not one chunk.
         const inserted = await this.dataSource.transaction(async (tx) => {
           const run = await tx
             .createQueryBuilder(JobHistory, 'job_history')
@@ -731,7 +737,9 @@ export class JobsRegistryService {
       { id: job.id, status: JobStatus.IN_PROGRESS },
       {
         status: JobStatus.FAILED,
-        retryCount: job.retryCount + 1,
+        // Not `job.retryCount + 1`: that read is not locked, and the run
+        // number must only rise (#1015).
+        retryCount: () => '"retryCount" + 1',
       },
     );
 
@@ -832,11 +840,21 @@ export class JobsRegistryService {
       // A re-run keeps the job id; retryCount is its run number, which the
       // claim sends to the worker and a cancel names (#1015). Raised in SQL,
       // so two re-runs racing never get the same one.
-      await queryRunner.manager.update(
+      // A queued or running job is left alone: its worker could claim the new
+      // run while the old one still runs, and the old result, matched by job
+      // and worker only, would complete the new run.
+      const rerun = await queryRunner.manager.update(
         Job,
-        { id: jobId },
+        {
+          id: jobId,
+          status: Not(In([JobStatus.PENDING, JobStatus.IN_PROGRESS])),
+        },
         { status: JobStatus.PENDING, retryCount: () => '"retryCount" + 1' },
       );
+      if (!rerun.affected) {
+        await queryRunner.rollbackTransaction();
+        return { message: JOB_STILL_ACTIVE_MESSAGE };
+      }
 
       await queryRunner.commitTransaction();
       this.notifyJobsAvailable(workspaceId);
@@ -892,10 +910,16 @@ export class JobsRegistryService {
       if (!job) {
         throw new NotFoundError('Job not found in workspace');
       }
-      // A finished job keeps its real outcome; there is nothing to stop.
+      // A finished job keeps its real outcome; there is nothing to stop. A
+      // FAILED one the sweep would requeue is not finished: left FAILED it
+      // runs again within a minute. It has an asset: the tenant check joined it.
+      const retried =
+        job.status === JobStatus.FAILED &&
+        isRetriedFailedJob({ retryCount: job.retryCount, hasAsset: true });
       if (
         job.status !== JobStatus.PENDING &&
-        job.status !== JobStatus.IN_PROGRESS
+        job.status !== JobStatus.IN_PROGRESS &&
+        !retried
       ) {
         await queryRunner.rollbackTransaction();
         return { message: JOB_ALREADY_FINISHED_MESSAGE };
@@ -1060,7 +1084,7 @@ export class JobsRegistryService {
       // as running. Best-effort per job — a dead stream falls back to timeout.
       // Concurrent: with Redis down each publish retries for seconds, and in
       // turn a run with many running jobs held the request for minutes.
-      await Promise.allSettled(
+      await Promise.all(
         (running ?? []).map(({ jobId, workerId, retryCount }) =>
           this.workerStreamRegistry
             .publishCancel({

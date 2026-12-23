@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { Subject } from 'rxjs';
 import { In, Repository } from 'typeorm';
 import { RedisService } from '@/services/redis/redis.service';
@@ -24,17 +25,15 @@ export const WORKER_STREAM_JOBS_CHANNEL = 'worker:stream:jobs';
  * cancels. A cancel published while no instance holds the worker's stream
  * (reconnecting worker, restarting core-api) reaches nobody; the stream that
  * opens next gets these replayed, so the container still stops. A member is
- * the JSON `{ jobId, gen, reason }` (see `CancelReplayEntry`); a bare job id
- * is an entry from before runs were kept. Only the jobs still cancelled on that
- * worker, at the same run, are replayed: a re-run keeps the job id.
+ * the JSON `{ jobId, gen, reason }` (see `CancelReplayEntry`). Only the jobs
+ * still cancelled on that worker, at the same run, are replayed: a re-run
+ * keeps the job id.
  */
 export const WORKER_STREAM_CANCEL_REPLAY_PREFIX = 'worker:stream:cancels:';
 /** Covers a reconnect or a core-api restart; older cancels are dropped. */
 export const CANCEL_REPLAY_TTL_MS = 5 * 60_000;
 /** Newest cancels kept per worker, so a reconnect replays a bounded burst. */
 export const CANCEL_REPLAY_MAX = 200;
-/** Reason replayed for an entry written before reasons were kept. */
-export const CANCEL_REPLAY_REASON = 'cancelled while the worker was reconnecting';
 
 /** Who a stream belongs to — enough to decide whether a jobs hint concerns it. */
 export interface WorkerStreamOwner {
@@ -75,13 +74,14 @@ interface CancelReplayEntry {
 const encodeReplayEntry = ({ jobId, runGeneration, reason }: WorkerStreamCancelEvent): string =>
   JSON.stringify({ jobId, gen: runGeneration, reason });
 
+// `jobs.id` is a uuid column: one id that is not a UUID fails the whole
+// replay read (22P02), so such a member is dropped here.
 const decodeReplayEntry = (member: string): CancelReplayEntry | null => {
-  if (!member.startsWith('{')) {
-    return { jobId: member };
-  }
   try {
-    const entry = JSON.parse(member) as CancelReplayEntry;
-    return typeof entry?.jobId === 'string' && entry.jobId ? entry : null;
+    const entry = JSON.parse(member) as CancelReplayEntry | null;
+    return typeof entry?.jobId === 'string' && isUUID(entry.jobId)
+      ? entry
+      : null;
   } catch {
     return null;
   }
@@ -236,7 +236,7 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
         .map(({ jobId, gen, reason }) => ({
           cancel: {
             jobId,
-            reason: reason || CANCEL_REPLAY_REASON,
+            reason: reason || 'cancelled',
             ...(gen !== undefined && { runGeneration: gen }),
           },
         }));

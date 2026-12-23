@@ -6,7 +6,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, In, Not } from 'typeorm';
 import { ProjectWorkflow } from '../projects/entities/project-workflow.entity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { DataAdapterService } from '../data-adapter/data-adapter.service';
@@ -20,7 +20,7 @@ import { JobErrorLog } from './entities/job-error-log.entity';
 import { JobHistory } from './entities/job-history.entity';
 import type { UpdateResultDto } from './dto/jobs-registry.dto';
 import { Job } from './entities/job.entity';
-import { JobsRegistryService } from './jobs-registry.service';
+import { JOB_STILL_ACTIVE_MESSAGE, JobsRegistryService } from './jobs-registry.service';
 import { ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
 
 const HOST = [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR];
@@ -254,7 +254,7 @@ describe('JobsRegistryService', () => {
       // re-runs must never hand out the same run (#1015).
       expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
         Job,
-        { id: mockJobId },
+        { id: mockJobId, status: Not(In([JobStatus.PENDING, JobStatus.IN_PROGRESS])) },
         { status: JobStatus.PENDING, retryCount: expect.any(Function) },
       );
       const [, , values] = mockQueryRunner.manager.update.mock.calls[0] as [
@@ -263,6 +263,32 @@ describe('JobsRegistryService', () => {
         { retryCount: () => string },
       ];
       expect(values.retryCount()).toBe('"retryCount" + 1');
+    });
+
+    it('leaves a queued or running job alone (a second run would take its result)', async () => {
+      // The update matches nothing: the job is PENDING or IN_PROGRESS.
+      const mockQueryRunner = {
+        connect: jest.fn(),
+        startTransaction: jest.fn(),
+        manager: { update: jest.fn().mockResolvedValue({ affected: 0 }) },
+        commitTransaction: jest.fn(),
+        rollbackTransaction: jest.fn(),
+        release: jest.fn(),
+      };
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue({
+        ...mockJob,
+        status: JobStatus.IN_PROGRESS,
+      });
+      mockWorkerStreamRegistry.publishJobsAvailable.mockClear();
+
+      const result = await service.reRunJob(mockWorkspaceId, mockJobId);
+
+      expect(result).toEqual({ message: JOB_STILL_ACTIVE_MESSAGE });
+      expect(mockQueryRunner.commitTransaction).not.toHaveBeenCalled();
+      expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalledTimes(1);
+      expect(mockQueryRunner.release).toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException when job not found in workspace', async () => {
@@ -434,12 +460,12 @@ describe('JobsRegistryService', () => {
     });
 
     it.each([
-      JobStatus.COMPLETED,
-      JobStatus.FAILED,
-      JobStatus.SKIPPED,
-      JobStatus.CANCELLED,
-    ])('keeps the outcome of a %s job and stops nobody (#1013)', async (status) => {
-      const finished = { ...runningJob, status };
+      [JobStatus.COMPLETED, 3],
+      [JobStatus.FAILED, JOB_MAX_RETRIES],
+      [JobStatus.SKIPPED, 3],
+      [JobStatus.CANCELLED, 3],
+    ])('keeps the outcome of a %s job (retryCount %i) and stops nobody (#1013)', async (status, retryCount) => {
+      const finished = { ...runningJob, status, retryCount };
       const mockQueryRunner = queryRunnerFor(finished);
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
       mockJobRepository.getOne.mockResolvedValue(finished);
@@ -454,6 +480,30 @@ describe('JobsRegistryService', () => {
           mockQueryRunner.rollbackTransaction.mock.calls.length,
       ).toBe(1);
       expect(mockQueryRunner.release).toHaveBeenCalled();
+    });
+
+    it('cancels a FAILED job the stale-worker sweep would retry', async () => {
+      // Retries left: left FAILED, the sweep would requeue it within a minute.
+      const retryable = {
+        ...runningJob,
+        status: JobStatus.FAILED,
+        retryCount: JOB_MAX_RETRIES - 1,
+      };
+      const mockQueryRunner = queryRunnerFor(retryable);
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue(retryable);
+
+      const result = await service.cancelJob(mockWorkspaceId, mockJobId);
+
+      expect(result).toEqual({ message: 'Job cancelled successfully' });
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Job,
+        { id: mockJobId },
+        { status: JobStatus.CANCELLED },
+      );
+      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+      // Nothing is executing it, so no worker is told to stop.
+      expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
     });
 
     it('fails and rolls back when the job is gone by the locked read', async () => {
@@ -1255,6 +1305,14 @@ describe('JobsRegistryService', () => {
         { id: 'j1', status: JobStatus.IN_PROGRESS },
         expect.objectContaining({ status: JobStatus.FAILED }),
       );
+      // Raised in SQL, not from the caller's unlocked read: the run number
+      // only ever rises (#1015).
+      const [, values] = mockJobRepository.update.mock.calls[0] as [
+        unknown,
+        { retryCount: unknown },
+      ];
+      expect(typeof values.retryCount).toBe('function');
+      expect((values.retryCount as () => string)()).toBe('"retryCount" + 1');
       expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({
           logMessage: 'A custom template of this run no longer exists',
