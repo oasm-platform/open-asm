@@ -1,6 +1,7 @@
 import { Reflector } from '@nestjs/core';
 import { PUBLISH_EVENT_KEY, type PublishEventConfig } from '../event-bridge/publishing/publish-event.decorator';
 import { JobsRegistryController } from './jobs-registry.controller';
+import { JOB_ALREADY_FINISHED_MESSAGE } from './jobs-registry.service';
 
 describe('JobsRegistryController audit wiring (M4.4 decorator events)', () => {
   const reflector = new Reflector();
@@ -32,6 +33,12 @@ describe('JobsRegistryController audit wiring (M4.4 decorator events)', () => {
     expect(config?.changes).toBeUndefined();
     expect(config?.metadata).toBeUndefined();
     expect(config?.resourceId).toBeUndefined();
+  });
+
+  it('cancelJob publishes nothing when the job had already finished (#1013)', () => {
+    const skipWhen = auditConfig(JobsRegistryController.prototype.cancelJob)?.skipWhen;
+    expect(skipWhen?.({ message: JOB_ALREADY_FINISHED_MESSAGE })).toBe(true);
+    expect(skipWhen?.({ message: 'Job cancelled successfully' })).toBe(false);
   });
 
   it('unwired job handlers are NOT audit-decorated', () => {

@@ -82,6 +82,7 @@ describe('JobsRegistryService', () => {
   const mockDataSource = {
     createQueryRunner: jest.fn(),
     getRepository: jest.fn(),
+    transaction: jest.fn(),
   };
 
   const mockDataAdapterService = {
@@ -427,6 +428,29 @@ describe('JobsRegistryService', () => {
       expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
     });
 
+    it.each([
+      JobStatus.COMPLETED,
+      JobStatus.FAILED,
+      JobStatus.SKIPPED,
+      JobStatus.CANCELLED,
+    ])('keeps the outcome of a %s job and stops nobody (#1013)', async (status) => {
+      const finished = { ...runningJob, status };
+      const mockQueryRunner = queryRunnerFor(finished);
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue(finished);
+
+      const result = await service.cancelJob(mockWorkspaceId, mockJobId);
+
+      expect(result).toEqual({ message: 'Job already finished' });
+      expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
+      expect(
+        mockQueryRunner.commitTransaction.mock.calls.length +
+          mockQueryRunner.rollbackTransaction.mock.calls.length,
+      ).toBe(1);
+      expect(mockQueryRunner.release).toHaveBeenCalled();
+    });
+
     it('fails and rolls back when the job is gone by the locked read', async () => {
       const mockQueryRunner = queryRunnerFor(null);
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
@@ -624,6 +648,63 @@ describe('JobsRegistryService', () => {
         jobId: 'job-b',
         reason: 'run cancelled by user',
       });
+    });
+
+    it('publishes the cancels concurrently, not one after another (#1016)', async () => {
+      // With Redis down each publish hangs for seconds; awaited in turn, a
+      // run with many running jobs kept the request open for minutes.
+      const qr = buildQueryRunner({
+        running: [
+          { jobId: 'job-a', workerId: 'worker-1' },
+          { jobId: 'job-b', workerId: 'worker-2' },
+        ],
+      });
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+      const pending: Array<(value?: unknown) => void> = [];
+      mockWorkerStreamRegistry.publishCancel.mockImplementation(
+        () => new Promise((resolve) => pending.push(resolve)),
+      );
+
+      try {
+        const cancel = service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
+        for (let i = 0; i < 20 && pending.length < 2; i++) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledTimes(2);
+        pending.forEach((resolve) => resolve());
+        await expect(cancel).resolves.toBeDefined();
+      } finally {
+        mockWorkerStreamRegistry.publishCancel.mockResolvedValue(undefined);
+      }
+    });
+
+    it('logs each failed publish and still answers (#1016)', async () => {
+      const qr = buildQueryRunner({
+        running: [
+          { jobId: 'job-a', workerId: 'worker-1' },
+          { jobId: 'job-b', workerId: 'worker-2' },
+        ],
+      });
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+      mockWorkerStreamRegistry.publishCancel
+        .mockRejectedValueOnce(new Error('redis down'))
+        .mockRejectedValueOnce(new Error('redis down'));
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.cancelJobHistory(mockWorkspaceId, mockHistoryId),
+      ).resolves.toBeDefined();
+
+      expect(warn).toHaveBeenCalledWith(
+        'Failed to publish cancel for job job-a to worker worker-1: redis down',
+      );
+      expect(warn).toHaveBeenCalledWith(
+        'Failed to publish cancel for job job-b to worker worker-2: redis down',
+      );
+      warn.mockRestore();
     });
 
     it('locks the run, then its jobs, before reading the running ones (#994)', async () => {
@@ -1222,6 +1303,13 @@ describe('JobsRegistryService', () => {
     });
 
     let load: jest.SpyInstance;
+    // The run row as the no-manager insert reads it under its lock.
+    let runBuilder: {
+      setLock: jest.Mock;
+      where: jest.Mock;
+      getOne: jest.Mock;
+    };
+    let txManager: { createQueryBuilder: jest.Mock; getRepository: jest.Mock };
 
     const tool = (name: string, categories: unknown[]): Tool =>
       ({ id: `tool-${name}`, name, categories, priority: 4 }) as unknown as Tool;
@@ -1250,6 +1338,18 @@ describe('JobsRegistryService', () => {
       mockJobHistoryRepository.save = jest.fn().mockResolvedValue({ id: 'jh-1' });
       mockConnectorRegistryService.getConnector.mockReturnValue(null);
       mockDataSource.getRepository.mockReturnValue(mockJobRepo);
+      runBuilder = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({ id: 'jh-1', isCompleted: false }),
+      };
+      txManager = {
+        createQueryBuilder: jest.fn().mockReturnValue(runBuilder),
+        getRepository: jest.fn().mockReturnValue(mockJobRepo),
+      };
+      mockDataSource.transaction.mockImplementation(
+        (work: (m: unknown) => Promise<unknown>) => work(txManager),
+      );
       load = jest
         .spyOn((service as any).stepScope, 'load')
         .mockResolvedValue(loadedScope());
@@ -1516,6 +1616,56 @@ describe('JobsRegistryService', () => {
       expect(mockWorkerStreamRegistry.publishJobsAvailable).toHaveBeenCalledTimes(1);
     });
 
+    it('inserts every chunk in one transaction, under the run lock (#1014)', async () => {
+      // A cancel between autocommitted chunks left the later ones pending.
+      const hosts = Array.from({ length: 1_500 }, (_, i) => ({
+        id: `a-${i}`,
+        value: `h${i}.example.com`,
+        isPrimary: false,
+        targetType: TargetType.DOMAIN,
+      }));
+      load.mockResolvedValue({
+        scope: { assets: hosts },
+        assets: new Map(hosts.map((host) => [host.id, host])),
+        services: new Map(),
+      });
+
+      await run({ tool: nikto });
+
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(txManager.createQueryBuilder).toHaveBeenCalledWith(
+        JobHistory,
+        'job_history',
+      );
+      expect(runBuilder.setLock).toHaveBeenCalledWith(
+        'for_no_key_update',
+        undefined,
+        ['job_history'],
+      );
+      expect(runBuilder.where).toHaveBeenCalledWith('job_history.id = :id', {
+        id: 'jh-1',
+      });
+      expect(txManager.getRepository).toHaveBeenCalledWith(Job);
+      expect(mockJobRepo.insert).toHaveBeenCalledTimes(2);
+      expect(runBuilder.getOne.mock.invocationCallOrder[0]).toBeLessThan(
+        mockJobRepo.insert.mock.invocationCallOrder[0],
+      );
+      expect(
+        mockDataSource.transaction.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockWorkerStreamRegistry.publishJobsAvailable.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('inserts nothing into a run cancelled before its jobs (#1014)', async () => {
+      runBuilder.getOne.mockResolvedValue({ id: 'jh-1', isCompleted: true });
+
+      await expect(run({ tool: nikto })).resolves.toEqual([]);
+
+      expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
+    });
+
     it("writes on the caller's transaction and leaves the hint to the caller", async () => {
       // Given: a caller transaction whose savepoint hands out its own repository
       const txRepo = { insert: jest.fn().mockResolvedValue({ identifiers: [] }) };
@@ -1535,6 +1685,8 @@ describe('JobsRegistryService', () => {
       expect(manager.transaction).toHaveBeenCalledTimes(1);
       expect(txRepo.insert).toHaveBeenCalledTimes(1);
       expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      // The caller already holds the run lock.
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
       expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
     });
 

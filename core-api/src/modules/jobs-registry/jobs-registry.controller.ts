@@ -26,7 +26,10 @@ import { JobHistoryWorkflowResponseDto } from './dto/job-history-workflow.dto';
 import { GetNextJobResponseDto, HttpProbeResultDto, JobTimelineResponseDto, PortsResultDto, ScreenshotResultDto, SubdomainResultDto, UpdateResultDto, UrlDiscoveryResultDto, VulnerabilitiesResultDto, WorkerIdParams } from './dto/jobs-registry.dto';
 import { JobDispatchService } from './job-dispatch.service';
 import { JobHistoryQueryService } from './job-history-query.service';
-import { JobsRegistryService } from './jobs-registry.service';
+import {
+  JOB_ALREADY_FINISHED_MESSAGE,
+  JobsRegistryService,
+} from './jobs-registry.service';
 import { authenticatedWorkerId } from './worker-identity';
 
 @Controller('jobs-registry')
@@ -363,7 +366,12 @@ export class JobsRegistryController {
     return this.jobsRegistryService.reRunJob(workspaceId, params.id);
   }
 
-  @PublishEvent(EVENT_CATALOG.job.cancelled)
+  // A job that had already finished is left alone: no cancel to audit.
+  @PublishEvent(EVENT_CATALOG.job.cancelled, {
+    skipWhen: (result) =>
+      (result as DefaultMessageResponseDto | undefined)?.message ===
+      JOB_ALREADY_FINISHED_MESSAGE,
+  })
   @ApiKeyAccess()
   @WorkspaceAccess('job.write')
   @Doc({

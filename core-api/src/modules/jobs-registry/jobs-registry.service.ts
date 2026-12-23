@@ -72,6 +72,9 @@ const NO_STRUCTURED_CONNECTOR_WORKER_MESSAGE =
 const NO_SINGLE_DATA_CONNECTOR_WORKER_MESSAGE =
   'No connected node-mode worker in this workspace can run screenshot connectors. Upgrade the worker.';
 
+/** `cancelJob`'s answer for a job it left alone; the audit skips it. */
+export const JOB_ALREADY_FINISHED_MESSAGE = 'Job already finished';
+
 /** Platform-set config keys: from TemplatesService.run and claim-time signing only. */
 const TEMPLATE_CONFIG_KEYS = ['customTemplateIds', 'customTemplates'];
 
@@ -500,7 +503,22 @@ export class JobsRegistryService {
           this.insertJobs(savepoint.getRepository(Job), jobsToInsert),
         );
       } else {
-        await this.insertJobs(jobRepo, jobsToInsert);
+        // Every chunk commits at once under the run lock, as in `advance`:
+        // a `cancelJobHistory` committing between autocommitted chunks left the
+        // later ones pending, and a worker scanned a cancelled run. NO KEY
+        // UPDATE, since the inserts' FK KEY SHARE on this row would deadlock
+        // against FOR UPDATE.
+        const inserted = await this.dataSource.transaction(async (tx) => {
+          const run = await tx
+            .createQueryBuilder(JobHistory, 'job_history')
+            .setLock('for_no_key_update', undefined, ['job_history'])
+            .where('job_history.id = :id', { id: jobHistory.id })
+            .getOne();
+          if (run?.isCompleted) return false;
+          await this.insertJobs(tx.getRepository(Job), jobsToInsert);
+          return true;
+        });
+        if (!inserted) return [];
         this.notifyJobsAvailable(workspaceId);
       }
     }
@@ -867,6 +885,14 @@ export class JobsRegistryService {
       if (!job) {
         throw new NotFoundError('Job not found in workspace');
       }
+      // A finished job keeps its real outcome; there is nothing to stop.
+      if (
+        job.status !== JobStatus.PENDING &&
+        job.status !== JobStatus.IN_PROGRESS
+      ) {
+        await queryRunner.rollbackTransaction();
+        return { message: JOB_ALREADY_FINISHED_MESSAGE };
+      }
       // Capture the execution owner BEFORE the overwrite: a job that was
       // in_progress is being executed right now, and this id is the only way to
       // reach the worker holding that execution.
@@ -1020,21 +1046,21 @@ export class JobsRegistryService {
       // Stop whatever is still executing. One event per job, all published after
       // the commit so a worker never tears down work the database still records
       // as running. Best-effort per job — a dead stream falls back to timeout.
-      for (const { jobId, workerId } of running ?? []) {
-        try {
-          await this.workerStreamRegistry.publishCancel({
-            workerId,
-            jobId,
-            reason: 'run cancelled by user',
-          });
-        } catch (error) {
-          this.logger.warn(
-            `Failed to publish cancel for job ${jobId} to worker ${workerId}: ${
-              error instanceof Error ? error.message : 'unknown error'
-            }`,
-          );
-        }
-      }
+      // Concurrent: with Redis down each publish retries for seconds, and in
+      // turn a run with many running jobs held the request for minutes.
+      await Promise.allSettled(
+        (running ?? []).map(({ jobId, workerId }) =>
+          this.workerStreamRegistry
+            .publishCancel({ workerId, jobId, reason: 'run cancelled by user' })
+            .catch((error: unknown) =>
+              this.logger.warn(
+                `Failed to publish cancel for job ${jobId} to worker ${workerId}: ${
+                  error instanceof Error ? error.message : 'unknown error'
+                }`,
+              ),
+            ),
+        ),
+      );
 
       return {
         message: `Cancelled run: ${result.affected ?? 0} job(s) stopped`,

@@ -320,6 +320,58 @@ describe('Job registry at scale (e2e)', () => {
         .count({ where: { jobHistory: { id: history.id } } });
       expect(stored).toBe(0);
     });
+
+    it('leaves no pending job in a run cancelled while its jobs are inserted (#1014)', async () => {
+      // Given: a cancel holding the run row, as `cancelJobHistory` does
+      const target = await createTargetWithHosts(3);
+      const tool = await hostTool();
+      const history = await dataSource
+        .getRepository(JobHistory)
+        .save({ jobHistoryName: 'e2e-cancel-during-insert' });
+      const cancel = dataSource.createQueryRunner();
+      await cancel.connect();
+      await cancel.startTransaction();
+      let created: Promise<Job[]> | undefined;
+      try {
+        await cancel.query(
+          `SELECT 1 FROM job_histories WHERE id = $1 FOR NO KEY UPDATE`,
+          [history.id],
+        );
+
+        // When: jobs are created for that run without a caller transaction
+        created = app.app.get(JobsRegistryService).createNewJob({
+          tool,
+          targetIds: [target.id],
+          workspaceId,
+          jobHistory: history,
+        });
+        const early = await Promise.race([
+          created.then(() => 'finished'),
+          new Promise<'waiting'>((resolve) =>
+            setTimeout(() => resolve('waiting'), 500),
+          ),
+        ]);
+        // Then: the insert waits for the cancel instead of racing it
+        expect(early).toBe('waiting');
+        await cancel.query(
+          `UPDATE job_histories SET "isCompleted" = true WHERE id = $1`,
+          [history.id],
+        );
+        await cancel.commitTransaction();
+      } catch (error) {
+        await cancel.rollbackTransaction();
+        throw error;
+      } finally {
+        await cancel.release();
+      }
+
+      // and finds the run closed: nothing of it is left to claim
+      await expect(created).resolves.toEqual([]);
+      const pending = await dataSource.getRepository(Job).count({
+        where: { jobHistory: { id: history.id }, status: JobStatus.PENDING },
+      });
+      expect(pending).toBe(0);
+    });
   });
 
   describe('run advancement', () => {
