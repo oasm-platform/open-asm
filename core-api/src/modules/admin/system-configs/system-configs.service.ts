@@ -1,17 +1,8 @@
-import { GITHUB_REPO } from '@/common/constants/app.constants';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
-import { ReleaseVersion } from '@/common/interfaces/app.interface';
 import { encrypt } from '@/common/utils/encryption.util';
 import { isIpInRanges } from '@/common/utils/ip-range.util';
-import { RedisService } from '@/services/redis/redis.service';
-import {
-  Injectable,
-  Logger,
-  OnModuleInit,
-} from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import axios from 'axios';
 import { Repository } from 'typeorm';
 import { StorageService } from '@/modules/storage/storage.service';
 import {
@@ -43,7 +34,7 @@ export interface MailServerConfig {
  * Implements singleton pattern - only one config record exists
  */
 @Injectable()
-export class SystemConfigsService implements OnModuleInit {
+export class SystemConfigsService {
   private static readonly DEFAULT_SYSTEM_NAME = 'OASM';
   /** Defaults per settings section; stored fields override them */
   private static readonly DEFAULT_SETTINGS: SystemSettings = {
@@ -60,18 +51,12 @@ export class SystemConfigsService implements OnModuleInit {
       fromName: '',
     },
   };
-  private readonly logger = new Logger(SystemConfigsService.name);
 
   constructor(
     @InjectRepository(SystemConfig)
     private readonly systemConfigRepository: Repository<SystemConfig>,
     private storageService: StorageService,
-    private redisService: RedisService,
   ) {}
-
-  async onModuleInit() {
-    await this.checkUpdate();
-  }
 
   /**
    * Get the system configuration
@@ -304,68 +289,4 @@ export class SystemConfigsService implements OnModuleInit {
     return config;
   }
 
-  /**
-   * Check for version updates from GitHub
-   * Runs daily at 3 AM via cron job
-   * Only fetches from GitHub if:
-   * - No cached version exists in Redis
-   * - Last check was more than 12 hours ago
-   */
-  @Cron('0 3 * * *')
-  private async checkUpdate(): Promise<void> {
-    const now = new Date();
-    const twelveHoursAgo = new Date(now.getTime() - 12 * 60 * 60 * 1000);
-
-    try {
-      // Get last_check and cached version from Redis
-      const lastCheckStr = await this.redisService.get('version:last_check');
-      const cachedVersion = await this.redisService.get('version:latest');
-
-      let shouldFetch = false;
-
-      if (!lastCheckStr || !cachedVersion) {
-        // No previous check or cache is null -> fetch
-        shouldFetch = true;
-      } else {
-        const lastCheck = new Date(lastCheckStr);
-        if (lastCheck < twelveHoursAgo) {
-          // More than 12 hours since last check -> fetch
-          shouldFetch = true;
-        }
-      }
-
-      if (shouldFetch) {
-        const latestVersion = await this.getLatestVersion();
-
-        if (latestVersion) {
-          // Set last_check = now
-          await this.redisService.set('version:last_check', now.toISOString());
-          // Set version with no expiry (TTL = 0 means never expire)
-          await this.redisService.set(
-            'version:latest',
-            JSON.stringify(latestVersion),
-          );
-
-          this.logger.log(
-            `Version checked and updated: ${latestVersion.tag_name}`,
-          );
-        }
-      } else {
-        this.logger.log('Version check skipped (within 12 hours)');
-      }
-    } catch (error) {
-      this.logger.error('Error during version check:', error);
-    }
-  }
-
-  private async getLatestVersion(): Promise<ReleaseVersion | null> {
-    const apiUrlGithubReleaseLatestVersion = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
-    try {
-      const response = await axios.get(apiUrlGithubReleaseLatestVersion);
-      return response.data as ReleaseVersion;
-    } catch (error) {
-      this.logger.error('Error fetching latest version:', error);
-      return null;
-    }
-  }
 }

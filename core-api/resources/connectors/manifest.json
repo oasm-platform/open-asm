@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T05:24:24.0637259Z",
+  "generatedAt": "2026-12-22T13:12:16.0789144Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -13,8 +13,8 @@
       "homepage": "https://www.acunetix.com",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Acunetix web vulnerability scanner",
-      "description": "Connects to an Acunetix instance, runs a scan against a target, and streams the discovered vulnerabilities back to the Worker.",
+      "shortDescription": "Commercial web application vulnerability scanner",
+      "description": "Acunetix is a commercial web vulnerability scanner from Invicti that tests websites, web applications and APIs. It crawls the target and checks it for issues such as SQL injection, cross-site scripting, misconfigurations and vulnerable components. Connect your own Acunetix instance to start scans and review the results alongside your other tools.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -133,8 +133,8 @@
       "homepage": "https://github.com/s0md3v/Arjun",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "HTTP parameter discovery",
-      "description": "Discovers hidden HTTP parameters for a URL using Arjun, probing a wordlist of parameter names against the target and reporting every parameter the endpoint responds to.",
+      "shortDescription": "Hidden HTTP parameter discovery",
+      "description": "Arjun finds hidden HTTP parameters that a web page or API accepts but does not advertise. It tests large lists of common parameter names in a small number of requests and reports the ones that change the response. It supports GET, POST, JSON and XML requests. Use it to uncover forgotten debug options and untested inputs before looking for injection or logic flaws.",
       "capabilities": [
         {
           "name": "url_discovery",
@@ -313,7 +313,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Parameter analysis and XSS scanning (reflected, DOM, stored, blind)",
-      "description": "Analyzes a URL's parameters, mines hidden ones, and tests them for cross-site scripting with context-aware payloads: DOM verification on the parsed response, JavaScript AST source-to-sink analysis for DOM XSS, stored and blind XSS, and WAF fingerprinting with bypass. Optionally reports outdated, known-vulnerable JavaScript libraries.",
+      "description": "Dalfox is a powerful open-source scanner focused on cross-site scripting (XSS). It analyzes the parameters of a URL, looks for hidden ones and tests them with payloads adapted to where the input appears in the page. It covers reflected, stored, DOM-based and blind XSS, verifies findings to reduce false positives, and can detect and work around web application firewalls.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -705,6 +705,426 @@
       "logo": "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"
     },
     {
+      "name": "Dirsearch - Web Path Scanner",
+      "slug": "dirsearch",
+      "version": "0.5.0",
+      "image": "ghcr.io/oasm-platform/connector-dirsearch:0.5.0",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://github.com/maurosoria/dirsearch",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Brute-force web path and file discovery",
+      "description": "Dirsearch is a well-known web path scanner that uncovers files and directories not linked from a website. It tries paths from a wordlist, with the file extensions and status codes you choose, and reports what exists. Use it to find admin panels, backups, configuration files and other content that should not be public.",
+      "capabilities": [
+        {
+          "name": "url_discovery",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "web",
+            "host"
+          ],
+          "produces": [
+            "url"
+          ],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "Base URL to scan. Scheme/path preserved; dirsearch is run with -u <target>.",
+                "examples": [
+                  "https://example.com"
+                ],
+                "format": "uri",
+                "title": "Target URL",
+                "type": "string",
+                "ui:placeholder": "https://example.com"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "agentTool": true,
+      "configSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "excludeExtensions": {
+            "description": "Extensions to exclude (dirsearch --exclude-extensions, comma-joined).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude extensions",
+            "type": "array",
+            "ui:placeholder": "js, css"
+          },
+          "excludeStatus": {
+            "description": "Exclude responses with these status codes, comma-separated (dirsearch -x).",
+            "title": "Exclude status codes",
+            "type": "string",
+            "ui:placeholder": "404, 403"
+          },
+          "extensions": {
+            "description": "File extensions to append to each path (dirsearch -e, comma-joined).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "array",
+            "ui:placeholder": "php, html, js"
+          },
+          "filterRegex": {
+            "description": "Drop URLs matching any regex (Go RE2 syntax, matched against the full URL). Wins over Match URL regex. Applied by the adapter.",
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Filter URL regex",
+            "type": "array",
+            "ui:placeholder": "\\.(css|js|png|svg|woff2?)(\\?|$)"
+          },
+          "headers": {
+            "description": "Extra request headers, one -H per entry, e.g. \"X-Api-Key: abc\".",
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array",
+            "ui:placeholder": "Authorization: Bearer ..."
+          },
+          "includeStatus": {
+            "description": "Only show responses with these status codes, comma-separated (dirsearch -i).",
+            "title": "Include status codes",
+            "type": "string",
+            "ui:placeholder": "200, 301"
+          },
+          "matchRegex": {
+            "description": "Only report URLs matching at least one regex (Go RE2 syntax, matched against the full URL; prefix (?i) for case-insensitive). dirsearch --exclude-regex matches the response body instead, so the adapter filters the report.",
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Match URL regex",
+            "type": "array",
+            "ui:placeholder": "/(login|signin|admin)(/|\\?|$)"
+          },
+          "maxRecursionDepth": {
+            "description": "Maximum recursion depth; only used when recursive is true (dirsearch -R).",
+            "minimum": 1,
+            "title": "Max recursion depth",
+            "type": "integer"
+          },
+          "maxTime": {
+            "description": "Maximum scan duration in seconds (dirsearch --max-time).",
+            "maximum": 1100,
+            "minimum": 1,
+            "title": "Max scan time",
+            "type": "integer"
+          },
+          "maxUrls": {
+            "default": 10000,
+            "description": "Adapter-level cap on emitted findings; defaults to 10000.",
+            "minimum": 1,
+            "title": "Max URLs",
+            "type": "integer"
+          },
+          "method": {
+            "description": "HTTP method to use (dirsearch -m).",
+            "title": "HTTP method",
+            "type": "string",
+            "ui:placeholder": "GET"
+          },
+          "proxy": {
+            "description": "Proxy URL, e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:9050 (dirsearch -p).",
+            "title": "Proxy",
+            "type": "string",
+            "ui:placeholder": "http://127.0.0.1:8080"
+          },
+          "randomUserAgent": {
+            "description": "Use a random User-Agent per request (dirsearch --random-agent).",
+            "title": "Random user agent",
+            "type": "boolean"
+          },
+          "recursive": {
+            "description": "Enable recursive brute-force on discovered directories (dirsearch -r).",
+            "title": "Recursive",
+            "type": "boolean"
+          },
+          "threads": {
+            "default": 25,
+            "description": "Number of concurrent threads (dirsearch -t).",
+            "minimum": 1,
+            "title": "Threads",
+            "type": "integer"
+          },
+          "timeout": {
+            "description": "Per-request timeout in seconds (dirsearch --timeout).",
+            "minimum": 1,
+            "title": "Request timeout",
+            "type": "integer"
+          },
+          "wordlist": {
+            "default": "default",
+            "description": "Bundled wordlist preset under the dirsearch wordlist directory. default selects dicc.txt.",
+            "enum": [
+              "default",
+              "common",
+              "web",
+              "conf",
+              "extensions",
+              "backups",
+              "vcs",
+              "db",
+              "logs",
+              "keys"
+            ],
+            "title": "Wordlist",
+            "type": "string",
+            "ui:placeholder": "default"
+          }
+        },
+        "type": "object"
+      },
+      "resourceDefaults": {
+        "cpu": "500m",
+        "memory": "512Mi",
+        "timeoutSeconds": 1800
+      },
+      "logo": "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"
+    },
+    {
+      "name": "Ffuf - Web Fuzzer",
+      "slug": "ffuf",
+      "version": "2.3.0",
+      "image": "ghcr.io/oasm-platform/connector-ffuf:2.3.0",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://github.com/ffuf/ffuf",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Fast web fuzzer for finding directories and files",
+      "description": "Ffuf (Fuzz Faster U Fool) is a fast web fuzzer written in Go and a favorite among penetration testers and bug bounty hunters. It tries large wordlists against a website at high speed to reveal hidden directories, files and endpoints. Use it to explore the parts of an application that a crawler cannot reach.",
+      "capabilities": [
+        {
+          "name": "url_discovery",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "web",
+            "host"
+          ],
+          "produces": [
+            "url"
+          ],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "Base URL to fuzz under. A missing scheme defaults to https://. The path (if any) is the fuzz base, i.e. FUZZ is appended to it.",
+                "examples": [
+                  "example.com"
+                ],
+                "format": "uri",
+                "title": "Target URL",
+                "type": "string",
+                "ui:placeholder": "example.com"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "agentTool": true,
+      "configSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "autoCalibration": {
+            "description": "Automatically calibrate filtering options to reduce false positives (ffuf -ac).",
+            "title": "Auto calibration",
+            "type": "boolean"
+          },
+          "data": {
+            "description": "POST data / request body (ffuf -d).",
+            "title": "Request body",
+            "type": "string",
+            "ui:placeholder": "a=b"
+          },
+          "delay": {
+            "description": "Delay between requests, either a number of seconds or a range, e.g. 0.1-2.0 (ffuf -p).",
+            "title": "Delay",
+            "type": "string",
+            "ui:placeholder": "0.1"
+          },
+          "extensions": {
+            "description": "Append these extensions to each wordlist entry (ffuf -e), e.g. php, html, bak.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "array",
+            "ui:placeholder": "php, html"
+          },
+          "filterCodes": {
+            "description": "Colon/comma-separated HTTP status codes to filter out (ffuf -fc).",
+            "title": "Filter status codes",
+            "type": "string",
+            "ui:placeholder": "400,404"
+          },
+          "filterRegex": {
+            "description": "Drop URLs matching any regex (Go RE2 syntax, matched against the full URL). Wins over Match URL regex. Applied by the adapter.",
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Filter URL regex",
+            "type": "array",
+            "ui:placeholder": "\\.(css|js|png|svg|woff2?)(\\?|$)"
+          },
+          "filterSize": {
+            "description": "Filter responses of this size in bytes (ffuf -fs).",
+            "title": "Filter response size",
+            "type": "string",
+            "ui:placeholder": "0"
+          },
+          "followRedirects": {
+            "description": "Follow HTTP redirects (ffuf -r).",
+            "title": "Follow redirects",
+            "type": "boolean"
+          },
+          "headers": {
+            "description": "Header lines in \"Name: Value\" form, sent on every request (ffuf -H).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array",
+            "ui:placeholder": "X-Api-Key: …"
+          },
+          "matchCodes": {
+            "description": "Colon/comma-separated HTTP status codes to match (ffuf -mc).",
+            "title": "Match status codes",
+            "type": "string",
+            "ui:placeholder": "200,204,301,302,307,401,403"
+          },
+          "matchRegex": {
+            "description": "Only report URLs matching at least one regex (Go RE2 syntax, matched against the full URL; prefix (?i) for case-insensitive). ffuf -mr matches the response body instead, so the adapter filters the matched URLs.",
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Match URL regex",
+            "type": "array",
+            "ui:placeholder": "/(login|signin|admin)(/|\\?|$)"
+          },
+          "maxTime": {
+            "description": "Maximum running time in seconds (ffuf -maxtime). The adapter also enforces a hard 20 minute timeout.",
+            "maximum": 1100,
+            "minimum": 0,
+            "title": "Max time (seconds)",
+            "type": "integer"
+          },
+          "maxUrls": {
+            "default": 10000,
+            "description": "Hard cap on emitted findings. When reached, the scan is stopped and partial results are kept.",
+            "maximum": 100000,
+            "minimum": 1,
+            "title": "Max URLs (adapter cap)",
+            "type": "integer"
+          },
+          "method": {
+            "description": "HTTP method to use (ffuf -X). Default: GET.",
+            "title": "HTTP method",
+            "type": "string",
+            "ui:placeholder": "POST"
+          },
+          "proxy": {
+            "description": "Proxy URL, e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:9050 (ffuf -x).",
+            "title": "Proxy",
+            "type": "string",
+            "ui:placeholder": "http://127.0.0.1:8080"
+          },
+          "rate": {
+            "description": "Maximum requests per second (ffuf -rate). 0 = unlimited.",
+            "minimum": 0,
+            "title": "Rate limit",
+            "type": "integer"
+          },
+          "recursion": {
+            "description": "Recurse into matched directories (ffuf -recursion).",
+            "title": "Recursion",
+            "type": "boolean"
+          },
+          "recursionDepth": {
+            "description": "Maximum recursion depth (ffuf -recursion-depth). Only applied when recursion is on.",
+            "minimum": 1,
+            "title": "Recursion depth",
+            "type": "integer"
+          },
+          "threads": {
+            "default": 40,
+            "description": "Number of concurrent threads (ffuf -t).",
+            "minimum": 1,
+            "title": "Threads",
+            "type": "integer"
+          },
+          "timeout": {
+            "default": 10,
+            "description": "Per-request timeout in seconds (ffuf -timeout).",
+            "minimum": 1,
+            "title": "Request timeout",
+            "type": "integer"
+          },
+          "wordlist": {
+            "default": "common",
+            "description": "Bundled wordlist to fuzz with (ffuf -w). Resolved under FFUF_WORDLIST_DIR (default /opt/wordlists/ffuf).",
+            "enum": [
+              "common",
+              "raft-small-directories",
+              "raft-medium-directories",
+              "big",
+              "dirbuster-small",
+              "dirbuster-medium"
+            ],
+            "title": "Wordlist",
+            "type": "string",
+            "ui:placeholder": "common"
+          }
+        },
+        "type": "object"
+      },
+      "resourceDefaults": {
+        "cpu": "500m",
+        "memory": "512Mi",
+        "timeoutSeconds": 1800
+      },
+      "logo": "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"
+    },
+    {
       "name": "Gau - GetAllUrls",
       "slug": "gau",
       "version": "2.2.4",
@@ -716,8 +1136,8 @@
       "homepage": "https://github.com/lc/gau",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Historical URL discovery via public archives",
-      "description": "Discovers historical/archived URLs for a domain using Gau (GetAllUrls) across Wayback Machine, Common Crawl, AlienVault OTX and urlscan.io.",
+      "shortDescription": "Historical URL discovery from public archives",
+      "description": "Gau (GetAllUrls) collects the known URLs of a domain from public archives: the Wayback Machine, Common Crawl, AlienVault OTX and urlscan.io. Because it reads from archives, it finds URLs without crawling the website itself. Use it to rediscover old pages, forgotten endpoints and parameters that may still be reachable today.",
       "capabilities": [
         {
           "name": "url_discovery",
@@ -860,7 +1280,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Finds secrets committed to Git repositories",
-      "description": "Scans the repositories of a Git organization for committed credentials — API keys, tokens, private keys, passwords — with Gitleaks rules. Secret values are redacted at the source: findings name the rule, file, line and commit, never the secret itself. Optionally scans recent history, where deleted secrets remain exposed.",
+      "description": "Gitleaks is a widely used open-source tool for finding secrets in Git repositories. It detects API keys, access tokens, private keys and passwords left in code, and points to the exact rule, file, line and commit. It can also search the commit history, where deleted secrets remain exposed. Secret values are always redacted in the results.",
       "capabilities": [
         {
           "name": "secrets",
@@ -938,6 +1358,64 @@
       "logo": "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"
     },
     {
+      "name": "Httpx - HTTP Probe",
+      "slug": "httpx",
+      "version": "1.9.0",
+      "image": "ghcr.io/oasm-platform/connector-httpx:1.9.0",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://github.com/projectdiscovery/httpx",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Fast HTTP probing with technology, TLS and CDN detection",
+      "description": "Httpx is a fast HTTP toolkit from ProjectDiscovery that shows which hosts run a live web service and what is behind them. For each service it collects the status code, page title, web server, technologies in use, redirect chain, favicon hash, TLS certificate details and CDN. Use it to turn a list of hosts into a clear picture of your web-facing assets.",
+      "capabilities": [
+        {
+          "name": "http_probe",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "service"
+          ],
+          "produces": [
+            "web"
+          ],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "Service to probe as host:port. A bare host is probed on the default HTTP and HTTPS ports. Lists, ranges and wildcards are rejected.",
+                "examples": [
+                  "example.com:443",
+                  "203.0.113.10:8080"
+                ],
+                "title": "Service",
+                "type": "string",
+                "ui:placeholder": "example.com:443"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "agentTool": true,
+      "resourceDefaults": {
+        "cpu": "500m",
+        "memory": "512Mi",
+        "timeoutSeconds": 600
+      },
+      "preinstalled": true,
+      "logo": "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"
+    },
+    {
       "name": "Katana - Web Crawler",
       "slug": "katana",
       "version": "1.9.0",
@@ -949,8 +1427,8 @@
       "homepage": "https://github.com/projectdiscovery/katana",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Web crawler and endpoint discovery",
-      "description": "Crawls a target website with Katana (ProjectDiscovery) up to a configurable depth and streams every discovered HTTP/HTTPS URL as a finding for URL discovery.",
+      "shortDescription": "Fast web crawler for URL and endpoint discovery",
+      "description": "Katana is a fast web crawler from ProjectDiscovery, made for security testing and automation. It follows links through a website to the depth you choose and collects the pages and endpoints it finds along the way. Use it to map the structure of a web application and build a list of URLs for further testing.",
       "capabilities": [
         {
           "name": "url_discovery",
@@ -1147,6 +1625,88 @@
       "logo": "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"
     },
     {
+      "name": "Naabu - Port Scanner",
+      "slug": "naabu",
+      "version": "2.6.1",
+      "image": "ghcr.io/oasm-platform/connector-naabu:2.6.1",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://github.com/projectdiscovery/naabu",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Fast and simple TCP port discovery",
+      "description": "Naabu is a fast, lightweight port scanner from ProjectDiscovery, written in Go. It quickly finds the open TCP ports on a host, from the 100 most common ports to the full range or a list of your own. Use it as a first step in reconnaissance to see which services are exposed before looking deeper with other tools.",
+      "capabilities": [
+        {
+          "name": "ports_scanner",
+          "targetTypes": [
+            "domain",
+            "ip",
+            "cidr"
+          ],
+          "inputs": [
+            "host"
+          ],
+          "produces": [
+            "service"
+          ],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "Host to scan: a hostname, an IPv4 literal, or a bracketed IPv6 literal. Scheme and path are stripped; CIDR ranges, lists and wildcards are rejected.",
+                "examples": [
+                  "example.com",
+                  "203.0.113.10"
+                ],
+                "format": "uri",
+                "title": "Target host",
+                "type": "string",
+                "ui:placeholder": "example.com"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "agentTool": true,
+      "configSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "ports": {
+            "description": "Port specification handed to naabu -p, e.g. \"22,80,443\" or \"1-1024\". Digits, commas and hyphens only. When set it replaces topPorts.",
+            "title": "Ports",
+            "type": "string",
+            "ui:placeholder": "22,80,443,8000-8100"
+          },
+          "topPorts": {
+            "default": "100",
+            "description": "Scan naabu's list of the 100 or 1000 most common ports, or every port (full). Ignored when ports is set.",
+            "enum": [
+              "100",
+              "1000",
+              "full"
+            ],
+            "title": "Top ports",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "resourceDefaults": {
+        "cpu": "500m",
+        "memory": "512Mi",
+        "timeoutSeconds": 1800
+      },
+      "preinstalled": true,
+      "logo": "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"
+    },
+    {
       "name": "Nessus",
       "slug": "nessus",
       "version": "0.2.0",
@@ -1158,8 +1718,8 @@
       "homepage": "https://www.tenable.com",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Tenable Nessus vulnerability scanner",
-      "description": "Connects to a Tenable Nessus instance, creates and runs a scan against a target, and streams the discovered vulnerabilities back to the Worker as JSONL findings.",
+      "shortDescription": "Industry-standard vulnerability scanner from Tenable",
+      "description": "Nessus is one of the most widely used vulnerability scanners in the industry, developed by Tenable. It checks servers, network devices and applications for known vulnerabilities, missing patches, weak configurations and outdated software, backed by a large and regularly updated plugin library. Connect your own Nessus instance to start scans and review the results alongside your other tools.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -1271,8 +1831,8 @@
       "homepage": "https://cirt.net/Nikto2",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Signature-based web server and CGI scanner",
-      "description": "Scans a web server for 7,000+ known issues: dangerous files and CGIs, outdated server software, missing security headers, and version-specific flaws. Each finding is classified from Nikto's own test database and correlated with CVE references.",
+      "shortDescription": "Web server scanner for dangerous files and misconfigurations",
+      "description": "Nikto is a long-standing open-source web server scanner. It checks for more than 7,000 known issues, including dangerous files and scripts, outdated server software, missing security headers and version-specific problems, with CVE references where available. Use it for a quick and broad health check of any web server.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -1448,8 +2008,8 @@
       "homepage": "https://nmap.org",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "TCP/UDP port scanner and CVE detection",
-      "description": "Scans a single host with Nmap (Nmap Security Scanner) and streams every open port as a finding for port scanning: one finding per protocol/port with its Nmap service name, product and version. For vulnerabilities it adds service version detection and the vulners NSE script and streams one finding per CVE matched to a detected service version. Unprivileged TCP connect scan; requires no raw sockets.",
+      "shortDescription": "Port scanning, service detection and CVE lookup",
+      "description": "Nmap is the classic open-source network scanner, trusted by administrators and security professionals for more than two decades. It finds open ports and identifies the service, product and version running behind each one. It can also match the detected versions against known CVEs, so you see both what is exposed and what may be vulnerable.",
       "capabilities": [
         {
           "name": "ports_scanner",
@@ -1583,7 +2143,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Fast template-based vulnerability scanner",
-      "description": "Runs ProjectDiscovery Nuclei template-based scans against a target URL to detect known vulnerabilities, misconfigurations, and exposed secrets.",
+      "description": "Nuclei is a fast, open-source vulnerability scanner from ProjectDiscovery, powered by thousands of templates written by the security community. Each template describes how to detect a specific issue, which keeps results precise and new threats quickly covered. Use it to find known CVEs, misconfigurations, exposed panels and leaked secrets across your web assets.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -1736,8 +2296,8 @@
       "homepage": "https://www.zaproxy.org",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "OWASP ZAP dynamic web application scanner",
-      "description": "Runs OWASP ZAP (Zed Attack Proxy) against a target web application using the Automation Framework, then streams the discovered alerts back to the Worker as normalized findings.",
+      "shortDescription": "Dynamic security testing for web applications",
+      "description": "ZAP (Zed Attack Proxy) is one of the most popular open-source web application scanners in the world. It explores a running application and looks for issues such as missing security headers, insecure cookies and information leaks. A full scan goes further and actively tests for flaws such as SQL injection and cross-site scripting. Use it to test your web applications the way an attacker would.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -1861,8 +2421,8 @@
       "homepage": "https://obscura.sh",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Web service screenshots and the AI agent's browser",
-      "description": "The Obscura headless browser, in two roles. As the screenshot tool it renders one web URL through the worker egress proxy and returns a 1920x1080 JPEG of the loaded page. A page that does not load within 30 seconds yields an empty screenshot; an egress proxy failure is retried. The 1Gi memory default covers most sites; very heavy pages can need more, and a browser that runs out of memory fails the job with an error saying so. As the AI agent browser the worker starts one container per agent session and drives it through Obscura's own MCP server (navigate, snapshot, click, fill, ...), with the same egress proxy.",
+      "shortDescription": "Lightweight headless browser for screenshots and AI agents",
+      "description": "Obscura is an open-source headless browser written in Rust, built for AI agents and web automation. It loads pages like a real browser, runs their JavaScript and captures what a visitor would see, while starting faster and using less memory than Chrome. Use it to take screenshots of your web services for a quick visual overview, or give an AI agent its own browser to open pages, read content, click through menus and fill in forms.",
       "capabilities": [
         {
           "name": "screenshot",
@@ -2557,8 +3117,8 @@
       "homepage": "https://github.com/bee-san/RustScan",
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Fast async TCP/UDP port scanner",
-      "description": "Scans a single host with RustScan in greppable mode and streams every open port as a finding for port scanning: one finding per protocol/port. Async TCP connect scan; needs no raw sockets, no privileges and no nmap, so findings carry no service or version — run the Nmap connector alongside it for service detection.",
+      "shortDescription": "High-speed TCP/UDP port scanner built in Rust",
+      "description": "RustScan is a modern port scanner written in Rust and built for speed. It checks thousands of ports at once and can cover all 65,535 ports of a host in a short time, over TCP or UDP. Use it to find every open port quickly, then follow up with Nmap to identify the services behind them.",
       "capabilities": [
         {
           "name": "ports_scanner",
@@ -2665,7 +3225,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Passive subdomain discovery with DNS resolution",
-      "description": "Enumerates subdomains of a domain with Subfinder (ProjectDiscovery) from passive sources, then resolves every name, the domain itself included, with dnsx. Streams one finding per resolved name carrying its A, AAAA, CNAME, MX, NS, SOA and TXT records.",
+      "description": "Subfinder is a fast subdomain discovery tool from ProjectDiscovery. It gathers the subdomains of a domain from many public sources, such as certificate logs and search services, without brute-forcing names. Each name is then resolved to its DNS records, including A, AAAA, CNAME, MX, NS and TXT. Use it to map the attack surface of a domain and uncover forgotten assets.",
       "capabilities": [
         {
           "name": "subdomains",
@@ -2721,7 +3281,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "Finds vulnerable dependencies and IaC misconfigurations in Git repositories",
-      "description": "Scans the repositories of a Git organization with Aqua Security Trivy. Reports known vulnerabilities (CVE, GHSA) in the dependencies declared by lockfiles and manifests — npm, pip, Go, Maven, Cargo, Composer, NuGet, RubyGems and more — with the installed and fixed versions, and misconfigurations in Dockerfiles, Kubernetes manifests, Helm charts and Terraform. Secret scanning can be turned on in the profile; secret values are never reported.",
+      "description": "Trivy is a popular open-source security scanner from Aqua Security. It checks the dependencies in your repositories for known vulnerabilities across npm, pip, Go, Maven, Cargo, Composer, NuGet, RubyGems and more, and shows which version fixes each issue. It also finds misconfigurations in Dockerfiles, Kubernetes manifests, Helm charts and Terraform, and can look for exposed secrets.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -2852,7 +3412,7 @@
       "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
       "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
       "shortDescription": "WordPress vulnerability scanner",
-      "description": "Scans WordPress sites using WPScan to enumerate vulnerable plugins and themes, detect known CVEs, misconfigurations, and weak credentials.",
+      "description": "WPScan is the go-to security scanner for WordPress. It identifies the WordPress version, plugins and themes of a site and matches them against a dedicated database of known vulnerabilities. It can also reveal user names, configuration backups and database exports left in public. Use it to check whether a WordPress site is up to date and safely configured.",
       "capabilities": [
         {
           "name": "vulnerabilities",
@@ -3115,566 +3675,6 @@
         "timeoutSeconds": 600
       },
       "logo": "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"
-    },
-    {
-      "name": "dirsearch - Web Path Scanner",
-      "slug": "dirsearch",
-      "version": "0.5.0",
-      "image": "ghcr.io/oasm-platform/connector-dirsearch:0.5.0",
-      "author": "oasm",
-      "pricingTier": [
-        "free"
-      ],
-      "homepage": "https://github.com/maurosoria/dirsearch",
-      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
-      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Brute-force web path and file discovery",
-      "description": "Discovers hidden files, directories and endpoints on a web target by brute-forcing paths from a wordlist with dirsearch, filtering by status code and file extension.",
-      "capabilities": [
-        {
-          "name": "url_discovery",
-          "targetTypes": [
-            "domain",
-            "ip",
-            "cidr"
-          ],
-          "inputs": [
-            "web",
-            "host"
-          ],
-          "produces": [
-            "url"
-          ],
-          "inputsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "target": {
-                "description": "Base URL to scan. Scheme/path preserved; dirsearch is run with -u <target>.",
-                "examples": [
-                  "https://example.com"
-                ],
-                "format": "uri",
-                "title": "Target URL",
-                "type": "string",
-                "ui:placeholder": "https://example.com"
-              }
-            },
-            "required": [
-              "target"
-            ],
-            "type": "object"
-          }
-        }
-      ],
-      "agentTool": true,
-      "configSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "excludeExtensions": {
-            "description": "Extensions to exclude (dirsearch --exclude-extensions, comma-joined).",
-            "items": {
-              "type": "string"
-            },
-            "title": "Exclude extensions",
-            "type": "array",
-            "ui:placeholder": "js, css"
-          },
-          "excludeStatus": {
-            "description": "Exclude responses with these status codes, comma-separated (dirsearch -x).",
-            "title": "Exclude status codes",
-            "type": "string",
-            "ui:placeholder": "404, 403"
-          },
-          "extensions": {
-            "description": "File extensions to append to each path (dirsearch -e, comma-joined).",
-            "items": {
-              "type": "string"
-            },
-            "title": "Extensions",
-            "type": "array",
-            "ui:placeholder": "php, html, js"
-          },
-          "filterRegex": {
-            "description": "Drop URLs matching any regex (Go RE2 syntax, matched against the full URL). Wins over Match URL regex. Applied by the adapter.",
-            "items": {
-              "maxLength": 512,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Filter URL regex",
-            "type": "array",
-            "ui:placeholder": "\\.(css|js|png|svg|woff2?)(\\?|$)"
-          },
-          "headers": {
-            "description": "Extra request headers, one -H per entry, e.g. \"X-Api-Key: abc\".",
-            "items": {
-              "type": "string"
-            },
-            "title": "Headers",
-            "type": "array",
-            "ui:placeholder": "Authorization: Bearer ..."
-          },
-          "includeStatus": {
-            "description": "Only show responses with these status codes, comma-separated (dirsearch -i).",
-            "title": "Include status codes",
-            "type": "string",
-            "ui:placeholder": "200, 301"
-          },
-          "matchRegex": {
-            "description": "Only report URLs matching at least one regex (Go RE2 syntax, matched against the full URL; prefix (?i) for case-insensitive). dirsearch --exclude-regex matches the response body instead, so the adapter filters the report.",
-            "items": {
-              "maxLength": 512,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Match URL regex",
-            "type": "array",
-            "ui:placeholder": "/(login|signin|admin)(/|\\?|$)"
-          },
-          "maxRecursionDepth": {
-            "description": "Maximum recursion depth; only used when recursive is true (dirsearch -R).",
-            "minimum": 1,
-            "title": "Max recursion depth",
-            "type": "integer"
-          },
-          "maxTime": {
-            "description": "Maximum scan duration in seconds (dirsearch --max-time).",
-            "maximum": 1100,
-            "minimum": 1,
-            "title": "Max scan time",
-            "type": "integer"
-          },
-          "maxUrls": {
-            "default": 10000,
-            "description": "Adapter-level cap on emitted findings; defaults to 10000.",
-            "minimum": 1,
-            "title": "Max URLs",
-            "type": "integer"
-          },
-          "method": {
-            "description": "HTTP method to use (dirsearch -m).",
-            "title": "HTTP method",
-            "type": "string",
-            "ui:placeholder": "GET"
-          },
-          "proxy": {
-            "description": "Proxy URL, e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:9050 (dirsearch -p).",
-            "title": "Proxy",
-            "type": "string",
-            "ui:placeholder": "http://127.0.0.1:8080"
-          },
-          "randomUserAgent": {
-            "description": "Use a random User-Agent per request (dirsearch --random-agent).",
-            "title": "Random user agent",
-            "type": "boolean"
-          },
-          "recursive": {
-            "description": "Enable recursive brute-force on discovered directories (dirsearch -r).",
-            "title": "Recursive",
-            "type": "boolean"
-          },
-          "threads": {
-            "default": 25,
-            "description": "Number of concurrent threads (dirsearch -t).",
-            "minimum": 1,
-            "title": "Threads",
-            "type": "integer"
-          },
-          "timeout": {
-            "description": "Per-request timeout in seconds (dirsearch --timeout).",
-            "minimum": 1,
-            "title": "Request timeout",
-            "type": "integer"
-          },
-          "wordlist": {
-            "default": "default",
-            "description": "Bundled wordlist preset under the dirsearch wordlist directory. default selects dicc.txt.",
-            "enum": [
-              "default",
-              "common",
-              "web",
-              "conf",
-              "extensions",
-              "backups",
-              "vcs",
-              "db",
-              "logs",
-              "keys"
-            ],
-            "title": "Wordlist",
-            "type": "string",
-            "ui:placeholder": "default"
-          }
-        },
-        "type": "object"
-      },
-      "resourceDefaults": {
-        "cpu": "500m",
-        "memory": "512Mi",
-        "timeoutSeconds": 1800
-      },
-      "logo": "iVBORw0KGgoAAAANSUhEUgAAAIAAAAB5CAIAAAB+wb5NAAAYtUlEQVR42ux9d1xUx/r+nDnn7LJ0UHpHkWqnWqOxACY3dNQkGnOTmMRcS2KuSRTs5mdii0b9WuP12lGK0SsgoCgdBIUFLIAVUKqAK7unzPw+u5sYbzTeiJRdss+f7Hx2D88z7zvvzHnnfSmMMdCg5wA1FGgE0AiggUYAjQDqBynHp12/pxGgZ4AwmB97YcKW2I1phRoBeoD9T2PO70i/DBC/8MSFDSmX1FcAQu32AQjjT2LSd164QhHyp+d5BDBeGzJm4SQvjQV0OXiEZ8ek77x4hYIEwpjlePk/gPGimPTvE/M0AnQx+xjPjjm/W8E+x/N9dESzRnqQJAkwBhgtijm39j85aicApS4Pysnn/vm9mSUUCTmON9TW2vvuxDc8HAdamnx57BzGHMTg62PnMMJfveGnRgKQy5YtU/2nZBH66Fj6T9liOfs8MtTWOvBewBseDgAAP0cLfZHW2bJbGCECgNSSKpoiRzvbagTozLn/YUz6v3LEFCn3PIbaWgdn+k9xt38ywNfRwkBbK1l8EyAEMUgRV9EkHONipxGgE8Dw6O8x6ftzSxWeBxnriA7O8A98iv1fNbA00hEll9zECEGFHZAEHOtmpxHgldAmYz+IST+YV05BiBA219c5NHPyZJfnuxcfR0szA5200lscz0OA00qqeB6/5m5PEIQmCuogmttll+7VAyx37gghMz3tQZZ9XzDey8FCRyhQLAYEYLj8imoZy2nC0I7D1lD35Cx/N0sTluVoCC/fvv/Wjp+rWyTPHZxXVRO88Xjdw1ZIEJyM9fd2PbwgXCSgNTvhV8WNhpbgPf8pvfuAhpBlWO9+lic+eNPaSPfpMbmVNWGbT9yra5KPkbEBw50Pzws10NbSHEV0DioaWqb+lFh4q5YiAMuwXg5WsR+/aW2kp/w0p7ImfPOJe/XNCoW4gKFOxz+P0BbSmp1wp6F/XwP/wf0wIZ8uNEXmV9wL2ZZwt6kNAJBVUR22OfZe/UOahPLJRBJNMqbxUbu67APUwwI2ZpV+nZTHyxjwqB2xHAkAy3C+TtbzJwz/8kja3QdNNCmf+wAStIBmZewQe/PYBeEOpkYaAToBG7JKFyXmYo4nEKYB7gMIpbfhOJ7AGCAMAeYYbsow5/p2Wd71O3JHJGUGO1jEfhHpaGakcUGvhHVZpf9MysM8D7Acq6f4pS+MHGZvwTIsRRAQAEgAjuGCvF2PLwg7MTdkeD8rlmFpmrxSWR383aHK+00aATqO77JKv0rKB3L2AcBgbaDvgtGDHPsaxH4aNMzRilXE+BzDhfi6H5gTpEVT1kZ6cfPCPJ1sWIajKbK4ojro24MVtY0aF9QRrM0qXXw2H3A8QHI/812gz+ejBz359HZja8jm2MLyW6EjB+7/5G/aT8X795paQ9YdzS+7RVGQk7Lu9uZx37zj9MIdnEaA3+PbzNIlKQWQ5zHCAON1AT7zRw38fWxa17w3/cpXb/jpi4S/++heU2vo90fyxDcpEnIyxs3OPG7JjAHWJhoB/hTWZIqjUgsh4jGPCAzWBfjMG+nxsl9S3dQWuvZQbkklRZKclHG1N4+LnulsY6pZA/4HVmWKo9KKIEYYYQIQGwJ9O8A+AMDKWC/uq+m+7o4cw1A0WV5ZHRS99+qdOo0AL8LKzNLoc7+wDwli4xTff4xw7/C3WRjpxX7ztp9HP07GUjR1taomaMmuslv3NS7o+VieKV6efpnkEeYRBGBTgM+nPq6v/rX3m9tCV+7PKryuWJOZAbbmcas/cHOw0FjAf2GZnP0rJMLKuf9DoG+nsA8AMDfSi42eOWqIk9IOrt+sCfpqR2lVjcYCfkN0pnjVxWL53EeIBOCHAJ+PPZ079yfqHj4KW/rTxbwyiiY5Kdvfxix27eyB/a00FgCiMsUrL5aQ8qmPSILYEujb6ewDAEwNdU8snzXG04WTshRNVtysCV64rfjGvb+6BSzOEK/JLKEwRjxPEcSP/j4fDnPqup9raJGEL951PltMUXI7cLAxjdswZ/AAm7+oBXyTIV6TLaYARgjREG4L8O1S9gEAfQ10YlZ/MM7HnZOxJE3evFUbNG9z0dXbf0UL+CpDvDa7lMII8UhAEFsDfN4f3K97frqpVRK+aEfaxSskTfFSxs7aJO6HeUN7KIWiZwRYlCH+LqfsCfvb/X3eG+zYnQ/Q1CqJ+Of/paZfJmmSlzK2VqaxP84b7u7wlxDgywzxurxyCsnZF0K43d9r5kDH7v/Pm1slEQu3p5wvgjSJpIyNlUns1gWe3f4k3S3Awgzx+vxy+arL8UJI7vD3etfDoaf878O2xxGfbz2bdkmpgbWlSez2L7y6yxP2wCL8eYZ4fcFVGgDEYyFF7gzw7kH2AQCGetoxG+ZMHjcMtTOQpu7dfRD84Xe5RTd6pwUsyBBvunRNGXFqkeTOSV5vq0bqYEvb46nztyQm5SnsgLWy7Ht850Lf4c69SoB5GeLNhdeV7ItIctckr2muKpTA3CaRRn72w5nEbEhTSMpYWPQ5sWeRn6dLL3FBczPFm4tu0Ir0QhFF7Z6sWuwDAPR0tI5umTtlsq/SF9Xeqw+duSYrt1ztLQAr2P+xqIKWT32kTZF7JnpGONsAlUSbpH36p5tO/ZwJBfI12dy8T8y+r0f5uqurABiAzzLE265U0ABzHNKhyL2TPMOdrIEKQ/JYOv2TDSfjL0KB3BeZmhkf37949AgP9RMAAzAnU7z9SqWSfV2K3DvRM8zJCqg8JI+lb3+8PiE2naApLGNNTI1iDiwZO2qQOq0BCINPM0u3l1TRBOB4pCeg9k1SD/YBADraWgf/b2FQ8FgsZQiKrK9tCJ+2/PyFK2pjATwGn2aV7iypEgDMcrweTe2bMDy4nyVQK7S3M+98+F3s0VRCQGEZ06evUcyRpeNeG6oqFoDwH7GPP8kq3Vl6U0AADiF9Af2viZ5qxz4AQCQSHNj1ZWjEeNwuIyiq8UFjePjS1NTnX8l/lUncEQFutEgCT+VcrPl9xhmH8eyssl1ltwRA7nn0BfT+iZ5BjhZAPSESCQ/sWRQ+dSKWyX1RY0NjRMTSlGfKIuzafToiYllrq6Sjq+VLoqJFMujIObDhmNWeM5k1jU/+ziL0fqYY7Dol2HkKbk8w3H365M1arP6QSpmIqcsB8COI0QCMMDIKTE7Of/Lp3n1naOHrAHhNmfLP1lZJB77/5SygsvVxSGJe8YMmAUVVt7SFn87JVNgBi/GH2WV7y28LCIJDyFBIH5gw/E17c6D+EArp/fu+jpzqjzFLEGRz88PIyKXJyfkAgL0/nZn98XpWJiMI0enT6VOndsQOXmIRvtEiCU3KL3nQJCAIXpE5wnKclZ7OT/7eMbVNu0pvChQRp6GA+vf4YYG2pqAXgWHY99779vDhMwRBY8ybmvad/s6knbtPP257pCgZgggCYizz9x995MgyAwOdzhfgupz9AnGdnH2W542FgubHMhJjnue1aJrR0YI0ybGcoYA+MH5ogE2vYv9XDbhZs749dOg0QQgwIABGQFGmAgKgra316JGEIEiMZZMnjzp6dJmBgW5nLsJy9pMLxPXNAggZjh9paZIR8Vr4AGuW40mCYBiGaG5FUsZMR3To9WG9kn0AgEBA7dv39axZwRgQhICCNA0wBohfsmRmcvIGa2tzjFkIhUlJGRERS5ub2zpNgKstkuBf2Cfk7FubHAvwdjHS2zvZK8zFluV4Qh6WIq6pbb6T9WSVzEDuLNA0NdTTGdAUwBghBBBavPi95cvf9/Nzj41dZW1tiZBcg+TkzD+vwf8QoPyhJCT5Uln9Q6Fy7lubHA/wsdDRAgBoU+T+QJ9wVzuW5QEGJEJbssTnbj3oxQJs2/nz5//cLo8cEQY8HxX13qpVHyg/8vJyiY9fbWNjiRADoTAlJSs8PLqpqfWV1oCyh4/CUgrLGx4KAZBx/Ggrkxh/L7P/TsZv5/hZp3KOllTSkGA53kRHdDh0zOsOFr2P/a07Ts77YivPsABgwPLRS2ctXzbrd2MKC68HBy++c6caQhoh2fjxvseOrejTR78jApQ0t4WnFl1raBESgOXRGCuTI5OGmz1zFUJZvfD9U9lHS6pIAFiWM9ERHQgbO0kNd78vwJbtCfO/3IZYliAIAoPoxTOWRs987siiohthYVFVVfeUa/K4cT6HDy8z++O7gs8XoJXlXvtPblFtoxBCjkdWuqKskNFWOn948VzGo9H7Egvu1tGEPFow1dPO+uiNfsb6vYP9xLMFAX/7GiAeQoikzNvv+h/Y/80LxqemXgoI+JJlOQgJhCSRkW8eObL05dYAfZpa6OGgryXkECIJUPuofd3lyheEq1sLrpfVNZME4HlEQjjfz93RSL/XTP9RIzxmvjMJsDyWh54wMSn35MnMPxrc2Ni6bt1RVmErCLG2tg7z5oW94Mv/sFzNQGM9JwPdxLt1UoaDGGdVNzRK2QB7s2drv3yfU/5VyiWO4xRHdMS3k70WjRmk2jViXjoAfXOK3937TUV5ZQRJPm6TnDqV5eZm7/JMTaiGhhbFeVEmhDTGrJ2ddVzcam9v144IAABwM9J1MtA9c7deyrI0ADm1DfXtTKC9+dPkrs0p+ya1ECCeUBjI2sleC5+5TdcLACHxRqBv9f3mwvxSApKMTPrzz9murnaurnZPsx8eHn3+fC6EQoR+YX/YsAEv/ub/UbDJzUjP2VD3zO06pQa5NQ117UyAg4VSg2+zy5acKwIIERjQJFzv7zPfz723xqAQElMCfR/UtRYUXCMIgmVlp0/nODvburnZAwDq6x+Gh0enp+cp2XdwsI2LWz10qFMnbMRCHC32TRyuryXgEKYJsL3w2pzUQh7jb7PL5ezzPKk4U6X1dBzNjUGvBknC1as+cLA3xxhBSEkkkhkzVsXFXWhoaAkNjXrCvqOjnP0hQ/p35llQQlXtzMS8Vkk7pXgb423Z93JNA8uyAGGOR7SuiBfSBgJ630TPvzla9FYBJJL2GTNWx8aeV4SYSB6RYmRoqG9tbSoWX1fE/oyjo318/OqBfzrH9CVOQ09W1c48ndPyWEoRgOV4ZZ6PNkkOtbfIbGqFPM9xSK6Bv/db/S17H/uPHrW/887KhIQ0ghBizItEovZ2GUEoX4fJDQIhpn9/h7i41R4vk2/5Eu8D/uZo8e9AH0ORkFPklCOEIQHXTvQ8N238h+4OLI8pArS0S2eezom7Ud372J8+fcWv7LMWFqanTq2dPz8CYw4AQsm+k5NjfPwaj5fMdn25qokDjPU8+hokVtY+kjI0CTdN9v7U05kAINDevL6dya1poAFoZ5gzlTXOxvqufQ16B/ttbY+nT19x6tR5Jfvm5mbHj68YO3aIv793Y+OjvLxijLkBA/olJKxRLshdKMAvGpgYnrvzYPW4oXN+vU1HABBgb94gZXPvyTWQMeyZG9UDjPXdTNReg9ZWyfTpK06fTv917pufOLFy5MhfQu3AQN/6+rbWVll8/JqnQ9I/jw6mpdxpkdg+894HAzA3pfDH3DJlMpaegN791shwNzv1Zb+lRTJt2vIzZy4o2be0tDhxYqWvr9vTYxiGbWxstbDo07Gf6Py8oLlnL23JLqUB5jleR0DvDhoV0aOXAF6B/UdTpy5PTLz4hP3Y2JU+Pm6dvL3o9Of+YeLweb5uLI9IAkjaZX8/fuFIcZXasf/w4aPIyGVP2Le2toyLW9Xp7HdhbuiCpPxNF4spgBHHawvonSFjpv25jYkqoLm5LTJy6dmzWUr2bWysYmNXenbNdYEuzI7+IjFvQ/plCgPE81oUtSv8teldfA24U9DU1BYZGZ2Skv2E/bi4VcO77MJMF17QWO/v/cXowZyinHm7jPnwaOqBgmsqz35rRIScfQjl7NvaWsfHrx7eldeVuvaGzLpAn4Vjh3AIQ0W660eHU/+dd1Vl2W9sbAkLi0pNlc99hFh7e5v4+P99nKnSAgAAvp/i++W4oTyPIAGkUuajg2f/lVOuguw3NLSEhUWfO5ernPv29jZ/8jjzVQ/4uqF/wMQBNlIOXbxRTRKAY7kk8U0rQ70hqpQ+9Oxhcnz8miHdEjV0UwOHCc42Mg5dvH5X+eI+UVxlaaA71M5MFdivq2sOC4u6cCFfwT7j6GifkLBm0KBuuq7dfR00JjjbsDy6oNCAY/nE4koLQ91hduY9zn5oaFRGRoGS/X797BMSXuIwWZ0EAAC87mLLIZx+9Q4JMMfxScVVZga6w3suifr+/abQ0KjMzEtK9hXHmas9PLq1XER395AZ72KLMD5ffltuBxyfdLnCTF9neE+8w6mtbQwNjcrKKnyaffduL5jSA018xrnYYgzOl94mFfvkpKIKUz0dz+5N5KqtbQwJWZKTU6Rkv8OHyWopgFwDVzuCIM6V3oKK4gVJRRV99bS9uquEXnVNQ0hoVG7OZSX7Li79O3yYrK4CAABec7WDBEwTV0EMeI5LKrrRR1fbu+uvcVdX1weHRuXlXoFQoGDfKT5+jYtLj5VO6Mk+YmNd7SgIU0uqoKJ8UHLhDWMdkXdXFjK4p2C/ILdYyb6rq1NCwhrnHi2d0MON3Ma42dEkTC1WaMBzyYXXDXVEPl0zH+/erQsOi76UW6JMX3B3HxAfv2bAgB4undDznfTGuNkLKTLlSoVyPUguuGago+Xb2R75joL9wjwxJOXse3g4x8evcVKBwhUq0cpwtJu9Fk2nFN0gEMYInS24qifS8uu8mOT2nbrgiOiivFJI04iTDRzokpCwpl8/lSidoCq9JEe52YsEdGrRDYAQRigl/5quSOjXGVH5rdsPgiKWXs4rgwIasbJBg13j49Y4OqpK5pIKNfMc5W6vLRSkXLoGFHaQnHtVR0sw4tVOBW7euh80dVlxfhkU0oiRDR7iGh+32lGVcvdUq5vqSHd7HS1hSsFVgBDAOCWvXFsoHDmogxpU3bofFLm05NI1+dyXyYYMc0uIW2Vvr1qZkyrXznaEu72eSHg2X6EBj1Jyy7UE9KjBzzkZbpNIEzNKXP7gPlpFVU3Q1GXiwuuK0kuyYZ7ucSdW2tmp3OV9Vewn7OfuoK+jdTa3XK4Bwik5ZVo0Neq/340wLP/R0p8Wf3+YFlBjnnldXlFZEzRteellBfvtzDBv9/gTK21tzYDqQUUbOvu5OxjqiM7mlmOECIxScsoFFDn617eDDMu9H7X3YOx5AIm0LDFFkWO8ftPgRmV10PQVZVcqlOx7+nnEH19ho6rXx1W3o7avh4OhnnZydqlCA5yaXUaR5BhPZ4blZy3ZcyjuAqRJqOj0nJYphhCOVXTcuFZRHfT2ivLiSjn7jxmvEQPjji2zVuHr4yrd0tzHw8FYXycxS6kBSsspRTy//1T2wbh0SJOIR5jhCAgJgM9lltA0ZWKoG/Luqifse8vZX25t1ReoMNSgmefWo2nz/t9BnmEhkAeoinRwAjGspZlx8ETPXYdTGRlDYExBaKglqL/zAJIQSaQ+IwfFHo627GjKpsYCfoO3h4Opsf75vKssQpAiCQIglutrbHBw/ZzP3plkbKCbmH4Z8/LlWtLOyNlvl40YpR7sq01D55lvjXJ1slEuBkr2j278x+uKC4Fz3p304/L3SQgRQiQkECRs+lsf+/cSCzW5sKYGAjyWMjOW7C4QV0KK5BnOpI9hzKZ/jPf7LU/2k3cm/bjy7ySEPMdDSNQ2te44kAzUBKrugiTtsnej9saeyZb7FoYzNTGK2fjZa89cffYc1M/MxDAxrYjneIxQevplGctPGDNYI8Ar4WHb47cX7zmZlAdpCvHI2qLP8Y2fjf6DTE3PQf1srfqeTb/CKcoEZFwsbpPIJowdIo+SNC6ow9P/dk0DwFhREwrr64hsXriuOtqZawlpRRdQADj+5u37LMdr1oCOw8rU6OSmz4YO7MdLGZKEZVdvv/nJhpv36p87OC2jJOzva5saWyBBICkTFj7uwI6FWkJaxQVQg33AndrG4HlbCi9fV3adGujmEL9tgeN/Hy2kZhRHzl7X+KAJkiRql4WHjfvX1gUikUATBXUCbC36xP3wj+GDneR2IKBKSiqDZq+vuP1bbbSzF4sjZ69vrGuGFImkTGTE+P3b1IN9tdkHyDXYPM9r6IBfNBBXBs9eV6HoDJyUfmXqx+sa65Xss1Mjx+/bukBLS6AuYagauKAnqL7fFDJnU15+GSmg+HZmyOD+H0+fGPXdofoHTRDK/f60yNd/+mGuUOX9vroKoNQgdM7G3NwykiZ5jgc8UloxkjJvT319z6a5QgEF1ApqJgAAoOZBc+gn63OyS6GAUr6xQVLm3WkTdm/4TKBu7KulAACA2rqHobO/z84sUXZ6mTFt0u4Nc2iaBOoINa0qX/OgacRbXwODgJlzNzMsp77l8dXSAn7ZH1Q3HIq7OO+DKSL1iXl6iQvqTYAaCjQC/LUFQBoX1LMCNLdKNBr0IP5/AAAA//8Obi2848ILgAAAAABJRU5ErkJggg=="
-    },
-    {
-      "name": "ffuf - Web Fuzzer",
-      "slug": "ffuf",
-      "version": "2.3.0",
-      "image": "ghcr.io/oasm-platform/connector-ffuf:2.3.0",
-      "author": "oasm",
-      "pricingTier": [
-        "free"
-      ],
-      "homepage": "https://github.com/ffuf/ffuf",
-      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
-      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Directory and file discovery via web fuzzing",
-      "description": "Fuzzes a target path base with ffuf wordlists to discover directories, files and endpoints, streaming every match as a finding for URL discovery.",
-      "capabilities": [
-        {
-          "name": "url_discovery",
-          "targetTypes": [
-            "domain",
-            "ip",
-            "cidr"
-          ],
-          "inputs": [
-            "web",
-            "host"
-          ],
-          "produces": [
-            "url"
-          ],
-          "inputsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "target": {
-                "description": "Base URL to fuzz under. A missing scheme defaults to https://. The path (if any) is the fuzz base, i.e. FUZZ is appended to it.",
-                "examples": [
-                  "example.com"
-                ],
-                "format": "uri",
-                "title": "Target URL",
-                "type": "string",
-                "ui:placeholder": "example.com"
-              }
-            },
-            "required": [
-              "target"
-            ],
-            "type": "object"
-          }
-        }
-      ],
-      "agentTool": true,
-      "configSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "autoCalibration": {
-            "description": "Automatically calibrate filtering options to reduce false positives (ffuf -ac).",
-            "title": "Auto calibration",
-            "type": "boolean"
-          },
-          "data": {
-            "description": "POST data / request body (ffuf -d).",
-            "title": "Request body",
-            "type": "string",
-            "ui:placeholder": "a=b"
-          },
-          "delay": {
-            "description": "Delay between requests, either a number of seconds or a range, e.g. 0.1-2.0 (ffuf -p).",
-            "title": "Delay",
-            "type": "string",
-            "ui:placeholder": "0.1"
-          },
-          "extensions": {
-            "description": "Append these extensions to each wordlist entry (ffuf -e), e.g. php, html, bak.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Extensions",
-            "type": "array",
-            "ui:placeholder": "php, html"
-          },
-          "filterCodes": {
-            "description": "Colon/comma-separated HTTP status codes to filter out (ffuf -fc).",
-            "title": "Filter status codes",
-            "type": "string",
-            "ui:placeholder": "400,404"
-          },
-          "filterRegex": {
-            "description": "Drop URLs matching any regex (Go RE2 syntax, matched against the full URL). Wins over Match URL regex. Applied by the adapter.",
-            "items": {
-              "maxLength": 512,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Filter URL regex",
-            "type": "array",
-            "ui:placeholder": "\\.(css|js|png|svg|woff2?)(\\?|$)"
-          },
-          "filterSize": {
-            "description": "Filter responses of this size in bytes (ffuf -fs).",
-            "title": "Filter response size",
-            "type": "string",
-            "ui:placeholder": "0"
-          },
-          "followRedirects": {
-            "description": "Follow HTTP redirects (ffuf -r).",
-            "title": "Follow redirects",
-            "type": "boolean"
-          },
-          "headers": {
-            "description": "Header lines in \"Name: Value\" form, sent on every request (ffuf -H).",
-            "items": {
-              "type": "string"
-            },
-            "title": "Headers",
-            "type": "array",
-            "ui:placeholder": "X-Api-Key: …"
-          },
-          "matchCodes": {
-            "description": "Colon/comma-separated HTTP status codes to match (ffuf -mc).",
-            "title": "Match status codes",
-            "type": "string",
-            "ui:placeholder": "200,204,301,302,307,401,403"
-          },
-          "matchRegex": {
-            "description": "Only report URLs matching at least one regex (Go RE2 syntax, matched against the full URL; prefix (?i) for case-insensitive). ffuf -mr matches the response body instead, so the adapter filters the matched URLs.",
-            "items": {
-              "maxLength": 512,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Match URL regex",
-            "type": "array",
-            "ui:placeholder": "/(login|signin|admin)(/|\\?|$)"
-          },
-          "maxTime": {
-            "description": "Maximum running time in seconds (ffuf -maxtime). The adapter also enforces a hard 20 minute timeout.",
-            "maximum": 1100,
-            "minimum": 0,
-            "title": "Max time (seconds)",
-            "type": "integer"
-          },
-          "maxUrls": {
-            "default": 10000,
-            "description": "Hard cap on emitted findings. When reached, the scan is stopped and partial results are kept.",
-            "maximum": 100000,
-            "minimum": 1,
-            "title": "Max URLs (adapter cap)",
-            "type": "integer"
-          },
-          "method": {
-            "description": "HTTP method to use (ffuf -X). Default: GET.",
-            "title": "HTTP method",
-            "type": "string",
-            "ui:placeholder": "POST"
-          },
-          "proxy": {
-            "description": "Proxy URL, e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:9050 (ffuf -x).",
-            "title": "Proxy",
-            "type": "string",
-            "ui:placeholder": "http://127.0.0.1:8080"
-          },
-          "rate": {
-            "description": "Maximum requests per second (ffuf -rate). 0 = unlimited.",
-            "minimum": 0,
-            "title": "Rate limit",
-            "type": "integer"
-          },
-          "recursion": {
-            "description": "Recurse into matched directories (ffuf -recursion).",
-            "title": "Recursion",
-            "type": "boolean"
-          },
-          "recursionDepth": {
-            "description": "Maximum recursion depth (ffuf -recursion-depth). Only applied when recursion is on.",
-            "minimum": 1,
-            "title": "Recursion depth",
-            "type": "integer"
-          },
-          "threads": {
-            "default": 40,
-            "description": "Number of concurrent threads (ffuf -t).",
-            "minimum": 1,
-            "title": "Threads",
-            "type": "integer"
-          },
-          "timeout": {
-            "default": 10,
-            "description": "Per-request timeout in seconds (ffuf -timeout).",
-            "minimum": 1,
-            "title": "Request timeout",
-            "type": "integer"
-          },
-          "wordlist": {
-            "default": "common",
-            "description": "Bundled wordlist to fuzz with (ffuf -w). Resolved under FFUF_WORDLIST_DIR (default /opt/wordlists/ffuf).",
-            "enum": [
-              "common",
-              "raft-small-directories",
-              "raft-medium-directories",
-              "big",
-              "dirbuster-small",
-              "dirbuster-medium"
-            ],
-            "title": "Wordlist",
-            "type": "string",
-            "ui:placeholder": "common"
-          }
-        },
-        "type": "object"
-      },
-      "resourceDefaults": {
-        "cpu": "500m",
-        "memory": "512Mi",
-        "timeoutSeconds": 1800
-      },
-      "logo": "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"
-    },
-    {
-      "name": "httpx - HTTP Probe",
-      "slug": "httpx",
-      "version": "1.9.0",
-      "image": "ghcr.io/oasm-platform/connector-httpx:1.9.0",
-      "author": "oasm",
-      "pricingTier": [
-        "free"
-      ],
-      "homepage": "https://github.com/projectdiscovery/httpx",
-      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
-      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Fast HTTP probing with technology, TLS and CDN detection",
-      "description": "Probes one host:port service with httpx (ProjectDiscovery) and streams one finding per response with status code, title, web server, detected technologies, IPs, CNAMEs, redirect chain, favicon hash, TLS certificate data and CDN detection. Failed probes are reported too, flagged failed.",
-      "capabilities": [
-        {
-          "name": "http_probe",
-          "targetTypes": [
-            "domain",
-            "ip",
-            "cidr"
-          ],
-          "inputs": [
-            "service"
-          ],
-          "produces": [
-            "web"
-          ],
-          "inputsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "target": {
-                "description": "Service to probe as host:port. A bare host is probed on the default HTTP and HTTPS ports. Lists, ranges and wildcards are rejected.",
-                "examples": [
-                  "example.com:443",
-                  "203.0.113.10:8080"
-                ],
-                "title": "Service",
-                "type": "string",
-                "ui:placeholder": "example.com:443"
-              }
-            },
-            "required": [
-              "target"
-            ],
-            "type": "object"
-          }
-        }
-      ],
-      "agentTool": true,
-      "resourceDefaults": {
-        "cpu": "500m",
-        "memory": "512Mi",
-        "timeoutSeconds": 600
-      },
-      "preinstalled": true,
-      "logo": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAMoklEQVR42uyde1ATV/vHd7MhJASwdeSiJmKLI1AKWlsoQZza6bTSksQgEQJibXAoFUbF6R+92mnVttP7bXpDLEVUJGBHjR1TikidKRWlAWqCVGy4E5imcSRAEsiyvxn392a2m00Isab6vs/3Lzb7nLN7ns85zznnOYmyCYJAQP+eWOACAAAAQAAAAIAAAAAAAQAAAAIAAAAEAAAACAAAABAAAAAgAAAAQAAAAIAAAAAAAQAAAAIAAAAEAAAACAAAABAAAAAgAAAAQAAAAIAAAAAAAQAAAAIAAADkvdjeGOE4Pj4+7rzEMCw4OBh85z8Aly5dEovFGIYhCOJwOGJjY0+ePMnn88F9fgJgt9uHhoacl3w+f2ZmBnznPwAoiv6tDJvt28OmpqZMJhO1nrCwMFrlCIIQBGEymaamppy35s+fz+Vy/3cB/FP69ddfFQoFjuMsFmt6ejo2NvbUqVOuocxutyuVytbWVg6HQxAEiqIVFRWPPfaYH96wq6trYGDg8ccf96FsW1vb+Pj4mjVrbl8ANputv7/feTlv3jzGUEYQhNFoHB0ddX5itVr984bNzc3bt2+vqKjIzs6eq/fFYrFUKp0rAL8uQ1EUZbFY1NWUa/xx3nJX6hZpeHh469atKSkpL730klKpVKlUc/K+RCJJSUl5+eWXS0pKmpub/4URQMaKWR7298kDRdGAgABXs4CAAJrHqTzm9EquExijrl275nA4fv/99+zsbLVajSBIQUEBiqIbN26ctWx7e7tUKk1OTv7iiy9KSkpaWloKCwv//PPPsLCwWwiAbFVPT49arW5paTGbzQ6HIyQkJC4uLj09ffXq1VQP2u32P/74A8Owq1ev0iJSR0dHcHDwzMxMQEBAdHT08PCwxWKx2WyTk5NUS4PBcOXKlampKYIghELhXXfdhSDI1atXu7q6WCwWiqI4jguFwhUrViAI0tra2tDQ8Ntvv5nNZhzHQ0ND4+Pj161bJxKJGEeS3W7Py8sTCAQqlUqhUIjF4u+//54gCKVSiSCIZwbt7e0SiSQpKenLL78sKSm5cOHCDz/80NTU9NVXXzU0NISHh3vVTWZVS0sLtUhcXJzVai0rK2OEjGGYXC7v6+tzFr98+XJ4eHhQUBCPx/tb+GOxgm+Ix+PFxMSMjo7m5eUFBAQEBwfTPMXj8UJCQkjL6upqstrXX3+daqNUKm02m1KpDAwMZBxVUqlUp9MxNvDQoUMBAQHbtm0bGhpas2ZNfHx8T0/Pnj17+Hy+SqVy55b29naBQJCZmWk0GrOysoRCoV6vLysr43K5H3/8MeGdfAGwYsUKjUbjeTOckpJiMpnI4jqdbtZF5MKFC0dGRmQy2aw9pqqqihFAYWHhnj17PJcVCATnzp1jbOPRo0fZbLYrg6CgIEYGTu+PjIxkZWUJBILOzs6ysrLAwMDPPvuM8Fq+AIiKilq1ahX59/Lly0UiUXR0tGtrd+/eTRbX6/UkLddw7JxghUIh2RJyZDCakcUPHTrECCAuLo4MTSwWa9myZampqYmJiUFBQbSqli5d2t3dzdjM6upqJ4O0tLT777/fOQ5qa2uplh0dHUKhUCaTGY1GuVwuFAp1Ot3+/fsDAwM//fRTYi7yBQCpsLCwgwcPXr9+Hcdxs9lcWVlJi0ixsbHXrl0jCMJisTQ0NJw5c+a9996jOnfJkiXHjx+vr6/XaDRNTU12u72trU2j0ajV6piYGKr39+3b19jYqNFoTp8+PTQ0xAiAVGJi4okTJ8joPzk5ef78+SeeeIJms3nzZnctdTIYHBwkGfT29r7xxhtUBlqtVigUrl+/nvS+QCDw2fu+A8AwrK6ujmZWVlZGC9xtbW1Ug59//pkKID4+3m63uz4Ox/GHH36YCqC+vt7VzBVATEyMwWCgmY2NjdE2cXw+X6vVemCAYVhxcfHg4ODq1aupDI4dO+ZwOJKTkyUSidP7er2+vLzcN+/7DiAjI8PVbHh4eNGiRVTH/fjjj1SDs2fPUgHcd999FovFtZ7JycmkpCRqPeSyZFYA33zzjbv3p8WivXv3emivK4O+vj6SgUqlam9v7+7u3rBhA9n3Dxw4wOVyffM+QRA+LkMzMzNdP5w3b154ePjw8LBzfeW3HSyCIIsXL05PT2e8lZSUlJaWVl9f7/zk/PnzHqpSKBQEQWzevBlBkJqampycHIlEcvLkSXKtVVdXFxkZ2d/fTy7BS0pK3nnnne3bt/svF8Tj8R588EHGpR5toelwOPwGIDo6OiIiwt2uJTU1lQrAYDCMjY2Fhoa6qy03N5ecLVAUrampyc7Olkql5B5NLpdXVFRcuHChsrKyuLj43Xff3bFjh1+TcaGhoYw7ABRFaVtWf/7L4AsXLvSQsYiKiqJeWiyWiYkJDwCoDBAEUalU2dnZEolErVaTezQulzt//vxPPvmkqKjI39lQ/g3NmrX2Mg3wT4k2+GiizQEEQXhzpJGbm8vhcHJyclAUdTI4deoUeevw4cM36X0fAXA4HN+SM7dUnh1qs9lo0ZJxw+yaaeBwOFVVVVu2bKGNAwRB8vPzKysrN2zY4G8A/uzX3stsNnu4azQaqZfh4eEhISGeK9TpdOvXr09NTa2urkZRlJwPVCrVxo0bnbHo6aefRhDkZhiw74hjI2/mEoPBMD4+7i5BcvHiRdq22fMI0Ov1YrE4MTHx/fffLygokEqltbW1ZGKO/OOfYsD+d4OGN579/w3LbLpy5UpLSwvjwVl3d/dPP/1E/eSRRx7xUFVnZ2dGRkZCQkJ5efnOnTubmpqKioqWLFly4MCBrVu3oihaV1cnl8ud88HNMPArADabzWKxnMF6bGzMarW6hgIWi0WbY65fvz5r5Q6H46233kpJSaEtEAiC2Lt3L/UsWigUuuYnaH0/ISFh//79paWl586d02g0Wq1WoVCcPXv28OHDmzZtoo4Dcn/gOwPf0tFjY2OuZg6HIy0tjWr53XffUQ20Wi01LYqi6Ndff81Yz9q1a2n7PtcnMuaCZDJZV1eX06a/v7+wsJBms2/fPnct1ev1S5cuzcjIMBqNCoUiMjKyra3t22+/5fF4H3zwgTN3jWHYzp07BwcHRSLRypUrBwYGXnvtNTJX4Y9UhM8Aent7aWcUPB7v0UcflclktK08uQanZdkyMzPJwyZGAM7jtgULFjz55JMFBQUymWzx4sW0etauXcv48qT377nnnoyMjJGREaf3KysreTzeRx99RDs/YLPZJIOUlJQHHnhgcHBw9+7dfD6f1uRbAiA2NtZLALQe4XA41q1bxzgQ8/PzPeT1qCnYgYEBRgDp6ekJCQmeh3tycnJPTw9jGzs7O53ez83NjYiIIPs+l8v98MMPGc9wMAwrLS0dGhoSiUQkg1dffXWuDLwC8Msvv1Cbce+997oDkJycTLWkpdEJgmhubnbtlQiCbNq0iWpmsVikUqmr2YIFC9wBKCoqUqvV7rZjQUFBzz333OjoKGMDOzo6SO8bjcbc3NzIyEitVktGHkbvU8dBaWkpGYtWrVrlZOCaKr6pZFxUVNTbb7+N3hCO42FhYYxrOBaLtWPHjr6+PjabTdaemJhIsxGJRGfOnDly5MjFixf/+uuvmZkZNpsdGBhI+zZHcHDwkSNHampq6uvrBwYG7HY7hmEcDicuLs7dQtNut4vF4sbGxmPHjrW2thqNRqvVyuFwFi1alJqampWV9dBDDzEWxHH8lVdeWb58eXl5+fPPP9/Y2Hj69OlLly5t27btzTff3LVrlzu3kJ1GqVSiKFpbWyuXy6VS6YkTJ3Acf+GFF9LS0tzlpuY8Cd8iWa3WiYkJm83m2cxut09MTFitVofD4WES3rJlC3Usms3mkZERk8k0PT0965t0d3cbDIacnJyIiAitVnvw4EF3kcdVVVVVbDZ7165d5HywcuXKy5cv63Q6HMdvYTr6H5GX3zbk3NCc9ucYht19993ev8myZct6e3tNJtPx48d1Ot2zzz7rue/TZi8yTY2i6NGjR4uLi/v7+z0sc2+jEXCToo2AZ5555ubrVKlUXC7XueL0XlVVVSwW68UXX/Sy498WI+A2lEAg+PzzzwsKCuZaMD8/n/Uf/Rfmgvwm0Q35VjYvL8+HUnfwT5RwHKdeTk9P34mtuINHQHx8/FNPPUV+u3R6epp6jn8HCYX/T/jfFfxKEgAAABAAAAAgAAAAQAAAAIAAAAAAAQAAAAIAAAAEAAAACAAAABAAAAAgAAAAQAAAAIAAAAAAAQAAAAIAAAAEAAAACAAAABAAAAAgAAAAQAAAAIAAAAAAAQAAAAIAAADkhf4vAAD//yu5Ehh/ivdwAAAAAElFTkSuQmCC"
-    },
-    {
-      "name": "naabu - Port Scanner",
-      "slug": "naabu",
-      "version": "2.6.1",
-      "image": "ghcr.io/oasm-platform/connector-naabu:2.6.1",
-      "author": "oasm",
-      "pricingTier": [
-        "free"
-      ],
-      "homepage": "https://github.com/projectdiscovery/naabu",
-      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
-      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
-      "shortDescription": "Fast TCP port discovery with naabu",
-      "description": "Scans a single host with naabu (ProjectDiscovery) using TCP connect probes routed through the platform egress proxy, and streams one finding per open port. Scans the top 100 ports by default; choose the top 1000, all ports, or an explicit port list.",
-      "capabilities": [
-        {
-          "name": "ports_scanner",
-          "targetTypes": [
-            "domain",
-            "ip",
-            "cidr"
-          ],
-          "inputs": [
-            "host"
-          ],
-          "produces": [
-            "service"
-          ],
-          "inputsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "target": {
-                "description": "Host to scan: a hostname, an IPv4 literal, or a bracketed IPv6 literal. Scheme and path are stripped; CIDR ranges, lists and wildcards are rejected.",
-                "examples": [
-                  "example.com",
-                  "203.0.113.10"
-                ],
-                "format": "uri",
-                "title": "Target host",
-                "type": "string",
-                "ui:placeholder": "example.com"
-              }
-            },
-            "required": [
-              "target"
-            ],
-            "type": "object"
-          }
-        }
-      ],
-      "agentTool": true,
-      "configSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "ports": {
-            "description": "Port specification handed to naabu -p, e.g. \"22,80,443\" or \"1-1024\". Digits, commas and hyphens only. When set it replaces topPorts.",
-            "title": "Ports",
-            "type": "string",
-            "ui:placeholder": "22,80,443,8000-8100"
-          },
-          "topPorts": {
-            "default": "100",
-            "description": "Scan naabu's list of the 100 or 1000 most common ports, or every port (full). Ignored when ports is set.",
-            "enum": [
-              "100",
-              "1000",
-              "full"
-            ],
-            "title": "Top ports",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "resourceDefaults": {
-        "cpu": "500m",
-        "memory": "512Mi",
-        "timeoutSeconds": 1800
-      },
-      "preinstalled": true,
-      "logo": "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"
     }
   ]
 }

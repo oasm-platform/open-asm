@@ -1,32 +1,12 @@
-import { Markdown } from '@/components/common/markdown';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
-import { Skeleton } from '@/components/ui/skeleton';
 import { OpenLink } from '@/components/ui/open-link';
-import { cn } from '@/lib/utils';
-import {
-  useRootControllerGetLatestVersion,
-  useRootControllerGetMetadata,
-  type GetVersionDto,
-} from '@/services/apis/gen/queries';
-import { formatDate as formatLocalDate } from '@/lib/date-locale';
+import { useRootControllerGetMetadata } from '@/services/apis/gen/queries';
 import {
   Bug,
-  ChevronDown,
-  CircleAlert,
-  CircleArrowUp,
-  CircleCheck,
   ExternalLink,
   FolderGit2,
   Scale,
 } from 'lucide-react';
-import { useState } from 'react';
 import { type TFunction, useT } from '@/lib/i18n-dictionary';
 
 const getLinks = (t: TFunction, repoUrl: string) => [
@@ -52,12 +32,8 @@ const getLinks = (t: TFunction, repoUrl: string) => [
   },
 ];
 
-const formatDate = (value: string | null) =>
-  value ? formatLocalDate(value, 'MMM d, yyyy') : null;
-
 export default function GetAboutProject() {
   const t = useT();
-  const { data, isLoading, isError } = useRootControllerGetLatestVersion();
   const { data: metadata } = useRootControllerGetMetadata();
   const repoUrl = metadata?.gitRepoUrl;
 
@@ -76,27 +52,16 @@ export default function GetAboutProject() {
               <p className="text-sm text-muted-foreground">
                 {t('admin.about.tagline')}
               </p>
+              <p className="text-xs text-muted-foreground">
+                {t('admin.about.currentVersion', {
+                  version:
+                    metadata?.currentVersion ?? t('admin.about.notAvailable'),
+                })}
+              </p>
             </div>
           </div>
-
-          {isLoading ? (
-            <Skeleton className="h-16 w-full rounded-lg" />
-          ) : (
-            <VersionStatus
-              data={isError ? undefined : data}
-              repoUrl={repoUrl}
-            />
-          )}
         </CardContent>
       </Card>
-
-      {data?.notes && (
-        <ReleaseNotes
-          version={data.latestVersion}
-          releaseDate={formatDate(data.releaseDate)}
-          notes={data.notes}
-        />
-      )}
 
       {repoUrl && (
         <Card className="py-0">
@@ -126,116 +91,5 @@ export default function GetAboutProject() {
         </Card>
       )}
     </div>
-  );
-}
-
-function VersionStatus({
-  data,
-  repoUrl,
-}: {
-  data?: GetVersionDto;
-  repoUrl?: string;
-}) {
-  const t = useT();
-  const released = formatDate(data?.releaseDate ?? null);
-  const status = !data
-    ? {
-        icon: CircleAlert,
-        tone: 'text-muted-foreground',
-        badge: <Badge variant="soft">{t('admin.about.unknown')}</Badge>,
-        message: t('admin.about.checkFailed'),
-      }
-    : data.isLatest
-      ? {
-          icon: CircleCheck,
-          tone: 'text-success',
-          badge: <Badge variant="success">{t('admin.about.upToDate')}</Badge>,
-          message: t('admin.about.latest'),
-        }
-      : {
-          icon: CircleArrowUp,
-          tone: 'text-[color:var(--warning)]',
-          badge: <Badge variant="warning">
-              {t('admin.about.updateAvailable')}
-            </Badge>,
-          message: released
-            ? t('admin.about.newVersionReleased', {
-                version: data.latestVersion ?? t('admin.about.notAvailable'),
-                date: released,
-              })
-            : t('admin.about.newVersion', {
-                version: data.latestVersion ?? t('admin.about.notAvailable'),
-              }),
-        };
-  const Icon = status.icon;
-
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 p-4">
-      <Icon className={cn('size-5 shrink-0', status.tone)} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">
-            {t('admin.about.currentVersion', {
-              version: data?.currentVersion ?? t('admin.about.notAvailable'),
-            })}
-          </span>
-          {status.badge}
-        </div>
-        <p className="text-xs text-muted-foreground">{status.message}</p>
-      </div>
-      {data && !data.isLatest && repoUrl && (
-        <Button asChild size="sm" variant="outline">
-          <OpenLink
-            href={`${repoUrl}/releases/latest`}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            {t('admin.about.viewRelease')}
-            <ExternalLink />
-          </OpenLink>
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function ReleaseNotes({
-  version,
-  releaseDate,
-  notes,
-}: {
-  version: string | null;
-  releaseDate: string | null;
-  notes: string;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Card className="py-0">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left">
-          <div>
-            <p className="text-sm font-medium">
-              {version
-                ? t('admin.about.releaseNotesVersion', { version })
-                : t('admin.about.releaseNotes')}
-            </p>
-            {releaseDate && (
-              <p className="text-xs text-muted-foreground">{releaseDate}</p>
-            )}
-          </div>
-          <ChevronDown
-            className={cn(
-              'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
-              open && 'rotate-180',
-            )}
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="border-t px-6 py-4">
-          <Markdown content={notes} />
-        </CollapsibleContent>
-      </Collapsible>
-    </Card>
   );
 }

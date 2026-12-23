@@ -28,7 +28,11 @@ export class GetMetadataDto {
   })
   ssoProviders: PublicSsoProviderDto[];
 
-  @ApiProperty({ description: 'Current system version' })
+  @ApiProperty({
+    description: 'Current system version',
+    type: String,
+    nullable: true,
+  })
   currentVersion: string | null;
 
   @ApiProperty({
@@ -44,29 +48,4 @@ export class GetMetadataDto {
 
   @ApiProperty({ description: 'Project home page URL' })
   homePageUrl: string;
-}
-
-export class GetVersionDto {
-  @ApiProperty({
-    description: 'Current system version',
-    type: String,
-    nullable: true,
-  })
-  currentVersion: string | null;
-
-  @ApiProperty({
-    description: 'Latest system version',
-    type: String,
-    nullable: true,
-  })
-  latestVersion: string | null;
-
-  @ApiProperty({ description: 'Release date', nullable: true })
-  releaseDate?: string;
-
-  @ApiProperty({ description: 'Release notes', nullable: true })
-  notes?: string;
-
-  @ApiProperty({ description: 'Is latest version', nullable: true })
-  isLatest?: boolean;
 }

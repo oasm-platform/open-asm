@@ -321,18 +321,8 @@ export type I18nTranslations = {
         "about.links.reportIssueDescription": string;
         "about.links.license": string;
         "about.tagline": string;
-        "about.unknown": string;
-        "about.checkFailed": string;
-        "about.upToDate": string;
-        "about.latest": string;
-        "about.updateAvailable": string;
-        "about.newVersion": string;
-        "about.newVersionReleased": string;
         "about.currentVersion": string;
         "about.notAvailable": string;
-        "about.viewRelease": string;
-        "about.releaseNotes": string;
-        "about.releaseNotesVersion": string;
         "workers.title": string;
         "workers.description": string;
         "workers.connect": string;
@@ -2411,7 +2401,6 @@ export type I18nTranslations = {
         "validSubagentIdRequired": string;
         "validVulnerabilityIdRequired": string;
         "verifiesVulnerabilityIdMustApprovedFinding": string;
-        "versionDataNotFound": string;
         "vulnerabilitiesAlreadyDismissed": string;
         "vulnerabilitiesNotFound": string;
         "vulnerabilityIdNotFound": string;

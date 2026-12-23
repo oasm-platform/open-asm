@@ -84,7 +84,6 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 
 ## Gotchas
 
-- `SystemConfigsService.onModuleInit` calls `checkUpdate()`, which fetches the latest GitHub release when the Redis cache (`version:latest`, `version:last_check`) is older than 12 h. It also runs daily at 03:00 (`@Cron`). Failures are only logged.
 - `GET /admin/users/:id` does not exclude the bot user. The list does.
 
 ## Testing

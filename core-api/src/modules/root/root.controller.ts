@@ -2,7 +2,7 @@ import { Public } from '@/common/decorators/app.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { GetMetadataDto, GetVersionDto } from './dto/root.dto';
+import { GetMetadataDto } from './dto/root.dto';
 import { RootService } from './root.service';
 
 @ApiTags('Root')
@@ -28,18 +28,5 @@ export class RootController {
   @Get('metadata')
   getMetadata() {
     return this.rootService.getMetadata();
-  }
-
-  @Public()
-  @Doc({
-    summary: 'Get the latest version.',
-    description: 'Returns the latest version information stored in Redis.',
-    response: {
-      serialization: GetVersionDto,
-    },
-  })
-  @Get('version/latest')
-  getLatestVersion(): Promise<GetVersionDto> {
-    return this.rootService.getLatestVersion();
   }
 }

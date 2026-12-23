@@ -65,7 +65,8 @@ Root `taskfile.yml` `includes` three sub-taskfiles (`core-api/`, `console/`, `wo
 ```bash
 # Full project
 task init              # pnpm install + go mod tidy + copy example.env + start postgres/redis/geo-ip/rustfs
-task dev               # api:dev + console:dev (NODE_ENV=development)
+task infra             # start postgres/redis/geo-ip/rustfs and wait for them
+task dev               # infra, then api:dev + console:dev (NODE_ENV=development)
 task prod              # api:prod (NODE_ENV=production)
 task build             # api + console + worker (worker cross-compiles cli + app)
 task test              # api:test ONLY (console:test is commented out in the root taskfile)
@@ -103,6 +104,7 @@ task worker:install    # go mod tidy
 task gen-api           # orval: .open-api/open-api.json -> console/src/services/apis/gen/queries.ts (API must be booted; the spec itself is gitignored)
 task proto             # protoc -> worker/internal/gen/** (Go stubs; installs the 2 protoc plugins)
 task sync-connectors   # node scripts/sync-tool-manifest.mjs -> core-api/resources/connectors/manifest.json
+task sync              # sync-connectors + api:models:snapshot + sync:catalogue (needs network)
 task check-connector-images  # every manifest image pullable anonymously (CI gate before release image builds)
 
 # Database — see the hard rule below before using any of these
