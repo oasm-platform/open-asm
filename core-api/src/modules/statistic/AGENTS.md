@@ -40,8 +40,8 @@ Every route carries `@ApiKeyAccess()` (open to workspace API keys).
 
 ## Coupling
 
-- `StatisticService` injects `DataSource`, `RedisService`, `TechnologyForwarderService` (imports `TechnologyModule`; it no longer uses `GeoIpService`); `StatisticSnapshotService` injects `DataSource`, `RedisService`, `WorkspacesService`, `EventBridgeService` and `StatisticService`. It queries `targets`, `assets`, `asset_services`, `asset_tags`, `vulnerabilities`, `tls_certificates`, `ip_observations`, `ip_geolocations` and more directly; it does not call those modules' services.
-- The module imports `TechnologyModule` (for `TechnologyForwarderService`), plus `TargetsModule`, `AssetsModule`, `VulnerabilitiesModule` and `NotificationsModule`, although the service injects nothing from those four. The old Statistic → Vulnerabilities → Agents → Statistic cycle is gone (vulnerabilities no longer imports agents), so there is no `forwardRef`.
+- `StatisticService` injects `DataSource`, `RedisService`, `TechnologyService` (imports `TechnologyModule`; it no longer uses `GeoIpService`); `StatisticSnapshotService` injects `DataSource`, `RedisService`, `WorkspacesService`, `EventBridgeService` and `StatisticService`. It queries `targets`, `assets`, `asset_services`, `asset_tags`, `vulnerabilities`, `tls_certificates`, `ip_observations`, `ip_geolocations` and more directly; it does not call those modules' services.
+- The module imports `TechnologyModule` (for `TechnologyService`), plus `TargetsModule`, `AssetsModule`, `VulnerabilitiesModule` and `NotificationsModule`, although the service injects nothing from those four. The old Statistic → Vulnerabilities → Agents → Statistic cycle is gone (vulnerabilities no longer imports agents), so there is no `forwardRef`.
 - Imported statically by `reports` (`StatisticService.calculateSecurityScore` for the score, no module import), `search` (`getTotalAssets`, `getTotalTargets`) and `agents`.
 - Notifications about discovery runs are produced downstream from `workflow.run.completed`, not here.
 

@@ -1,0 +1,84 @@
+name: Sync webappanalyzer
+
+# Manual button: vendors the catalogue of oasm-platform/webappanalyzer and opens a
+# pull request. The branch is rebuilt from main on every run, so it always holds a
+# single commit; do not commit to it by hand.
+#
+# Needs the SYNC_PR_TOKEN secret (fine-grained PAT for this repository, Contents
+# and Pull requests read/write): a pull request opened with GITHUB_TOKEN does not
+# trigger the required checks.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or full commit sha of oasm-platform/webappanalyzer
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-webappanalyzer
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync webappanalyzer
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: chore/sync-webappanalyzer
+    steps:
+      - name: Require SYNC_PR_TOKEN
+        env:
+          TOKEN: ${{ secrets.SYNC_PR_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::The SYNC_PR_TOKEN secret is not set"
+            exit 1
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          token: ${{ secrets.SYNC_PR_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          # This job installs nothing.
+          package-manager-cache: false
+
+      - name: Test the sync script
+        run: node --test scripts/sync-webappanalyzer.test.mjs
+
+      - name: Sync the catalogue
+        env:
+          SOURCE_REF: ${{ inputs.ref }}
+        run: node scripts/sync-webappanalyzer.mjs --ref "$SOURCE_REF" --report "$RUNNER_TEMP/report"
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PR_TOKEN }}
+        run: |
+          report="$RUNNER_TEMP/report"
+          if [ ! -f "$report/commit-message.txt" ]; then
+            echo "No change, no pull request."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add core-api/resources/webappanalyzer
+          git commit -q -F "$report/commit-message.txt"
+          git push --force origin "$BRANCH"
+
+          title="$(head -n 1 "$report/commit-message.txt")"
+          number="$(gh pr list --head "$BRANCH" --base main --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file "$report/pr-body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --title "$title" --body-file "$report/pr-body.md"
+          fi

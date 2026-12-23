@@ -475,9 +475,8 @@ storage.
 `getClientUrlForPath` (`storage.service.ts:535`) splits every read into two
 cases. No client URL is ever persisted: the DB holds the raw `bucket/key`
 (`screenshot/screenshot/...` in `asset_services.screenshotPath`,
-`system/<file>` in the system-config row, `<templateId>.yaml` for templates),
-and Redis holds the raw `cached-static/...` path under `icon:v2:` /
-`technology:` keys. The URL is derived per response and thrown away.
+`system/<file>` in the system-config row, `<templateId>.yaml` for templates).
+The URL is derived per response and thrown away.
 
 - **Public-read.** Buckets in `PUBLIC_READ_BUCKETS` (`storage.service.ts:38`):
   `system`, `cached-static`. When the boot policy flag for that bucket is set
@@ -514,10 +513,9 @@ Consumers: system-configs `getConfig` resolves the raw logo path to `{ url }`
 (`core-api/src/modules/admin/system-configs/system-configs.service.ts:49`) and
 deletes by the raw path from `getRawLogoPath`, never by splitting a signed
 URL; assets list/detail resolve `screenshotPath` the same way
-(`core-api/src/modules/assets/assets.service.ts:354,495`); the
-technology-forwarder caches the raw `cached-static/...` path under `icon:v2:`
-and emits the resolved `iconUrl`
-(`core-api/src/modules/technology/technology-forwarder.service.ts:577,593`).
+(`core-api/src/modules/assets/assets.service.ts:354,495`). Technology icons do
+not go through storage: they are static files under
+`/api/static/technologies/`.
 The login page reads the presign TTL from
 `GetMetadataDto.storagePresignTtlSeconds`
 (`core-api/src/modules/root/dto/root.dto.ts:23`, served by

@@ -15,6 +15,7 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import * as path from 'path';
 import { parseQuery } from './query-parser';
+import { serveTechnologyIcons } from './serve-technology-icons';
 
 /**
  * Creates the HTTP adapter `main.ts` and the e2e harness both boot on, so the
@@ -58,6 +59,12 @@ export function configureApp(app: NestNodeApplication): void {
   // First in the chain so every downstream middleware/guard/handler and the
   // audit log share the same requestId (X-Request-Id round-trip).
   app.use(requestIdMiddleware);
+
+  // Before `/api/static/`, which is a prefix of it.
+  serveTechnologyIcons(
+    app,
+    path.join(__dirname, '..', '..', 'resources', 'webappanalyzer', 'images', 'icons'),
+  );
 
   app.useStaticAssets(path.join(__dirname, '..', '..', 'public'), {
     prefix: '/api/static/',

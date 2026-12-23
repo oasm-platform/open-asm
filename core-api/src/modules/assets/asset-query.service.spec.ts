@@ -2,7 +2,7 @@ import { InvalidInputError } from '@/common/errors/domain.errors';
 import type { DataSource, Repository } from 'typeorm';
 import type { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import type { StorageService } from '../storage/storage.service';
-import type { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import type { TechnologyService } from '../technology/technology.service';
 import { AssetQueryService } from './asset-query.service';
 import { loadDnsKnowledge } from './dns/dns-knowledge';
 import type * as DnsKnowledgeModule from './dns/dns-knowledge';
@@ -35,7 +35,7 @@ describe('AssetQueryService', () => {
   let service: AssetQueryService;
   let mockAssetServiceRepository: Partial<Repository<AssetService>>;
   let mockAssetRepository: Partial<Repository<Asset>>;
-  let mockTechnologyForwarderService: Partial<TechnologyForwarderService>;
+  let mockTechnologyService: Partial<TechnologyService>;
   let mockGeoIpService: Partial<GeoIpService>;
   let mockStorageService: Partial<StorageService>;
   let mockDataSource: Partial<DataSource>;
@@ -71,7 +71,7 @@ describe('AssetQueryService', () => {
       createQueryBuilder: jest.fn().mockReturnThis(),
     };
 
-    mockTechnologyForwarderService = {
+    mockTechnologyService = {
       enrichTechnologies: jest.fn(),
     };
 
@@ -124,7 +124,7 @@ describe('AssetQueryService', () => {
       mockHttpResponseTechnologyRepository as Repository<HttpResponseTechnology>,
       mockIpObservationRepository as Repository<IpObservation>,
       mockDataSource as DataSource,
-      mockTechnologyForwarderService as TechnologyForwarderService,
+      mockTechnologyService as TechnologyService,
       mockGeoIpService as GeoIpService,
       mockStorageService as StorageService,
     );
@@ -224,7 +224,7 @@ describe('AssetQueryService', () => {
         { httpResponseId: 'hr-2', name: 'Nginx', version: '1.25' },
       ]);
       (mockTlsCertificateRepository.find as jest.Mock).mockResolvedValue([]);
-      (mockTechnologyForwarderService.enrichTechnologies as jest.Mock).mockResolvedValue([
+      (mockTechnologyService.enrichTechnologies as jest.Mock).mockResolvedValue([
         { name: 'Nginx', description: 'web server', iconUrl: 'i', categoryNames: [] },
       ]);
 
@@ -237,8 +237,8 @@ describe('AssetQueryService', () => {
       expect(mockHttpResponseTechnologyRepository.find).toHaveBeenCalledTimes(1);
       expect(mockTlsCertificateRepository.find).toHaveBeenCalledTimes(1);
       // Distinct tech strings are enriched once for the whole page.
-      expect(mockTechnologyForwarderService.enrichTechnologies).toHaveBeenCalledTimes(1);
-      expect(mockTechnologyForwarderService.enrichTechnologies).toHaveBeenCalledWith([
+      expect(mockTechnologyService.enrichTechnologies).toHaveBeenCalledTimes(1);
+      expect(mockTechnologyService.enrichTechnologies).toHaveBeenCalledWith([
         'Nginx:1.25',
       ]);
       expect(res.data.map((row) => row.ipAddresses)).toEqual([
@@ -272,7 +272,7 @@ describe('AssetQueryService', () => {
         { httpResponseId: 'hr-1', name: 'Acme', version: '2:3.1' },
       ]);
       (mockTlsCertificateRepository.find as jest.Mock).mockResolvedValue([]);
-      (mockTechnologyForwarderService.enrichTechnologies as jest.Mock).mockResolvedValue([
+      (mockTechnologyService.enrichTechnologies as jest.Mock).mockResolvedValue([
         { name: 'Nginx' },
         { name: 'Nginx' },
         { name: 'Acme' },
@@ -499,7 +499,7 @@ describe('AssetQueryService', () => {
       (mockIpObservationRepository.find as jest.Mock).mockResolvedValue([]);
       (mockHttpResponseTechnologyRepository.find as jest.Mock).mockResolvedValue([]);
       (mockTlsCertificateRepository.find as jest.Mock).mockResolvedValue([]);
-      (mockTechnologyForwarderService.enrichTechnologies as jest.Mock).mockResolvedValue([]);
+      (mockTechnologyService.enrichTechnologies as jest.Mock).mockResolvedValue([]);
     });
 
     it('emits a signed absolute screenshot URL via signStoragePaths batch', async () => {
@@ -563,7 +563,7 @@ describe('AssetQueryService', () => {
       (mockIpObservationRepository.find as jest.Mock).mockResolvedValue([]);
       (mockHttpResponseTechnologyRepository.find as jest.Mock).mockResolvedValue([]);
       (mockTlsCertificateRepository.find as jest.Mock).mockResolvedValue([]);
-      (mockTechnologyForwarderService.enrichTechnologies as jest.Mock).mockResolvedValue([]);
+      (mockTechnologyService.enrichTechnologies as jest.Mock).mockResolvedValue([]);
       (mockGeoIpService as any).getGeoIp = jest.fn().mockResolvedValue([]);
     });
 
@@ -1630,7 +1630,7 @@ describe('AssetQueryService', () => {
       }
       ds.query = jest.fn().mockResolvedValue([]);
       ds.getRawOne = jest.fn().mockResolvedValue({ count: '1' });
-      (mockTechnologyForwarderService as any).enrichTechnologies = jest.fn().mockResolvedValue([]);
+      (mockTechnologyService as any).enrichTechnologies = jest.fn().mockResolvedValue([]);
     });
 
     /** Every builder created on the data source was attached to the runner before it ran. */
