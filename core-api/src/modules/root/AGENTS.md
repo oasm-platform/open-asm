@@ -6,7 +6,7 @@ Public, unauthenticated endpoints at the API root: the health check, system meta
 
 - `root.controller.ts`: `@Controller()` with no prefix. Every route is `@Public()`.
 - `root.service.ts`: `RootService`.
-- `dto/root.dto.ts`: `GetMetadataDto`, `GetVersionDto`.
+- `dto/root.dto.ts`: `GetMetadataDto`.
 
 ## Public surface
 
@@ -14,7 +14,6 @@ Public, unauthenticated endpoints at the API root: the health check, system meta
 |---|---|
 | `GET /api/health` | returns `'OK'`. The Docker healthcheck uses it |
 | `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `ssoProviders` (enabled SSO providers: `providerId`, `name`, `type`, `logoUrl`), `currentVersion` (`APP_VERSION`), `storagePresignTtlSeconds`, repo/docs/home URLs |
-| `GET /api/version/latest` | reads Redis `version:latest`, written by `SystemConfigsService.checkUpdate`. 404 when it is missing |
 
 ## Coupling
 
@@ -25,7 +24,6 @@ Public, unauthenticated endpoints at the API root: the health check, system meta
 
 - `isInit` (whether an admin exists) uses the TypeORM Redis query cache with id `isInit`. The comment says one year, but `MILLISECONDS_PER_SECOND = 100` makes it about 36 days. Nothing invalidates it after `POST /admin/init`, so a cached `false` stays stale until it expires or the Redis key is cleared.
 - `getMetadata` creates the `system_configs` row if it does not exist yet (through `getConfig`).
-- In `NODE_ENV=development`, `getLatestVersion` reports `currentVersion = latestVersion`, so `isLatest` is always true.
 
 ## Testing
 

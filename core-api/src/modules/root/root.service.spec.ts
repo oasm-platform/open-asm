@@ -1,4 +1,3 @@
-import { RedisService } from '@/services/redis/redis.service';
 import { ConfigService } from '@nestjs/config';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
@@ -59,18 +58,6 @@ describe('RootService', () => {
             }),
           },
         },
-        {
-          provide: RedisService,
-          useValue: {
-            get: jest.fn().mockResolvedValue(
-              JSON.stringify({
-                tag_name: 'v1.0.0',
-                body: 'Test release notes',
-                published_at: '2024-01-01T00:00:00Z',
-              }),
-            ),
-          },
-        },
       ],
     }).compile();
 
@@ -111,6 +98,24 @@ describe('RootService', () => {
       isSignUpAllowed.mockResolvedValue(true);
       await expect(service.getMetadata()).resolves.toMatchObject({
         allowSignUp: true,
+      });
+    });
+
+    it('reports the version built into the image, without the tag prefix', async () => {
+      (module.get(ConfigService).get as jest.Mock).mockImplementation(
+        (key: string) => (key === 'APP_VERSION' ? 'v1.2.3' : null),
+      );
+
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        currentVersion: '1.2.3',
+      });
+    });
+
+    it('reports no version for a build without one', async () => {
+      (module.get(ConfigService).get as jest.Mock).mockReturnValue(undefined);
+
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        currentVersion: null,
       });
     });
 
