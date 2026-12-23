@@ -536,22 +536,26 @@ describe('JobsRegistryService', () => {
         andWhere: jest.fn().mockReturnThis(),
         execute: jest.fn().mockResolvedValue({ affected }),
       };
-      const findOne = jest.fn().mockResolvedValue({
-        id: mockHistoryId,
-        steps,
-        isCompleted: false,
-      });
+      const historyBuilder = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: mockHistoryId,
+          steps,
+          isCompleted: false,
+        }),
+      };
       const update = jest.fn().mockResolvedValue({ affected: 1 });
       const query = jest.fn().mockResolvedValue([{ count: '0' }]);
       const manager = {
-        // Three shapes: the 'jobHistory' alias is the ownership lookup, the
-        // 'job' alias is the "which jobs are executing right now" lookup, and
-        // no alias is the bulk update.
+        // Four shapes: the 'jobHistory' alias is the ownership lookup,
+        // 'job_history' the locked run read, 'job' the "which jobs are
+        // executing right now" lookup, and no alias is the bulk update.
         createQueryBuilder: jest.fn((entity?: unknown, alias?: string) => {
           if (alias === 'job') return runningBuilder;
+          if (alias === 'job_history') return historyBuilder;
           return entity ? ownershipBuilder : updateBuilder;
         }),
-        findOne,
         update,
       };
 
@@ -564,9 +568,9 @@ describe('JobsRegistryService', () => {
         rollbackTransaction: jest.fn(),
         release: jest.fn(),
         ownershipBuilder,
+        historyBuilder,
         runningBuilder,
         updateBuilder,
-        findOne,
         update,
       };
     };
@@ -622,22 +626,26 @@ describe('JobsRegistryService', () => {
       });
     });
 
-    it('locks the jobs that can still start before reading the running ones (#994)', async () => {
-      // A claim committing now holds its rows: the lock waits for it, so the
-      // running read sees the job it took, and no later claim takes another.
+    it('locks the run, then its jobs, before reading the running ones (#994)', async () => {
+      // An advance inserting jobs holds the run row, a claim committing now
+      // holds its job row: both are waited for, so the running read and the
+      // bulk update see every job of the run. Run first, like `advance`.
       const qr = buildQueryRunner();
       mockDataSource.createQueryRunner.mockReturnValue(qr);
 
       await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
 
+      expect(qr.historyBuilder.setLock).toHaveBeenCalledWith(
+        'for_no_key_update',
+        undefined,
+        ['job_history'],
+      );
       const [sql, params] = qr.query.mock.calls[0] as [string, unknown[]];
       expect(sql).toMatch(/FOR UPDATE/);
-      expect(sql).toMatch(/status IN \(\$2, \$3\)/);
-      expect(params).toEqual([
-        mockHistoryId,
-        JobStatus.PENDING,
-        JobStatus.IN_PROGRESS,
-      ]);
+      expect(params).toEqual([mockHistoryId]);
+      expect(qr.historyBuilder.getOne.mock.invocationCallOrder[0]).toBeLessThan(
+        qr.query.mock.invocationCallOrder[0],
+      );
       expect(qr.query.mock.invocationCallOrder[0]).toBeLessThan(
         qr.runningBuilder.getRawMany.mock.invocationCallOrder[0],
       );
@@ -670,6 +678,18 @@ describe('JobsRegistryService', () => {
         'HTTP Probe': { status: 'skipped', reason: 'run-cancelled' },
         'Vuln Scan': { status: 'done' },
       });
+    });
+
+    it('still cancels the jobs of a run deleted after the tenant check', async () => {
+      const qr = buildQueryRunner();
+      qr.historyBuilder.getOne.mockResolvedValueOnce(null);
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+
+      await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
+
+      expect(qr.updateBuilder.execute).toHaveBeenCalled();
+      expect(qr.update).not.toHaveBeenCalled();
+      expect(qr.commitTransaction).toHaveBeenCalled();
     });
 
     it('throws NotFoundException and rolls back for a history outside the workspace', async () => {

@@ -945,17 +945,27 @@ export class JobsRegistryService {
         throw new NotFoundError('Job history not found in workspace');
       }
 
-      // Lock every job of the run that can still start: a claim committing now
-      // holds its rows, so this waits for it, and no later claim can take one
-      // before the cancel commits. Counted, not returned, so a run of 50,000
-      // queued jobs costs no transfer.
+      // Lock the run first, in the order `advance` takes it (run, then jobs):
+      // an advance committing the next step's jobs is waited for, and none can
+      // insert more before `isCompleted` commits. NO KEY UPDATE, like
+      // `advance`, so the FK KEY SHARE of job inserts does not deadlock on it.
+      const history = await queryRunner.manager
+        .createQueryBuilder(JobHistory, 'job_history')
+        .setLock('for_no_key_update', undefined, ['job_history'])
+        .where('job_history.id = :jobHistoryId', { jobHistoryId })
+        .getOne();
+
+      // Then lock every job of the run: a claim committing now holds its row,
+      // so this waits for it, and no claim or requeue can change one before
+      // the cancel commits. Unfiltered: the bulk update below writes them all
+      // anyway, and a status filter would let a sweep requeue a FAILED job
+      // under it. Counted, not returned, so a run of 50,000 jobs costs no
+      // transfer.
       await queryRunner.query(
         `SELECT count(*) FROM (
-           SELECT 1 FROM jobs
-            WHERE "jobHistoryId" = $1 AND status IN ($2, $3)
-            FOR UPDATE
+           SELECT 1 FROM jobs WHERE "jobHistoryId" = $1 FOR UPDATE
          ) locked`,
-        [jobHistoryId, JobStatus.PENDING, JobStatus.IN_PROGRESS],
+        [jobHistoryId],
       );
 
       // Capture which jobs are executing right now BEFORE the bulk update: only
@@ -988,9 +998,6 @@ export class JobsRegistryService {
       // straggler job result could dispatch another step of a run the user just
       // cancelled. Steps that never ran get an explicit reason so the run detail
       // view does not show them as still pending.
-      const history = await queryRunner.manager.findOne(JobHistory, {
-        where: { id: jobHistoryId },
-      });
       if (history) {
         let steps = history.steps ?? {};
         for (const [stepName, stepState] of Object.entries(steps)) {

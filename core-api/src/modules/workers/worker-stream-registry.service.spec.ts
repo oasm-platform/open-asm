@@ -266,7 +266,7 @@ describe('WorkerStreamRegistry', () => {
       );
     });
 
-    it('fails when a command of the transaction fails', async () => {
+    it('still publishes when a command of the transaction fails', async () => {
       tx.exec.mockResolvedValueOnce([[new Error('WRONGTYPE'), null]]);
       const warn = jest.spyOn(registry['logger'], 'warn').mockImplementation();
 

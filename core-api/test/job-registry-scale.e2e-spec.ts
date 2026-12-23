@@ -864,6 +864,46 @@ describe('Job registry at scale (e2e)', () => {
         JobStatus.CANCELLED,
       ]);
     });
+
+    it('cancelJobHistory also cancels the jobs an advance commits while it waits', async () => {
+      const [existing] = await createPendingJobs(1);
+      const { jobHistory } = await dataSource
+        .getRepository(Job)
+        .findOneOrFail({ where: { id: existing.id }, relations: { jobHistory: true } });
+      // An advance holds the run row and inserts the next step's jobs; once it
+      // commits, a worker could claim one before the cancel's bulk update.
+      const advance = dataSource.createQueryRunner();
+      await advance.connect();
+      await advance.startTransaction();
+      await advance.query(
+        `SELECT 1 FROM job_histories WHERE id = $1 FOR NO KEY UPDATE`,
+        [jobHistory.id],
+      );
+      const nextStepJobId = randomUUID();
+      await advance.manager.insert(Job, {
+        id: nextStepJobId,
+        jobName: builtInTool.name,
+        status: JobStatus.PENDING,
+        category: 'screenshot',
+        command: 'host-probe {{value}}',
+        priority: 4,
+        asset: { id: asset.id },
+        tool: { id: builtInTool.id },
+        jobHistory: { id: jobHistory.id },
+      } as never);
+
+      await commitAfterCancelWaits(
+        advance,
+        app.app
+          .get(JobsRegistryService)
+          .cancelJobHistory(workspaceId, jobHistory.id),
+      );
+
+      const row = await dataSource
+        .getRepository(Job)
+        .findOneByOrFail({ id: nextStepJobId });
+      expect(row.status).toBe(JobStatus.CANCELLED);
+    });
   });
 
   describe('cancel replay after a stream reconnect (#994)', () => {
@@ -872,10 +912,21 @@ describe('Job registry at scale (e2e)', () => {
       const subject = new Subject<Record<string, unknown>>();
       const frames: Record<string, unknown>[] = [];
       subject.subscribe((frame) => frames.push(frame));
-      registry.register(workerId, subject);
-      // The replay reads Redis asynchronously.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      registry.unregister(workerId, subject);
+      // register starts the replay without awaiting it: await that promise
+      // itself, so an empty result means nothing was replayed, not "not yet".
+      const replay = jest.spyOn(
+        registry as unknown as {
+          replayCancels: (...args: unknown[]) => Promise<void>;
+        },
+        'replayCancels',
+      );
+      try {
+        registry.register(workerId, subject);
+        await replay.mock.results[0].value;
+      } finally {
+        replay.mockRestore();
+        registry.unregister(workerId, subject);
+      }
       return frames;
     }
 
@@ -887,10 +938,14 @@ describe('Job registry at scale (e2e)', () => {
         .getRepository(Job)
         .update({ id: jobId }, { status: JobStatus.CANCELLED, workerId });
       const registry = app.app.get(WorkerStreamRegistry);
+      // The live event reaches nobody, as while the worker reconnects. Stopped
+      // at the publish, so it cannot reach the stream opened below either.
+      const live = jest
+        .spyOn(app.app.get(RedisService), 'publish')
+        .mockResolvedValue(0);
       try {
         await registry.publishCancel({ workerId, jobId, reason: 'cancelled by user' });
-        // Let the live event reach this instance and find no stream to take it.
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        live.mockRestore();
 
         expect(await framesOfNewStream(workerId)).toEqual([
           { cancel: { jobId, reason: CANCEL_REPLAY_REASON } },
@@ -903,6 +958,7 @@ describe('Job registry at scale (e2e)', () => {
           .update({ id: jobId }, { status: JobStatus.IN_PROGRESS, workerId });
         expect(await framesOfNewStream(workerId)).toEqual([]);
       } finally {
+        live.mockRestore();
         await app.app
           .get(RedisService)
           .client.del(`${WORKER_STREAM_CANCEL_REPLAY_PREFIX}${workerId}`);
