@@ -85,7 +85,8 @@ export default function AdminLayout({
       <SidebarInset>
         {/* Mobile keeps the header: it holds the only sidebar trigger there. */}
         <HeaderBar className="md:hidden" />
-        <main className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+        {/* No header from md up: the page title keeps the full top padding. */}
+        <main className="flex flex-1 flex-col gap-4 p-4 md:p-6 md:[--page-title-shift:-0.375rem]">
           {children}
         </main>
       </SidebarInset>
