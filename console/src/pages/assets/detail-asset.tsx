@@ -173,6 +173,9 @@ export default function DetailAsset() {
   const ipRecords = ipAddressDetails ?? (ipAddresses ?? []).map((ip) => ({ value: ip }));
   const hasGeo = !!ipAddressDetails?.some((ip) => ip.annotation?.kind === 'geo');
   const dnsGroups = dnsRecordGroups ?? [];
+  const hasDnsGeo = dnsGroups.some((group) =>
+    group.records.some((record) => record.annotation?.kind === 'geo'),
+  );
   const tls = asTlsInfo(httpResponses?.tls);
 
   // Calculate days left for SSL certificate
@@ -337,6 +340,7 @@ export default function DetailAsset() {
                     groups={dnsGroups}
                     renderValue={(record) => <CopyButton text={record} />}
                   />
+                  {hasDnsGeo && <GeoIpAttribution />}
                 </CardContent>
               </section>
             </>
