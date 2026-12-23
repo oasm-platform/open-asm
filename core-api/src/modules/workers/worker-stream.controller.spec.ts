@@ -54,17 +54,28 @@ describe('WorkerStreamController', () => {
     expect(registry.register).not.toHaveBeenCalled();
   });
 
+  it('delivers an auth error raised before the subscription', async () => {
+    const outbound$ = controller.connect(of({}), new Metadata());
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await expect(firstValueFrom(outbound$)).rejects.toThrow(
+      'Invalid worker token',
+    );
+  });
+
   it('answers the register handshake and tracks the stream', async () => {
     const inbound$ = new Subject<Record<string, unknown>>();
     const outbound$ = controller.connect(inbound$, metadataWithToken());
 
-    const first = firstValueFrom(outbound$);
+    const received: Record<string, unknown>[] = [];
+    outbound$.subscribe((value) => received.push(value));
     // The register frame may be emitted before authentication resolves, so it is
     // queued and replayed — the response must still arrive.
     inbound$.next({ register: { apiKey: 'k' } });
     inbound$.next({ heartbeat: { sequence: 1 } });
+    await new Promise((resolve) => setImmediate(resolve));
 
-    expect(await first).toEqual({
+    expect(received[0]).toEqual({
       registerResp: expect.objectContaining({ workerId: 'worker-1', accepted: true }),
     });
     // The owner scopes which jobs-available hints reach this stream.
@@ -74,12 +85,43 @@ describe('WorkerStreamController', () => {
     });
 
     // The heartbeat that arrived before authentication is not lost.
-    const acks: Record<string, unknown>[] = [];
-    outbound$.subscribe((value) => acks.push(value));
-    await Promise.resolve();
-    expect(acks).toContainEqual({
+    expect(received[1]).toEqual({
       heartbeatAck: expect.objectContaining({ workerId: 'worker-1' }),
     });
+  });
+
+  it('delivers frames produced before the subscription once, in order', async () => {
+    const inbound$ = new Subject<Record<string, unknown>>();
+    const outbound$ = controller.connect(inbound$, metadataWithToken());
+    inbound$.next({ register: {} });
+    inbound$.next({ heartbeat: { sequence: 1 } });
+    // Let authentication resolve so both answers exist before anyone subscribes.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const received: Record<string, unknown>[] = [];
+    outbound$.subscribe((value) => received.push(value));
+
+    expect(received.map((frame) => Object.keys(frame)[0])).toEqual([
+      'registerResp',
+      'heartbeatAck',
+    ]);
+  });
+
+  it('does not retain frames once the stream has a subscriber', async () => {
+    const inbound$ = new Subject<Record<string, unknown>>();
+    const outbound$ = controller.connect(inbound$, metadataWithToken());
+    const first: Record<string, unknown>[] = [];
+    outbound$.subscribe((value) => first.push(value));
+
+    inbound$.next({ register: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    inbound$.next({ heartbeat: { sequence: 1 } });
+    expect(first).toHaveLength(2);
+
+    // A long-lived stream must not keep every frame it ever sent in memory.
+    const late: Record<string, unknown>[] = [];
+    outbound$.subscribe((value) => late.push(value));
+    expect(late).toEqual([]);
   });
 
   it('unregisters the stream when the worker disconnects', async () => {

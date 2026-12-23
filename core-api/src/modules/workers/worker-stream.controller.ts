@@ -2,7 +2,7 @@ import { Metadata } from '@grpc/grpc-js';
 import { Controller, Inject, Logger } from '@nestjs/common';
 import { GrpcStreamMethod, RpcException } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Observable, ReplaySubject } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 import { Repository } from 'typeorm';
 import { WORKER_TOKEN_HEADER } from '@/common/constants/app.constants';
 import { WorkerInstance } from './entities/worker.entity';
@@ -49,13 +49,19 @@ export class WorkerStreamController {
     frames$: Observable<InboundFrame>,
     metadata: Metadata,
   ): Observable<Record<string, unknown>> {
-    // ReplaySubject, not Subject: the token lookup below is async, so the
-    // register response (or the auth error) can be produced BEFORE NestJS
-    // subscribes to the returned observable. A plain Subject would drop those
-    // first frames and the worker would never learn whether the stream was
-    // accepted. Only the frames emitted before the first subscriber attach are
-    // retained.
-    const outbound$ = new ReplaySubject<Record<string, unknown>>();
+    // The token lookup below is async, so the register response can be
+    // produced BEFORE NestJS subscribes to the returned observable. A plain
+    // Subject would drop it and the worker would never learn whether the
+    // stream was accepted. `early` holds those frames until the first
+    // subscriber takes them; after that frames pass straight through. A
+    // ReplaySubject would keep every frame for the stream's whole life.
+    // The Subject itself replays an error or completion to a late subscriber.
+    const outbound$ = new Subject<Record<string, unknown>>();
+    let early: Record<string, unknown>[] | null = [];
+    const collector = outbound$.subscribe({
+      next: (message) => early?.push(message),
+      error: () => undefined,
+    });
     const queued: InboundFrame[] = [];
     let authenticated = false;
     let closed = false;
@@ -63,7 +69,7 @@ export class WorkerStreamController {
     // (a peer that registers and immediately disconnects). Finalizing on that
     // early `complete` would close the outbound before the auth result — and
     // therefore before the register response or the auth error — is ever
-    // emitted, which ReplaySubject cannot rescue.
+    // emitted, and nothing could deliver them after that.
     let inboundClosed = false;
     let workerId: string | null = null;
 
@@ -162,6 +168,14 @@ export class WorkerStreamController {
       },
     });
 
-    return outbound$.asObservable();
+    return new Observable<Record<string, unknown>>((subscriber) => {
+      if (early) {
+        const frames = early;
+        early = null;
+        collector.unsubscribe();
+        frames.forEach((frame) => subscriber.next(frame));
+      }
+      return outbound$.subscribe(subscriber);
+    });
   }
 }
