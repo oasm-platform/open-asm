@@ -1100,6 +1100,7 @@ drain:
 	activeJobsMu.Unlock()
 
 	bridgeMu.Lock()
+	cancelledByCore := entry.cancelling
 	delete(bridge, execID)
 	bridgeMu.Unlock()
 
@@ -1301,8 +1302,9 @@ drain:
 	// not be penalised; likewise a platform-side stop that still delivered
 	// findings (partialOK) proved the image works — indicting it after a long
 	// legitimate scan would fail every future job for that image.
-	// Fail-fast jobs never reach this point (no exec).
-	if entry.image != "" {
+	// Fail-fast jobs never reach this point (no exec). A scan core cancelled
+	// was killed before it could send Done: that says nothing about the image.
+	if entry.image != "" && !cancelledByCore {
 		if !hadDone && !partialOK && !resultOversized {
 			reason := errMsg
 			if reason == "" {

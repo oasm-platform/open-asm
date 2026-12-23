@@ -227,6 +227,45 @@ func TestEarlyCancelsAreBounded(t *testing.T) {
 	}
 }
 
+// A killed scan never sends Done, which the drain would otherwise take for a
+// broken image: cancelling a run must not hold back that image's next jobs.
+func TestCancelOfARunningJobDoesNotBackTheImageOff(t *testing.T) {
+	resetWorkerGlobals()
+	client, jobsSrv, fakeRT := newWorkerTestSetup(t)
+	mgr := execution.NewManager(fakeRT, 0)
+	proxy := connector.NewProxy()
+
+	image := "ghcr.io/open-asm/cancel-running:1.0"
+	oldBackoff := swapImageBackoff(execution.NewImageBackoff())
+	defer func() { imageBackoff = oldBackoff }()
+
+	jobsSrv.nextFn = func() (*pb.Job, error) {
+		return &pb.Job{Id: "job-cancel-running", Tool: "nuclei", Image: image}, nil
+	}
+	released := make(chan struct{}, 1)
+	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, make(chan TuiEvent, 256), mgr, proxy,
+		func() { released <- struct{}{} })
+	if !hadJob || !usedAsync {
+		t.Fatalf("got hadJob=%t usedAsync=%t, want a running job", hadJob, usedAsync)
+	}
+
+	execs := cancelJob("job-cancel-running", "cancelled by user", time.Now())
+	if len(execs) != 1 {
+		t.Fatalf("cancel returned %v, want the running execution", execs)
+	}
+	stopCancelledExecution(mgr, proxy, NewTuiLogger(nil, "Jobs"), "job-cancel-running", execs[0], "cancelled by user")
+	select {
+	case <-released:
+	case <-time.After(5 * time.Second):
+		t.Fatal("drain did not finish after the cancel")
+	}
+
+	if ok, _ := imageBackoff.Allow(image); !ok {
+		t.Fatal("a user cancel must not back the image off")
+	}
+	assertCancelledReport(t, jobsSrv, "job-cancel-running")
+}
+
 // Core's cancel stops the container at once: a graceful docker stop gives the
 // scan its 10 s grace to keep probing the target.
 func TestStopCancelledExecutionKillsTheContainer(t *testing.T) {
