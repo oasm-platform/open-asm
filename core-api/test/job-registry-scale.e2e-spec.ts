@@ -26,6 +26,12 @@ import {
 } from '@/modules/targets/entities/target.entity';
 import { Tool } from '@/modules/tools/entities/tools.entity';
 import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
+import {
+  CANCEL_REPLAY_REASON,
+  WORKER_STREAM_CANCEL_REPLAY_PREFIX,
+  WorkerStreamRegistry,
+} from '@/modules/workers/worker-stream-registry.service';
+import { RedisService } from '@/services/redis/redis.service';
 import { WorkersService } from '@/modules/workers/workers.service';
 import { Workflow } from '@/modules/workflows/entities/workflow.entity';
 import {
@@ -33,6 +39,7 @@ import {
   WorkspaceProxy,
 } from '@/modules/workspace-proxies/entities/workspace-proxy.entity';
 import { randomUUID } from 'crypto';
+import { Subject } from 'rxjs';
 import { In, type DataSource } from 'typeorm';
 import { closeTestApp, createTestApp } from './helpers/app';
 import { createUserWithWorkspace } from './helpers/workspace';
@@ -756,6 +763,141 @@ describe('Job registry at scale (e2e)', () => {
       } finally {
         await blocker.rollbackTransaction();
         await blocker.release();
+      }
+    });
+  });
+
+  describe('cancel racing a claim (#994)', () => {
+    // A claim commits PENDING -> IN_PROGRESS with its worker. A cancel that
+    // read the job before that commit saw it pending and told no worker to
+    // stop, so the claimer ran the whole scan of a cancelled job.
+    async function claimInOpenTransaction(jobId: string, workerId: string) {
+      const claim = dataSource.createQueryRunner();
+      await claim.connect();
+      await claim.startTransaction();
+      await claim.query(
+        `UPDATE jobs SET status = $2, "workerId" = $3 WHERE id = $1`,
+        [jobId, JobStatus.IN_PROGRESS, workerId],
+      );
+      return claim;
+    }
+
+    async function commitAfterCancelWaits(
+      claim: Awaited<ReturnType<typeof claimInOpenTransaction>>,
+      cancel: Promise<unknown>,
+    ) {
+      try {
+        const early = await Promise.race([
+          cancel.then(() => 'finished'),
+          new Promise<'waiting'>((resolve) =>
+            setTimeout(() => resolve('waiting'), 500),
+          ),
+        ]);
+        // The cancel must wait for the claim it races, not decide on the
+        // row as it was before.
+        expect(early).toBe('waiting');
+        await claim.commitTransaction();
+      } catch (error) {
+        await claim.rollbackTransaction();
+        throw error;
+      } finally {
+        await claim.release();
+      }
+      await cancel;
+    }
+
+    let publishCancel: jest.SpyInstance;
+    beforeEach(() => {
+      publishCancel = jest
+        .spyOn(app.app.get(WorkerStreamRegistry), 'publishCancel')
+        .mockResolvedValue(undefined);
+    });
+    afterEach(() => publishCancel.mockRestore());
+
+    it('cancelJob stops the job on the worker whose claim it waited for', async () => {
+      const worker = await createWorker();
+      const [job] = await createPendingJobs(1);
+      const claim = await claimInOpenTransaction(job.id, worker.id);
+
+      await commitAfterCancelWaits(
+        claim,
+        app.app.get(JobsRegistryService).cancelJob(workspaceId, job.id),
+      );
+
+      expect(publishCancel).toHaveBeenCalledWith({
+        workerId: worker.id,
+        jobId: job.id,
+        reason: 'cancelled by user',
+      });
+      const row = await dataSource
+        .getRepository(Job)
+        .findOneByOrFail({ id: job.id });
+      expect(row.status).toBe(JobStatus.CANCELLED);
+    });
+
+    it('cancelJobHistory stops a job of the run claimed while it ran', async () => {
+      const worker = await createWorker();
+      const [claimed, queued] = await createPendingJobs(2);
+      const run = await dataSource
+        .getRepository(Job)
+        .findOneOrFail({ where: { id: claimed.id }, relations: { jobHistory: true } });
+      const claim = await claimInOpenTransaction(claimed.id, worker.id);
+
+      await commitAfterCancelWaits(
+        claim,
+        app.app
+          .get(JobsRegistryService)
+          .cancelJobHistory(workspaceId, run.jobHistory.id),
+      );
+
+      expect(publishCancel).toHaveBeenCalledTimes(1);
+      expect(publishCancel).toHaveBeenCalledWith({
+        workerId: worker.id,
+        jobId: claimed.id,
+        reason: 'run cancelled by user',
+      });
+      const rows = await dataSource
+        .getRepository(Job)
+        .findBy({ id: In([claimed.id, queued.id]) });
+      expect(rows.map((row) => row.status)).toEqual([
+        JobStatus.CANCELLED,
+        JobStatus.CANCELLED,
+      ]);
+    });
+  });
+
+  describe('cancel replay after a stream reconnect (#994)', () => {
+    async function framesOfNewStream(workerId: string) {
+      const registry = app.app.get(WorkerStreamRegistry);
+      const subject = new Subject<Record<string, unknown>>();
+      const frames: Record<string, unknown>[] = [];
+      subject.subscribe((frame) => frames.push(frame));
+      registry.register(workerId, subject);
+      // The replay reads Redis asynchronously.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      registry.unregister(workerId, subject);
+      return frames;
+    }
+
+    it('replays a cancel published while no stream was held, until the job is re-run', async () => {
+      const workerId = randomUUID();
+      const jobId = randomUUID();
+      const registry = app.app.get(WorkerStreamRegistry);
+      try {
+        await registry.publishCancel({ workerId, jobId, reason: 'cancelled by user' });
+        // Let the live event reach this instance and find no stream to take it.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+
+        expect(await framesOfNewStream(workerId)).toEqual([
+          { cancel: { jobId, reason: CANCEL_REPLAY_REASON } },
+        ]);
+
+        await registry.forgetCancel(workerId, jobId);
+        expect(await framesOfNewStream(workerId)).toEqual([]);
+      } finally {
+        await app.app
+          .get(RedisService)
+          .client.del(`${WORKER_STREAM_CANCEL_REPLAY_PREFIX}${workerId}`);
       }
     });
   });

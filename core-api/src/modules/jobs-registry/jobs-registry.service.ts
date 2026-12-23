@@ -805,6 +805,7 @@ export class JobsRegistryService {
     try {
       // Verify job exists and belongs to workspace
       const job = await this.verifyJobBelongsToWorkspace(jobId, workspaceId);
+      const previousWorkerId = job.workerId;
 
       // Update job status, clear workerId, and increment retryCount
       job.status = JobStatus.PENDING;
@@ -812,6 +813,21 @@ export class JobsRegistryService {
       job.retryCount = job.retryCount + 1;
 
       await queryRunner.manager.save(job);
+
+      if (previousWorkerId) {
+        // The re-run keeps the job id: a cancel of the previous run replayed
+        // to that worker after a reconnect must not stop this one. Before the
+        // commit, so the re-run is never claimable while the entry remains.
+        await this.workerStreamRegistry
+          .forgetCancel(previousWorkerId, jobId)
+          .catch((error: unknown) =>
+            this.logger.warn(
+              `Failed to forget the cancel of job ${jobId} on worker ${previousWorkerId}: ${
+                error instanceof Error ? error.message : 'unknown error'
+              }`,
+            ),
+          );
+      }
 
       await queryRunner.commitTransaction();
       this.notifyJobsAvailable(workspaceId);
@@ -854,17 +870,30 @@ export class JobsRegistryService {
     await queryRunner.startTransaction();
     try {
       // Verify job exists and belongs to workspace
-      const job = await this.verifyJobBelongsToWorkspace(jobId, workspaceId);
+      await this.verifyJobBelongsToWorkspace(jobId, workspaceId);
 
-      // Update job status to cancelled.
+      // Read the job under its row lock: a claim committing right now
+      // (PENDING -> IN_PROGRESS) holds it, so this waits and sees the claiming
+      // worker instead of a pending job nobody would be told to stop, and no
+      // claim can take the job before the cancel commits.
+      const job = await queryRunner.manager.findOne(Job, {
+        where: { id: jobId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!job) {
+        throw new NotFoundError('Job not found in workspace');
+      }
       // Capture the execution owner BEFORE the overwrite: a job that was
       // in_progress is being executed right now, and this id is the only way to
       // reach the worker holding that execution.
       const workerId = job.workerId;
       const wasRunning = job.status === JobStatus.IN_PROGRESS;
-      job.status = JobStatus.CANCELLED;
 
-      await queryRunner.manager.save(job);
+      await queryRunner.manager.update(
+        Job,
+        { id: jobId },
+        { status: JobStatus.CANCELLED },
+      );
 
       await queryRunner.commitTransaction();
 
@@ -932,9 +961,22 @@ export class JobsRegistryService {
         throw new NotFoundError('Job history not found in workspace');
       }
 
+      // Lock every job of the run that can still start: a claim committing now
+      // holds its rows, so this waits for it, and no later claim can take one
+      // before the cancel commits. Counted, not returned, so a run of 50,000
+      // queued jobs costs no transfer.
+      await queryRunner.query(
+        `SELECT count(*) FROM (
+           SELECT 1 FROM jobs
+            WHERE "jobHistoryId" = $1 AND status IN ($2, $3)
+            FOR UPDATE
+         ) locked`,
+        [jobHistoryId, JobStatus.PENDING, JobStatus.IN_PROGRESS],
+      );
+
       // Capture which jobs are executing right now BEFORE the bulk update: only
-      // those need a stop signal, and their worker id disappears once the status
-      // is flipped.
+      // those need a stop signal, and their status is lost once flipped. This
+      // statement sees the claims the lock above waited for.
       const running = await queryRunner.manager
         .createQueryBuilder(Job, 'job')
         .select('job.id', 'jobId')

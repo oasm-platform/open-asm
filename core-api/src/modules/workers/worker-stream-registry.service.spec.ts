@@ -3,7 +3,11 @@ import { Subject } from 'rxjs';
 import { WorkerScope } from '@/common/enums/enum';
 import { RedisService } from '@/services/redis/redis.service';
 import {
+  CANCEL_REPLAY_MAX,
+  CANCEL_REPLAY_REASON,
+  CANCEL_REPLAY_TTL_MS,
   WORKER_STREAM_CANCEL_CHANNEL,
+  WORKER_STREAM_CANCEL_REPLAY_PREFIX,
   WORKER_STREAM_JOBS_CHANNEL,
   WorkerStreamRegistry,
 } from './worker-stream-registry.service';
@@ -12,6 +16,11 @@ describe('WorkerStreamRegistry', () => {
   let registry: WorkerStreamRegistry;
   let publish: jest.Mock;
   let handlers: Map<string, (channel: string, message: string) => void>;
+  let tx: Record<'zadd' | 'zremrangebyscore' | 'zremrangebyrank' | 'pexpire', jest.Mock> & {
+    exec: jest.Mock;
+  };
+  let client: { multi: jest.Mock; zrangebyscore: jest.Mock; zrem: jest.Mock };
+  const order: string[] = [];
 
   const deliver = (message: unknown) => {
     handlers.get(WORKER_STREAM_CANCEL_CHANNEL)?.(
@@ -21,9 +30,29 @@ describe('WorkerStreamRegistry', () => {
   };
 
   beforeEach(async () => {
-    publish = jest.fn().mockResolvedValue(1);
+    order.length = 0;
+    publish = jest.fn(() => {
+      order.push('publish');
+      return Promise.resolve(1);
+    });
     handlers = new Map();
+    tx = {
+      zadd: jest.fn().mockReturnThis(),
+      zremrangebyscore: jest.fn().mockReturnThis(),
+      zremrangebyrank: jest.fn().mockReturnThis(),
+      pexpire: jest.fn().mockReturnThis(),
+      exec: jest.fn(() => {
+        order.push('remember');
+        return Promise.resolve([]);
+      }),
+    };
+    client = {
+      multi: jest.fn(() => tx),
+      zrangebyscore: jest.fn().mockResolvedValue([]),
+      zrem: jest.fn().mockResolvedValue(1),
+    };
     const redis = {
+      client,
       publish,
       subscribe: jest.fn(
         (channel: string, cb: (channel: string, message: string) => void) => {
@@ -184,5 +213,116 @@ describe('WorkerStreamRegistry', () => {
   it('publishes jobs-available hints to every instance', async () => {
     await registry.publishJobsAvailable('ws-1');
     expect(publish).toHaveBeenCalledWith(WORKER_STREAM_JOBS_CHANNEL, 'ws-1');
+  });
+
+  describe('cancels missed while the stream was down (#994)', () => {
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('remembers a cancel for its worker before publishing it', async () => {
+      // A stream opening meanwhile is either registered in time for the live
+      // event or finds the remembered one: never neither.
+      await registry.publishCancel({
+        workerId: 'worker-1',
+        jobId: 'job-1',
+        reason: 'cancelled by user',
+      });
+
+      const key = `${WORKER_STREAM_CANCEL_REPLAY_PREFIX}worker-1`;
+      expect(tx.zadd).toHaveBeenCalledWith(key, expect.any(Number), 'job-1');
+      expect(tx.zremrangebyscore).toHaveBeenCalledWith(
+        key,
+        '-inf',
+        expect.any(Number),
+      );
+      expect(tx.zremrangebyrank).toHaveBeenCalledWith(
+        key,
+        0,
+        -(CANCEL_REPLAY_MAX + 1),
+      );
+      expect(tx.pexpire).toHaveBeenCalledWith(key, CANCEL_REPLAY_TTL_MS);
+      expect(order).toEqual(['remember', 'publish']);
+    });
+
+    it('still publishes when remembering fails', async () => {
+      tx.exec.mockRejectedValueOnce(new Error('redis down'));
+
+      await registry.publishCancel({ workerId: 'worker-1', jobId: 'job-1', reason: 'x' });
+
+      expect(publish).toHaveBeenCalledWith(
+        WORKER_STREAM_CANCEL_CHANNEL,
+        expect.stringContaining('"jobId":"job-1"'),
+      );
+    });
+
+    it('fails when a command of the transaction fails', async () => {
+      tx.exec.mockResolvedValueOnce([[new Error('WRONGTYPE'), null]]);
+      const warn = jest.spyOn(registry['logger'], 'warn').mockImplementation();
+
+      await registry.publishCancel({ workerId: 'worker-1', jobId: 'job-1', reason: 'x' });
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('WRONGTYPE'));
+      expect(publish).toHaveBeenCalled();
+    });
+
+    it('replays the recent cancels of a worker to its new stream', async () => {
+      client.zrangebyscore.mockResolvedValueOnce(['job-1', 'job-2']);
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
+
+      const before = Date.now();
+      registry.register('worker-1', subject);
+      await flush();
+
+      const [key, min, max] = client.zrangebyscore.mock.calls[0] as [string, number, string];
+      expect(key).toBe(`${WORKER_STREAM_CANCEL_REPLAY_PREFIX}worker-1`);
+      expect(min).toBeGreaterThanOrEqual(before - CANCEL_REPLAY_TTL_MS);
+      expect(max).toBe('+inf');
+      expect(received).toEqual([
+        { cancel: { jobId: 'job-1', reason: CANCEL_REPLAY_REASON } },
+        { cancel: { jobId: 'job-2', reason: CANCEL_REPLAY_REASON } },
+      ]);
+    });
+
+    it('replays nothing into a stream replaced meanwhile', async () => {
+      let resolve!: (ids: string[]) => void;
+      client.zrangebyscore.mockReturnValueOnce(
+        new Promise<string[]>((r) => (resolve = r)),
+      );
+      const stale = new Subject<Record<string, unknown>>();
+      const staleReceived: Record<string, unknown>[] = [];
+      stale.subscribe((value) => staleReceived.push(value));
+      registry.register('worker-1', stale);
+      registry.register('worker-1', new Subject<Record<string, unknown>>());
+
+      resolve(['job-1']);
+      await flush();
+
+      expect(staleReceived).toHaveLength(0);
+    });
+
+    it('keeps the stream when the replay read fails', async () => {
+      client.zrangebyscore.mockRejectedValueOnce(new Error('redis down'));
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
+
+      registry.register('worker-1', subject);
+      await flush();
+      deliver({ workerId: 'worker-1', jobId: 'job-3', reason: 'x' });
+
+      expect(received).toEqual([
+        { cancel: { jobId: 'job-3', reason: 'x', cancelledBy: undefined } },
+      ]);
+    });
+
+    it('forgets a cancel, so a re-run of the job is never replayed a stop', async () => {
+      await registry.forgetCancel('worker-1', 'job-1');
+
+      expect(client.zrem).toHaveBeenCalledWith(
+        `${WORKER_STREAM_CANCEL_REPLAY_PREFIX}worker-1`,
+        'job-1',
+      );
+    });
   });
 });
