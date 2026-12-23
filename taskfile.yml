@@ -163,6 +163,21 @@ tasks:
     cmds:
       - node scripts/sync-tool-manifest.mjs
 
+  # Vendor the webappanalyzer catalogue (technologies, categories, icons) into
+  # core-api/resources/webappanalyzer. Never commits or pushes.
+  #   task sync:catalogue
+  #   task sync:catalogue -- --ref <branch|tag|full sha>
+  #   task sync:catalogue -- --source ../webappanalyzer   # local clone, no network
+  sync:catalogue:
+    desc: Sync the webappanalyzer catalogue into core-api/resources
+    cmds:
+      - node scripts/sync-webappanalyzer.mjs {{.CLI_ARGS}}
+
+  sync:catalogue:test:
+    desc: Test the catalogue sync script
+    cmds:
+      - node --test scripts/sync-webappanalyzer.test.mjs
+
   # Check that every connector image in the manifest is published (anonymous
   # pull, as workers do). CI runs the same script before a release builds images.
   check-connector-images:

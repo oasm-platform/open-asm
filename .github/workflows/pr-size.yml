@@ -51,6 +51,7 @@ jobs:
               /^console\/src\/routeTree\.gen\.ts$/,
               /^worker\/internal\/gen\//,
               /^core-api\/resources\/connectors\/manifest\.json$/,
+              /^core-api\/resources\/webappanalyzer\//,
               /^core-api\/src\/database\/migrations\//,
               /\.snap$/,
               /\.(spec|test)\.[cm]?[jt]sx?$/,

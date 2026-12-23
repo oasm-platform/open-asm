@@ -1,0 +1,3 @@
+# Vendored by scripts/sync-webappanalyzer.mjs: keep the bytes of the source on every
+# platform, and collapse the diff on GitHub.
+core-api/resources/webappanalyzer/** -text linguist-generated=true
