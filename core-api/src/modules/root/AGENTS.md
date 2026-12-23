@@ -13,11 +13,11 @@ Public, unauthenticated endpoints at the API root: the health check and system m
 | Route | Notes |
 |---|---|
 | `GET /api/health` | returns `'OK'`. The Docker healthcheck uses it |
-| `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `ssoProviders` (enabled SSO providers: `providerId`, `name`, `type`, `logoUrl`), `currentVersion` (`APP_VERSION`), `storagePresignTtlSeconds`, repo/docs/home URLs |
+| `GET /api/metadata` | `isInit`, system `name`/`logoPath` (signed URL), `allowSignUp`, `ssoProviders` (enabled SSO providers: `providerId`, `name`, `type`, `logoUrl`), `currentVersion` (`APP_VERSION`), `geoIpDatabaseVersion` (month of the DB-IP files, `YYYY-MM`, or null), `storagePresignTtlSeconds`, repo/docs/home URLs |
 
 ## Coupling
 
-- Imports `UsersModule` (`usersService.usersRepository`) , `SystemConfigsModule` (`getConfig`, `isSignUpAllowed`) and `SsoProvidersModule` (`listPublic`). It also imports `StorageModule`.
+- Imports `UsersModule` (`usersService.usersRepository`) , `SystemConfigsModule` (`getConfig`, `isSignUpAllowed`) and `SsoProvidersModule` (`listPublic`). It also imports `StorageModule`, and uses `GeoDatabase` (`version`) from the global `ServicesModule`.
 - Imported only by `combine.module.ts`. Nothing injects `RootService`.
 
 ## Gotchas
