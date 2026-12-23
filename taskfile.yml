@@ -12,10 +12,28 @@ includes:
     dir: ./worker
 
 tasks:
+  # Infrastructure the dev servers need: postgres, redis, geo-ip and rustfs (S3).
+  # Returns once they are up (and healthy, where compose has a healthcheck).
+  # Running containers are left alone.
+  infra:
+    desc: Start postgres, redis, geo-ip and rustfs
+    cmds:
+      - docker compose up -d --wait postgres redis geo-ip rustfs
+
   # Development environment setup and start
-  # Starts both API and console development servers with hot-reload enabled
+  # Starts the infrastructure, then both API and console development servers
+  # with hot-reload enabled
   # Environment: development mode
   dev:
+    desc: Start the infrastructure, then the API and console dev servers
+    cmds:
+      - task: infra
+      - task: dev:servers
+
+  # Separate from `dev` because deps run before cmds: the servers must wait for
+  # `infra`, yet still run side by side.
+  dev:servers:
+    internal: true
     deps:
       - api:dev
       - console:dev
@@ -154,6 +172,16 @@ tasks:
   migration:revert:
     cmds:
       - task: api:migration:revert
+
+  # Refresh all data vendored from outside, one after the other; stops at the
+  # first failure. Needs network access. Never commits: review the diff.
+  # For options (e.g. a catalogue --ref) run the individual task instead.
+  sync:
+    desc: Sync connectors manifest, models.dev snapshot and technology catalogue
+    cmds:
+      - task: sync-connectors
+      - task: api:models:snapshot
+      - task: sync:catalogue
 
   # Sync latest connectors manifest
   # Pulls oasm-connectors/manifest.json into core-api/resources/connectors/manifest.json
