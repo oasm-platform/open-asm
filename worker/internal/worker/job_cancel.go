@@ -188,8 +188,12 @@ func rememberEarlyCancel(jobID, reason string, now time.Time) {
 
 // stopCancelledExecution kills a running execution core cancelled and makes
 // its drain finalize the job with the cancel reason instead of the generic
-// "disconnected before Done".
+// "disconnected before Done". The reason is set first: the kill closes the
+// connector stream, which can end the drain before Kill returns.
 func stopCancelledExecution(mgr *execution.Manager, proxy *connector.Proxy, log *TuiLogger, jobID, execID, reason string) {
+	if proxy != nil {
+		proxy.SetError(execID, (&jobCancelledError{reason}).Error())
+	}
 	if mgr != nil {
 		cleanupCtx, cancelCleanup := newDetachedCleanupContext()
 		if err := mgr.Kill(cleanupCtx, execID); err != nil {
@@ -198,7 +202,6 @@ func stopCancelledExecution(mgr *execution.Manager, proxy *connector.Proxy, log 
 		cancelCleanup()
 	}
 	if proxy != nil {
-		proxy.SetError(execID, (&jobCancelledError{reason}).Error())
 		proxy.OnConnectorDown(execID)
 	}
 }

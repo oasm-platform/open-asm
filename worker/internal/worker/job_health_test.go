@@ -24,6 +24,17 @@ func resetWorkerGlobals() {
 	activeJobsMu.Unlock()
 }
 
+func findExecutionByJob(jobID string) (string, bool) {
+	bridgeMu.Lock()
+	defer bridgeMu.Unlock()
+	for execID, entry := range bridge {
+		if entry != nil && entry.jobID == jobID {
+			return execID, true
+		}
+	}
+	return "", false
+}
+
 // swapImageBackoff replaces the package-level backoff for the duration of the
 // test and returns the previous instance for defer-restore.
 func swapImageBackoff(b *execution.ImageBackoff) *execution.ImageBackoff {

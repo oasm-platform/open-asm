@@ -41,23 +41,6 @@ var (
 	bridge   = make(map[string]*bridgeEntry) // executionID → entry
 )
 
-// findExecutionByJob resolves the execution currently running a job.
-//
-// core-api correlates a cancellation by jobId — it owns no execution id — so the
-// mapping lives here, in the bridge map, which every in-flight execution is
-// registered in. A job that never got a container (refused for a missing image
-// or engine) has no bridge entry, so cancelling it is a no-op.
-func findExecutionByJob(jobID string) (string, bool) {
-	bridgeMu.Lock()
-	defer bridgeMu.Unlock()
-	for execID, entry := range bridge {
-		if entry != nil && entry.jobID == jobID {
-			return execID, true
-		}
-	}
-	return "", false
-}
-
 // imageBackoff gates container starts per image. Failures (submit error,
 // early exit, connect timeout) push the next allowed start out exponentially
 // (min(30s*2^fails, 10m)); success resets the counter. In-memory only — a
@@ -730,6 +713,12 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			return true, false // hadJob=true (job was pulled), caller releases semaphore
 		}
 
+		// Register proxy channel for streaming results from connector. It
+		// comes before the bridge entry: a cancel that finds the entry closes
+		// this channel to end the drain.
+		resultCh = make(chan connector.ResultMsg, 16)
+		proxy.Register(execID, resultCh)
+
 		// Register bridge entry: links executionID → job for result routing.
 		// A cancel that came before it found no container to stop, so the
 		// execution is killed here, before the connector gets the job.
@@ -745,6 +734,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				log.ErrorE(fmt.Sprintf("[%s] Failed to stop cancelled execution %s", job.Id, execID), err)
 			}
 			cleanupCancel()
+			proxy.Unregister(execID)
 			return failCancelled(reason)
 		}
 
@@ -752,10 +742,6 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		activeJobsMu.Lock()
 		activeJobs[job.Id] = struct{}{}
 		activeJobsMu.Unlock()
-
-		// Register proxy channel for streaming results from connector.
-		resultCh = make(chan connector.ResultMsg, 16)
-		proxy.Register(execID, resultCh)
 
 		sendErr = proxy.SendExecute(execID, &connectorpb.ExecuteJob{
 			ExecutionId: execID,

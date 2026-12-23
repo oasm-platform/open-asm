@@ -550,19 +550,17 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			if binder != nil {
 				binder.ReleaseExec(id)
 			}
-			// Out of the pool (exclusive no-connector, or pool disabled) no
-			// sweeper ever sees the container: remove it here. Detached, as
-			// a cancelled ctx is the usual cause of the failure.
-			if p == nil {
-				dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-				if cerr := m.rt.Cancel(dctx, h); cerr != nil {
-					m.logError("start-fail stop failed", cerr)
-				}
-				if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
-					m.logError("start-fail cleanup failed", cerr)
-				}
-				dcancel()
+			// Evicted or never pooled, no sweeper ever sees the container,
+			// and Create may already have started it: remove it here.
+			// Detached, as a cancelled ctx is the usual cause of the failure.
+			dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
+			if cerr := m.rt.Cancel(dctx, h); cerr != nil {
+				m.logError("start-fail stop failed", cerr)
 			}
+			if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
+				m.logError("start-fail cleanup failed", cerr)
+			}
+			dcancel()
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
 			m.tokenMu.Unlock()
@@ -682,7 +680,8 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 
 // Kill is Cancel without the graceful stop: the forced removal kills the
 // container at once. For a job core cancelled, whose scan must stop sending
-// traffic now, not after the stop grace period.
+// traffic now, not after the stop grace period. It fails when the container
+// could not be confirmed gone.
 func (m *Manager) Kill(ctx context.Context, id string) error {
 	return m.cancel(ctx, id, false)
 }
@@ -726,19 +725,45 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	if err := m.rt.Cleanup(ctx, h); err != nil {
 		m.logError("container cleanup failed", err)
 	}
-	// Cleanup only logs a failed forced removal, and the execution is no
-	// longer tracked: a container still running here would scan on unseen.
 	if !graceful {
-		if state, err := m.rt.Inspect(ctx, h); err == nil && state.Running {
-			if err := m.rt.Cancel(ctx, h); err != nil {
-				m.logError("container cancel failed", err)
-			}
-			if err := m.rt.Cleanup(ctx, h); err != nil {
-				m.logError("container cleanup failed", err)
-			}
-		}
+		return m.confirmRemoved(ctx, h)
 	}
 	return nil
+}
+
+// killCheckTimeout bounds each check and retry of a forced removal.
+const killCheckTimeout = 10 * time.Second
+
+// confirmRemoved checks that a forced removal took. Cleanup only logs a
+// failure, and the execution is no longer tracked: a container still running
+// would scan on unseen. Only a missing or stopped container counts as gone; a
+// failed check retries the removal once. Each step gets its own deadline, as
+// the first removal may have used up ctx's.
+func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
+	fresh := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(ctx), killCheckTimeout)
+	}
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			rctx, cancel := fresh()
+			if err := m.rt.Cleanup(rctx, h); err != nil {
+				m.logError("container cleanup failed", err)
+			}
+			cancel()
+		}
+		cctx, cancel := fresh()
+		state, err := m.rt.Inspect(cctx, h)
+		cancel()
+		if runtime.IsNotFound(err) || (err == nil && !state.Running) {
+			return nil
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return fmt.Errorf("container %s may still be running after the forced removal: %w", h.ID, lastErr)
+	}
+	return fmt.Errorf("container %s still running after the forced removal", h.ID)
 }
 
 // Release retires an execution's claim on its container. With a pool wired the

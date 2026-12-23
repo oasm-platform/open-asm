@@ -265,6 +265,10 @@ func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect 
 	return inspect, true, nil
 }
 
+// IsNotFound reports whether err is the engine saying the object does not
+// exist, so callers outside this package need not know Docker's error types.
+func IsNotFound(err error) bool { return errdefs.IsNotFound(err) }
+
 // ImagePresent reports whether the engine holds ref, without pulling it.
 func (d *DockerRuntime) ImagePresent(ctx context.Context, ref string) (bool, error) {
 	if d.cli == nil {
