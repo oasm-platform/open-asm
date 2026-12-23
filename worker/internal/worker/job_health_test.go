@@ -16,6 +16,8 @@ import (
 func resetWorkerGlobals() {
 	bridgeMu.Lock()
 	bridge = make(map[string]*bridgeEntry)
+	starting = make(map[string]*jobStart)
+	earlyCancels = make(map[string]earlyCancel)
 	bridgeMu.Unlock()
 	activeJobsMu.Lock()
 	activeJobs = make(map[string]struct{})

@@ -677,6 +677,17 @@ func (m *Manager) SubmitWithTimeout(ctx context.Context, spec JobSpec, timeout t
 // stopped and removed immediately (rt.Cancel + rt.Cleanup) regardless of pool
 // state — a cancelled execution never leaves a warm container behind.
 func (m *Manager) Cancel(ctx context.Context, id string) error {
+	return m.cancel(ctx, id, true)
+}
+
+// Kill is Cancel without the graceful stop: the forced removal kills the
+// container at once. For a job core cancelled, whose scan must stop sending
+// traffic now, not after the stop grace period.
+func (m *Manager) Kill(ctx context.Context, id string) error {
+	return m.cancel(ctx, id, false)
+}
+
+func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	m.mu.Lock()
 	e, ok := m.execs[id]
 	if !ok {
@@ -707,8 +718,10 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 		m.binder.ReleaseExec(id)
 	}
 	m.mu.Unlock()
-	if err := m.rt.Cancel(ctx, h); err != nil {
-		m.logError("container cancel failed", err)
+	if graceful {
+		if err := m.rt.Cancel(ctx, h); err != nil {
+			m.logError("container cancel failed", err)
+		}
 	}
 	if err := m.rt.Cleanup(ctx, h); err != nil {
 		m.logError("container cleanup failed", err)

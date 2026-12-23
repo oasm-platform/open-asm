@@ -32,6 +32,8 @@ type bridgeEntry struct {
 	// mask hides the job's secrets in what reaches the logs and Core; nil
 	// for a job without secrets.
 	mask *security.SecretMasker
+	// cancelling is set once a core cancel took this execution to stop it.
+	cancelling bool
 }
 
 var (
@@ -494,6 +496,20 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		return true, false // hadJob=true (job was pulled), caller releases semaphore
 	}
 
+	// Until the job is handed to its drain, a core cancel ends startCtx: the
+	// waits below and the container create (image pull included) stop, and
+	// no container is left running. Core already holds the job as cancelled,
+	// so the failure reported for it is discarded; a re-run the cancel caught
+	// by mistake fails visibly and is retried.
+	startCtx, start, endStart := beginJobStart(ctx, job.Id)
+	defer endStart()
+	failCancelled := func(reason string) (bool, bool) {
+		return failBackoff((&jobCancelledError{reason}).Error())
+	}
+	if reason, cancelled := jobCancelReason(startCtx); cancelled {
+		return failCancelled(reason)
+	}
+
 	// A sealed job carries its config and secret inputs encrypted to this
 	// worker's key (Job.sealed); they are added to the clear fields only here.
 	secrets, openErr := grpcClient.OpenJobSecrets(job)
@@ -566,7 +582,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		log.Info("[%s] image backing off, retrying in %s (image=%s, last failure: %s)",
 			job.Id, retryIn.Round(time.Second), spec.Image, reason)
 		select {
-		case <-ctx.Done():
+		case <-startCtx.Done():
+			if reason, cancelled := jobCancelReason(startCtx); cancelled {
+				return failCancelled(reason)
+			}
 			// Session ended while waiting (worker reconnect/cancel). Finalize as
 			// failed on a detached context so Core can re-queue the job.
 			return failBackoff(fmt.Sprintf("image backing off, session ended before retry (image=%s)", spec.Image))
@@ -614,7 +633,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	var sendErr error
 	var resultCh chan connector.ResultMsg
 	for attempt := 0; attempt < 2; attempt++ {
-		execID, err = mgr.Submit(ctx, spec)
+		if reason, cancelled := jobCancelReason(startCtx); cancelled {
+			return failCancelled(reason)
+		}
+		execID, err = mgr.Submit(startCtx, spec)
 		for err != nil && errors.Is(err, execution.ErrPoolExhausted) {
 			// A per-image cap drains only when this image frees a slot; the node
 			// budget drains when any image does.
@@ -656,7 +678,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			// retry produced one line every 2s per waiting job, which drowned
 			// the activity feed for zero added information.
 			select {
-			case <-ctx.Done():
+			case <-startCtx.Done():
+				if reason, cancelled := jobCancelReason(startCtx); cancelled {
+					return failCancelled(reason)
+				}
 				// The wait outlived the job context — finalize as failed so Core
 				// can re-queue the job elsewhere. Quota pressure is local
 				// scheduling, not an image defect, so the image must NOT be
@@ -679,9 +704,14 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				return true, false // hadJob=true (job was pulled), caller releases semaphore
 			case <-time.After(poolRetryDelay):
 			}
-			execID, err = mgr.Submit(ctx, spec)
+			execID, err = mgr.Submit(startCtx, spec)
 		}
 		if err != nil {
+			// The cancel aborted the create: no container, and nothing
+			// wrong with the image.
+			if reason, cancelled := jobCancelReason(startCtx); cancelled {
+				return failCancelled(reason)
+			}
 			// A routing refusal is this worker's setup, not the image: backing
 			// the image off would delay every other job of it.
 			if !errors.Is(err, execution.ErrUpstreamUnroutable) {
@@ -700,21 +730,28 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			return true, false // hadJob=true (job was pulled), caller releases semaphore
 		}
 
-		// Add to activeJobs for metrics tracking.
-		activeJobsMu.Lock()
-		activeJobs[job.Id] = struct{}{}
-		activeJobsMu.Unlock()
-
 		// Register bridge entry: links executionID → job for result routing.
-		bridgeMu.Lock()
-		bridge[execID] = &bridgeEntry{
+		// A cancel that came before it found no container to stop, so the
+		// execution is killed here, before the connector gets the job.
+		if reason, cancelled := registerBridge(execID, &bridgeEntry{
 			jobID:    job.Id,
 			category: category,
 			release:  releaseSem,
 			image:    spec.Image,
 			mask:     jobMasker(mgr, execID, spec, proxySecrets),
+		}, start); cancelled {
+			cleanupCtx, cleanupCancel := newDetachedCleanupContext()
+			if err := mgr.Kill(cleanupCtx, execID); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to stop cancelled execution %s", job.Id, execID), err)
+			}
+			cleanupCancel()
+			return failCancelled(reason)
 		}
-		bridgeMu.Unlock()
+
+		// Add to activeJobs for metrics tracking.
+		activeJobsMu.Lock()
+		activeJobs[job.Id] = struct{}{}
+		activeJobsMu.Unlock()
 
 		// Register proxy channel for streaming results from connector.
 		resultCh = make(chan connector.ResultMsg, 16)

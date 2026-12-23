@@ -214,25 +214,27 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				return 0
 			}
 
+			claimedAt := time.Now()
 			jobs, err := grpcClient.NextJobs(sessionCtx, reserved)
 			if err != nil {
 				NewTuiLogger(events, "Jobs").ErrorE("Failed to pull jobs", err)
 				releaseSlots(reserved)
 				return 0
 			}
+			// Core must never return more than the caller asked for. If it
+			// ever does, the surplus cannot be run without a slot.
+			if len(jobs) > reserved {
+				jobs = jobs[:reserved]
+			}
+			tracked := trackClaimedJobs(jobs, claimedAt)
 
 			started := 0
 			for _, job := range jobs {
-				if started >= reserved {
-					// Core must never return more than the caller asked for.
-					// If it ever does, the surplus cannot be run without a
-					// slot, so stop instead of blocking the poller.
-					break
-				}
 				started++
 				wg.Add(1)
 				go func(sc context.Context, j *pb.Job) {
 					defer wg.Done()
+					defer untrackClaimedJob(j.GetId(), tracked[j.GetId()])
 					// The slot and the job's place in the running list (reported
 					// to core on rejoin) are given back together.
 					releaseSem := func() {
@@ -633,38 +635,24 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	}
 
 	// Job cancellation pushed by core-api over the bidirectional worker stream.
-	// Mirrors the internal teardown paths (health failure / connect timeout):
-	// the execution is cancelled (stops + removes the container) and the drain
-	// is unwound, which is what releases the concurrency slot and finalizes the
-	// job. The concurrency slot is deliberately NOT released here — the drain owns
-	// it, so releasing twice would corrupt the semaphore.
+	// cancelJob stops a job that has no container yet (waiting for a backoff,
+	// a pool slot or an image pull) and hands back the running executions:
+	// those are killed and their drain unwound, which is what releases the
+	// concurrency slot and finalizes the job. The slot is deliberately NOT
+	// released here — the drain owns it, so releasing twice would corrupt the
+	// semaphore.
 	grpcClient.SetStreamCancelHandler(func(jobID, reason string) {
-		execID, running := findExecutionByJob(jobID)
-		if !running {
-			// Already finished, or refused before a container started.
-			// Either way there is nothing to do.
-			log.Info("cancel for job %s: no running container execution (reason=%s)", jobID, reason)
+		execs := cancelJob(jobID, reason, time.Now())
+		if len(execs) == 0 {
+			log.Info("cancel for job %s: no container running; it will not start on this worker (reason=%s)", jobID, reason)
 			return
 		}
-		log.Info("cancelling job %s on core request (reason=%s) exec=%s", jobID, reason, execID)
-		// Docker's stop waits out a 10s grace period, and this handler runs on the
-		// stream's receive loop — doing it inline would stall heartbeats and
-		// serialize every subsequent cancel. Tear down off the loop.
-		go func() {
-			if mgr != nil {
-				cleanupCtx, cancelCleanup := newDetachedCleanupContext()
-				if err := mgr.Cancel(cleanupCtx, execID); err != nil {
-					log.ErrorE(fmt.Sprintf("[%s] Failed to cancel execution %s", jobID, execID), err)
-				}
-				cancelCleanup()
-			}
-			if proxy != nil {
-				// Report the real reason instead of the generic "disconnected
-				// before Done" the drain would otherwise finalise the job with.
-				proxy.SetError(execID, fmt.Sprintf("cancelled: %s", reason))
-				proxy.OnConnectorDown(execID)
-			}
-		}()
+		for _, execID := range execs {
+			log.Info("cancelling job %s on core request (reason=%s) exec=%s", jobID, reason, execID)
+			// The handler runs on the stream's receive loop, which also carries
+			// heartbeats: Docker calls belong off it.
+			go stopCancelledExecution(mgr, proxy, log, jobID, execID, reason)
+		}
 	})
 
 	// Connect AFTER node-mode setup: the startup orphan reconcile above must
