@@ -310,6 +310,28 @@ func TestStopCancelledExecutionSetsTheReasonBeforeTheKill(t *testing.T) {
 	}
 }
 
+// A cancel that races normal completion finds the execution already gone:
+// that is routine, not an error worth an ERROR line.
+func TestStopCancelledExecutionOfAFinishedOneIsNotAnError(t *testing.T) {
+	resetWorkerGlobals()
+	mgr := execution.NewManager(runtime.NewFakeRuntime(), 0)
+	events := make(chan TuiEvent, 16)
+
+	stopCancelledExecution(mgr, connector.NewProxy(), NewTuiLogger(events, "Jobs"), "job-done", "exec-gone", "cancelled by user")
+
+	close(events)
+	var levels []string
+	for ev := range events {
+		levels = append(levels, ev.ActivityLevel+": "+ev.Message)
+		if ev.ActivityLevel == "error" {
+			t.Fatalf("logged %q at error, want info", ev.Message)
+		}
+	}
+	if len(levels) != 1 || !strings.Contains(levels[0], "already finished") {
+		t.Fatalf("logs = %v, want one 'already finished' info line", levels)
+	}
+}
+
 // A cancel that lands after the container was created, but before the bridge
 // knows the execution, finds nothing to stop: registering it must.
 func TestCancelBetweenCreateAndBridgeStopsTheContainer(t *testing.T) {

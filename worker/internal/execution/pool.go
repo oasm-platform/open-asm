@@ -363,6 +363,14 @@ func (p *PoolManager) Evict(execID string) string {
 	return cid
 }
 
+// Tracks reports whether the pool still holds container cid, idle or busy.
+func (p *PoolManager) Tracks(cid string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.byID[cid]
+	return ok
+}
+
 // CreatingExec returns the TokenExecID (token-owning creator) of the
 // container currently backing execID, or "" when unknown.
 func (p *PoolManager) CreatingExec(execID string) string {

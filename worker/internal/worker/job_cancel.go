@@ -221,8 +221,15 @@ func cancelJob(jobID, reason string, gen runGeneration, now time.Time) (execs []
 }
 
 // rememberEarlyCancel keeps a cancel for a job not seen yet. Expired entries
-// go first; at the cap the oldest one makes room.
+// go first; at the cap the oldest one makes room. A late cancel of an earlier
+// run never replaces one of a later run: the later one still stops its claim,
+// and the earlier one stops nothing a later claim would run. The kept entry
+// keeps its own time, so the clock rule still sees when that cancel came.
 func rememberEarlyCancel(jobID, reason string, gen runGeneration, now time.Time) {
+	if kept, ok := earlyCancels[jobID]; ok && kept.gen.known && gen.known && gen.value < kept.gen.value &&
+		now.Sub(kept.at) <= earlyCancelTTL {
+		return
+	}
 	for id, early := range earlyCancels {
 		if now.Sub(early.at) > earlyCancelTTL {
 			delete(earlyCancels, id)
@@ -251,7 +258,12 @@ func stopCancelledExecution(mgr *execution.Manager, proxy *connector.Proxy, log 
 	}
 	if mgr != nil {
 		cleanupCtx, cancelCleanup := newDetachedCleanupContext()
-		if err := mgr.Kill(cleanupCtx, execID); err != nil {
+		err := mgr.Kill(cleanupCtx, execID)
+		switch {
+		case errors.Is(err, execution.ErrNotFound):
+			// The cancel raced normal completion: nothing left to stop.
+			log.Info("[%s] Execution %s already finished", jobID, execID)
+		case err != nil:
 			log.ErrorE(fmt.Sprintf("[%s] Failed to stop execution %s", jobID, execID), err)
 		}
 		cancelCleanup()

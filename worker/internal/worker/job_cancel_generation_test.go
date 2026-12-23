@@ -98,6 +98,20 @@ func TestMatchingEarlyCancelStopsTheClaim(t *testing.T) {
 	}
 }
 
+// A late cancel of an earlier run (a delayed publish) must not replace the
+// early cancel of the run being claimed.
+func TestLateStaleEarlyCancelKeepsTheNewerOne(t *testing.T) {
+	resetWorkerGlobals()
+	claimedAt := time.Now()
+	cancelJob("job-g", "cancelled by user", gen(2), claimedAt.Add(time.Millisecond))
+	cancelJob("job-g", "cancelled by user", gen(1), claimedAt.Add(2*time.Millisecond))
+
+	tracked := trackClaimedJobs([]*pb.Job{{Id: "job-g", RunGeneration: proto.Int32(2)}}, claimedAt)
+	if !startCancelled(tracked["job-g"]) {
+		t.Fatal("a late cancel of run 1 undid the early cancel of run 2")
+	}
+}
+
 // An older core on either side sends no generation: the job id alone decides.
 func TestCancelWithoutAGenerationOnEitherSideStopsTheJob(t *testing.T) {
 	resetWorkerGlobals()

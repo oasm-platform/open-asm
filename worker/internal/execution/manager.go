@@ -86,7 +86,8 @@ type Manager struct {
 	routes  map[string]Route
 
 	// afterReleaseToIdle is a test seam: it runs in Release right after the
-	// container turns idle. Nil outside tests.
+	// container turns idle. Nil outside tests. It runs with mu held, so it
+	// must not take mu.
 	afterReleaseToIdle func()
 }
 
@@ -219,6 +220,10 @@ func generateExecToken() string {
 // ErrMaxConcurrency is Submit's refusal when maxConcurrency executions are
 // already tracked: a worker capacity limit, not an image defect.
 var ErrMaxConcurrency = errors.New("max concurrency reached")
+
+// ErrNotFound is Cancel/Kill's answer for an execution that already ended,
+// usually a cancel that raced normal completion.
+var ErrNotFound = errors.New("not found")
 
 // Submit enforces maxConcurrency, calls rt.Create+Start, and tracks the execution.
 // Image is required and passed through to the runtime (resolved by Core ConnectorRegistry 1.5).
@@ -685,7 +690,8 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 // Kill is Cancel without the graceful stop: the forced removal kills the
 // container at once. For a job core cancelled, whose scan must stop sending
 // traffic now, not after the stop grace period. It fails when the container
-// could not be confirmed gone.
+// could not be confirmed gone, and with ErrNotFound when the execution had
+// already finished.
 func (m *Manager) Kill(ctx context.Context, id string) error {
 	return m.cancel(ctx, id, false)
 }
@@ -695,7 +701,7 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	e, ok := m.execs[id]
 	if !ok {
 		m.mu.Unlock()
-		return fmt.Errorf("not found")
+		return ErrNotFound
 	}
 	h := e.Handle
 	e.State = StateCancelled
@@ -712,15 +718,25 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	}
 	m.tokenMu.Unlock()
 	// Pooled container dies with its cancelled execution.
+	handedOver := false
 	if m.pool != nil {
-		if cid := m.pool.Evict(id); cid != "" && m.evictor != nil {
+		cid := m.pool.Evict(id)
+		if cid != "" && m.evictor != nil {
 			m.evictor.RemoveContainer(cid)
 		}
+		// The pool still has the container but no longer under id: a clean
+		// Done (ReleaseToIdle) gave it back while id was still tracked, and
+		// another execution took it. Removing it would kill that execution
+		// (#1012). This holds for any path that hands a container back.
+		handedOver = cid == "" && m.pool.Tracks(h.ID)
 	}
 	if m.binder != nil {
 		m.binder.ReleaseExec(id)
 	}
 	m.mu.Unlock()
+	if handedOver {
+		return fmt.Errorf("%w: execution %s already finished, container %s went to another execution", ErrNotFound, id, h.ID)
+	}
 	if graceful {
 		if err := m.rt.Cancel(ctx, h); err != nil {
 			m.logError("container cancel failed", err)
@@ -742,7 +758,8 @@ const killCheckTimeout = 10 * time.Second
 // failure, and the execution is no longer tracked: a container still running
 // would scan on unseen. Only a missing or stopped container counts as gone; a
 // failed check retries the removal once. Each step gets its own deadline, as
-// the first removal may have used up ctx's.
+// the first removal may have used up ctx's. A stopped container whose removal
+// failed sends no traffic; it stays until the startup reconcile removes it.
 func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
 	fresh := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.WithoutCancel(ctx), killCheckTimeout)
