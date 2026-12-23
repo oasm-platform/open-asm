@@ -84,6 +84,10 @@ type Manager struct {
 	// RouteFor takes routeMu alone.
 	routeMu sync.RWMutex
 	routes  map[string]Route
+
+	// afterReleaseToIdle is a test seam: it runs in Release right after the
+	// container turns idle. Nil outside tests.
+	afterReleaseToIdle func()
 }
 
 // streamBinder / containerEvictor are the structural slices of
@@ -780,20 +784,27 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 	if exclusive {
 		return m.Cancel(ctx, execID)
 	}
-	// Unlike its token, the route goes now even when the container is kept,
-	// and before the container turns idle: an idle container's label (its
-	// creator) must never route. No lock is held here (routeMu is a leaf).
-	m.deleteRoutes(execID)
-	if m.pool != nil {
-		m.pool.ReleaseToIdle(execID)
-	}
 	m.mu.Lock()
+	// The execution leaves execs before its container turns idle, in the
+	// same critical section. Otherwise a Submit could take the container and
+	// a racing Cancel/Kill of this execution would still find its handle and
+	// remove the container now serving that Submit (#1012).
 	e, ok := m.execs[execID]
 	var h runtime.Handle
 	if ok {
 		h = e.Handle
 		e.State = StateDone
 		delete(m.execs, execID)
+	}
+	// Unlike its token, the route goes now even when the container is kept,
+	// and before the container turns idle: an idle container's label (its
+	// creator) must never route.
+	m.deleteRoutes(execID)
+	if m.pool != nil {
+		m.pool.ReleaseToIdle(execID)
+	}
+	if m.afterReleaseToIdle != nil {
+		m.afterReleaseToIdle()
 	}
 	// Pool wired: the container (and its creator token) survives for reuse;
 	// gcEgressTokens owns deletion. Without a pool the 1:1 path deletes now.
