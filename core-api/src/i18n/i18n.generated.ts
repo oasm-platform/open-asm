@@ -2401,7 +2401,6 @@ export type I18nTranslations = {
         "validSubagentIdRequired": string;
         "validVulnerabilityIdRequired": string;
         "verifiesVulnerabilityIdMustApprovedFinding": string;
-        "versionDataNotFound": string;
         "vulnerabilitiesAlreadyDismissed": string;
         "vulnerabilitiesNotFound": string;
         "vulnerabilityIdNotFound": string;

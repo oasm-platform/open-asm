@@ -320,7 +320,6 @@
   "validSubagentIdRequired": "需要有效的子代理 ID",
   "validVulnerabilityIdRequired": "需要有效的漏洞 ID",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId 必须是已批准的发现",
-  "versionDataNotFound": "未找到版本数据",
   "vulnerabilitiesAlreadyDismissed": "漏洞已被忽略：{alreadyDismissed}",
   "vulnerabilitiesNotFound": "未找到漏洞：{notFoundIds}",
   "vulnerabilityIdNotFound": "未找到 ID 为 {id} 的漏洞",

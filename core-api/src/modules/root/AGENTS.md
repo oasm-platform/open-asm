@@ -1,6 +1,6 @@
 # root module
 
-Public, unauthenticated endpoints at the API root: the health check, system metadata for the console boot screen, and the latest release info.
+Public, unauthenticated endpoints at the API root: the health check and system metadata for the console boot screen.
 
 ## Layout
 
@@ -17,7 +17,7 @@ Public, unauthenticated endpoints at the API root: the health check, system meta
 
 ## Coupling
 
-- Imports `UsersModule` (`usersService.usersRepository`) , `SystemConfigsModule` (`getConfig`, `isSignUpAllowed`) and `SsoProvidersModule` (`listPublic`). It also imports `StorageModule`; `RedisService` is global.
+- Imports `UsersModule` (`usersService.usersRepository`) , `SystemConfigsModule` (`getConfig`, `isSignUpAllowed`) and `SsoProvidersModule` (`listPublic`). It also imports `StorageModule`.
 - Imported only by `combine.module.ts`. Nothing injects `RootService`.
 
 ## Gotchas

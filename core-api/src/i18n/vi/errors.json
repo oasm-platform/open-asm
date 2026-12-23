@@ -320,7 +320,6 @@
   "validSubagentIdRequired": "Cần một id subagent hợp lệ",
   "validVulnerabilityIdRequired": "Cần một id lỗ hổng hợp lệ",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId phải là một phát hiện đã được duyệt",
-  "versionDataNotFound": "Không tìm thấy dữ liệu phiên bản",
   "vulnerabilitiesAlreadyDismissed": "Các lỗ hổng đã được bỏ qua trước đó: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "Không tìm thấy các lỗ hổng: {notFoundIds}",
   "vulnerabilityIdNotFound": "Không tìm thấy lỗ hổng có ID {id}",

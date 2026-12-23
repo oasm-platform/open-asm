@@ -320,7 +320,6 @@
   "validSubagentIdRequired": "유효한 서브에이전트 ID가 필요합니다",
   "validVulnerabilityIdRequired": "유효한 취약점 ID가 필요합니다",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId는 승인된 발견 사항이어야 합니다",
-  "versionDataNotFound": "버전 데이터를 찾을 수 없습니다",
   "vulnerabilitiesAlreadyDismissed": "이미 무시된 취약점: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "취약점을 찾을 수 없습니다: {notFoundIds}",
   "vulnerabilityIdNotFound": "ID가 {id}인 취약점을 찾을 수 없습니다",
