@@ -19,6 +19,8 @@ export interface GeoRecords {
 }
 
 interface Readers {
+  /** Build date of the City database, `YYYY-MM-DD`. */
+  builtOn: string;
   city: Reader<CityResponse>;
   asn: Reader<AsnResponse>;
 }
@@ -82,7 +84,7 @@ export class GeoDatabase implements OnModuleInit, OnModuleDestroy {
    */
   async version(): Promise<string | null> {
     const readers = await this.ready();
-    return readers?.city.metadata.buildEpoch.toISOString().slice(0, 7) ?? null;
+    return readers?.builtOn.slice(0, 7) ?? null;
   }
 
   private async ready(): Promise<Readers | null> {
@@ -108,7 +110,7 @@ export class GeoDatabase implements OnModuleInit, OnModuleDestroy {
       }
       this.readers = readers;
       this.failedAt = null;
-      this.logger.log(`Geo IP databases of ${readers.city.metadata.buildEpoch.toISOString().slice(0, 10)} opened`);
+      this.logger.log(`Geo IP databases of ${readers.builtOn} opened`);
       return readers;
     } catch (error: unknown) {
       this.failedAt = Date.now();
@@ -127,11 +129,14 @@ export class GeoDatabase implements OnModuleInit, OnModuleDestroy {
   /** Both or neither: with one missing, partial answers would be stored as final. */
   private async openReaders(): Promise<Readers> {
     const city = await open<CityResponse>(join(this.directory, CITY_FILE), { mode: MODE_MMAP });
+    let asn: Reader<AsnResponse> | undefined;
     try {
-      const asn = await open<AsnResponse>(join(this.directory, ASN_FILE), { mode: MODE_MMAP });
-      return { city, asn };
+      asn = await open<AsnResponse>(join(this.directory, ASN_FILE), { mode: MODE_MMAP });
+      // Throws on a damaged date: here it means unavailable, later it would fail every version()
+      return { city, asn, builtOn: city.metadata.buildEpoch.toISOString().slice(0, 10) };
     } catch (error: unknown) {
       city.close();
+      asn?.close();
       throw error;
     }
   }

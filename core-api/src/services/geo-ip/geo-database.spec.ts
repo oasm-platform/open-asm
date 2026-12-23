@@ -1,9 +1,16 @@
 import { Logger } from '@nestjs/common';
+import { open } from '@oschwald/maxminddb';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { GeoDatabase } from './geo-database';
 import { GeoProviderUnavailableError } from './geo-ip.errors';
+
+// The real library; single tests replace the result of `open`
+jest.mock('@oschwald/maxminddb', () => {
+  const actual = jest.requireActual<{ open: typeof open }>('@oschwald/maxminddb');
+  return { ...actual, open: jest.fn(actual.open) };
+});
 
 const FIXTURES = resolve(__dirname, '../../../test/fixtures/geoip');
 const CITY = 'dbip-city-lite.mmdb';
@@ -140,6 +147,17 @@ describe('GeoDatabase', () => {
 
   it('has no version without the files', async () => {
     await expect(build().version()).resolves.toBeNull();
+  });
+
+  it('treats databases with an unreadable build date as damaged', async () => {
+    const reader = { metadata: { buildEpoch: new Date(NaN) }, get: jest.fn(), close: jest.fn() };
+    jest.mocked(open).mockResolvedValueOnce(reader as never).mockResolvedValueOnce(reader as never);
+    const database = build();
+
+    await expect(database.version()).resolves.toBeNull();
+    await expect(database.version()).resolves.toBeNull();
+    await expect(database.lookup(['81.2.69.142'])).rejects.toBeInstanceOf(GeoProviderUnavailableError);
+    expect(reader.close).toHaveBeenCalledTimes(2);
   });
 
   it('is unavailable, and stays closed, after shutdown', async () => {
