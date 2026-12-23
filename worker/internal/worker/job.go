@@ -34,6 +34,8 @@ type bridgeEntry struct {
 	mask *security.SecretMasker
 	// cancelling is set once a core cancel took this execution to stop it.
 	cancelling bool
+	// gen is the run of the job this execution runs; set by registerBridge.
+	gen runGeneration
 }
 
 var (
@@ -484,7 +486,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// no container is left running. Core already holds the job as cancelled,
 	// so the failure reported for it is discarded; a re-run the cancel caught
 	// by mistake fails visibly and is retried.
-	startCtx, start, endStart := beginJobStart(ctx, job.Id)
+	startCtx, start, endStart := beginJobStart(ctx, job)
 	defer endStart()
 	failCancelled := func(reason string) (bool, bool) {
 		return failBackoff((&jobCancelledError{reason}).Error())

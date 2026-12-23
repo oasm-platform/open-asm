@@ -641,8 +641,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// concurrency slot and finalizes the job. The slot is deliberately NOT
 	// released here — the drain owns it, so releasing twice would corrupt the
 	// semaphore.
-	grpcClient.SetStreamCancelHandler(func(jobID, reason string) {
-		execs := cancelJob(jobID, reason, time.Now())
+	grpcClient.SetStreamCancelHandler(func(jobID, reason string, runGen *int32) {
+		gen := generationOf(runGen)
+		execs, stale := cancelJob(jobID, reason, gen, time.Now())
+		if stale {
+			log.Info("cancel for job %s ignored: it targets run %s, an earlier run than the one on this worker (reason=%s)", jobID, gen, reason)
+			return
+		}
 		if len(execs) == 0 {
 			log.Info("cancel for job %s: no container running; it will not start on this worker (reason=%s)", jobID, reason)
 			return

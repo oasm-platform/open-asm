@@ -71,7 +71,7 @@ func TestCancelWhileWaitingForImageBackoffNeverStartsContainer(t *testing.T) {
 	}()
 	waitStarting(t, job.Id)
 
-	if execs := cancelJob(job.Id, "cancelled by user", time.Now()); len(execs) != 0 {
+	if execs, _ := cancelJob(job.Id, "cancelled by user", runGeneration{}, time.Now()); len(execs) != 0 {
 		t.Fatalf("no execution exists yet, got %v to stop", execs)
 	}
 
@@ -117,7 +117,7 @@ func TestCancelDuringContainerCreateAbortsIt(t *testing.T) {
 		t.Fatal("the job never reached the container create")
 	}
 
-	cancelJob(job.Id, "cancelled by user", time.Now())
+	cancelJob(job.Id, "cancelled by user", runGeneration{}, time.Now())
 
 	r := waitResult(t, done, 3*time.Second)
 	if !r.hadJob || r.usedAsync {
@@ -146,7 +146,7 @@ func TestCancelArrivingBeforeTheClaimIsApplied(t *testing.T) {
 	}
 	claimedAt := time.Now()
 	job := pullJob(t, client)
-	cancelJob(job.Id, "cancelled by user", claimedAt.Add(time.Millisecond))
+	cancelJob(job.Id, "cancelled by user", runGeneration{}, claimedAt.Add(time.Millisecond))
 	trackClaimedJobs([]*pb.Job{job}, claimedAt)
 
 	hadJob, usedAsync := processJob(context.Background(), job, client, make(chan TuiEvent, 256), mgr, proxy, func() {})
@@ -171,7 +171,7 @@ func TestEarlierCancelDoesNotStopALaterClaim(t *testing.T) {
 		return &pb.Job{Id: "job-rerun", Tool: "nuclei", Image: "ghcr.io/open-asm/nuclei:1.0"}, nil
 	}
 	cancelledAt := time.Now()
-	cancelJob("job-rerun", "cancelled by user", cancelledAt)
+	cancelJob("job-rerun", "cancelled by user", runGeneration{}, cancelledAt)
 	job := pullJob(t, client)
 	trackClaimedJobs([]*pb.Job{job}, cancelledAt.Add(time.Millisecond))
 
@@ -201,10 +201,10 @@ func TestCancelJobReturnsARunningExecutionOnce(t *testing.T) {
 	bridge["exec-7"] = &bridgeEntry{jobID: "job-7"}
 	bridgeMu.Unlock()
 
-	if got := cancelJob("job-7", "cancelled by user", time.Now()); len(got) != 1 || got[0] != "exec-7" {
+	if got, _ := cancelJob("job-7", "cancelled by user", runGeneration{}, time.Now()); len(got) != 1 || got[0] != "exec-7" {
 		t.Fatalf("first cancel = %v, want [exec-7]", got)
 	}
-	if got := cancelJob("job-7", "cancelled by user", time.Now()); len(got) != 0 {
+	if got, _ := cancelJob("job-7", "cancelled by user", runGeneration{}, time.Now()); len(got) != 0 {
 		t.Fatalf("second cancel = %v, want nothing", got)
 	}
 	bridgeMu.Lock()
@@ -219,10 +219,10 @@ func TestCancelJobReturnsARunningExecutionOnce(t *testing.T) {
 func TestEarlyCancelsAreBounded(t *testing.T) {
 	resetWorkerGlobals()
 	now := time.Now()
-	cancelJob("old", "x", now.Add(-earlyCancelTTL-time.Second))
+	cancelJob("old", "x", runGeneration{}, now.Add(-earlyCancelTTL-time.Second))
 	// Checked before the cap is reached: evicting the oldest at the cap
 	// would drop it too.
-	cancelJob("job-first", "x", now)
+	cancelJob("job-first", "x", runGeneration{}, now)
 	bridgeMu.Lock()
 	_, old := earlyCancels["old"]
 	bridgeMu.Unlock()
@@ -231,7 +231,7 @@ func TestEarlyCancelsAreBounded(t *testing.T) {
 	}
 
 	for i := 0; i < maxEarlyCancels+10; i++ {
-		cancelJob(fmt.Sprintf("job-%d", i), "x", now)
+		cancelJob(fmt.Sprintf("job-%d", i), "x", runGeneration{}, now)
 	}
 	bridgeMu.Lock()
 	n := len(earlyCancels)
@@ -263,7 +263,7 @@ func TestCancelOfARunningJobDoesNotBackTheImageOff(t *testing.T) {
 		t.Fatalf("got hadJob=%t usedAsync=%t, want a running job", hadJob, usedAsync)
 	}
 
-	execs := cancelJob("job-cancel-running", "cancelled by user", time.Now())
+	execs, _ := cancelJob("job-cancel-running", "cancelled by user", runGeneration{}, time.Now())
 	if len(execs) != 1 {
 		t.Fatalf("cancel returned %v, want the running execution", execs)
 	}
@@ -318,7 +318,7 @@ func TestCancelBetweenCreateAndBridgeStopsTheContainer(t *testing.T) {
 	const jobID = "job-cancel-created"
 	// The fake create ignores the cancelled ctx and succeeds, like a Docker
 	// create that finished as the cancel came in.
-	fakeRT.OnCreate = func() { cancelJob(jobID, "cancelled by user", time.Now()) }
+	fakeRT.OnCreate = func() { cancelJob(jobID, "cancelled by user", runGeneration{}, time.Now()) }
 	mgr := execution.NewManager(fakeRT, 0)
 	proxy := connector.NewProxy()
 	oldBackoff := swapImageBackoff(execution.NewImageBackoff())
@@ -374,7 +374,7 @@ func TestCancelRightAfterTheBridgeEndsTheDrain(t *testing.T) {
 		return ok
 	})
 
-	execs := cancelJob(job.Id, "cancelled by user", time.Now())
+	execs, _ := cancelJob(job.Id, "cancelled by user", runGeneration{}, time.Now())
 	if len(execs) != 1 {
 		t.Fatalf("cancel returned %v, want the running execution", execs)
 	}

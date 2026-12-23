@@ -68,6 +68,9 @@ message Job {
   // them under "upstream", and the worker must route the connector through
   // them or fail the job, never go direct.
   bool upstream_required = 16;
+  // The job's run counter at this claim (jobs.retryCount). A re-run keeps the
+  // job id and bumps it, so a cancel of an earlier run can be told apart.
+  optional int32 run_generation = 17;
 }
 
 // HPKE (RFC 9180) base mode, one shot. Plaintext is the JSON

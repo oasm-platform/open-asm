@@ -2881,10 +2881,13 @@ func (x *HeartbeatAck) GetServerTimeMs() int64 {
 // because that is the only correlation core-api owns (the Job entity has no
 // execution column); the worker resolves job_id -> execution id itself.
 type CancelRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
-	CancelledBy   *string                `protobuf:"bytes,3,opt,name=cancelled_by,json=cancelledBy,proto3,oneof" json:"cancelled_by,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	JobId       string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Reason      string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	CancelledBy *string                `protobuf:"bytes,3,opt,name=cancelled_by,json=cancelledBy,proto3,oneof" json:"cancelled_by,omitempty"`
+	// Job.run_generation of the run this cancel stops. The worker ignores it
+	// for a later run of the same job id. Absent from an older core.
+	RunGeneration *int32 `protobuf:"varint,4,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2938,6 +2941,13 @@ func (x *CancelRequest) GetCancelledBy() string {
 		return *x.CancelledBy
 	}
 	return ""
+}
+
+func (x *CancelRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
 }
 
 type EgressHttpLogBatch struct {
@@ -3529,12 +3539,14 @@ const file_workers_proto_rawDesc = "" +
 	"\x05at_ms\x18\x03 \x01(\x03R\x04atMs\"Q\n" +
 	"\fHeartbeatAck\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12$\n" +
-	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\"w\n" +
+	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\"\xb6\x01\n" +
 	"\rCancelRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12&\n" +
-	"\fcancelled_by\x18\x03 \x01(\tH\x00R\vcancelledBy\x88\x01\x01B\x0f\n" +
-	"\r_cancelled_by\"Z\n" +
+	"\fcancelled_by\x18\x03 \x01(\tH\x00R\vcancelledBy\x88\x01\x01\x12*\n" +
+	"\x0erun_generation\x18\x04 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x0f\n" +
+	"\r_cancelled_byB\x11\n" +
+	"\x0f_run_generation\"Z\n" +
 	"\x12EgressHttpLogBatch\x12*\n" +
 	"\x04logs\x18\x01 \x03(\v2\x16.workers.EgressHttpLogR\x04logs\x12\x18\n" +
 	"\adropped\x18\x02 \x01(\x04R\adropped\"\xb4\x06\n" +

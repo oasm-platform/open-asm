@@ -20,17 +20,20 @@ export const WORKER_STREAM_CANCEL_CHANNEL = 'worker:stream:cancel';
 export const WORKER_STREAM_JOBS_CHANNEL = 'worker:stream:jobs';
 
 /**
- * Sorted set per worker (`<prefix><workerId>`, member job id, score ms) of its
- * recent cancels. A cancel published while no instance holds the worker's
- * stream (reconnecting worker, restarting core-api) reaches nobody; the stream
- * that opens next gets these replayed, so the container still stops. Only the
- * jobs still cancelled on that worker are replayed: a re-run keeps the job id.
+ * Sorted set per worker (`<prefix><workerId>`, score ms) of its recent
+ * cancels. A cancel published while no instance holds the worker's stream
+ * (reconnecting worker, restarting core-api) reaches nobody; the stream that
+ * opens next gets these replayed, so the container still stops. A member is
+ * the JSON `{ jobId, gen, reason }` (see `CancelReplayEntry`); a bare job id
+ * is an entry from before runs were kept. Only the jobs still cancelled on that
+ * worker, at the same run, are replayed: a re-run keeps the job id.
  */
 export const WORKER_STREAM_CANCEL_REPLAY_PREFIX = 'worker:stream:cancels:';
 /** Covers a reconnect or a core-api restart; older cancels are dropped. */
 export const CANCEL_REPLAY_TTL_MS = 5 * 60_000;
 /** Newest cancels kept per worker, so a reconnect replays a bounded burst. */
 export const CANCEL_REPLAY_MAX = 200;
+/** Reason replayed for an entry written before reasons were kept. */
 export const CANCEL_REPLAY_REASON = 'cancelled while the worker was reconnecting';
 
 /** Who a stream belongs to — enough to decide whether a jobs hint concerns it. */
@@ -55,7 +58,34 @@ export interface WorkerStreamCancelEvent {
   jobId: string;
   reason: string;
   cancelledBy?: string;
+  /**
+   * `jobs.retryCount` read under the cancel's lock: the run the cancel stops.
+   * A re-run bumps it, so the worker leaves a later run of the job alone.
+   */
+  runGeneration?: number;
 }
+
+interface CancelReplayEntry {
+  jobId: string;
+  gen?: number;
+  reason?: string;
+}
+
+// Fixed key order, so the same cancel twice is one member.
+const encodeReplayEntry = ({ jobId, runGeneration, reason }: WorkerStreamCancelEvent): string =>
+  JSON.stringify({ jobId, gen: runGeneration, reason });
+
+const decodeReplayEntry = (member: string): CancelReplayEntry | null => {
+  if (!member.startsWith('{')) {
+    return { jobId: member };
+  }
+  try {
+    const entry = JSON.parse(member) as CancelReplayEntry;
+    return typeof entry?.jobId === 'string' && entry.jobId ? entry : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Tracks the live worker↔core bidirectional streams on THIS instance and
@@ -145,7 +175,7 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
    */
   async publishCancel(event: WorkerStreamCancelEvent): Promise<void> {
     try {
-      await this.rememberCancel(event.workerId, event.jobId);
+      await this.rememberCancel(event);
     } catch (error) {
       this.logger.warn(
         `[worker-stream] cannot keep cancel of job ${event.jobId} for replay: ${errorMessage(error)}`,
@@ -157,12 +187,12 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async rememberCancel(workerId: string, jobId: string): Promise<void> {
-    const key = cancelReplayKey(workerId);
+  private async rememberCancel(event: WorkerStreamCancelEvent): Promise<void> {
+    const key = cancelReplayKey(event.workerId);
     const now = Date.now();
     const results = await this.redis.client
       .multi()
-      .zadd(key, now, jobId)
+      .zadd(key, now, encodeReplayEntry(event))
       .zremrangebyscore(key, '-inf', now - CANCEL_REPLAY_TTL_MS)
       .zremrangebyrank(key, 0, -(CANCEL_REPLAY_MAX + 1))
       .pexpire(key, CANCEL_REPLAY_TTL_MS)
@@ -177,39 +207,55 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
     workerId: string,
     subject: Subject<Record<string, unknown>>,
   ): Promise<void> {
-    let jobIds: string[];
+    let frames: Record<string, unknown>[];
     try {
-      const recent = await this.redis.client.zrangebyscore(
-        cancelReplayKey(workerId),
-        Date.now() - CANCEL_REPLAY_TTL_MS,
-        '+inf',
-      );
+      const recent = (
+        await this.redis.client.zrangebyscore(
+          cancelReplayKey(workerId),
+          Date.now() - CANCEL_REPLAY_TTL_MS,
+          '+inf',
+        )
+      )
+        .map(decodeReplayEntry)
+        .filter((entry): entry is CancelReplayEntry => entry !== null);
+      const ids = [...new Set(recent.map((entry) => entry.jobId))];
       // A job re-run since its cancel keeps its id: only the jobs still
-      // cancelled on this worker may be stopped.
-      const stillCancelled = recent.length
+      // cancelled on this worker, at the cancelled run, may be stopped.
+      const stillCancelled = ids.length
         ? await this.jobs.find({
-            select: { id: true },
-            where: { id: In(recent), status: JobStatus.CANCELLED, workerId },
+            select: { id: true, retryCount: true },
+            where: { id: In(ids), status: JobStatus.CANCELLED, workerId },
           })
         : [];
-      const cancelled = new Set(stillCancelled.map((job) => job.id));
-      jobIds = recent.filter((id) => cancelled.has(id));
+      const runs = new Map(stillCancelled.map((job) => [job.id, job.retryCount]));
+      frames = recent
+        .filter(
+          ({ jobId, gen }) =>
+            runs.has(jobId) && (gen === undefined || runs.get(jobId) === gen),
+        )
+        .map(({ jobId, gen, reason }) => ({
+          cancel: {
+            jobId,
+            reason: reason || CANCEL_REPLAY_REASON,
+            ...(gen !== undefined && { runGeneration: gen }),
+          },
+        }));
     } catch (error) {
       this.logger.warn(
         `[worker-stream] cannot replay cancels to worker ${workerId}: ${errorMessage(error)}`,
       );
       return;
     }
-    for (const jobId of jobIds) {
+    for (const frame of frames) {
       // A newer stream replaced this one: it replays for itself.
       if (this.outbound.get(workerId)?.subject !== subject) {
         return;
       }
       try {
-        subject.next({ cancel: { jobId, reason: CANCEL_REPLAY_REASON } });
+        subject.next(frame);
       } catch (error) {
         this.logger.warn(
-          `[worker-stream] failed to replay cancel for job ${jobId}: ${errorMessage(error)}`,
+          `[worker-stream] failed to replay a cancel to worker ${workerId}: ${errorMessage(error)}`,
         );
         return;
       }
@@ -269,6 +315,7 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
           jobId: event.jobId,
           reason: event.reason || 'cancelled',
           cancelledBy: event.cancelledBy,
+          runGeneration: event.runGeneration,
         },
       });
     } catch (error) {

@@ -155,8 +155,11 @@ type Job struct {
 	// them under "upstream", and the worker must route the connector through
 	// them or fail the job, never go direct.
 	UpstreamRequired bool `protobuf:"varint,16,opt,name=upstream_required,json=upstreamRequired,proto3" json:"upstream_required,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The job's run counter at this claim (jobs.retryCount). A re-run keeps the
+	// job id and bumps it, so a cancel of an earlier run can be told apart.
+	RunGeneration *int32 `protobuf:"varint,17,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -300,6 +303,13 @@ func (x *Job) GetUpstreamRequired() bool {
 		return x.UpstreamRequired
 	}
 	return false
+}
+
+func (x *Job) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
 }
 
 // HPKE (RFC 9180) base mode, one shot. Plaintext is the JSON
@@ -2146,7 +2156,7 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\n" +
 	"\x13jobs_registry.proto\x12\rjobs_registry\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cgoogle/protobuf/struct.proto\"\x18\n" +
 	"\x06Worker\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xf1\x04\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xb0\x05\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x05asset\x18\x02 \x01(\v2\x14.jobs_registry.AssetR\x05asset\x12!\n" +
@@ -2164,12 +2174,14 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\fworkspace_id\x18\r \x01(\tR\vworkspaceId\x12#\n" +
 	"\rconfig_inband\x18\x0e \x01(\bR\fconfigInband\x124\n" +
 	"\x06sealed\x18\x0f \x01(\v2\x1c.jobs_registry.SealedSecretsR\x06sealed\x12+\n" +
-	"\x11upstream_required\x18\x10 \x01(\bR\x10upstreamRequiredB\n" +
+	"\x11upstream_required\x18\x10 \x01(\bR\x10upstreamRequired\x12*\n" +
+	"\x0erun_generation\x18\x11 \x01(\x05H\x04R\rrunGeneration\x88\x01\x01B\n" +
 	"\n" +
 	"\b_commandB\x06\n" +
 	"\x04_cpuB\t\n" +
 	"\a_memoryB\x12\n" +
-	"\x10_timeout_seconds\"S\n" +
+	"\x10_timeout_secondsB\x11\n" +
+	"\x0f_run_generation\"S\n" +
 	"\rSealedSecrets\x12\x10\n" +
 	"\x03alg\x18\x01 \x01(\tR\x03alg\x12\x10\n" +
 	"\x03enc\x18\x02 \x01(\fR\x03enc\x12\x1e\n" +

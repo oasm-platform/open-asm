@@ -12,10 +12,11 @@ import (
 
 // StreamCancelFunc is invoked when core-api asks the worker to stop a job.
 // jobID is the correlation core owns — the worker resolves it to its execution
-// id internally. It runs on the stream's receive loop, which also carries
+// id internally. runGeneration names the run of the job the cancel stops; nil
+// from an older core. It runs on the stream's receive loop, which also carries
 // heartbeats, so it must return promptly: anything that blocks (a container
 // stop waits out a 10s grace period) belongs behind a goroutine.
-type StreamCancelFunc func(jobID, reason string)
+type StreamCancelFunc func(jobID, reason string, runGeneration *int32)
 
 const (
 	// streamHeartbeatInterval is the default liveness cadence; the server may
@@ -158,7 +159,7 @@ func (c *Client) RunWorkerStream(ctx context.Context, onCancel StreamCancelFunc)
 					cancel.GetJobId(), cancel.GetReason(),
 				)
 				if onCancel != nil {
-					onCancel(cancel.GetJobId(), cancel.GetReason())
+					onCancel(cancel.GetJobId(), cancel.GetReason(), cancel.RunGeneration)
 				}
 			}
 		}

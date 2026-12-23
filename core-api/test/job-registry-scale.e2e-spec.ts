@@ -27,7 +27,6 @@ import {
 import { Tool } from '@/modules/tools/entities/tools.entity';
 import { WorkerInstance } from '@/modules/workers/entities/worker.entity';
 import {
-  CANCEL_REPLAY_REASON,
   WORKER_STREAM_CANCEL_REPLAY_PREFIX,
   WorkerStreamRegistry,
 } from '@/modules/workers/worker-stream-registry.service';
@@ -880,6 +879,7 @@ describe('Job registry at scale (e2e)', () => {
         workerId: worker.id,
         jobId: job.id,
         reason: 'cancelled by user',
+        runGeneration: 0,
       });
       const row = await dataSource
         .getRepository(Job)
@@ -907,6 +907,7 @@ describe('Job registry at scale (e2e)', () => {
         workerId: worker.id,
         jobId: claimed.id,
         reason: 'run cancelled by user',
+        runGeneration: 0,
       });
       const rows = await dataSource
         .getRepository(Job)
@@ -982,7 +983,7 @@ describe('Job registry at scale (e2e)', () => {
       return frames;
     }
 
-    it('replays a cancel published while no stream was held, until the job is re-run', async () => {
+    it('replays a cancel published while no stream was held, only for its run', async () => {
       const workerId = (await createWorker()).id;
       const [job] = await createPendingJobs(1);
       const jobId = job.id;
@@ -996,11 +997,15 @@ describe('Job registry at scale (e2e)', () => {
         .spyOn(app.app.get(RedisService), 'publish')
         .mockResolvedValue(0);
       try {
-        await registry.publishCancel({ workerId, jobId, reason: 'cancelled by user' });
-        live.mockRestore();
+        await registry.publishCancel({
+          workerId,
+          jobId,
+          reason: 'cancelled by user',
+          runGeneration: 0,
+        });
 
         expect(await framesOfNewStream(workerId)).toEqual([
-          { cancel: { jobId, reason: CANCEL_REPLAY_REASON } },
+          { cancel: { jobId, reason: 'cancelled by user', runGeneration: 0 } },
         ]);
 
         // Re-run, claimed again by the same worker: same job id, not cancelled.
@@ -1009,6 +1014,22 @@ describe('Job registry at scale (e2e)', () => {
           .getRepository(Job)
           .update({ id: jobId }, { status: JobStatus.IN_PROGRESS, workerId });
         expect(await framesOfNewStream(workerId)).toEqual([]);
+
+        // That run cancelled too (#1015): only its own cancel is replayed,
+        // never the one of run 0.
+        await dataSource
+          .getRepository(Job)
+          .update({ id: jobId }, { status: JobStatus.CANCELLED });
+        await registry.publishCancel({
+          workerId,
+          jobId,
+          reason: 'run cancelled by user',
+          runGeneration: 1,
+        });
+        live.mockRestore();
+        expect(await framesOfNewStream(workerId)).toEqual([
+          { cancel: { jobId, reason: 'run cancelled by user', runGeneration: 1 } },
+        ]);
       } finally {
         live.mockRestore();
         await app.app

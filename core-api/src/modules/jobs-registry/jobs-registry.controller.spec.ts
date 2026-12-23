@@ -238,6 +238,36 @@ describe('JobsRegistryController', () => {
       expect(result.directEgress).toBe(false);
     });
 
+    it('sends the run number of the claim with every job (#1015)', async () => {
+      // Connector path.
+      mockJobsRegistryService.getNextJob.mockResolvedValue({
+        id: 'job-run',
+        workspaceId: 'ws-1',
+        category: 'vulnerabilities',
+        asset: { value: 'example.com' },
+        config: null,
+        tool: { id: 'nuclei', name: 'nuclei' },
+        runGeneration: 3,
+      });
+      mockConnectorRegistry.getConnector.mockReturnValue({
+        slug: 'nuclei',
+        image: 'ghcr.io/oasm-platform/connector-nuclei:3',
+      });
+      mockToolConfigProfilesService.resolveConfigForJob.mockResolvedValue({});
+      expect((await grpc.next({ id: 'worker-1' }, metadata)).runGeneration).toBe(3);
+
+      // Legacy path.
+      mockJobsRegistryService.getNextJob.mockResolvedValue({
+        id: 'job-legacy',
+        workspaceId: 'ws-1',
+        category: 'subdomains',
+        asset: { value: 'example.com' },
+        command: 'subfinder -d example.com',
+        runGeneration: 0,
+      });
+      expect((await grpc.next({ id: 'worker-1' }, metadata)).runGeneration).toBe(0);
+    });
+
     it('passes manifest egress: direct to the worker', async () => {
       mockJobsRegistryService.getNextJob.mockResolvedValue({
         id: 'job-nmap',

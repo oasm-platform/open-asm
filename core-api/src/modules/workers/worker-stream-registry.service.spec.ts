@@ -172,6 +172,19 @@ describe('WorkerStreamRegistry', () => {
     expect(received).toHaveLength(0);
   });
 
+  it('forwards the run generation of a cancel to the worker (#1015)', () => {
+    const subject = new Subject<Record<string, unknown>>();
+    const received: Record<string, unknown>[] = [];
+    subject.subscribe((value) => received.push(value));
+    registry.register('worker-1', subject);
+
+    deliver({ workerId: 'worker-1', jobId: 'job-1', reason: 'x', runGeneration: 3 });
+
+    expect(received).toEqual([
+      { cancel: { jobId: 'job-1', reason: 'x', runGeneration: 3 } },
+    ]);
+  });
+
   it('publishes cancels to every instance', async () => {
     await registry.publishCancel({
       workerId: 'worker-1',
@@ -237,10 +250,16 @@ describe('WorkerStreamRegistry', () => {
         workerId: 'worker-1',
         jobId: 'job-1',
         reason: 'cancelled by user',
+        runGeneration: 2,
       });
 
       const key = `${WORKER_STREAM_CANCEL_REPLAY_PREFIX}worker-1`;
-      expect(tx.zadd).toHaveBeenCalledWith(key, expect.any(Number), 'job-1');
+      // The run and the reason travel in the member: one key, trimmed as one.
+      expect(tx.zadd).toHaveBeenCalledWith(
+        key,
+        expect.any(Number),
+        JSON.stringify({ jobId: 'job-1', gen: 2, reason: 'cancelled by user' }),
+      );
       expect(tx.zremrangebyscore).toHaveBeenCalledWith(
         key,
         '-inf',
@@ -346,6 +365,69 @@ describe('WorkerStreamRegistry', () => {
       expect(where.id.value).toEqual(['job-1', 'job-2']);
       expect(where.status).toBe(JobStatus.CANCELLED);
       expect(where.workerId).toBe('worker-1');
+      expect(received).toEqual([
+        { cancel: { jobId: 'job-1', reason: CANCEL_REPLAY_REASON } },
+      ]);
+    });
+
+    it('replays the original reason and run of a cancel (#1015)', async () => {
+      client.zrangebyscore.mockResolvedValueOnce([
+        JSON.stringify({ jobId: 'job-1', gen: 2, reason: 'run cancelled by user' }),
+      ]);
+      findJobs.mockResolvedValueOnce([{ id: 'job-1', retryCount: 2 }]);
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
+
+      registry.register('worker-1', subject);
+      await flush();
+
+      expect(received).toEqual([
+        {
+          cancel: {
+            jobId: 'job-1',
+            reason: 'run cancelled by user',
+            runGeneration: 2,
+          },
+        },
+      ]);
+    });
+
+    it('skips a cancel of a run the job has moved past (#1015)', async () => {
+      // Cancelled at run 1, re-run (run 2), claimed by this worker and
+      // cancelled again: only the run 2 cancel may reach it.
+      client.zrangebyscore.mockResolvedValueOnce([
+        JSON.stringify({ jobId: 'job-1', gen: 1, reason: 'cancelled by user' }),
+        JSON.stringify({ jobId: 'job-1', gen: 2, reason: 'cancelled by user' }),
+      ]);
+      findJobs.mockResolvedValueOnce([{ id: 'job-1', retryCount: 2 }]);
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
+
+      registry.register('worker-1', subject);
+      await flush();
+
+      const [{ where }] = findJobs.mock.calls[0] as [
+        { where: { id: FindOperator<string[]> } },
+      ];
+      expect(where.id.value).toEqual(['job-1']);
+      expect(received).toEqual([
+        { cancel: { jobId: 'job-1', reason: 'cancelled by user', runGeneration: 2 } },
+      ]);
+    });
+
+    it('still replays an entry written before runs were kept', async () => {
+      // A rolling deploy leaves bare job ids in the set: replayed as before.
+      client.zrangebyscore.mockResolvedValueOnce(['job-1']);
+      findJobs.mockResolvedValueOnce([{ id: 'job-1', retryCount: 5 }]);
+      const subject = new Subject<Record<string, unknown>>();
+      const received: Record<string, unknown>[] = [];
+      subject.subscribe((value) => received.push(value));
+
+      registry.register('worker-1', subject);
+      await flush();
+
       expect(received).toEqual([
         { cancel: { jobId: 'job-1', reason: CANCEL_REPLAY_REASON } },
       ]);

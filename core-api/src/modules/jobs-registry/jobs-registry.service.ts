@@ -700,6 +700,8 @@ export class JobsRegistryService {
    * `handleJobError`, only an IN_PROGRESS job changes, so a cancel wins.
    * Retries are spent too: the stale-worker sweep requeues FAILED jobs below
    * `JOB_MAX_RETRIES`, and a refused dispatch would only be refused again.
+   * Never lowered: `retryCount` is the run a cancel names (#1015), and a run
+   * number handed out twice would let a stale cancel stop the later run.
    */
   public async failUndispatchableJob(
     jobId: string,
@@ -707,7 +709,10 @@ export class JobsRegistryService {
   ): Promise<void> {
     await this.repo.update(
       { id: jobId, status: JobStatus.IN_PROGRESS },
-      { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES },
+      {
+        status: JobStatus.FAILED,
+        retryCount: () => `GREATEST("retryCount", ${JOB_MAX_RETRIES})`,
+      },
     );
     await this.jobErrorLogRepo.save({
       job: { id: jobId } as Job,
@@ -822,14 +827,16 @@ export class JobsRegistryService {
     await queryRunner.startTransaction();
     try {
       // Verify job exists and belongs to workspace
-      const job = await this.verifyJobBelongsToWorkspace(jobId, workspaceId);
+      await this.verifyJobBelongsToWorkspace(jobId, workspaceId);
 
-      // Update job status, clear workerId, and increment retryCount
-      job.status = JobStatus.PENDING;
-      job.workerId = undefined;
-      job.retryCount = job.retryCount + 1;
-
-      await queryRunner.manager.save(job);
+      // A re-run keeps the job id; retryCount is its run number, which the
+      // claim sends to the worker and a cancel names (#1015). Raised in SQL,
+      // so two re-runs racing never get the same one.
+      await queryRunner.manager.update(
+        Job,
+        { id: jobId },
+        { status: JobStatus.PENDING, retryCount: () => '"retryCount" + 1' },
+      );
 
       await queryRunner.commitTransaction();
       this.notifyJobsAvailable(workspaceId);
@@ -898,6 +905,9 @@ export class JobsRegistryService {
       // reach the worker holding that execution.
       const workerId = job.workerId;
       const wasRunning = job.status === JobStatus.IN_PROGRESS;
+      // The run this cancel stops. Under the lock it is the claim's: the run
+      // only changes with the job leaving IN_PROGRESS.
+      const runGeneration = job.retryCount;
 
       await queryRunner.manager.update(
         Job,
@@ -918,6 +928,7 @@ export class JobsRegistryService {
             workerId,
             jobId,
             reason: 'cancelled by user',
+            runGeneration,
           });
         } catch (error) {
           this.logger.warn(
@@ -1001,10 +1012,11 @@ export class JobsRegistryService {
         .createQueryBuilder(Job, 'job')
         .select('job.id', 'jobId')
         .addSelect('job.workerId', 'workerId')
+        .addSelect('job.retryCount', 'retryCount')
         .where('job."jobHistoryId" = :jobHistoryId', { jobHistoryId })
         .andWhere('job.status = :status', { status: JobStatus.IN_PROGRESS })
         .andWhere('job.workerId IS NOT NULL')
-        .getRawMany<{ jobId: string; workerId: string }>();
+        .getRawMany<{ jobId: string; workerId: string; retryCount: number }>();
 
       // Every job of the run reports cancelled, matching what the user did —
       // a run is cancelled as a whole, so leaving some jobs "completed" made
@@ -1049,9 +1061,14 @@ export class JobsRegistryService {
       // Concurrent: with Redis down each publish retries for seconds, and in
       // turn a run with many running jobs held the request for minutes.
       await Promise.allSettled(
-        (running ?? []).map(({ jobId, workerId }) =>
+        (running ?? []).map(({ jobId, workerId, retryCount }) =>
           this.workerStreamRegistry
-            .publishCancel({ workerId, jobId, reason: 'run cancelled by user' })
+            .publishCancel({
+              workerId,
+              jobId,
+              reason: 'run cancelled by user',
+              runGeneration: retryCount,
+            })
             .catch((error: unknown) =>
               this.logger.warn(
                 `Failed to publish cancel for job ${jobId} to worker ${workerId}: ${

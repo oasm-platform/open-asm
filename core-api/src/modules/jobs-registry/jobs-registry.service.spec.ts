@@ -228,12 +228,7 @@ describe('JobsRegistryService', () => {
         connect: jest.fn(),
         startTransaction: jest.fn(),
         manager: {
-          save: jest.fn().mockResolvedValue({
-            ...mockJob,
-            status: JobStatus.PENDING,
-            workerId: undefined,
-            retryCount: 1,
-          }),
+          update: jest.fn().mockResolvedValue({ affected: 1 }),
         },
         commitTransaction: jest.fn(),
         rollbackTransaction: jest.fn(),
@@ -255,13 +250,19 @@ describe('JobsRegistryService', () => {
         mockWorkspaceId,
       );
 
-      // Verify the job was updated correctly
-      expect(mockQueryRunner.manager.save).toHaveBeenCalledWith({
-        ...mockJob,
-        status: JobStatus.PENDING,
-        workerId: undefined,
-        retryCount: 1,
-      });
+      // The run counter is raised in SQL, not from the unlocked read: two
+      // re-runs must never hand out the same run (#1015).
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Job,
+        { id: mockJobId },
+        { status: JobStatus.PENDING, retryCount: expect.any(Function) },
+      );
+      const [, , values] = mockQueryRunner.manager.update.mock.calls[0] as [
+        unknown,
+        unknown,
+        { retryCount: () => string },
+      ];
+      expect(values.retryCount()).toBe('"retryCount" + 1');
     });
 
     it('should throw NotFoundException when job not found in workspace', async () => {
@@ -320,7 +321,7 @@ describe('JobsRegistryService', () => {
       id: mockJobId,
       status: JobStatus.IN_PROGRESS,
       workerId: 'worker-uuid',
-      retryCount: 0,
+      retryCount: 3,
       asset: { target: { id: 'target-uuid' } },
     };
 
@@ -386,6 +387,8 @@ describe('JobsRegistryService', () => {
         workerId: 'worker-uuid',
         jobId: mockJobId,
         reason: 'cancelled by user',
+        // The run read under the lock: a re-run of the job is left alone.
+        runGeneration: 3,
       });
       expect(
         mockQueryRunner.commitTransaction.mock.invocationCallOrder[0],
@@ -407,6 +410,8 @@ describe('JobsRegistryService', () => {
         workerId: 'worker-uuid',
         jobId: mockJobId,
         reason: 'cancelled by user',
+        // The run read under the lock: a re-run of the job is left alone.
+        runGeneration: 3,
       });
     });
 
@@ -537,7 +542,7 @@ describe('JobsRegistryService', () => {
     const buildQueryRunner = ({
       belongsToWorkspace = true,
       affected = 3,
-      running = [] as { jobId: string; workerId: string }[],
+      running = [] as { jobId: string; workerId: string; retryCount?: number }[],
       steps = {},
     } = {}) => {
       const ownershipBuilder = {
@@ -628,8 +633,8 @@ describe('JobsRegistryService', () => {
       const qr = buildQueryRunner({
         affected: 2,
         running: [
-          { jobId: 'job-a', workerId: 'worker-1' },
-          { jobId: 'job-b', workerId: 'worker-2' },
+          { jobId: 'job-a', workerId: 'worker-1', retryCount: 0 },
+          { jobId: 'job-b', workerId: 'worker-2', retryCount: 2 },
         ],
       });
       mockDataSource.createQueryRunner.mockReturnValue(qr);
@@ -637,16 +642,23 @@ describe('JobsRegistryService', () => {
 
       await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
 
+      // Each job's run is read with it, under the run's job locks.
+      expect(qr.runningBuilder.addSelect).toHaveBeenCalledWith(
+        'job.retryCount',
+        'retryCount',
+      );
       expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledTimes(2);
       expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledWith({
         workerId: 'worker-1',
         jobId: 'job-a',
         reason: 'run cancelled by user',
+        runGeneration: 0,
       });
       expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledWith({
         workerId: 'worker-2',
         jobId: 'job-b',
         reason: 'run cancelled by user',
+        runGeneration: 2,
       });
     });
 
@@ -1204,9 +1216,18 @@ describe('JobsRegistryService', () => {
 
       // Retries exhausted: the stale-worker sweep requeues FAILED jobs below
       // JOB_MAX_RETRIES, and a refused dispatch would be refused again.
+      // Never lowered, though: a run counter seen again would let a stale
+      // cancel stop a later run (#1015).
       expect(mockJobRepository.update).toHaveBeenCalledWith(
         { id: 'job-1', status: JobStatus.IN_PROGRESS },
-        { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES },
+        { status: JobStatus.FAILED, retryCount: expect.any(Function) },
+      );
+      const [, values] = mockJobRepository.update.mock.calls.at(-1) as [
+        unknown,
+        { retryCount: () => string },
+      ];
+      expect(values.retryCount()).toBe(
+        `GREATEST("retryCount", ${JOB_MAX_RETRIES})`,
       );
       expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({

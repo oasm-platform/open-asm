@@ -419,6 +419,8 @@ export class JobsRegistryGrpcController {
         workspaceId: job.workspaceId ?? '',
         configInband: connectorEntry.configInband === true,
         inputs: { fields: packStructFields(inputs) },
+        // A re-run keeps the job id: the worker ignores a cancel of another run.
+        runGeneration: job.runGeneration,
       };
 
       // A worker that registered a key gets every secret sealed to it, and
@@ -460,12 +462,13 @@ export class JobsRegistryGrpcController {
       return response;
     }
 
-    // Legacy path — byte-for-byte compatible
+    // Legacy path — the old fields unchanged, plus the run (#1015)
     return {
       id: job.id,
       asset: job.asset,
       command: job.command,
       category: job.category,
+      runGeneration: job.runGeneration,
     };
   }
 

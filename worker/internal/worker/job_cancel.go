@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"oasm-worker/internal/connector"
@@ -14,11 +15,45 @@ import (
 // A job core cancels can be anywhere on this worker: claimed and waiting for
 // an image backoff, a pool slot or an image pull (no container yet), running
 // in a container, or not delivered yet (the claim response is still on its
-// way). Core only knows the job id, so the worker tracks each stage under
+// way). Core addresses the job by id, so the worker tracks each stage under
 // bridgeMu: `starting` from the claim until the job is handed to its drain,
 // `bridge` while a container runs it, `earlyCancels` for a cancel that came
 // first. Holding one lock makes the hand-offs atomic: a cancel sees the job
 // in exactly the stage that will act on it.
+//
+// A re-run keeps the job id, so each stage also keeps the run generation the
+// claim carried. A cancel of an earlier run, which can land after this worker
+// claimed the re-run (live, or replayed on a reconnect), leaves it alone.
+
+// runGeneration is core's run counter of a job (Job.run_generation, the
+// jobs.retryCount of the claim). Core only ever raises it, and a re-run
+// raises it. An older core sends none: then only the job id is compared.
+type runGeneration struct {
+	value int32
+	known bool
+}
+
+func generationOf(v *int32) runGeneration {
+	if v == nil {
+		return runGeneration{}
+	}
+	return runGeneration{value: *v, known: true}
+}
+
+// stops reports whether a cancel of generation c applies to a run of
+// generation run. A lower one cancelled an earlier run. A higher one means
+// core already moved past this run (a job re-run while it still ran here),
+// and an id-only cancel stopped such a run too.
+func (c runGeneration) stops(run runGeneration) bool {
+	return !c.known || !run.known || c.value >= run.value
+}
+
+func (c runGeneration) String() string {
+	if !c.known {
+		return "unknown"
+	}
+	return strconv.Itoa(int(c.value))
+}
 
 // jobCancelledError is the cause of a start context core cancelled.
 type jobCancelledError struct{ reason string }
@@ -36,6 +71,7 @@ func jobCancelReason(ctx context.Context) (string, bool) {
 
 // jobStart is a claimed job that has no running container yet.
 type jobStart struct {
+	gen       runGeneration
 	cancelled bool
 	reason    string
 	// stop ends the start phase's context; nil until that phase begins.
@@ -55,6 +91,7 @@ func (s *jobStart) cancel(reason string) {
 type earlyCancel struct {
 	at     time.Time
 	reason string
+	gen    runGeneration
 }
 
 const (
@@ -70,20 +107,25 @@ var (
 )
 
 // trackClaimedJobs records freshly claimed jobs, so a cancel arriving before
-// their goroutine starts still reaches them. claimedAt is when the claim was
-// requested: an earlier cancel of the same id belongs to a previous run of the
-// job (a re-run keeps the id), since core can only cancel a claim it already
-// committed.
+// their goroutine starts still reaches them. An early cancel applies when its
+// generation covers the claim's. Without both generations, claimedAt decides:
+// it is when the claim was requested, and an earlier cancel of the same id
+// belongs to a previous run of the job (a re-run keeps the id), since core can
+// only cancel a claim it already committed.
 func trackClaimedJobs(jobs []*pb.Job, claimedAt time.Time) map[string]*jobStart {
 	bridgeMu.Lock()
 	defer bridgeMu.Unlock()
 	tracked := make(map[string]*jobStart, len(jobs))
 	for _, job := range jobs {
 		id := job.GetId()
-		s := &jobStart{}
+		s := &jobStart{gen: generationOf(job.RunGeneration)}
 		if early, ok := earlyCancels[id]; ok {
 			delete(earlyCancels, id)
-			if early.at.After(claimedAt) {
+			applies := early.at.After(claimedAt)
+			if early.gen.known && s.gen.known {
+				applies = early.gen.stops(s.gen)
+			}
+			if applies {
 				s.cancel(early.reason)
 			}
 		}
@@ -105,12 +147,13 @@ func untrackClaimedJob(id string, s *jobStart) {
 
 // beginJobStart opens the start phase of a job: the returned context ends when
 // core cancels the job, with a *jobCancelledError cause. done ends the phase.
-func beginJobStart(ctx context.Context, id string) (startCtx context.Context, s *jobStart, done func()) {
+func beginJobStart(ctx context.Context, job *pb.Job) (startCtx context.Context, s *jobStart, done func()) {
+	id := job.GetId()
 	startCtx, stop := context.WithCancelCause(ctx)
 	bridgeMu.Lock()
 	s, ok := starting[id]
 	if !ok {
-		s = &jobStart{}
+		s = &jobStart{gen: generationOf(job.RunGeneration)}
 		starting[id] = s
 	}
 	s.stop = stop
@@ -133,20 +176,26 @@ func registerBridge(execID string, entry *bridgeEntry, s *jobStart) (cancelReaso
 	if s.cancelled {
 		return s.reason, true
 	}
+	entry.gen = s.gen
 	bridge[execID] = entry
 	return "", false
 }
 
-// cancelJob routes core's cancel of a job to wherever the job is on this
-// worker. It returns the running executions the caller must stop; each is
-// returned once, so a repeated cancel never stops a container twice.
-func cancelJob(jobID, reason string, now time.Time) []string {
+// cancelJob routes core's cancel of a run of a job to wherever that run is on
+// this worker. It returns the running executions the caller must stop; each
+// is returned once, so a repeated cancel never stops a container twice. stale
+// reports that the job is here only as a later run, which the cancel leaves
+// alone.
+func cancelJob(jobID, reason string, gen runGeneration, now time.Time) (execs []string, stale bool) {
 	bridgeMu.Lock()
 	defer bridgeMu.Unlock()
 	known := false
-	var execs []string
 	for execID, entry := range bridge {
 		if entry == nil || entry.jobID != jobID {
+			continue
+		}
+		if !gen.stops(entry.gen) {
+			stale = true
 			continue
 		}
 		known = true
@@ -156,18 +205,24 @@ func cancelJob(jobID, reason string, now time.Time) []string {
 		}
 	}
 	if s, ok := starting[jobID]; ok {
-		known = true
-		s.cancel(reason)
+		if gen.stops(s.gen) {
+			known = true
+			s.cancel(reason)
+		} else {
+			stale = true
+		}
 	}
 	if !known {
-		rememberEarlyCancel(jobID, reason, now)
+		// Kept even when stale: the claim of the run it targets may still be
+		// on its way, and a later run's claim ignores it.
+		rememberEarlyCancel(jobID, reason, gen, now)
 	}
-	return execs
+	return execs, stale && !known
 }
 
 // rememberEarlyCancel keeps a cancel for a job not seen yet. Expired entries
 // go first; at the cap the oldest one makes room.
-func rememberEarlyCancel(jobID, reason string, now time.Time) {
+func rememberEarlyCancel(jobID, reason string, gen runGeneration, now time.Time) {
 	for id, early := range earlyCancels {
 		if now.Sub(early.at) > earlyCancelTTL {
 			delete(earlyCancels, id)
@@ -183,7 +238,7 @@ func rememberEarlyCancel(jobID, reason string, now time.Time) {
 		}
 		delete(earlyCancels, oldest)
 	}
-	earlyCancels[jobID] = earlyCancel{at: now, reason: reason}
+	earlyCancels[jobID] = earlyCancel{at: now, reason: reason, gen: gen}
 }
 
 // stopCancelledExecution kills a running execution core cancelled and makes
