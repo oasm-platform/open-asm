@@ -1,4 +1,5 @@
 import {
+  JOB_MAX_RETRIES,
   JOB_PENDING_EXPIRY_REASON,
   WORKER_TIMEOUT,
 } from '@/common/constants/app.constants';
@@ -816,6 +817,26 @@ describe('Job registry at scale (e2e)', () => {
         await blocker.release();
       }
     });
+  });
+
+  // cancelJob's isRetriedFailedJob mirrors the sweep's SQL by hand: if they
+  // drift, a cancelled job would be retried, or a retried one refused.
+  it('keeps a cancelled job with retries left out of the stale-worker sweep', async () => {
+    const [job] = await createPendingJobs(1);
+    await dataSource
+      .getRepository(Job)
+      .update(
+        { id: job.id },
+        { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES - 1 },
+      );
+
+    await app.app.get(JobsRegistryService).cancelJob(workspaceId, job.id);
+    await app.app.get(WorkersService).autoCleanupWorkersAndJobs();
+
+    const row = await dataSource
+      .getRepository(Job)
+      .findOneByOrFail({ id: job.id });
+    expect(row.status).toBe(JobStatus.CANCELLED);
   });
 
   describe('cancel racing a claim (#994)', () => {

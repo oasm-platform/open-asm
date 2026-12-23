@@ -350,7 +350,7 @@ export class JobsRegistryController {
   @Doc({
     summary: 'Re-run a job',
     description:
-      'Reset job status to pending, clear workerId, and increment retry count',
+      'Queue a finished job again (status pending, retry count + 1). A job that is still queued or running is left as is and the response message says so.',
     response: {
       serialization: DefaultMessageResponseDto,
     },
