@@ -91,16 +91,33 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      # Refreshes the cached GeoIP layer once a month
+      - name: Get the GeoIP month
+        id: geoip
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
       - name: Build Docker image (Core API)
         uses: docker/build-push-action@v7
         with:
           context: .
           file: core-api/Dockerfile
+          build-args: GEOIP_DB_MONTH=${{ steps.geoip.outputs.month }}
           push: false
           load: true
           tags: oasm/oasm-api:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # The native mmdb reader and the databases, as shipped (Alpine)
+      - name: Look up an IP in the image
+        run: |
+          docker run --rm --network none oasm/oasm-api:test node -e "
+            const { GeoDatabase } = require('./dist/services/geo-ip/geo-database.js');
+            new GeoDatabase({ get: () => undefined }).lookup(['8.8.8.8']).then(([found]) => {
+              if (!found.city?.country?.iso_code || !found.asn) throw new Error('8.8.8.8 not found');
+              console.log(found.city.country.iso_code, found.asn);
+            });
+          "
 
   build-worker:
     name: Build Docker - Worker

@@ -148,12 +148,15 @@ jobs:
 
       - name: Build and push
         run: |
+          # GEOIP_DB_MONTH refreshes the cached GeoIP layer of the API image once a
+          # month; the other images do not use it.
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --push \
             --cache-from=type=registry,ref=${{ env.IMAGE_NAME }}-${{ matrix.service }}:buildcache \
             --cache-to=type=registry,ref=${{ env.IMAGE_NAME }}-${{ matrix.service }}:buildcache,mode=max \
             --build-arg APP_VERSION=${{ github.ref_name }} \
+            --build-arg GEOIP_DB_MONTH="$(date -u +%Y-%m)" \
             --tag ${{ env.IMAGE_NAME }}-${{ matrix.service }}:latest \
             --tag ${{ env.IMAGE_NAME }}-${{ matrix.service }}:${{ github.ref_name }} \
             --file ./${{ matrix.service == 'api' && 'core-api' || matrix.service }}/Dockerfile \

@@ -56,7 +56,7 @@ pnpm workspace (`pnpm-workspace.yaml`, `packageManager: pnpm@10.33.2`) with 2 No
 - `console/` — React 19 + Vite 8 + Tailwind v4. TanStack **Router** (file-based, `src/routes/` → generated `routeTree.gen.ts`) + TanStack Query, orval API client, shadcn/radix-ui/base-ui, recharts/echarts, xyflow, Playwright e2e in `console/e2e/`.
 - `worker/` — Go 1.26 scanning worker (cobra + viper). Two entry points: `cmd/cli` (interactive TUI / headless) and `cmd/app` (env-driven, used by the Docker image). Talks to core-api over gRPC (`worker/internal/grpcclient/`, stubs in `worker/internal/gen/`), **spawns connector containers through the Docker Engine API** (`worker/internal/runtime/docker.go`), serves the connector callback gRPC on `:26276` (`worker/internal/connector/`). It hosts no browser process (no Chromium, no go-rod): the agent browser runs as Obscura session containers it starts and forwards MCP calls to (`worker/internal/worker/browser_mcp.go`, `docs/worker/browser.md`).
 
-Shared infra (see `docker-compose.yml`): PostgreSQL `pgvector/pgvector:pg18` (`:5432`), Redis (`:6379`), geo-ip (`oasm/dbip`, DB-IP Lite, `:4360`), RustFS S3 (`:9000`, admin UI `:9001`).
+Shared infra (see `docker-compose.yml`): PostgreSQL `pgvector/pgvector:pg18` (`:5432`), Redis (`:6379`), RustFS S3 (`:9000`, admin UI `:9001`). IP geolocation needs no service: core-api memory-maps the DB-IP Lite databases in `core-api/.geoip` (gitignored; `GEOIP_DB_DIR` overrides it), downloaded by `task geoip:sync` and baked into the API image. Never write to these files in place while an API runs (SIGBUS kills it); the sync script swaps whole files.
 
 ## Key Commands (via `task`, from the repo root)
 
@@ -64,9 +64,9 @@ Root `taskfile.yml` `includes` three sub-taskfiles (`core-api/`, `console/`, `wo
 
 ```bash
 # Full project
-task init              # pnpm install + go mod tidy + copy example.env + start postgres/redis/geo-ip/rustfs
-task infra             # start postgres/redis/geo-ip/rustfs and wait for them
-task dev               # infra, then api:dev + console:dev (NODE_ENV=development)
+task init              # pnpm install + go mod tidy + copy example.env + start postgres/redis/rustfs
+task infra             # start postgres/redis/rustfs and wait for them
+task dev               # infra, geoip:sync (when missing), then api:dev + console:dev (NODE_ENV=development)
 task prod              # api:prod (NODE_ENV=production)
 task build             # api + console + worker (worker cross-compiles cli + app)
 task test              # api:test ONLY (console:test is commented out in the root taskfile)
@@ -105,6 +105,7 @@ task gen-api           # orval: .open-api/open-api.json -> console/src/services/
 task proto             # protoc -> worker/internal/gen/** (Go stubs; installs the 2 protoc plugins)
 task sync-connectors   # node scripts/sync-tool-manifest.mjs -> core-api/resources/connectors/manifest.json
 task sync              # sync-connectors + api:models:snapshot + sync:catalogue (needs network)
+task geoip:sync        # DB-IP Lite databases -> core-api/.geoip when missing (-- --force refreshes)
 task check-connector-images  # every manifest image pullable anonymously (CI gate before release image builds)
 
 # Database — see the hard rule below before using any of these
@@ -146,7 +147,7 @@ Migration location: `core-api/src/database/migrations/` (88 files, newest last).
 
 ## Local Dev Setup
 
-1. `task init` — enables pnpm via corepack, copies `core-api/example.env` → `.env` and `console/example.env` → `.env` (only when missing), runs `pnpm install` + `task worker:install` (`go mod tidy`), and starts `postgres` + `redis` + `geo-ip` + `rustfs` via compose.
+1. `task init` — enables pnpm via corepack, copies `core-api/example.env` → `.env` and `console/example.env` → `.env` (only when missing), runs `pnpm install` + `task worker:install` (`go mod tidy`), and starts `postgres` + `redis` + `rustfs` via compose.
 2. `worker/.env` must be created by hand from `worker/.example.env` (`task init` does not copy it) — `WORKER_API_KEY` must match the key core-api expects.
 3. `task dev` → API `:6276` (gRPC `:16276`, full Swagger/Scalar at `/api/docs` outside production; the API-key reference at `/api/platform/docs` in every environment), console `:5173`.
 4. `task worker:dev` for a local worker. Worker **tools are not installed by any task**: the worker no longer downloads binaries. No tool is built in: every scan tool, including `subfinder` (with `dnsx`), `httpx`, `naabu` and `screenshot` (Obscura, image `connector-obscura`; manifest `preinstalled: true`: installed in every workspace, not uninstallable), runs as a connector container, so a worker needs the Docker socket and a CLI-mode worker (no Docker) runs no scan tool. The worker has no browser of its own: its Chromium and the `browser ...` command are gone (a `browser` line sent as a shell command is refused). The agent's `browser_*` tools run in a per-agent container of the same `connector-obscura` image (`OASM_OBSCURA_MODE=session`), which the worker starts only in node mode with Docker, the egress proxy and an internal `WORKER_CONNECTOR_NETWORK`; `WORKER_BROWSER_BACKEND` / `WORKER_BROWSER_IMAGE` no longer exist. `WORKER_TOOL_PATH` (default `oasm-tools`) is still created: it is the agent sandbox's bind mount. There is no `task worker:tools` — that task does not exist, and `worker/scripts/install.{sh,ps1}` are release-binary installers for end users, not tool installers.
@@ -172,7 +173,7 @@ Migration location: `core-api/src/database/migrations/` (88 files, newest last).
 
 | File | Key vars |
 |---|---|
-| `core-api/.env` (from `example.env`) | `POSTGRES_*`, `REDIS_URL`, `PORT=6276`, `GRPC_PORT=16276`, `GEO_IP_URL`, `OASM_CLOUD_APIKEY`, `ENCRYPTION_KEYS` (comma-separated KEKs, **last = active**), `RUSTFS_ENDPOINT/ACCESS_KEY/SECRET_KEY`, `AUDIT_ARCHIVE_DIR`, `CONNECTOR_IMAGE_REGISTRY` (mirror that replaces the `ghcr.io/oasm-platform` prefix of connector images; see Architecture Patterns → worker), `TRUSTED_ORIGINS` (browser origins besides `BASE_URL` that get CORS, from the API and the storage buckets, and pass better-auth's origin check; the only origin list, `CORS_ALLOWED_ORIGINS` is no longer read; required for a console opened over plain http off localhost, e.g. a LAN/VPN IP). Optional cloud-S3 knobs (`STORAGE_URL_BASE`, `S3_*`) default in `storage.config.ts` |
+| `core-api/.env` (from `example.env`) | `POSTGRES_*`, `REDIS_URL`, `PORT=6276`, `GRPC_PORT=16276`, `GEOIP_DB_DIR` (optional), `OASM_CLOUD_APIKEY`, `ENCRYPTION_KEYS` (comma-separated KEKs, **last = active**), `RUSTFS_ENDPOINT/ACCESS_KEY/SECRET_KEY`, `AUDIT_ARCHIVE_DIR`, `CONNECTOR_IMAGE_REGISTRY` (mirror that replaces the `ghcr.io/oasm-platform` prefix of connector images; see Architecture Patterns → worker), `TRUSTED_ORIGINS` (browser origins besides `BASE_URL` that get CORS, from the API and the storage buckets, and pass better-auth's origin check; the only origin list, `CORS_ALLOWED_ORIGINS` is no longer read; required for a console opened over plain http off localhost, e.g. a LAN/VPN IP). Optional cloud-S3 knobs (`STORAGE_URL_BASE`, `S3_*`) default in `storage.config.ts` |
 | `console/.env` (from `example.env`) | `VITE_API_URL` (dev `http://localhost:6276`) |
 | `worker/.env` (from `.example.env`) | `WORKER_API_KEY`, `WORKER_MAX_CONCURRENCY`, `WORKER_GRPC_HOST/PORT`, plus `WORKER_MODE`, `WORKER_TOOL_PATH`, `WORKER_TOKEN_FILE`, `WORKER_CONNECTOR_ADDR`, `WORKER_CONNECTOR_ADDR_ALLOW_AUTODETECT`, `WORKER_NETWORK`, `WORKER_DNS_RESOLVERS` (resolvers of the connector containers' DNS forwarder, `host:port` or bare IP → :53, passed as `OASM_DNS_RESOLVERS`; empty = 1.1.1.1:53, 8.8.8.8:53; an invalid value stops the worker), `WORKER_CONNECTOR_NETWORK`, `WORKER_EGRESS_PROXY/PORT/ALLOW`, `WORKER_UPSTREAM_PROXY_ALLOW` (non-public IPs/CIDRs a workspace upstream proxy may resolve to; empty = public only; must not cover the Docker host or other infrastructure: the self check only knows the worker container's own addresses) |
 
@@ -266,7 +267,7 @@ Gotchas:
 
 `task docker-compose` = `docker compose --env-file ./core-api/.env up -d --build --force-recreate`.
 
-Services: `console` (`:3000`), `core-api` (`:6276` + `:16276`, healthcheck `/api/health`), `oasm-worker` (socket-mounted, connector callback `:26276` on the `oasm-connectors` network, not published), `postgres` (pg18+pgvector), `redis`, `geo-ip` (`:4360`), `rustfs` (`:9000`/`:9001`), and a one-shot `migration` service that gates `core-api` startup (`service_completed_successfully`).
+Services: `console` (`:3000`), `core-api` (`:6276` + `:16276`, healthcheck `/api/health`), `oasm-worker` (socket-mounted, connector callback `:26276` on the `oasm-connectors` network, not published), `postgres` (pg18+pgvector), `redis`, `rustfs` (`:9000`/`:9001`), and a one-shot `migration` service that gates `core-api` startup (`service_completed_successfully`).
 
 The compose service key is `oasm-worker`, **not** `worker`. It scales (`task docker-compose workers=3`): connector containers join the `oasm-connectors` network and dial each replica on its own IP, so nothing is published on the host. `oasm-connectors` is `internal: true`: connectors reach the internet only through the worker egress proxy (`:26277`, `worker/internal/egress`), via `HTTP(S)_PROXY` = `http://oasm:<execution token>@…` and `ALL_PROXY` = `socks5h://oasm:<execution token>@…` (`buildContainerEnv`; token in the password slot, since with a user and no password git asks for the password and aborts the gitleaks/trivy clone, #944); connectors whose manifest says `egress: direct` (nmap, rustscan; core-api sends it as `Job.direct_egress` / `ToolRun.direct_egress`) are also attached to the default `bridge` and go direct. **Workspace upstream proxies** (`docs/worker/upstream-proxies.md`): the egress proxy dials a routed execution's targets through its workspace's enabled proxies (`worker/internal/egress/route.go`, route table from `execution.Manager.RouteFor`), never direct. A worker advertises it (`JoinRequest.upstream_proxy`, fixed per process, logged as `upstream proxies unsupported on this worker: <reason>`) only in node mode with the egress listener up, an internal `WORKER_CONNECTOR_NETWORK` (checked with `NetworkInspect`) and an encryption key; only `egress: direct` connectors (and any built-in tool, none today) cannot be routed (`subfinder`/`httpx`/`naabu`/`screenshot` are connectors, so they can). An existing non-internal `oasm-connectors` network must be removed (`docker network rm oasm-connectors`) before compose recreates it. Replicas share `worker-state` but each locks its own token slot (`.worker-token`, `.worker-token.1`, …) — two workers resuming the same token would share an identity and reap each other's connectors.
 

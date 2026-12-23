@@ -16,6 +16,9 @@ updates:
         patterns: ['react', 'react-dom', '@types/react*']
       eslint:
         patterns: ['eslint', '@eslint/*', 'typescript-eslint']
+      # Native code that runs inside the API: every update gets its own review.
+      geoip-native:
+        patterns: ['@oschwald/maxminddb']
       # Everything not caught above: one weekly PR for minor/patch, majors stay separate.
       npm-minor-patch:
         patterns: ['*']

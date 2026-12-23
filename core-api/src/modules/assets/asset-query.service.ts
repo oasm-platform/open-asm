@@ -523,7 +523,7 @@ export class AssetQueryService {
    * Geo/ISP info by lower-cased IP. Best effort: a failing geo service yields
    * an empty map, leaving the values plain rather than failing the asset.
    * DNS values are scanned data, not validated addresses, and the geo client
-   * builds a URL path from them, so only literal IPs are ever sent.
+   * refuses the whole call for one bad value, so only literal IPs are passed.
    */
   private async lookupGeo(ips: string[]) {
     const unique = [
@@ -533,7 +533,7 @@ export class AssetQueryService {
     if (unique.length === 0) return geoByIp;
     let timer: NodeJS.Timeout | undefined;
     try {
-      // The geo client has no timeout of its own; never let it hold the page.
+      // Opening the databases reads the disk; never let it hold the page.
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new Error(`timed out after ${GEO_LOOKUP_TIMEOUT_MS}ms`)),

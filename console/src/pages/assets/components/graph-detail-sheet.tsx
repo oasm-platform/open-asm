@@ -1,3 +1,4 @@
+import GeoIpAttribution from '@/components/common/geo-ip-attribution';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -327,6 +328,7 @@ function DetailPanel({ node }: { node: GraphNode }) {
             { label: t('assets.graph.detail.currency'), value: geo?.currency },
           ]}
         />
+        {geo && <GeoIpAttribution />}
       </div>
     );
   }
