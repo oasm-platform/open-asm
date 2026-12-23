@@ -726,6 +726,18 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	if err := m.rt.Cleanup(ctx, h); err != nil {
 		m.logError("container cleanup failed", err)
 	}
+	// Cleanup only logs a failed forced removal, and the execution is no
+	// longer tracked: a container still running here would scan on unseen.
+	if !graceful {
+		if state, err := m.rt.Inspect(ctx, h); err == nil && state.Running {
+			if err := m.rt.Cancel(ctx, h); err != nil {
+				m.logError("container cancel failed", err)
+			}
+			if err := m.rt.Cleanup(ctx, h); err != nil {
+				m.logError("container cleanup failed", err)
+			}
+		}
+	}
 	return nil
 }
 

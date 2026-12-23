@@ -35,6 +35,25 @@ func TestKillRemovesTheContainerWithoutGracefulStop(t *testing.T) {
 	}
 }
 
+// Cleanup only logs a failed forced removal, so Kill checks that the container
+// is gone and falls back to the graceful stop when it still runs.
+func TestKillStopsAContainerTheForcedRemovalLeftRunning(t *testing.T) {
+	rt := runtime.NewFakeRuntime()
+	m := NewManager(rt, 2)
+	id, err := m.Submit(context.Background(), JobSpec{Tool: "nuclei", Image: "ghcr.io/open-asm/nuclei:1.0.0"})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	rt.SetInspectFn(func() runtime.InspectResult { return runtime.InspectResult{Running: true} })
+
+	if err := m.Kill(context.Background(), id); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	if rt.CancelCallCount() != 1 {
+		t.Fatalf("graceful stop called %d times, want 1 as the fallback", rt.CancelCallCount())
+	}
+}
+
 // A killed pooled container is never handed to a later job.
 func TestKillEvictsThePooledContainer(t *testing.T) {
 	rt := runtime.NewFakeRuntime()
