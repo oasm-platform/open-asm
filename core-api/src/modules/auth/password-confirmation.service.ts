@@ -31,6 +31,21 @@ export type PasswordConfirmationResult =
   | { status: 'invalid' }
   | { status: 'rate_limited'; retryAfter: number };
 
+// Atomically reserves one attempt slot in the per-user failure window so
+// concurrent guesses cannot all pass the limit before any failure is counted.
+const RESERVE_FAILURE_ATTEMPT = `
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return {count, redis.call('PTTL', KEYS[1])}
+`;
+
+// Returns a reserved slot after the correct password proved the attempt valid.
+const RELEASE_FAILURE_ATTEMPT = `
+local count = redis.call('DECR', KEYS[1])
+if count <= 0 then redis.call('DEL', KEYS[1]) end
+return count
+`;
+
 /**
  * Password re-confirmation for sensitive actions (issue #1001): verifies the
  * current password, enforces the shared IP/user rate limits in Redis, and
@@ -71,19 +86,14 @@ export class PasswordConfirmationService {
     const ipRetry = await this.consumeIpLimit(req);
     if (ipRetry !== null) return { status: 'rate_limited', retryAfter: ipRetry };
 
-    const failureRetry = await this.failureRetryAfter(userId);
+    const failureRetry = await this.reserveFailureAttempt(userId);
     if (failureRetry !== null) {
       return { status: 'rate_limited', retryAfter: failureRetry };
     }
 
-    if (await this.checkPassword(userId, password)) return { status: 'valid' };
-
-    const failures = await this.recordFailure(userId);
-    if (failures !== null && failures > PASSWORD_CONFIRMATION_FAILURE_LIMIT) {
-      return {
-        status: 'rate_limited',
-        retryAfter: PASSWORD_CONFIRMATION_FAILURE_WINDOW_SECONDS,
-      };
+    if (await this.checkPassword(userId, password)) {
+      await this.releaseFailureAttempt(userId);
+      return { status: 'valid' };
     }
     return { status: 'invalid' };
   }
@@ -152,55 +162,41 @@ export class PasswordConfirmationService {
     return result.allowed ? null : (result.retryAfter ?? 1);
   }
 
-  /** Seconds until the user's failed-attempt counter frees up, or null. */
-  private async failureRetryAfter(userId: string): Promise<number | null> {
+  /**
+   * Atomically reserves one attempt in the per-user failure window. Returns
+   * the seconds to wait once the limit is reached, or null when allowed. Fails
+   * closed on Redis errors so an outage cannot disable brute-force protection.
+   */
+  private async reserveFailureAttempt(userId: string): Promise<number | null> {
     const key = `${PASSWORD_CONFIRMATION_FAILURE_KEY_PREFIX}${userId}`;
     try {
-      const results = await this.redis.client
-        .multi()
-        .get(key)
-        .pttl(key)
-        .exec();
-      const failures = Number(results?.[0]?.[1] ?? 0);
-      if (failures < PASSWORD_CONFIRMATION_FAILURE_LIMIT) return null;
-      const pttl = Number(results?.[1]?.[1] ?? 0);
+      const [attempts, pttl] = (await this.redis.client.eval(
+        RESERVE_FAILURE_ATTEMPT,
+        1,
+        key,
+        PASSWORD_CONFIRMATION_FAILURE_WINDOW_SECONDS * 1000,
+      )) as [number, number];
+      if (attempts <= PASSWORD_CONFIRMATION_FAILURE_LIMIT) return null;
       return pttl > 0
         ? Math.ceil(pttl / 1000)
         : PASSWORD_CONFIRMATION_FAILURE_WINDOW_SECONDS;
     } catch (error) {
       this.logger.warn(
-        `Password confirmation rate limiter unavailable, allowing request: ${String(error)}`,
+        `Password confirmation rate limiter unavailable, blocking request: ${String(error)}`,
       );
-      return null;
+      return PASSWORD_CONFIRMATION_FAILURE_WINDOW_SECONDS;
     }
   }
 
-  /**
-   * Counts one wrong password in the per-user window (SET NX + INCR in one
-   * MULTI so the key never lives without its TTL). Fail open on Redis errors.
-   */
-  private async recordFailure(userId: string): Promise<number | null> {
+  /** Gives back the reserved attempt after a correct password. */
+  private async releaseFailureAttempt(userId: string): Promise<void> {
     const key = `${PASSWORD_CONFIRMATION_FAILURE_KEY_PREFIX}${userId}`;
     try {
-      const results = await this.redis.client
-        .multi()
-        .set(
-          key,
-          0,
-          'EX',
-          PASSWORD_CONFIRMATION_FAILURE_WINDOW_SECONDS,
-          'NX',
-        )
-        .incr(key)
-        .exec();
-      const [incrError, failures] = results?.[1] ?? [null, undefined];
-      if (incrError || typeof failures !== 'number') return null;
-      return failures;
+      await this.redis.client.eval(RELEASE_FAILURE_ATTEMPT, 1, key);
     } catch (error) {
       this.logger.warn(
-        `Password confirmation failure counter unavailable: ${String(error)}`,
+        `Password confirmation failure counter release failed: ${String(error)}`,
       );
-      return null;
     }
   }
 

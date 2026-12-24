@@ -93,8 +93,12 @@ export class PasswordConfirmationHook {
     });
     if (!current) return;
     const { user, session } = current;
-    // Keep the endpoint's own non-admin refusal, no password prompt.
-    if ((user as { role?: string }).role !== Role.ADMIN) return;
+    // Keep the endpoint's own non-admin refusal, no password prompt. Roles can
+    // be comma-separated (better-auth's hasPermission splits them the same way).
+    const role = (user as { role?: string }).role ?? '';
+    if (!role.split(',').some((entry) => entry.trim() === String(Role.ADMIN))) {
+      return;
+    }
 
     const { impersonatedBy } = session as { impersonatedBy?: string | null };
     if (impersonatedBy) {

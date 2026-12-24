@@ -87,6 +87,17 @@ describe('PasswordConfirmationHook', () => {
     );
   });
 
+  it('guards comma-separated multi-role admins too', async () => {
+    auth.api.getSession.mockResolvedValue(
+      currentUser({ user: { id: 'admin-1', role: `${Role.ADMIN},user` } }),
+    );
+
+    await expect(hook.beforeSetRole(context())).rejects.toMatchObject({
+      status: 'FORBIDDEN',
+      body: { code: ApiErrorCode.PASSWORD_CONFIRMATION_REQUIRED },
+    });
+  });
+
   it('rejects a missing confirmation with the shared code', async () => {
     await expect(hook.beforeSetRole(context())).rejects.toMatchObject({
       status: 'FORBIDDEN',
