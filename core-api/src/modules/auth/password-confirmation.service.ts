@@ -15,8 +15,8 @@ import {
   passwordConfirmationCookieName,
   passwordConfirmationCookieOptions,
   readCookieValue,
-  signPasswordConfirmationToken,
-  verifyPasswordConfirmationToken,
+  buildConfirmationCookieValue,
+  matchesConfirmationCookieValue,
 } from '@/common/utils/password-confirmation-cookie.util';
 import { RedisService } from '@/services/redis/redis.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -98,9 +98,9 @@ export class PasswordConfirmationService {
     return { status: 'invalid' };
   }
 
-  /** Signs a fresh confirmation token for this user and session. */
-  issueToken(userId: string, sessionId: string): string {
-    return signPasswordConfirmationToken({
+  /** Fresh confirmation cookie value bound to this user and session. */
+  cookieValue(userId: string, sessionId: string): string {
+    return buildConfirmationCookieValue({
       secret: resolveSigningSecret(),
       userId,
       sessionId,
@@ -115,10 +115,10 @@ export class PasswordConfirmationService {
     cookieHeader: string | string[] | undefined,
   ): boolean {
     const secure = isPasswordConfirmationSecure();
-    const token =
+    const value =
       readCookieValue(cookieHeader, passwordConfirmationCookieName(secure)) ??
       readCookieValue(cookieHeader, passwordConfirmationCookieName(false));
-    return verifyPasswordConfirmationToken(token, {
+    return matchesConfirmationCookieValue(value, {
       secret: resolveSigningSecret(),
       userId,
       sessionId,

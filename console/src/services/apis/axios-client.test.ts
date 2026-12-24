@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/test/mocks/node';
 import { setGlobalWorkspaceId } from '@/utils/workspaceState';
 import {

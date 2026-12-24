@@ -88,7 +88,7 @@ export class PasswordConfirmationController {
     const { name, options } = this.passwordConfirmation.cookieConfig();
     res.cookie(
       name,
-      this.passwordConfirmation.issueToken(userId, sessionId),
+      this.passwordConfirmation.cookieValue(userId, sessionId),
       options,
     );
     return { message: 'Password confirmed' };

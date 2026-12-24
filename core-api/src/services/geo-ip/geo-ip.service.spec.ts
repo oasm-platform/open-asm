@@ -17,7 +17,7 @@ const GOOGLE = {
     location: { latitude: 37.422, longitude: -122.085 },
   },
   asn: { autonomous_system_number: 15169, autonomous_system_organization: 'Google LLC' },
-} as unknown as GeoRecords;
+};
 const NOTHING: GeoRecords = { city: null, asn: null };
 
 describe('toGeoIp', () => {
@@ -57,7 +57,7 @@ describe('toGeoIp', () => {
     jest.setSystemTime(new Date('2026-07-01T00:00:00Z'));
     expect(toGeoIp('8.8.8.8', GOOGLE)).toMatchObject({ offset: -25200 });
 
-    const delhi = { city: { location: { latitude: 28.6, longitude: 77.2 } }, asn: null } as unknown as GeoRecords;
+    const delhi = { city: { location: { latitude: 28.6, longitude: 77.2 } }, asn: null };
     expect(toGeoIp('1.1.1.1', delhi)).toMatchObject({ timezone: 'Asia/Kolkata', offset: 19800 });
   });
 
@@ -78,7 +78,7 @@ describe('toGeoIp', () => {
   });
 
   it('leaves the time zone empty for impossible coordinates', () => {
-    const broken = { city: { location: { latitude: 999, longitude: 0 } }, asn: null } as unknown as GeoRecords;
+    const broken = { city: { location: { latitude: 999, longitude: 0 } }, asn: null };
 
     expect(toGeoIp('1.1.1.1', broken)).toMatchObject({ timezone: '', offset: 0 });
   });

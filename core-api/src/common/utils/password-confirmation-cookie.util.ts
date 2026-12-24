@@ -39,8 +39,8 @@ export function passwordConfirmationCookieOptions(secure: boolean) {
   };
 }
 
-/** HMAC-SHA256 over the user, session and expiry the cookie is bound to. */
-function signatureOf(
+/** HMAC-SHA256 digest over the user, session and expiry the cookie is bound to. */
+function digestOf(
   secret: string,
   userId: string,
   sessionId: string,
@@ -52,26 +52,26 @@ function signatureOf(
 }
 
 /**
- * Signed confirmation token: `v1.<expiresAtMs>.<hmac>`. The user id and
- * session id live in the HMAC input, not in the token, so a token copied to
- * another user or session fails verification.
+ * Confirmation cookie value: `v1.<expiresAtMs>.<hmac>`. It carries no secret,
+ * only the expiry and a MAC; the user and session ids live in the HMAC input
+ * so a value copied to another user or session fails verification.
  */
-export function signPasswordConfirmationToken(params: {
+export function buildConfirmationCookieValue(params: {
   secret: string;
   userId: string;
   sessionId: string;
   expiresAtMs: number;
 }): string {
   const { secret, userId, sessionId, expiresAtMs } = params;
-  return `${TOKEN_VERSION}.${expiresAtMs}.${signatureOf(secret, userId, sessionId, expiresAtMs)}`;
+  return `${TOKEN_VERSION}.${expiresAtMs}.${digestOf(secret, userId, sessionId, expiresAtMs)}`;
 }
 
 /**
- * True when the token is well-formed, unexpired and signed for this exact
- * user and session. Comparison is timing-safe.
+ * True when the cookie value is well-formed, unexpired and its MAC matches
+ * this exact user and session. Comparison is timing-safe.
  */
-export function verifyPasswordConfirmationToken(
-  token: string | undefined | null,
+export function matchesConfirmationCookieValue(
+  value: string | undefined | null,
   params: {
     secret: string;
     userId: string;
@@ -79,8 +79,8 @@ export function verifyPasswordConfirmationToken(
     nowMs?: number;
   },
 ): boolean {
-  if (!token) return false;
-  const parts = token.split('.');
+  if (!value) return false;
+  const parts = value.split('.');
   if (parts.length !== 3 || parts[0] !== TOKEN_VERSION) return false;
   const expiresAtMs = Number(parts[1]);
   if (!Number.isSafeInteger(expiresAtMs)) return false;
@@ -88,7 +88,7 @@ export function verifyPasswordConfirmationToken(
   if (expiresAtMs <= nowMs) return false;
 
   const expected = Buffer.from(
-    signatureOf(params.secret, params.userId, params.sessionId, expiresAtMs),
+    digestOf(params.secret, params.userId, params.sessionId, expiresAtMs),
   );
   const actual = Buffer.from(parts[2]);
   return (

@@ -1,4 +1,4 @@
-import {
+﻿import {
   PASSWORD_CONFIRMATION_REQUIRED_MESSAGE,
   PASSWORD_CONFIRMATION_TTL_SECONDS,
 } from '@/common/constants/app.constants';
@@ -6,11 +6,11 @@ import { ApiErrorCode } from '@/common/enums/enum';
 import { PasswordConfirmationGuard } from '@/common/guards/password-confirmation.guard';
 import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
 import {
+  buildConfirmationCookieValue,
   isPasswordConfirmationSecure,
+  matchesConfirmationCookieValue,
   passwordConfirmationCookieName,
   readCookieValue,
-  signPasswordConfirmationToken,
-  verifyPasswordConfirmationToken,
 } from '@/common/utils/password-confirmation-cookie.util';
 import type { ExecutionContext } from '@nestjs/common';
 import { PasswordConfirmationController } from './password-confirmation.controller';
@@ -49,12 +49,12 @@ describe('password confirmation cookie util', () => {
   };
 
   it('verifies its own unexpired token bound to user and session', () => {
-    const token = signPasswordConfirmationToken({
+    const token = buildConfirmationCookieValue({
       ...params,
       expiresAtMs: 2_000,
     });
     expect(
-      verifyPasswordConfirmationToken(token, { ...params, nowMs: 1_000 }),
+      matchesConfirmationCookieValue(token, { ...params, nowMs: 1_000 }),
     ).toBe(true);
   });
 
@@ -64,12 +64,12 @@ describe('password confirmation cookie util', () => {
     ['other session', { sessionId: 'session-2' }],
     ['other secret', { secret: 'other-secret' }],
   ])('rejects a token that is %s', (_, override) => {
-    const token = signPasswordConfirmationToken({
+    const token = buildConfirmationCookieValue({
       ...params,
       expiresAtMs: 2_000,
     });
     expect(
-      verifyPasswordConfirmationToken(token, {
+      matchesConfirmationCookieValue(token, {
         ...params,
         nowMs: 1_000,
         ...override,
@@ -78,12 +78,12 @@ describe('password confirmation cookie util', () => {
   });
 
   it('rejects a tampered token', () => {
-    const token = signPasswordConfirmationToken({
+    const token = buildConfirmationCookieValue({
       ...params,
       expiresAtMs: 2_000,
     });
     expect(
-      verifyPasswordConfirmationToken(`${token.slice(0, -1)}x`, {
+      matchesConfirmationCookieValue(`${token.slice(0, -1)}x`, {
         ...params,
         nowMs: 1_000,
       }),
@@ -187,7 +187,7 @@ describe('PasswordConfirmationController', () => {
         name: 'password_confirmation',
         options: { httpOnly: true, maxAge: 900_000 },
       }),
-      issueToken: jest.fn().mockReturnValue('v1.token'),
+      cookieValue: jest.fn().mockReturnValue('v1.token'),
     };
     const controller = new PasswordConfirmationController(
       service as unknown as PasswordConfirmationService,
@@ -213,7 +213,7 @@ describe('PasswordConfirmationController', () => {
     const service = {
       verifyForConfirmation: jest.fn().mockResolvedValue({ status: 'invalid' }),
       cookieConfig: jest.fn(),
-      issueToken: jest.fn(),
+      cookieValue: jest.fn(),
     };
     const controller = new PasswordConfirmationController(
       service as unknown as PasswordConfirmationService,
@@ -235,7 +235,7 @@ describe('PasswordConfirmationController', () => {
         .fn()
         .mockResolvedValue({ status: 'rate_limited', retryAfter: 42 }),
       cookieConfig: jest.fn(),
-      issueToken: jest.fn(),
+      cookieValue: jest.fn(),
     };
     const controller = new PasswordConfirmationController(
       service as unknown as PasswordConfirmationService,
