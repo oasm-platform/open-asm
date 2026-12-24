@@ -316,10 +316,15 @@ export type I18nTranslations = {
         "createTool.versionPlaceholder": string;
         "createTool.creating": string;
         "about.links.source": string;
-        "about.links.sourceDescription": string;
         "about.links.reportIssue": string;
-        "about.links.reportIssueDescription": string;
         "about.links.license": string;
+        "about.links.documentation": string;
+        "about.links.website": string;
+        "about.project.title": string;
+        "about.dataSources.title": string;
+        "about.dataSources.description": string;
+        "about.dataSources.dbIp": string;
+        "about.dataSources.modelsDev": string;
         "about.tagline": string;
         "about.currentVersion": string;
         "about.notAvailable": string;

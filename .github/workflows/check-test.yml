@@ -71,3 +71,8 @@ jobs:
         if: steps.filter.outputs.relevant == 'true'
         run: pnpm run test
         working-directory: core-api
+
+      - name: Test the GeoIP sync script
+        if: steps.filter.outputs.relevant == 'true'
+        run: node --test scripts/sync-geoip.test.mjs
+        working-directory: core-api

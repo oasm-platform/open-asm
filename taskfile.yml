@@ -12,22 +12,25 @@ includes:
     dir: ./worker
 
 tasks:
-  # Infrastructure the dev servers need: postgres, redis, geo-ip and rustfs (S3).
+  # Infrastructure the dev servers need: postgres, redis and rustfs (S3).
   # Returns once they are up (and healthy, where compose has a healthcheck).
   # Running containers are left alone.
   infra:
-    desc: Start postgres, redis, geo-ip and rustfs
+    desc: Start postgres, redis and rustfs
     cmds:
-      - docker compose up -d --wait postgres redis geo-ip rustfs
+      - docker compose up -d --wait postgres redis rustfs
 
   # Development environment setup and start
-  # Starts the infrastructure, then both API and console development servers
-  # with hot-reload enabled
+  # Starts the infrastructure, downloads the GeoIP databases when they are
+  # missing (offline, that is only a warning), then starts both API and console
+  # development servers with hot-reload enabled
   # Environment: development mode
   dev:
     desc: Start the infrastructure, then the API and console dev servers
     cmds:
       - task: infra
+      - task: api:geoip:sync
+        vars: { CLI_ARGS: --optional }
       - task: dev:servers
 
   # Separate from `dev` because deps run before cmds: the servers must wait for
@@ -118,7 +121,7 @@ tasks:
   # Project initialization
   # Sets up environment files and initializes the development environment
   # Enables pnpm via corepack, copies example env files, starts required infrastructure services
-  # Infrastructure: postgres (db), redis, geo-ip (ip), rustfs (storage)
+  # Infrastructure: postgres (db), redis, rustfs (storage)
   init:
     cmds:
       - |
@@ -131,7 +134,7 @@ tasks:
         pnpm --version > /dev/null 2>&1 ||
           corepack prepare pnpm@latest --activate 2>/dev/null || true
       - node -e "const fs=require('fs'); ['core-api','console'].forEach(d=>{const s=d+'/example.env',t=d+'/.env';if(!fs.existsSync(t))fs.copyFileSync(s,t)})"
-      - docker compose up -d postgres redis geo-ip rustfs --force-recreate
+      - docker compose up -d postgres redis rustfs --force-recreate
     deps:
       - install
 
@@ -200,6 +203,21 @@ tasks:
     desc: Sync the webappanalyzer catalogue into core-api/resources
     cmds:
       - node scripts/sync-webappanalyzer.mjs {{.CLI_ARGS}}
+
+  # Download the GeoIP databases (DB-IP Lite, about 65 MB) into core-api/.geoip
+  # when they are missing. `task dev` and the Docker build do it by themselves.
+  #   task geoip:sync
+  #   task geoip:sync -- --force   # newest data; on Windows stop the API first
+  geoip:sync:
+    desc: Download the GeoIP databases when they are missing
+    cmds:
+      - task: api:geoip:sync
+        vars: { CLI_ARGS: '{{.CLI_ARGS}}' }
+
+  geoip:sync:test:
+    desc: Test the GeoIP sync script
+    cmds:
+      - task: api:geoip:sync:test
 
   sync:catalogue:test:
     desc: Test the catalogue sync script

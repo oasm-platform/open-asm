@@ -65,7 +65,6 @@ describe('validateEnv', () => {
           GEOIP_REFRESH_JITTER_HOURS: '168',
           GEOIP_BATCH_SIZE: '100',
           GEOIP_MAX_LOOKUPS_PER_RUN: '100000',
-          GEO_IP_TIMEOUT_MS: '60000',
         }),
       ).not.toThrow();
       expect(() =>
@@ -74,15 +73,18 @@ describe('validateEnv', () => {
           GEOIP_REFRESH_JITTER_HOURS: '0',
           GEOIP_BATCH_SIZE: '1',
           GEOIP_MAX_LOOKUPS_PER_RUN: '100',
-          GEO_IP_TIMEOUT_MS: '500',
         }),
       ).not.toThrow();
     });
 
     it('treats empty values as unset', () => {
       expect(() =>
-        validateEnv({ GEOIP_REFRESH_DAYS: '', GEOIP_ENRICHMENT_ENABLED: '', GEO_IP_TIMEOUT_MS: '' }),
+        validateEnv({ GEOIP_REFRESH_DAYS: '', GEOIP_ENRICHMENT_ENABLED: '' }),
       ).not.toThrow();
+    });
+
+    it('ignores the settings of the former geo-ip service, whatever they hold', () => {
+      expect(() => validateEnv({ GEO_IP_URL: 'geo-ip:4360', GEO_IP_TIMEOUT_MS: 'fast' })).not.toThrow();
     });
 
     it.each([
@@ -101,9 +103,6 @@ describe('validateEnv', () => {
       ['GEOIP_BATCH_SIZE', '101'],
       ['GEOIP_MAX_LOOKUPS_PER_RUN', '99'],
       ['GEOIP_MAX_LOOKUPS_PER_RUN', '100001'],
-      ['GEO_IP_TIMEOUT_MS', '499'],
-      ['GEO_IP_TIMEOUT_MS', '60001'],
-      ['GEO_IP_TIMEOUT_MS', 'fast'],
     ])('refuses %s=%s', (key, value) => {
       expect(() => validateEnv({ [key]: value })).toThrow(key);
     });

@@ -72,7 +72,6 @@ const envSchema = z
     GEOIP_REFRESH_JITTER_HOURS: optional(integerBetween(0, 168)),
     GEOIP_BATCH_SIZE: optional(integerBetween(1, 100)),
     GEOIP_MAX_LOOKUPS_PER_RUN: optional(integerBetween(100, 100_000)),
-    GEO_IP_TIMEOUT_MS: optional(integerBetween(500, 60_000)),
     LIST_QUERY_TIMEOUT_MS: optional(integerBetween(1, 600_000)),
     CONNECTOR_IMAGE_REGISTRY: optional(imageRegistry),
   })

@@ -116,9 +116,9 @@ export class IpGeolocation {
   }
 
   /**
-   * The lookup could not be completed (timeout, 5xx, malformed answer). Status
+   * The lookup could not be completed (databases unreadable, malformed entry). Status
    * and geo values stay as they were: a correct country is never erased just
-   * because the geo service is down.
+   * because the source is unavailable.
    */
   applyTransientFailure(reason: string, ctx: RefreshContext): void {
     const failureCount = this.current.failureCount + 1;

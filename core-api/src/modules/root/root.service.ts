@@ -4,6 +4,7 @@ import {
   HOME_PAGE_URL,
 } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
+import { GeoDatabase } from '@/services/geo-ip/geo-database';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SsoProvidersService } from '../admin/sso/sso-providers.service';
@@ -19,6 +20,7 @@ export class RootService {
     private readonly systemConfigsService: SystemConfigsService,
     private readonly ssoProvidersService: SsoProvidersService,
     private readonly storageService: StorageService,
+    private readonly geoDatabase: GeoDatabase,
     private configService: ConfigService,
   ) {}
 
@@ -70,6 +72,7 @@ export class RootService {
       allowSignUp,
       ssoProviders,
       currentVersion: currentVersion || null,
+      geoIpDatabaseVersion: await this.geoDatabase.version(),
       storagePresignTtlSeconds: this.storageService.getPresignTtlSeconds(),
       gitRepoUrl: GIT_REPO_URL,
       docsUrl: DOCS_URL,

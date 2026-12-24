@@ -2,6 +2,26 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## The geo-ip service is gone
+
+core-api reads the DB-IP Lite databases itself now. The API image contains them, so the `geo-ip` container (`oasm/dbip`) has no use any more. There is no migration, and stored locations stay.
+
+**Upgrade**
+
+- **Change the image and the compose file together.** Remove the `geo-ip` service (`geo-ip-database` in some compose files), its volume and every `depends_on` that names it. `GEO_IP_URL` and `GEO_IP_TIMEOUT_MS` are not read any more; remove them once every replica runs the new release, because an older one does not start without `GEO_IP_URL`.
+- **Remove the old container** once every replica runs the new release: `docker compose up -d --remove-orphans`, or `docker rm -f geo-ip`.
+- **Expect a larger API image**: about 135 MB more unpacked. The databases are memory-mapped, so replicas on one host share that memory.
+
+**After you upgrade**
+
+- The data is as new as the image: DB-IP publishes once a month, and a new image brings the new month. Admin → About shows the month in use. If you build the image yourself, pass `--build-arg GEOIP_DB_MONTH=YYYY-MM`: without it Docker reuses the cached databases of an earlier build.
+- To use your own copy, mount a directory with `dbip-city-lite.mmdb` and `dbip-asn-lite.mmdb` and set `GEOIP_DB_DIR` to it. Never change a file in place while the API runs, which can crash it: replace it whole, then restart.
+- Without readable databases the API still starts and logs one warning; new IPs get no location until the files are there.
+
+**Roll back**
+
+Restore the previous image together with the previous compose file, `geo-ip` service and `GEO_IP_URL` included.
+
 ## screenshot becomes a connector
 
 `screenshot` is a preinstalled connector now, like subfinder, httpx and naabu. It renders pages in the Obscura headless browser inside a container (image `ghcr.io/oasm-platform/connector-obscura`) instead of the worker's own Chromium. No tool is built in any more. The AI agent's browser moves to the same image: the worker image no longer contains Chromium, and each agent browser runs as its own Obscura container. Details: [Screenshot connector](worker/screenshot.md), [Agent Browser](worker/browser.md).

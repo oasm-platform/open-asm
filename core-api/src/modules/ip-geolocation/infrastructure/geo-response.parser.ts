@@ -8,8 +8,8 @@ const NOT_FOUND_ERROR = 'IP not found';
 const text = z.string().nullish();
 
 /**
- * One element of the geo-ip `/bulk` answer (ip-api.com style). The service is
- * not trusted: every field is optional and only strings are accepted; extra
+ * One entry of `GeoIpService.lookupBatch` (ip-api.com style). The databases are
+ * third-party data: every field is optional and only strings are accepted; extra
  * fields (coordinates, timezone...) are ignored.
  */
 const entrySchema = z
@@ -49,11 +49,10 @@ function parseAs(value: string | null | undefined): { asn: number | null; organi
 
 /**
  * Reasons are a fixed vocabulary, stored in `lastError` and possibly shown:
- * text of the geo service is never copied into them.
+ * text of an entry is never copied into them.
  */
 const UNAVAILABLE = 'unavailable';
 const INVALID_RESPONSE = 'invalid response';
-const TIMEOUT = 'timeout';
 
 const transient = (reason: string): GeoLookupResult => ({ kind: 'transient_error', reason });
 
@@ -64,8 +63,7 @@ function parseEntry(ip: string, raw: unknown): GeoLookupResult {
 
   if (entry.error) {
     if (entry.error === NOT_FOUND_ERROR) return { kind: 'not_found' };
-    // `timeout` is what the client puts in for a batch it could not fetch
-    return transient(entry.error === TIMEOUT ? TIMEOUT : UNAVAILABLE);
+    return transient(UNAVAILABLE);
   }
   if (entry.status && entry.status !== 'success') return transient(UNAVAILABLE);
   // The answer must be about the address that was asked
@@ -88,8 +86,8 @@ function parseEntry(ip: string, raw: unknown): GeoLookupResult {
 }
 
 /**
- * Turns the raw `/bulk` answer for `ips` into one result per address, in the
- * same order. The service replies by position, so results are matched by index
+ * Turns the raw entries for `ips` into one result per address, in the same
+ * order. Entries come by position, so results are matched by index
  * and the length is checked; a reply of the wrong shape or length is a
  * transient failure of the whole batch, never a guess.
  */

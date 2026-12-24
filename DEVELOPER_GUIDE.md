@@ -724,7 +724,6 @@ This starts:
 - One worker instance (`task docker-compose workers=3` runs three)
 - PostgreSQL with pgvector (port 5432)
 - Redis (port 6379)
-- Geo-IP proxy (port 4360)
 - RustFS S3-compatible storage (port 9000, admin UI 9001)
 
 Notes:

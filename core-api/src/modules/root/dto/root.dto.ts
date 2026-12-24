@@ -36,6 +36,15 @@ export class GetMetadataDto {
   currentVersion: string | null;
 
   @ApiProperty({
+    description:
+      'Month of the DB-IP Lite databases in use (YYYY-MM), null when they are unavailable',
+    type: String,
+    nullable: true,
+    example: '2026-12',
+  })
+  geoIpDatabaseVersion: string | null;
+
+  @ApiProperty({
     description: 'TTL in seconds for storage presigned URLs',
   })
   storagePresignTtlSeconds: number;

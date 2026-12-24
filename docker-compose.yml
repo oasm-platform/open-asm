@@ -45,7 +45,6 @@ services:
     environment:
       - POSTGRES_HOST=postgres
       - REDIS_URL=redis://:password@redis:6379/0
-      - GEO_IP_URL=geo-ip:4360
       - OASM_CLOUD_APIKEY=change_me
       - RUSTFS_ENDPOINT=http://rustfs:9000
     restart: 'always'
@@ -205,16 +204,6 @@ services:
         reservations:
           cpus: '0.5'
           memory: 512M
-
-  geo-ip:
-    container_name: geo-ip
-    # DB-IP Lite databases ship inside the image (rebuilt daily), so no volume.
-    image: oasm/dbip:latest
-    networks:
-      - oasm
-    ports:
-      - '127.0.0.1:4360:4360'
-    restart: 'always'
 
   rustfs:
     container_name: oasm-rustfs

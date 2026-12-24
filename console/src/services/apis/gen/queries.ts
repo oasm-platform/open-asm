@@ -3080,6 +3080,11 @@ export type GetMetadataDto = {
    * @nullable
    */
   currentVersion: string | null;
+  /**
+   * Month of the DB-IP Lite databases in use (YYYY-MM), null when they are unavailable
+   * @nullable
+   */
+  geoIpDatabaseVersion: string | null;
   /** TTL in seconds for storage presigned URLs */
   storagePresignTtlSeconds: number;
   /** Source code repository URL */

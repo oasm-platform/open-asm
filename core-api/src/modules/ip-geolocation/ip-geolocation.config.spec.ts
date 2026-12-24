@@ -8,7 +8,6 @@ describe('readGeoIpConfig', () => {
       jitterHours: 24,
       batchSize: 100,
       maxLookupsPerRun: 5000,
-      timeoutMs: 5000,
     });
     expect(DEFAULT_GEOIP_CONFIG.refreshDays).toBe(15);
   });
@@ -21,7 +20,6 @@ describe('readGeoIpConfig', () => {
         GEOIP_REFRESH_JITTER_HOURS: '48',
         GEOIP_BATCH_SIZE: '50',
         GEOIP_MAX_LOOKUPS_PER_RUN: '20000',
-        GEO_IP_TIMEOUT_MS: '2500',
       }),
     ).toEqual({
       enabled: false,
@@ -29,7 +27,6 @@ describe('readGeoIpConfig', () => {
       jitterHours: 48,
       batchSize: 50,
       maxLookupsPerRun: 20000,
-      timeoutMs: 2500,
     });
   });
 
@@ -45,8 +42,6 @@ describe('readGeoIpConfig', () => {
     ['GEOIP_BATCH_SIZE', '101', 'batchSize', 100],
     ['GEOIP_MAX_LOOKUPS_PER_RUN', '99', 'maxLookupsPerRun', 5000],
     ['GEOIP_MAX_LOOKUPS_PER_RUN', '100001', 'maxLookupsPerRun', 5000],
-    ['GEO_IP_TIMEOUT_MS', '499', 'timeoutMs', 5000],
-    ['GEO_IP_TIMEOUT_MS', '60001', 'timeoutMs', 5000],
   ])('falls back to the default for %s=%s', (key, value, field, expected) => {
     expect(readGeoIpConfig({ [key]: value })[field as keyof typeof DEFAULT_GEOIP_CONFIG]).toBe(expected);
   });
