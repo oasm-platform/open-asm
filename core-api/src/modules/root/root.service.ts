@@ -4,16 +4,14 @@ import {
   HOME_PAGE_URL,
 } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
-import { ReleaseVersion } from '@/common/interfaces/app.interface';
-import { RedisService } from '@/services/redis/redis.service';
+import { GeoDatabase } from '@/services/geo-ip/geo-database';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SsoProvidersService } from '../admin/sso/sso-providers.service';
 import { SystemConfigsService } from '../admin/system-configs/system-configs.service';
 import { StorageService } from '../storage/storage.service';
 import { UsersService } from '../users/users.service';
-import { GetMetadataDto, GetVersionDto } from './dto/root.dto';
-import { NotFoundError } from '@/common/errors/domain.errors';
+import { GetMetadataDto } from './dto/root.dto';
 
 @Injectable()
 export class RootService {
@@ -22,8 +20,8 @@ export class RootService {
     private readonly systemConfigsService: SystemConfigsService,
     private readonly ssoProvidersService: SsoProvidersService,
     private readonly storageService: StorageService,
+    private readonly geoDatabase: GeoDatabase,
     private configService: ConfigService,
-    private redisService: RedisService,
   ) {}
 
   public getHealth(): string {
@@ -62,7 +60,10 @@ export class RootService {
 
     const ssoProviders = await this.ssoProvidersService.listPublic();
 
-    const currentVersion = this.configService.get<string>('APP_VERSION');
+    // Baked into release images; the tag's `v` prefix is not shown.
+    const currentVersion = this.configService
+      .get<string>('APP_VERSION')
+      ?.replace(/^v/, '');
 
     return {
       isInit,
@@ -71,6 +72,7 @@ export class RootService {
       allowSignUp,
       ssoProviders,
       currentVersion: currentVersion || null,
+      geoIpDatabaseVersion: await this.geoDatabase.version(),
       storagePresignTtlSeconds: this.storageService.getPresignTtlSeconds(),
       gitRepoUrl: GIT_REPO_URL,
       docsUrl: DOCS_URL,
@@ -78,35 +80,4 @@ export class RootService {
     };
   }
 
-  /**
-   * Get the latest version from Redis.
-   * @returns A promise that resolves to the latest version data.
-   * @throws NotFoundException if the version data is not found.
-   */
-  public async getLatestVersion(): Promise<GetVersionDto> {
-    const VERSION_KEY = 'version:latest';
-    const isDeveloperMode =
-      this.configService.get<string>('NODE_ENV') === 'development';
-    const data = await this.redisService.get(VERSION_KEY);
-
-    if (!data) {
-      throw new NotFoundError('Version data not found');
-    }
-
-    const parsed = JSON.parse(data) as ReleaseVersion;
-
-    const latestVersion = parsed.tag_name.replace('v', '') || null;
-
-    const currentVersion = isDeveloperMode
-      ? latestVersion
-      : this.configService.get<string>('APP_VERSION')?.replace('v', '') || null;
-
-    return {
-      currentVersion,
-      latestVersion,
-      isLatest: currentVersion === latestVersion,
-      notes: parsed.body,
-      releaseDate: parsed.published_at,
-    };
-  }
 }

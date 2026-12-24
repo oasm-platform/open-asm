@@ -8,7 +8,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
-import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import { TechnologyService } from '../technology/technology.service';
 import {
   compileAssetFilter,
   countryRowFilter,
@@ -158,7 +158,7 @@ export class AssetQueryService {
     @InjectRepository(IpObservation)
     private readonly ipObservationRepo: Repository<IpObservation>,
     private readonly dataSource: DataSource,
-    private readonly technologyForwarderService: TechnologyForwarderService,
+    private readonly technologyService: TechnologyService,
     private readonly geoIpService: GeoIpService,
     private readonly storageService: StorageService,
   ) {}
@@ -239,7 +239,7 @@ export class AssetQueryService {
   ): Promise<Map<string, PickTechnologyDetailDTO & { website?: string }>> {
     const unique = [...new Set(techs)];
     const enriched =
-      (await this.technologyForwarderService.enrichTechnologies(unique)) ?? [];
+      (await this.technologyService.enrichTechnologies(unique)) ?? [];
     const byTech = new Map<
       string,
       PickTechnologyDetailDTO & { website?: string }
@@ -523,7 +523,7 @@ export class AssetQueryService {
    * Geo/ISP info by lower-cased IP. Best effort: a failing geo service yields
    * an empty map, leaving the values plain rather than failing the asset.
    * DNS values are scanned data, not validated addresses, and the geo client
-   * builds a URL path from them, so only literal IPs are ever sent.
+   * refuses the whole call for one bad value, so only literal IPs are passed.
    */
   private async lookupGeo(ips: string[]) {
     const unique = [
@@ -533,7 +533,7 @@ export class AssetQueryService {
     if (unique.length === 0) return geoByIp;
     let timer: NodeJS.Timeout | undefined;
     try {
-      // The geo client has no timeout of its own; never let it hold the page.
+      // Opening the databases reads the disk; never let it hold the page.
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new Error(`timed out after ${GEO_LOOKUP_TIMEOUT_MS}ms`)),
@@ -1141,7 +1141,7 @@ export class AssetQueryService {
     );
 
     const enrichedTechs =
-      await this.technologyForwarderService.enrichTechnologies(techNames);
+      await this.technologyService.enrichTechnologies(techNames);
 
     const data = list.map(
       (item: { technology: string; assetCount: string }) => {

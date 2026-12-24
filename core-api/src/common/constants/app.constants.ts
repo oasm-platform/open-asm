@@ -124,8 +124,8 @@ export const REMOTE_EXECUTE_KEEPALIVE_HEADER = 'x-remote-execute-keepalive';
  * approved by an admin. Approving is unbanning.
  */
 export const PENDING_APPROVAL_REASON = 'Pending approval';
-export const WEBAPP_ANALYZER_SRC_URL =
-  'https://raw.githubusercontent.com/oasm-platform/webappanalyzer/main/src';
+/** Public path of the technology icons bundled in `resources/webappanalyzer`. */
+export const TECHNOLOGY_ICONS_PATH = '/api/static/technologies/';
 export const GET_WORKSPACE_MCP_TOOL_NAME = 'get_workspaces';
 export const WORKSPACE_COOKIE_NAME = 'wid';
 export const WORKSPACE_HEADER_NAME = 'X-Workspace-Id';

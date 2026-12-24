@@ -38,6 +38,14 @@ RUN pnpm --filter core-api run build && \
   cp -r core-api/resources/* /prod/core-api/resources/ 2>/dev/null || true && \
   rm -rf core-api/node_modules/.cache
 
+# GeoIP databases (DB-IP Lite, CC BY 4.0; SOURCE.json carries the attribution).
+# The build fails when they cannot be downloaded. GEOIP_DB_MONTH (YYYY-MM,
+# default the current month) also refreshes the cached layer: CI passes it.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS geoip
+ARG GEOIP_DB_MONTH
+COPY core-api/scripts/sync-geoip.mjs /tmp/sync-geoip.mjs
+RUN GEOIP_DB_DIR=/geoip node /tmp/sync-geoip.mjs
+
 # Production stage
 FROM base
 
@@ -46,6 +54,8 @@ ENV APP_VERSION=$APP_VERSION
 
 WORKDIR /app
 
+# Before the code: a release with the same data reuses this 135 MB layer
+COPY --from=geoip /geoip ./.geoip
 COPY --from=builder /prod/core-api/package.json ./package.json
 COPY --from=builder /prod/core-api/node_modules ./node_modules
 COPY --from=builder /prod/core-api/dist ./dist

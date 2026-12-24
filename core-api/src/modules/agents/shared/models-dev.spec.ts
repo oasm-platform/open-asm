@@ -237,10 +237,4 @@ describe('bundled snapshot', () => {
     }
   });
 
-  it('resolves well-known models', () => {
-    const index = new ModelsCatalogIndex(snapshot);
-    expect(index.lookup(LLMProvider.OPENAI, 'gpt-5')?.entry.limit.context).toBeGreaterThan(0);
-    expect(index.lookup(LLMProvider.ANTHROPIC, 'claude-sonnet-4-5')?.entry.limit.context).toBeGreaterThan(0);
-    expect(index.lookup(LLMProvider.GEMINI, 'gemini-2.5-pro')?.entry.limit.context).toBeGreaterThan(0);
-  });
 });

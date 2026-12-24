@@ -1,10 +1,8 @@
 import { Module } from '@nestjs/common';
-import { TechnologyForwarderService } from './technology-forwarder.service';
-import { StorageModule } from '../storage/storage.module';
+import { TechnologyService } from './technology.service';
 
 @Module({
-  imports: [StorageModule],
-  providers: [TechnologyForwarderService],
-  exports: [TechnologyForwarderService],
+  providers: [TechnologyService],
+  exports: [TechnologyService],
 })
 export class TechnologyModule {}

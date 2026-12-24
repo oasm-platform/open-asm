@@ -65,7 +65,9 @@ export default function ProtectedLayout({ children }: ProtectedLayoutProps) {
           <main
             className={cn(
               'flex flex-1 flex-col gap-4 p-4 md:p-6',
-              isAiStudio && 'min-h-0 overflow-y-auto',
+              // No header here: the page title keeps the full top padding
+              isAiStudio &&
+                'min-h-0 overflow-y-auto md:[--page-title-shift:-0.375rem]',
             )}
           >
             {children}

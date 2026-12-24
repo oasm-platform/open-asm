@@ -28,8 +28,21 @@ export class GetMetadataDto {
   })
   ssoProviders: PublicSsoProviderDto[];
 
-  @ApiProperty({ description: 'Current system version' })
+  @ApiProperty({
+    description: 'Current system version',
+    type: String,
+    nullable: true,
+  })
   currentVersion: string | null;
+
+  @ApiProperty({
+    description:
+      'Month of the DB-IP Lite databases in use (YYYY-MM), null when they are unavailable',
+    type: String,
+    nullable: true,
+    example: '2026-12',
+  })
+  geoIpDatabaseVersion: string | null;
 
   @ApiProperty({
     description: 'TTL in seconds for storage presigned URLs',
@@ -44,29 +57,4 @@ export class GetMetadataDto {
 
   @ApiProperty({ description: 'Project home page URL' })
   homePageUrl: string;
-}
-
-export class GetVersionDto {
-  @ApiProperty({
-    description: 'Current system version',
-    type: String,
-    nullable: true,
-  })
-  currentVersion: string | null;
-
-  @ApiProperty({
-    description: 'Latest system version',
-    type: String,
-    nullable: true,
-  })
-  latestVersion: string | null;
-
-  @ApiProperty({ description: 'Release date', nullable: true })
-  releaseDate?: string;
-
-  @ApiProperty({ description: 'Release notes', nullable: true })
-  notes?: string;
-
-  @ApiProperty({ description: 'Is latest version', nullable: true })
-  isLatest?: boolean;
 }

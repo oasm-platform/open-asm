@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryRunner, Repository } from 'typeorm';
 import { Target } from '../targets/entities/target.entity';
-import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import { TechnologyService } from '../technology/technology.service';
 import {
   AssetGraphResponseDto,
   GetAssetGraphQueryDto,
@@ -29,7 +29,7 @@ export class AssetGraphService {
     @InjectRepository(Target)
     private readonly targetRepo: Repository<Target>,
     private readonly dataSource: DataSource,
-    private readonly technologyForwarderService: TechnologyForwarderService,
+    private readonly technologyService: TechnologyService,
   ) {}
 
   /**
@@ -37,7 +37,7 @@ export class AssetGraphService {
    *
    * Builds nodes from 7 entity types (target, asset, ip, service,
    * technology, tls, statusCode) and edges from FK relationships.
-   * Technology nodes are enriched via {@link TechnologyForwarderService}.
+   * Technology nodes are enriched via {@link TechnologyService}.
    *
    * @param query   Optional filters (targetId to scope to a single target).
    * @param workspaceId  Workspace scope — every sub-query is filtered by this.
@@ -240,7 +240,7 @@ export class AssetGraphService {
 
     const uniqueBaseNames = [...techBaseNames];
     const enrichedTechs =
-      await this.technologyForwarderService.enrichTechnologies(uniqueBaseNames);
+      await this.technologyService.enrichTechnologies(uniqueBaseNames);
     const techEnrichmentMap = new Map(
       enrichedTechs.map((t) => [t.name, t]),
     );

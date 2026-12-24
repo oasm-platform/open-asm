@@ -1,241 +1,204 @@
-import { Markdown } from '@/components/common/markdown';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
-import { Skeleton } from '@/components/ui/skeleton';
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { OpenLink } from '@/components/ui/open-link';
-import { cn } from '@/lib/utils';
-import {
-  useRootControllerGetLatestVersion,
-  useRootControllerGetMetadata,
-  type GetVersionDto,
-} from '@/services/apis/gen/queries';
-import { formatDate as formatLocalDate } from '@/lib/date-locale';
-import {
-  Bug,
-  ChevronDown,
-  CircleAlert,
-  CircleArrowUp,
-  CircleCheck,
-  ExternalLink,
-  FolderGit2,
-  Scale,
-} from 'lucide-react';
-import { useState } from 'react';
 import { type TFunction, useT } from '@/lib/i18n-dictionary';
+import {
+  type GetMetadataDto,
+  useRootControllerGetMetadata,
+} from '@/services/apis/gen/queries';
+import { ArrowUpRight, Bug } from 'lucide-react';
+import type { ReactNode } from 'react';
 
-const getLinks = (t: TFunction, repoUrl: string) => [
+/**
+ * Not `metadata.homePageUrl`: that one (oasm.dev) also serves the worker install
+ * scripts, which oasm.io does not.
+ */
+const WEBSITE_URL = 'https://oasm.io';
+
+/** `https://www.example.com/a/` reads as `example.com/a`. */
+const displayUrl = (url: string) =>
+  url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+
+/** The API sends the DB-IP month as `YYYY-MM`; shown as MM/YYYY. */
+const formatMonth = (month: string) => month.split('-').reverse().join('/');
+
+const getProjectLinks = (t: TFunction, metadata: GetMetadataDto) => [
   {
-    icon: FolderGit2,
-    title: t('admin.about.links.source'),
-    description: t('admin.about.links.sourceDescription', {
-      repo: repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, ''),
-    }),
-    href: repoUrl,
+    label: t('admin.about.links.license'),
+    text: 'AGPL-3.0',
+    href: `${metadata.gitRepoUrl}/blob/main/LICENSE`,
   },
   {
-    icon: Bug,
-    title: t('admin.about.links.reportIssue'),
-    description: t('admin.about.links.reportIssueDescription'),
-    href: `${repoUrl}/issues`,
+    label: t('admin.about.links.source'),
+    text: displayUrl(metadata.gitRepoUrl),
+    href: metadata.gitRepoUrl,
   },
   {
-    icon: Scale,
-    title: t('admin.about.links.license'),
-    description: 'AGPL-3.0',
-    href: `${repoUrl}/blob/main/LICENSE`,
+    label: t('admin.about.links.documentation'),
+    text: displayUrl(metadata.docsUrl),
+    href: metadata.docsUrl,
+  },
+  {
+    label: t('admin.about.links.website'),
+    text: displayUrl(WEBSITE_URL),
+    href: WEBSITE_URL,
   },
 ];
 
-const formatDate = (value: string | null) =>
-  value ? formatLocalDate(value, 'MMM d, yyyy') : null;
+const getDataSources = (t: TFunction, metadata: GetMetadataDto) => [
+  {
+    name: 'DB-IP Lite',
+    description: t('admin.about.dataSources.dbIp'),
+    href: 'https://db-ip.com',
+    version: t('admin.about.currentVersion', {
+      version: metadata.geoIpDatabaseVersion
+        ? formatMonth(metadata.geoIpDatabaseVersion)
+        : t('admin.about.notAvailable'),
+    }),
+    license: 'CC BY 4.0',
+    licenseHref: 'https://creativecommons.org/licenses/by/4.0/',
+  },
+  {
+    name: 'models.dev',
+    description: t('admin.about.dataSources.modelsDev'),
+    href: 'https://models.dev',
+    version: null,
+    license: 'MIT',
+    licenseHref: 'https://github.com/anomalyco/models.dev/blob/dev/LICENSE',
+  },
+];
+
+function ExternalTextLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <OpenLink
+      href={href}
+      className="group inline-flex max-w-full items-center gap-1 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="min-w-0 break-words">{children}</span>
+      <ArrowUpRight
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+      />
+    </OpenLink>
+  );
+}
 
 export default function GetAboutProject() {
   const t = useT();
-  const { data, isLoading, isError } = useRootControllerGetLatestVersion();
   const { data: metadata } = useRootControllerGetMetadata();
-  const repoUrl = metadata?.gitRepoUrl;
 
   return (
     <div className="flex flex-col gap-4">
-      <Card className="py-0">
-        <CardContent className="flex flex-col gap-5 p-6">
-          <div className="flex items-center gap-4">
-            <img
-              src="/logo.png"
-              alt=""
-              className="size-12 shrink-0 rounded-xl object-contain"
-            />
-            <div className="min-w-0 space-y-0.5">
-              <h3 className="text-lg font-semibold tracking-tight">OpenASM</h3>
-              <p className="text-sm text-muted-foreground">
-                {t('admin.about.tagline')}
-              </p>
+      <Card>
+        <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <img
+            src="/logo.png"
+            alt=""
+            className="size-14 shrink-0 object-contain"
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-semibold tracking-tight">OpenASM</h2>
+              {metadata && (
+                <Badge>
+                  {t('admin.about.currentVersion', {
+                    version:
+                      metadata.currentVersion ?? t('admin.about.notAvailable'),
+                  })}
+                </Badge>
+              )}
             </div>
+            <p className="text-sm text-pretty text-muted-foreground">
+              {t('admin.about.tagline')}
+            </p>
           </div>
-
-          {isLoading ? (
-            <Skeleton className="h-16 w-full rounded-lg" />
-          ) : (
-            <VersionStatus
-              data={isError ? undefined : data}
-              repoUrl={repoUrl}
-            />
+          {metadata && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="self-start sm:self-center"
+            >
+              <OpenLink href={`${metadata.gitRepoUrl}/issues`}>
+                <Bug aria-hidden="true" />
+                {t('admin.about.links.reportIssue')}
+              </OpenLink>
+            </Button>
           )}
         </CardContent>
       </Card>
 
-      {data?.notes && (
-        <ReleaseNotes
-          version={data.latestVersion}
-          releaseDate={formatDate(data.releaseDate)}
-          notes={data.notes}
-        />
-      )}
+      {metadata && (
+        <>
+          <Card className="gap-4 pb-2">
+            <CardHeader>
+              <CardTitle>{t('admin.about.project.title')}</CardTitle>
+            </CardHeader>
+            <dl className="divide-y border-t text-sm">
+              {getProjectLinks(t, metadata).map(({ label, text, href }) => (
+                <div
+                  key={label}
+                  className="grid gap-1 px-4 py-3 sm:grid-cols-[12rem_1fr] sm:gap-4 md:px-6"
+                >
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="min-w-0">
+                    <ExternalTextLink href={href}>{text}</ExternalTextLink>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
 
-      {repoUrl && (
-        <Card className="py-0">
-          <ul className="divide-y">
-            {getLinks(t, repoUrl).map(
-              ({ icon: Icon, title, description, href }) => (
-                <li key={href}>
-                  <OpenLink
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="group flex items-center gap-3 px-6 py-4 transition-colors hover:bg-muted/50"
-                  >
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{title}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {description}
-                      </p>
-                    </div>
-                    <ExternalLink className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-                  </OpenLink>
+          <Card className="gap-4 pb-2">
+            <CardHeader>
+              <CardTitle>{t('admin.about.dataSources.title')}</CardTitle>
+              <CardDescription>
+                {t('admin.about.dataSources.description')}
+              </CardDescription>
+            </CardHeader>
+            <ul className="divide-y border-t text-sm">
+              {getDataSources(t, metadata).map((source) => (
+                <li
+                  key={source.name}
+                  className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 md:px-6"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-medium">
+                      <ExternalTextLink href={source.href}>
+                        {source.name}
+                      </ExternalTextLink>
+                    </p>
+                    <p className="text-muted-foreground">
+                      {source.description}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+                    {source.version && <Badge>{source.version}</Badge>}
+                    <span className="text-muted-foreground sm:min-w-24 sm:text-right">
+                      <ExternalTextLink href={source.licenseHref}>
+                        {source.license}
+                      </ExternalTextLink>
+                    </span>
+                  </div>
                 </li>
-              ),
-            )}
-          </ul>
-        </Card>
+              ))}
+            </ul>
+          </Card>
+        </>
       )}
     </div>
-  );
-}
-
-function VersionStatus({
-  data,
-  repoUrl,
-}: {
-  data?: GetVersionDto;
-  repoUrl?: string;
-}) {
-  const t = useT();
-  const released = formatDate(data?.releaseDate ?? null);
-  const status = !data
-    ? {
-        icon: CircleAlert,
-        tone: 'text-muted-foreground',
-        badge: <Badge variant="soft">{t('admin.about.unknown')}</Badge>,
-        message: t('admin.about.checkFailed'),
-      }
-    : data.isLatest
-      ? {
-          icon: CircleCheck,
-          tone: 'text-success',
-          badge: <Badge variant="success">{t('admin.about.upToDate')}</Badge>,
-          message: t('admin.about.latest'),
-        }
-      : {
-          icon: CircleArrowUp,
-          tone: 'text-[color:var(--warning)]',
-          badge: <Badge variant="warning">
-              {t('admin.about.updateAvailable')}
-            </Badge>,
-          message: released
-            ? t('admin.about.newVersionReleased', {
-                version: data.latestVersion ?? t('admin.about.notAvailable'),
-                date: released,
-              })
-            : t('admin.about.newVersion', {
-                version: data.latestVersion ?? t('admin.about.notAvailable'),
-              }),
-        };
-  const Icon = status.icon;
-
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 p-4">
-      <Icon className={cn('size-5 shrink-0', status.tone)} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">
-            {t('admin.about.currentVersion', {
-              version: data?.currentVersion ?? t('admin.about.notAvailable'),
-            })}
-          </span>
-          {status.badge}
-        </div>
-        <p className="text-xs text-muted-foreground">{status.message}</p>
-      </div>
-      {data && !data.isLatest && repoUrl && (
-        <Button asChild size="sm" variant="outline">
-          <OpenLink
-            href={`${repoUrl}/releases/latest`}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            {t('admin.about.viewRelease')}
-            <ExternalLink />
-          </OpenLink>
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function ReleaseNotes({
-  version,
-  releaseDate,
-  notes,
-}: {
-  version: string | null;
-  releaseDate: string | null;
-  notes: string;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Card className="py-0">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left">
-          <div>
-            <p className="text-sm font-medium">
-              {version
-                ? t('admin.about.releaseNotesVersion', { version })
-                : t('admin.about.releaseNotes')}
-            </p>
-            {releaseDate && (
-              <p className="text-xs text-muted-foreground">{releaseDate}</p>
-            )}
-          </div>
-          <ChevronDown
-            className={cn(
-              'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
-              open && 'rotate-180',
-            )}
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="border-t px-6 py-4">
-          <Markdown content={notes} />
-        </CollapsibleContent>
-      </Collapsible>
-    </Card>
   );
 }

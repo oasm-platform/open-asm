@@ -8,7 +8,7 @@ import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
 import { Target } from '../targets/entities/target.entity';
 import { StorageService } from '../storage/storage.service';
-import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import { TechnologyService } from '../technology/technology.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { AssetQueryService } from './asset-query.service';
 import { AssetsService } from './assets.service';
@@ -36,7 +36,7 @@ describe('AssetsService', () => {
   let mockAssetRepository: Partial<Repository<Asset>>;
   let mockAssetServiceRepository: Partial<Repository<AssetService>>;
   let mockTargetRepository: Partial<Repository<Target>>;
-  let mockTechnologyForwarderService: Partial<TechnologyForwarderService>;
+  let mockTechnologyService: Partial<TechnologyService>;
   let mockWorkspacesService: Partial<WorkspacesService>;
   let mockGeoIpService: Partial<GeoIpService>;
   let mockLlmConfigRepository: Partial<Repository<AgentLLMConfig>>;
@@ -84,7 +84,7 @@ describe('AssetsService', () => {
       update: jest.fn(),
     };
 
-    mockTechnologyForwarderService = {
+    mockTechnologyService = {
       enrichTechnologies: jest.fn(),
     };
 
@@ -198,8 +198,8 @@ describe('AssetsService', () => {
           useValue: { findOne: jest.fn() },
         },
         {
-          provide: TechnologyForwarderService,
-          useValue: mockTechnologyForwarderService,
+          provide: TechnologyService,
+          useValue: mockTechnologyService,
         },
         {
           provide: WorkspacesService,

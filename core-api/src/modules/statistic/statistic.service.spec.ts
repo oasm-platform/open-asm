@@ -5,7 +5,7 @@ import type { Statistic } from './entities/statistic.entity';
 import { StatisticService } from './statistic.service';
 import { DataSource } from 'typeorm';
 import { RedisService } from '@/services/redis/redis.service';
-import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import { TechnologyService } from '../technology/technology.service';
 
 describe('StatisticService', () => {
   let service: StatisticService;
@@ -49,7 +49,7 @@ describe('StatisticService', () => {
     del: jest.fn(),
   };
 
-  const mockTechnologyForwarderService = {
+  const mockTechnologyService = {
     enrichTechnologies: jest.fn(),
   };
 
@@ -60,8 +60,8 @@ describe('StatisticService', () => {
         { provide: DataSource, useValue: mockDataSource },
         { provide: RedisService, useValue: mockRedisService },
         {
-          provide: TechnologyForwarderService,
-          useValue: mockTechnologyForwarderService,
+          provide: TechnologyService,
+          useValue: mockTechnologyService,
         },
       ],
     }).compile();
@@ -172,15 +172,15 @@ describe('StatisticService', () => {
         { name: 'nginx:1.18', count: '15' },
         { name: 'react', count: '3' },
       ]);
-      mockTechnologyForwarderService.enrichTechnologies.mockResolvedValue([
+      mockTechnologyService.enrichTechnologies.mockResolvedValue([
         { name: 'nginx', iconUrl: 'https://storage/cached-static/abc.svg' },
       ]);
     });
 
-    it('attaches iconUrl from the technology forwarder to each top technology', async () => {
+    it('attaches iconUrl from the technology service to each top technology', async () => {
       const result = await service.getTopTechnologies('workspace-uuid');
 
-      expect(mockTechnologyForwarderService.enrichTechnologies).toHaveBeenCalledWith(
+      expect(mockTechnologyService.enrichTechnologies).toHaveBeenCalledWith(
         ['nginx', 'react'],
       );
       expect(result.technologies).toEqual([
@@ -194,7 +194,7 @@ describe('StatisticService', () => {
     });
 
     it('leaves iconUrl unset when enrichment has no match', async () => {
-      mockTechnologyForwarderService.enrichTechnologies.mockResolvedValue([]);
+      mockTechnologyService.enrichTechnologies.mockResolvedValue([]);
 
       const result = await service.getTopTechnologies('workspace-uuid');
 

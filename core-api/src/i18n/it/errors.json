@@ -320,7 +320,6 @@
   "validSubagentIdRequired": "È richiesto un id subagent valido",
   "validVulnerabilityIdRequired": "È richiesto un id di vulnerabilità valido",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId deve essere un rilevamento approvato",
-  "versionDataNotFound": "Dati della versione non trovati",
   "vulnerabilitiesAlreadyDismissed": "Vulnerabilità già ignorate: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "Vulnerabilità non trovate: {notFoundIds}",
   "vulnerabilityIdNotFound": "Vulnerabilità con ID {id} non trovata",

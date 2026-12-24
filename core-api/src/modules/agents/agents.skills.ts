@@ -67,7 +67,6 @@ export class AgentsSkillsService {
           const parsed = this.parseSkillFile(content, skillDir);
           if (parsed) {
             this.builtinSkills.set(parsed.name, parsed);
-            this.logger.log(`Discovered builtin skill: ${parsed.name}`);
           }
         } catch (error) {
           this.logger.error(

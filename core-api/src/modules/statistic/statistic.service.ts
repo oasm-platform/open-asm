@@ -3,7 +3,7 @@ import { DataSource, LessThan, MoreThanOrEqual } from 'typeorm';
 import { TlsStatisticResponseDto } from './dto/tls-statistic.dto';
 import { TopPortsResponseDto } from './dto/top-ports.dto';
 import { TopTechnologiesResponseDto } from './dto/top-technologies.dto';
-import { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import { TechnologyService } from '../technology/technology.service';
 
 import { CronSchedule, JobStatus, Severity, TargetType } from '@/common/enums/enum';
 import { RedisService } from '@/services/redis/redis.service';
@@ -69,7 +69,7 @@ export class StatisticService {
   constructor(
     private readonly dataSource: DataSource,
     private redisService: RedisService,
-    private technologyForwarderService: TechnologyForwarderService,
+    private technologyService: TechnologyService,
   ) {}
 
   /**
@@ -810,7 +810,7 @@ export class StatisticService {
         .getRawMany();
 
     const techNames = rawResults.map(({ name }) => name.split(':')[0]);
-    const enriched = await this.technologyForwarderService.enrichTechnologies(
+    const enriched = await this.technologyService.enrichTechnologies(
       techNames,
     );
     const iconByTechName = new Map(

@@ -46,7 +46,7 @@ Attack Surface Management (ASM) in practice means three loops:
 2. **Assess** — run scanners against those assets and normalize findings into trackable vulnerabilities.
 3. **Operate** — group assets, schedule recurring scans, notify the right channel, and audit what changed.
 
-OASM implements these loops as one integrated, self-hosted stack: a web console for daily work, a NestJS core API for business logic and orchestration, and Go workers that execute scans in isolated connector containers. PostgreSQL (pgvector), Redis/BullMQ, S3-compatible storage, and a Geo-IP proxy back the platform. Your data stays in your infrastructure; scanning tools stay decoupled so adding a tool never requires an OASM release.
+OASM implements these loops as one integrated, self-hosted stack: a web console for daily work, a NestJS core API for business logic and orchestration, and Go workers that execute scans in isolated connector containers. PostgreSQL (pgvector), Redis/BullMQ, and S3-compatible storage back the platform; IP geolocation reads a local DB-IP Lite database. Your data stays in your infrastructure; scanning tools stay decoupled so adding a tool never requires an OASM release.
 
 ## Key Features
 
@@ -106,7 +106,6 @@ graph TD
         DB[(PostgreSQL)]
         Redis[(Redis / BullMQ)]
         Rustfs[(RustFS Object Storage)]
-        GeoIP[Geo-IP Proxy]
     end
 
     subgraph "Tier 4 — Distributed workers"
@@ -126,7 +125,6 @@ graph TD
     API <-->|Persist data| DB
     API <-->|Queue and cache| Redis
     API <-->|Store artifacts| Rustfs
-    API <-->|IP enrichment| GeoIP
 
     API <-->|gRPC jobs| W1
     API <-->|gRPC jobs| W2
@@ -274,7 +272,7 @@ task sync-connectors
 task docker-compose
 ```
 
-This builds and starts console, core API, worker, Postgres, Redis, Geo-IP proxy, and RustFS, running pending migrations first via the one-shot `migration` service. Console: `http://localhost:3000`.
+This builds and starts console, core API, worker, Postgres, Redis, and RustFS, running pending migrations first via the one-shot `migration` service. Console: `http://localhost:3000`.
 
 | Service | Address |
 |---------|---------|
@@ -282,7 +280,6 @@ This builds and starts console, core API, worker, Postgres, Redis, Geo-IP proxy,
 | Core API | `http://localhost:6276` (gRPC `:16276`, docs `/api/docs` (development only) and `/api/platform/docs`, health `/api/health`) |
 | Postgres | `localhost:5432` |
 | Redis | `localhost:6379` |
-| Geo-IP | `localhost:4360` |
 | RustFS | `localhost:9000` (admin UI `:9001`) |
 | Worker callback | `:26276` on the `oasm-connectors` network, not published (scale with `--scale oasm-worker=N`) |
 
@@ -301,8 +298,8 @@ Notes:
 All commands run from the repo root through `task` (raw `npm run` / `go test` bypass RAM limits and transforms).
 
 ```bash
-task init       # install deps, copy .env templates, start postgres + redis + geo-ip + rustfs
-task dev        # API :6276 + Console :5173 with hot-reload
+task init       # install deps, copy .env templates, start postgres + redis + rustfs
+task dev        # API :6276 + Console :5173 with hot-reload (first run downloads ~65 MB of GeoIP data)
 task worker:dev # local Go worker (needs Docker daemon + reachable API/storage)
 ```
 

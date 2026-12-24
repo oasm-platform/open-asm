@@ -1,7 +1,7 @@
-import { RedisService } from '@/services/redis/redis.service';
 import { ConfigService } from '@nestjs/config';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
+import { GeoDatabase } from '@/services/geo-ip/geo-database';
 import { StorageService } from '../storage/storage.service';
 import { SsoProvidersService } from '../admin/sso/sso-providers.service';
 import { SystemConfigsService } from '../admin/system-configs/system-configs.service';
@@ -50,6 +50,10 @@ describe('RootService', () => {
           },
         },
         {
+          provide: GeoDatabase,
+          useValue: { version: jest.fn().mockResolvedValue('2026-12') },
+        },
+        {
           provide: ConfigService,
           useValue: {
             get: jest.fn((key: string) => {
@@ -57,18 +61,6 @@ describe('RootService', () => {
               if (key === 'NODE_ENV') return 'test';
               return null;
             }),
-          },
-        },
-        {
-          provide: RedisService,
-          useValue: {
-            get: jest.fn().mockResolvedValue(
-              JSON.stringify({
-                tag_name: 'v1.0.0',
-                body: 'Test release notes',
-                published_at: '2024-01-01T00:00:00Z',
-              }),
-            ),
           },
         },
       ],
@@ -111,6 +103,38 @@ describe('RootService', () => {
       isSignUpAllowed.mockResolvedValue(true);
       await expect(service.getMetadata()).resolves.toMatchObject({
         allowSignUp: true,
+      });
+    });
+
+    it('reports the version built into the image, without the tag prefix', async () => {
+      (module.get(ConfigService).get as jest.Mock).mockImplementation(
+        (key: string) => (key === 'APP_VERSION' ? 'v1.2.3' : null),
+      );
+
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        currentVersion: '1.2.3',
+      });
+    });
+
+    it('reports no version for a build without one', async () => {
+      (module.get(ConfigService).get as jest.Mock).mockReturnValue(undefined);
+
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        currentVersion: null,
+      });
+    });
+
+    it('reports the month of the DB-IP databases in use', async () => {
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        geoIpDatabaseVersion: '2026-12',
+      });
+    });
+
+    it('reports no DB-IP version when the databases are unavailable', async () => {
+      (module.get(GeoDatabase).version as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        geoIpDatabaseVersion: null,
       });
     });
 

@@ -2,14 +2,58 @@ import { Logger } from '@nestjs/common';
 import * as fs from 'node:fs/promises';
 import { AgentsModelsCatalogService } from './agents.models-catalog';
 import { LLMProvider, ReasoningEffort } from './enums/agent.enums';
+import type { TrimmedCatalog } from './shared/models-dev';
+
+/**
+ * The bundled snapshot follows models.dev, which drops models over time, so
+ * the behaviour is tested against a fixed catalog.
+ */
+const CATALOG: TrimmedCatalog = {
+  version: 1,
+  providers: {
+    openai: {
+      'gpt-5': {
+        limit: { context: 400_000, output: 128_000 },
+        cost: { input: 1.25, output: 10 },
+        reasoning: {
+          efforts: [
+            ReasoningEffort.MINIMAL,
+            ReasoningEffort.LOW,
+            ReasoningEffort.MEDIUM,
+            ReasoningEffort.HIGH,
+          ],
+        },
+      },
+    },
+    anthropic: {
+      'claude-sonnet-4-5': {
+        limit: { context: 200_000 },
+        cost: { input: 3, output: 15 },
+        reasoning: { budget: true },
+      },
+      'claude-opus-5-5': {
+        limit: { context: 1_000_000 },
+        reasoning: {
+          efforts: [
+            ReasoningEffort.LOW,
+            ReasoningEffort.MEDIUM,
+            ReasoningEffort.HIGH,
+            ReasoningEffort.XHIGH,
+          ],
+        },
+      },
+    },
+    openrouter: { 'openrouter/auto': { limit: { context: 2_000_000 } } },
+  },
+};
 
 describe('AgentsModelsCatalogService', () => {
   let service: AgentsModelsCatalogService;
 
   beforeAll(async () => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    jest.spyOn(fs, 'readFile').mockResolvedValueOnce(JSON.stringify(CATALOG));
     service = new AgentsModelsCatalogService();
-    // Loads the bundled snapshot (resources/models-dev/catalog.json)
     await service.onModuleInit();
   });
 
@@ -127,6 +171,15 @@ describe('AgentsModelsCatalogService', () => {
         openai: { reasoningEffort: 'low', reasoningSummary: 'auto' },
       },
     });
+  });
+
+  it('loads the bundled snapshot', async () => {
+    const bundled = new AgentsModelsCatalogService();
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+
+    await bundled.onModuleInit();
+
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('keeps working without a catalog file', async () => {
