@@ -125,6 +125,7 @@ export class ApiKeysController {
     response: { serialization: CreateApiKeyResponseDto },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('apikey.write')
   // The extractors also run for a failed request, whose result is undefined
   @PublishEvent(EVENT_CATALOG.api_key.created, {
@@ -146,7 +147,6 @@ export class ApiKeysController {
   @Header('Cache-Control', 'no-store')
   @Header('Pragma', 'no-cache')
   @RejectUnknownBodyFields(CreateApiKeyDto)
-  @RequirePasswordConfirmation()
   @Post()
   create(
     @Body() dto: CreateApiKeyDto,
