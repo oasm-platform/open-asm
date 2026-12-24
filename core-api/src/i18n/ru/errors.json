@@ -320,7 +320,6 @@
   "validSubagentIdRequired": "Требуется корректный идентификатор субагента",
   "validVulnerabilityIdRequired": "Требуется корректный идентификатор уязвимости",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId должен указывать на одобренную находку",
-  "versionDataNotFound": "Данные версии не найдены",
   "vulnerabilitiesAlreadyDismissed": "Уязвимости уже отклонены: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "Уязвимости не найдены: {notFoundIds}",
   "vulnerabilityIdNotFound": "Уязвимость с ID {id} не найдена",

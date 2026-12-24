@@ -68,6 +68,8 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 .vscode/*
 .vscode/settings.json
 core-api/.storage/*
+# GeoIP databases, downloaded by task geoip:sync
+core-api/.geoip/
 # Nix
 /result
 /.cache/

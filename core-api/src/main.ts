@@ -17,6 +17,7 @@ import {
   DEFAULT_GRPC_PORT,
   DEFAULT_PORT,
 } from './common/constants/app.constants';
+import { AppLogger } from './common/logger/app-logger';
 import { assertEncryptionKeys } from './common/utils/encryption.util';
 import { registerGracefulShutdown } from './modules/agents/run-control/graceful-shutdown';
 import { RunControl } from './modules/agents/run-control/run-control';
@@ -28,7 +29,9 @@ async function bootstrap() {
     createHttpAdapter(),
     {
       bodyParser: false,
-      logger: ['log', 'error', 'warn', 'verbose'],
+      logger: new AppLogger({
+        logLevels: ['log', 'error', 'warn', 'verbose'],
+      }),
     },
   );
   configureApp(app);

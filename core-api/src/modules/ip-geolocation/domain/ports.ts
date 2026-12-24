@@ -6,7 +6,7 @@ export type GeoLookupResult =
   | { kind: 'found'; location: GeoLocation }
   /** The provider answered and has no record of the address. */
   | { kind: 'not_found' }
-  /** No usable answer (timeout, 5xx, database still loading, bad payload): try again later. */
+  /** No usable answer (databases missing or damaged, bad entry): try again later. */
   | { kind: 'transient_error'; reason: string };
 
 /** Port to a GeoIP source. The domain does not know which one is behind it. */

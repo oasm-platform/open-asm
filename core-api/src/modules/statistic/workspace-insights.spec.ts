@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm';
 import type { RedisService } from '@/services/redis/redis.service';
 import { InsightLevel } from '../targets/dto/target-overview.dto';
-import type { TechnologyForwarderService } from '../technology/technology-forwarder.service';
+import type { TechnologyService } from '../technology/technology.service';
 import { StatisticService } from './statistic.service';
 import {
   buildWorkspaceInsights,
@@ -60,7 +60,7 @@ describe('StatisticService.getAttention', () => {
     const service = new StatisticService(
       { query } as unknown as DataSource,
       {} as RedisService,
-      {} as TechnologyForwarderService,
+      {} as TechnologyService,
     );
     jest.spyOn(service, 'getTlsStatistics').mockResolvedValue({
       alreadyExpired: 1,

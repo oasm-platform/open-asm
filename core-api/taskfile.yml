@@ -135,6 +135,14 @@ tasks:
       KEEP: '{{.KEEP | default "0"}}'
     cmds:
       - pnpm exec ts-node --project tsconfig.json --files -r tsconfig-paths/register -- scripts/asq-benchmark.ts
+  # GeoIP databases; see `task geoip:sync`. Runs here so that a relative
+  # GEOIP_DB_DIR means the same directory as in the API.
+  geoip:sync:
+    cmds:
+      - node scripts/sync-geoip.mjs {{.CLI_ARGS}}
+  geoip:sync:test:
+    cmds:
+      - node --test scripts/sync-geoip.test.mjs
   # Refresh the bundled models.dev snapshot (resources/models-dev/catalog.json)
   # Fallback for context-window limits when models.dev is unreachable at runtime.
   models:snapshot:

@@ -32,9 +32,12 @@ jobs:
           client-id: ${{ secrets.AUTOMERGE_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMERGE_APP_PRIVATE_KEY }}
 
-      # Major bumps stay manual. Auto-merge only fires once the required checks on main pass.
+      # Major bumps stay manual, and so does every update of the native GeoIP reader, which
+      # runs inside the API process. Auto-merge only fires once the required checks on main pass.
       - name: Enable auto-merge for patch/minor updates
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        if: >-
+          steps.meta.outputs.update-type != 'version-update:semver-major' &&
+          !contains(steps.meta.outputs.dependency-names, '@oschwald/maxminddb')
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

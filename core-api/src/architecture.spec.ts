@@ -375,7 +375,6 @@ const CROSS_MODULE_IMPORTS = [
   'modules/targets -> modules/vulnerabilities',
   'modules/targets -> modules/workflows',
   'modules/targets -> modules/workspaces',
-  'modules/technology -> modules/storage',
   'modules/templates -> modules/artifacts',
   'modules/templates -> modules/event-bridge',
   'modules/templates -> modules/jobs-registry',

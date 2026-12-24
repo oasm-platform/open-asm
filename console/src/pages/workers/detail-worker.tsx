@@ -1,3 +1,4 @@
+import GeoIpAttribution from '@/components/common/geo-ip-attribution';
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -206,6 +207,7 @@ export default function WorkerDetail({
               {worker.location.isp}
             </span>
           )}
+          {worker.location && <GeoIpAttribution />}
         </div>
       )}
     </div>

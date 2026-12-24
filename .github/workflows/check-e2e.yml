@@ -138,13 +138,6 @@ jobs:
           --health-retries 5
         ports:
           - 6379:6379
-      # GeoIpService probes its proxy on construction and rethrows on failure,
-      # so a missing endpoint takes down every suite rather than only the
-      # geo-dependent ones. Same image as docker-compose's `geo-ip` service.
-      geo-ip:
-        image: oasm/dbip:latest
-        ports:
-          - 4360:4360
       # The storage e2e suites prove presigned PUT/GET and read authorization
       # against a REAL S3 backend, so RustFS must be up. Same image and default
       # credentials as docker-compose's `rustfs` service; example.env already
@@ -181,7 +174,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # `example.env` carries the full key surface the app expects at boot
-      # (GEO_IP_URL, RUSTFS_*, ...); anything missing here fails DI and takes
+      # (REDIS_URL, RUSTFS_*, ...); anything missing here fails DI and takes
       # down every spec. Individual values below override the placeholders.
       - name: Seed env from example
         run: cp example.env .env

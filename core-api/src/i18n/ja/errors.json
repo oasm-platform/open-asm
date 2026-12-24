@@ -320,7 +320,6 @@
   "validSubagentIdRequired": "有効なサブエージェント ID が必要です",
   "validVulnerabilityIdRequired": "有効な脆弱性 ID が必要です",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId は承認済みの検出結果である必要があります",
-  "versionDataNotFound": "バージョンデータが見つかりません",
   "vulnerabilitiesAlreadyDismissed": "すでに却下された脆弱性: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "脆弱性が見つかりません: {notFoundIds}",
   "vulnerabilityIdNotFound": "ID {id} の脆弱性が見つかりません",
