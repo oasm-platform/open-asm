@@ -14,7 +14,7 @@ CRUD for `ToolProvider`, the vendor/publisher record a `Tool` can point to. Rows
 | Route | Permission |
 |---|---|
 | `GET/POST providers` | authenticated user only (no `@WorkspaceAccess`/`@Roles`) |
-| `GET/PATCH/DELETE providers/:id` | authenticated user; the service checks ownership |
+| `GET/PATCH/DELETE providers/:id` | authenticated user; the service checks ownership; `DELETE :id` also requires password confirmation for session users |
 
 Exports `ProvidersService`, which no other module injects today. It publishes no events and has no queues.
 

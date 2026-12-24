@@ -297,3 +297,33 @@ export const EVENT_BUS_AUDIT_LOCK_TTL_MS = 10_000;
 export const ARTIFACT_MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Default per-workspace storage quota; platform admins can override it per workspace. */
 export const ARTIFACT_WORKSPACE_QUOTA_BYTES = 1024 * 1024 * 1024;
+
+// --- Password confirmation (issue #1001) ----------------------------------
+
+/** httpOnly cookie holding the signed proof that the user re-entered their password. */
+export const PASSWORD_CONFIRMATION_COOKIE_NAME = 'password_confirmation';
+/** How long a password confirmation stays valid, in seconds (15 min). */
+export const PASSWORD_CONFIRMATION_TTL_SECONDS = 15 * 60;
+/** Password confirmation requests allowed per client IP within the window. */
+export const PASSWORD_CONFIRMATION_IP_LIMIT = 3;
+export const PASSWORD_CONFIRMATION_IP_WINDOW_SECONDS = 10;
+/** Wrong passwords allowed per user within the window before requests answer 429. */
+export const PASSWORD_CONFIRMATION_FAILURE_LIMIT = 10;
+export const PASSWORD_CONFIRMATION_FAILURE_WINDOW_SECONDS = 15 * 60;
+/** Redis key counting wrong password confirmation attempts of one user. */
+export const PASSWORD_CONFIRMATION_FAILURE_KEY_PREFIX =
+  'password-confirmation-fail:';
+/** Redis key counting password confirmation requests of one client IP bucket. */
+export const PASSWORD_CONFIRMATION_IP_KEY_PREFIX = 'password-confirmation-ip:';
+/** Response code telling the console to prompt for the password and retry. */
+export const PASSWORD_CONFIRMATION_REQUIRED_MESSAGE =
+  'Password confirmation required';
+/** Refusal shown (without prompting) while an admin impersonates someone. */
+export const PASSWORD_CONFIRMATION_IMPERSONATION_MESSAGE =
+  'Password confirmation is not available while impersonating a user';
+/** Wrong password answer, also used for accounts without a password. */
+export const PASSWORD_CONFIRMATION_INVALID_PASSWORD_MESSAGE =
+  'Invalid password';
+/** Answer once an IP or the account hit its confirmation rate limit. */
+export const PASSWORD_CONFIRMATION_RATE_LIMITED_MESSAGE =
+  'Too many password confirmation attempts';

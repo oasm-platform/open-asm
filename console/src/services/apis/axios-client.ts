@@ -1,5 +1,26 @@
-import Axios, { AxiosError, type AxiosRequestConfig } from 'axios';
+import Axios, {
+  AxiosError,
+  type AxiosRequestConfig,
+  type InternalAxiosRequestConfig,
+} from 'axios';
 import Qs from 'qs';
+import {
+  hasPasswordConfirmationCode,
+  markPasswordConfirmationCancelled,
+  requestPasswordConfirmation,
+} from '@/lib/password-confirmation';
+
+type RetriableRequestConfig = InternalAxiosRequestConfig & {
+  passwordConfirmationRetried?: boolean;
+};
+
+/** True when the server asks the console to confirm the password and retry. */
+function isPasswordConfirmationRequired(error: AxiosError): boolean {
+  return (
+    error.response?.status === 403 &&
+    hasPasswordConfirmationCode(error.response.data)
+  );
+}
 
 // Create a more descriptively named instance
 export const axiosInstance = Axios.create({
@@ -67,10 +88,20 @@ axiosInstance.interceptors.request.use((config) => {
 
 axiosInstance.interceptors.response.use(
   (response) => response.data,
-  (error) => {
-    // if (error.response?.status === 401) {
-    //   window.location.href = '/login';
-    // }
+  async (error: AxiosError) => {
+    // A sensitive request refused for lack of password confirmation prompts
+    // once (shared across concurrent requests) and retries once on success.
+    if (isPasswordConfirmationRequired(error)) {
+      const config = error.config as RetriableRequestConfig | undefined;
+      if (config && !config.passwordConfirmationRetried) {
+        const confirmed = await requestPasswordConfirmation();
+        if (!confirmed) {
+          return Promise.reject(markPasswordConfirmationCancelled(error));
+        }
+        config.passwordConfirmationRetried = true;
+        return axiosInstance.request(config);
+      }
+    }
     return Promise.reject(error);
   },
 );

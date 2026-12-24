@@ -7,5 +7,12 @@
   "userMenu.admin": "관리자",
   "userMenu.docs": "문서",
   "userMenu.reportIssue": "문제 신고",
-  "userMenu.logout": "로그아웃"
+  "userMenu.logout": "로그아웃",
+  "passwordConfirmation.title": "???? ??",
+  "passwordConfirmation.description": "????? ????? ?? ?????.",
+  "passwordConfirmation.password": "????",
+  "passwordConfirmation.passwordPlaceholder": "???? ??",
+  "passwordConfirmation.cancel": "??",
+  "passwordConfirmation.confirm": "??",
+  "passwordConfirmation.failed": "???? ??? ??????"
 }

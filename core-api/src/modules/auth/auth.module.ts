@@ -28,6 +28,9 @@ import { APIErrorExceptionFilter } from '../../common/filters/api-error-exceptio
 import { SkipBodyParsingMiddleware } from '../../common/middleware/skip-body-parsing.middleware';
 import { auth } from './auth';
 import { AuthService } from './auth.service';
+import { PasswordConfirmationController } from './password-confirmation.controller';
+import { PasswordConfirmationHook } from './password-confirmation.hook';
+import { PasswordConfirmationService } from './password-confirmation.service';
 import { UserPresenceService } from './user-presence.service';
 
 /**
@@ -197,6 +200,8 @@ export class AuthModule implements NestModule, OnModuleInit {
       },
       AuthService,
       UserPresenceService,
+      PasswordConfirmationService,
+      PasswordConfirmationHook,
     ];
 
     if (!options.disableExceptionFilter) {
@@ -209,6 +214,7 @@ export class AuthModule implements NestModule, OnModuleInit {
     return {
       global: true,
       module: AuthModule,
+      controllers: [PasswordConfirmationController],
       providers,
       exports: [
         {
@@ -221,6 +227,7 @@ export class AuthModule implements NestModule, OnModuleInit {
         },
         AuthService,
         UserPresenceService,
+        PasswordConfirmationService,
       ],
     };
   }

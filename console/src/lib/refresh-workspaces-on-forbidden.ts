@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { isPasswordConfirmationCancelled } from '@/lib/password-confirmation';
 import { AxiosError } from 'axios';
 import { getWorkspaceListQueryOptions } from '@/hooks/useWorkspaceSelector';
 
@@ -12,6 +13,7 @@ export function refreshWorkspacesOnForbidden(
   error: unknown,
   queryClient: QueryClient,
 ): void {
+  if (isPasswordConfirmationCancelled(error)) return;
   if (error instanceof AxiosError && error.response?.status === 403) {
     void queryClient.invalidateQueries({
       queryKey: getWorkspaceListQueryOptions().queryKey,

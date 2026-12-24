@@ -7,5 +7,12 @@
   "userMenu.admin": "Quản trị",
   "userMenu.docs": "Tài liệu",
   "userMenu.reportIssue": "Báo lỗi",
-  "userMenu.logout": "Đăng xuất"
+  "userMenu.logout": "Đăng xuất",
+  "passwordConfirmation.title": "X?c nh?n m?t kh?u",
+  "passwordConfirmation.description": "Nh?p l?i m?t kh?u ?? ti?p t?c.",
+  "passwordConfirmation.password": "M?t kh?u",
+  "passwordConfirmation.passwordPlaceholder": "Nh?p m?t kh?u",
+  "passwordConfirmation.cancel": "H?y",
+  "passwordConfirmation.confirm": "X?c nh?n",
+  "passwordConfirmation.failed": "X?c nh?n m?t kh?u th?t b?i"
 }

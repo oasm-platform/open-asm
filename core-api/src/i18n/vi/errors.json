@@ -355,5 +355,9 @@
   "ssoProviderIdHasLinkedAccounts": "ID nhà cung cấp SSO \"{providerId}\" đã được một nhà cung cấp đã xóa sử dụng và vẫn còn tài khoản liên kết. Hãy chọn ID khác",
   "ssoProviderIdCannotChange": "Không thể đổi ID nhà cung cấp: ID này nằm trong URL callback và các tài khoản đã liên kết",
   "invalidSsoProviderConfiguration": "Cấu hình nhà cung cấp SSO không hợp lệ: {errors}",
-  "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng"
+  "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng",
+  "passwordConfirmationRequired": "Cần xác nhận mật khẩu",
+  "passwordConfirmationImpersonation": "Không thể xác nhận mật khẩu khi đang đóng vai người dùng khác",
+  "passwordConfirmationInvalidPassword": "Mật khẩu không đúng",
+  "passwordConfirmationRateLimited": "Quá nhiều lần thử xác nhận mật khẩu"
 }

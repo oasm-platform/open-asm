@@ -355,5 +355,9 @@
   "ssoProviderIdHasLinkedAccounts": "SSO 提供方 ID \"{providerId}\" 曾被已删除的提供方使用，且仍有关联账户。请选择其他 ID",
   "ssoProviderIdCannotChange": "无法更改提供商 ID：它出现在回调 URL 和已关联的账户中",
   "invalidSsoProviderConfiguration": "SSO 提供商配置无效：{errors}",
-  "ssoLogoAlreadyUsed": "此徽标已被另一个 SSO 提供商使用"
+  "ssoLogoAlreadyUsed": "此徽标已被另一个 SSO 提供商使用",
+  "passwordConfirmationRequired": "需要确认密码",
+  "passwordConfirmationImpersonation": "模拟用户期间无法确认密码",
+  "passwordConfirmationInvalidPassword": "密码错误",
+  "passwordConfirmationRateLimited": "密码确认尝试次数过多"
 }

@@ -364,16 +364,15 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    request.session = currentSession.session;
-    if (currentSession.user) {
-      request.user = currentSession.user as UserContextPayload;
-    }
-
     // Before the role check: a forbidden request still means the user is
     // online. An admin impersonating the user does not.
     const { impersonatedBy } = currentSession.session as {
       impersonatedBy?: string | null;
     };
+    request.session = { ...currentSession.session, impersonatedBy };
+    if (currentSession.user) {
+      request.user = currentSession.user as UserContextPayload;
+    }
     if (currentSession.user && !impersonatedBy) {
       this.presence.touch(currentSession.user.id);
     }

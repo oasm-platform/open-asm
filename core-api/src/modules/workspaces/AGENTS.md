@@ -46,6 +46,8 @@ Tenants: workspaces, their members, permission groups and invitations. It also o
 
 API keys (the `apikeys` module) may call only `GET :id` and `GET members` here. Every other route in this controller is refused for a key by `ApiKeyAccessGuard`. The old workspace API key is gone: no `GET api-key`, no `POST :id/api-key/rotate`, no `workspace.api_key.rotated` event.
 
+Password confirmation (`@RequirePasswordConfirmation()`): `PATCH/DELETE members/:memberId`, `POST/PATCH/DELETE permissions[/:permissionId]`, `POST invitations` and `DELETE :id` require a recent password confirmation cookie for browser sessions (403 `PASSWORD_CONFIRMATION_REQUIRED`; prompt in the console). It runs after `@WorkspaceAccess` and skips API keys and SSO-only users. Cancelling an invitation and accepting/declining are not protected.
+
 `GET configs` returns each config's English `@ApiProperty` `title`/`description`. The console settings card (`console/src/pages/settings/components/workspace-configs.tsx`) maps known keys to `admin.workspaceEdit.discovery.*` translations; a new config shows its English title until it gets a key there.
 
 Events (via `@PublishEvent`): `workspace.created`, `workspace.updated` (update and archive), `workspace.config.updated`, `member.invited`, `member.invitation.cancelled`. Workspace delete, member update/remove and permission group CRUD do not publish. They write audit rows with `AuditService.recordInTx` in the same transaction.

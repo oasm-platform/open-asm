@@ -8,5 +8,12 @@
   "userMenu.admin": "Administración",
   "userMenu.docs": "Documentación",
   "userMenu.reportIssue": "Informar de un problema",
-  "userMenu.logout": "Cerrar sesión"
+  "userMenu.logout": "Cerrar sesión",
+  "passwordConfirmation.title": "Confirma tu contrase?a",
+  "passwordConfirmation.description": "Vuelve a introducir tu contrase?a para continuar.",
+  "passwordConfirmation.password": "Contrase?a",
+  "passwordConfirmation.passwordPlaceholder": "Introduce tu contrase?a",
+  "passwordConfirmation.cancel": "Cancelar",
+  "passwordConfirmation.confirm": "Confirmar",
+  "passwordConfirmation.failed": "No se pudo confirmar la contrase?a"
 }

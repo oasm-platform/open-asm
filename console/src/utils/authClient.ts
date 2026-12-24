@@ -5,6 +5,35 @@ import {
   inferAdditionalFields,
 } from 'better-auth/client/plugins';
 import type { User as BetterAuthUser } from 'better-auth';
+import {
+  hasPasswordConfirmationCode,
+  requestPasswordConfirmation,
+} from '@/lib/password-confirmation';
+
+/**
+ * Wraps fetch so a better-auth admin call refused with the shared
+ * confirmation code prompts for the password (sharing the one dialog) and
+ * retries once after success. A cancel keeps the original 403 response.
+ */
+async function fetchWithPasswordConfirmation(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  retried = false,
+): Promise<Response> {
+  const retryInput = input instanceof Request ? input.clone() : input;
+  const response = await fetch(input, init);
+  if (retried || response.status !== 403) return response;
+
+  const body = (await response
+    .clone()
+    .json()
+    .catch(() => null)) as unknown;
+  if (!hasPasswordConfirmationCode(body)) return response;
+
+  const confirmed = await requestPasswordConfirmation();
+  if (!confirmed) return response;
+  return fetchWithPasswordConfirmation(retryInput, init, true);
+}
 
 export const authClient = createAuthClient({
   baseURL: window.location.origin,
@@ -15,7 +44,9 @@ export const authClient = createAuthClient({
       user: { language: { type: 'string', required: false } },
     }),
   ],
-  fetchOptions: {},
+  fetchOptions: {
+    customFetchImpl: fetchWithPasswordConfirmation as typeof fetch,
+  },
   // sessionOptions is supported at runtime by better-auth's session refresh
   // manager (see node_modules/better-auth/dist/client/session-refresh.mjs) but
   // is not exposed in the public typings, so we cast through unknown to keep

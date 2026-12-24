@@ -1,8 +1,10 @@
 import { t } from '@/lib/i18n-dictionary';
+import { isPasswordConfirmationCancelled } from '@/lib/password-confirmation';
 import { AxiosError } from 'axios';
 import { toast } from 'sonner';
 
 export function handleServerError(error: unknown) {
+  if (isPasswordConfirmationCancelled(error)) return;
   if (import.meta.env.DEV) {
     console.log('Server Error:', error);
   }

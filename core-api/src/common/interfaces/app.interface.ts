@@ -46,6 +46,7 @@ export interface RequestWithMetadata extends NodeRequest {
     userId: string;
     ipAddress?: string | null | undefined;
     userAgent?: string | null | undefined;
+    impersonatedBy?: string | null | undefined;
   };
   user: {
     id: string;

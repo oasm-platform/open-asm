@@ -355,5 +355,9 @@
   "ssoProviderIdHasLinkedAccounts": "Идентификатор SSO-провайдера \"{providerId}\" использовался удалённым провайдером, и к нему всё ещё привязаны аккаунты. Выберите другой ID",
   "ssoProviderIdCannotChange": "ID провайдера нельзя изменить: он указан в callback URL и в связанных аккаунтах",
   "invalidSsoProviderConfiguration": "Недопустимая конфигурация SSO-провайдера: {errors}",
-  "ssoLogoAlreadyUsed": "Этот логотип уже используется другим SSO-провайдером"
+  "ssoLogoAlreadyUsed": "Этот логотип уже используется другим SSO-провайдером",
+  "passwordConfirmationRequired": "Требуется подтверждение пароля",
+  "passwordConfirmationImpersonation": "Подтверждение пароля недоступно при олицетворении пользователя",
+  "passwordConfirmationInvalidPassword": "Неверный пароль",
+  "passwordConfirmationRateLimited": "Слишком много попыток подтверждения пароля"
 }

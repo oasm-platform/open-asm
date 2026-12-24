@@ -7,5 +7,12 @@
   "userMenu.admin": "管理",
   "userMenu.docs": "文档",
   "userMenu.reportIssue": "报告问题",
-  "userMenu.logout": "退出登录"
+  "userMenu.logout": "退出登录",
+  "passwordConfirmation.title": "????",
+  "passwordConfirmation.description": "???????????",
+  "passwordConfirmation.password": "??",
+  "passwordConfirmation.passwordPlaceholder": "????",
+  "passwordConfirmation.cancel": "??",
+  "passwordConfirmation.confirm": "??",
+  "passwordConfirmation.failed": "??????"
 }

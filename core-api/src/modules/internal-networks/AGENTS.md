@@ -14,7 +14,7 @@ Named private networks inside a workspace. Workers attach to one and report thei
 | Route | Permission |
 |---|---|
 | `GET /internal-networks`, `GET :id`, `GET :id/network-interfaces` | `network.read` |
-| `POST /internal-networks`, `PATCH :id`, `DELETE :id` | `network.write` **plus workspace owner** |
+| `POST /internal-networks`, `PATCH :id`, `DELETE :id` | `network.write` **plus workspace owner**; `DELETE :id` also requires password confirmation for session users |
 | `POST /internal-networks/targets` | `target.write` **plus owner** of every affected workspace |
 
 Exports `InternalNetworksService` (no current consumer). Events: `network.created`, `network.deleted` (via `@PublishEvent`). Update publishes nothing.
