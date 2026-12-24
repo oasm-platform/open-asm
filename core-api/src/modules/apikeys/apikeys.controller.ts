@@ -47,6 +47,7 @@ import {
   RejectUnknownBodyFields,
   RejectUnknownBodyFieldsInterceptor,
 } from './strict-body.interceptor';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 const idParam = [{ name: 'id', type: String, description: 'API key ID' }];
 
@@ -124,6 +125,7 @@ export class ApiKeysController {
     response: { serialization: CreateApiKeyResponseDto },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('apikey.write')
   // The extractors also run for a failed request, whose result is undefined
   @PublishEvent(EVENT_CATALOG.api_key.created, {
@@ -318,6 +320,7 @@ export class ApiKeysController {
   })
   // The keys are gone after the call, so their public facts ride beside the response
   @PublishEvent(EVENT_CATALOG.api_key.deleted, perAffectedKey)
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('apikey.write')
   @HttpCode(HttpStatus.OK)
   @RejectUnknownBodyFields(BulkApiKeyIdsDto)

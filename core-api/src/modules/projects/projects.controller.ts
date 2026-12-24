@@ -74,6 +74,7 @@ import { ProjectScopeService } from './project-scope.service';
 import { ProjectTriggersService } from './project-triggers.service';
 import { ProjectWorkflowsService } from './project-workflows.service';
 import { ProjectsService } from './projects.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 const withWorkspace = { getWorkspaceId: true } as const;
 
@@ -230,6 +231,7 @@ export class ProjectsController {
     request: withWorkspace,
   })
   @PublishEvent(EVENT_CATALOG.project.deleted, { resourceIdFromRoute: true })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('project.write')
   @Delete(':id')
   delete(@Param('id', ParseUUIDPipe) id: string, @WorkspaceId() workspaceId: string) {

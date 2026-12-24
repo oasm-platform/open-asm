@@ -47,6 +47,7 @@ import {
 import { TelegramConnectService } from './telegram-connect.service';
 import { TelegramWebhookService } from './telegram-webhook.service';
 import { AwsSsoService } from './connectors/aws/aws-sso.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 const SSO_ROLE_FETCH_CONCURRENCY = 5;
 
@@ -246,6 +247,7 @@ export class IntegrationsController {
       getWorkspaceId: true,
     },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('integration.write')
   @PublishEvent(EVENT_CATALOG.integration.disconnected)
   @Delete(':id')

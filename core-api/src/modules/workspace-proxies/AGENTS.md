@@ -21,7 +21,7 @@ Upstream proxies a workspace routes its scan traffic through (issue #887). Owns 
 | `POST /workspace-proxies/import` | `proxy.write` | `proxy.imported` |
 | `PATCH :id` | `proxy.write` | `proxy.updated` |
 | `POST :id/enable`, `POST :id/disable` | `proxy.write` | `proxy.enabled`, `proxy.disabled` |
-| `DELETE :id` | `proxy.write` | `proxy.deleted` |
+| `DELETE :id` | `proxy.write`; also requires password confirmation for session users | `proxy.deleted` |
 
 Workspace id comes only from `@WorkspaceId()`; `:id` goes through `ParseUUIDPipe`. Enable/disable return the updated `WorkspaceProxyResponseDto`, delete returns `DefaultMessageResponseDto`, import returns `ImportWorkspaceProxiesResultDto` (per-entry `results`, each `error` translated by the controller with `translateErrorMessage`, since the exception filter only translates thrown errors). All six events are `persist: true` (`event-policy.ts`) and listed in `AUDIT_ACTION_CATALOG`; no lane but audit reads the `proxy` domain.
 

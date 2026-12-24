@@ -21,7 +21,7 @@ Scan roots of a workspace: a domain, IP, CIDR or Git organization. A target owns
 | `GET targets/:id`, `:id/overview`, `:id/runs`, `:id/changes`, `:id/repositories` | `target.read` |
 | `PATCH targets/:id` (scanSchedule, GIT_ORG settings) | `target.write` |
 | `POST targets/:id/re-scan` | `target.write`; `TargetsService.reScan` |
-| `DELETE targets/:id` | `target.write`, **and** workspace owner |
+| `DELETE targets/:id` | `target.write`, **and** workspace owner; `@ApiKeyAccess()` and `@RequirePasswordConfirmation()` (session users need a recent password confirmation; API keys skip it) |
 
 - Exports `TargetsService`; imported by `IntegrationsModule`, `InternalNetworksModule`, `StatisticModule`, `SearchModule` and `AgentsModule`. It also provides `TriggerWorkflowService` (from `workflows/`), and this is the **only** module that provides it.
 - Event bridge: `@PublishEvent` sends `target.created` (bulk) and `target.updated` (PATCH). `target.deleted` is not on the stream: `deleteTarget` writes it only as an audit row via `AuditService.auditSafely`. After the create transaction, `createMultipleTargets` publishes `asset.discovered` once per target for its new assets.

@@ -15,6 +15,7 @@ import { MailService } from './mail.service';
 import { SystemConfigsController } from './system-configs.controller';
 import { SystemConfigsService } from './system-configs.service';
 import { InvalidInputError } from '@/common/errors/domain.errors';
+import { PasswordConfirmationService } from '@/modules/auth/password-confirmation.service';
 
 const LOGO_MAX_SIZE_BYTES = 5 * 1024 * 1024;
 const reflector = new Reflector();
@@ -81,6 +82,8 @@ describe('SystemConfigsController', () => {
         { provide: SystemConfigsService, useValue: systemConfigsService },
         { provide: StorageService, useValue: storageService },
         { provide: MailService, useValue: mailService },
+        // Injected by PasswordConfirmationGuard
+        { provide: PasswordConfirmationService, useValue: {} },
       ],
     }).compile();
 

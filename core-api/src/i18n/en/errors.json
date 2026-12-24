@@ -354,5 +354,9 @@
   "ssoProviderIdHasLinkedAccounts": "SSO provider ID \"{providerId}\" was used by a removed provider and still has linked accounts. Choose another ID",
   "ssoProviderIdCannotChange": "The provider ID cannot be changed: it is in the callback URL and on linked accounts",
   "invalidSsoProviderConfiguration": "Invalid SSO provider configuration: {errors}",
-  "ssoLogoAlreadyUsed": "This logo is already used by another SSO provider"
+  "ssoLogoAlreadyUsed": "This logo is already used by another SSO provider",
+  "passwordConfirmationRequired": "Password confirmation required",
+  "passwordConfirmationImpersonation": "Password confirmation is not available while impersonating a user",
+  "passwordConfirmationInvalidPassword": "Invalid password",
+  "passwordConfirmationRateLimited": "Too many password confirmation attempts"
 }

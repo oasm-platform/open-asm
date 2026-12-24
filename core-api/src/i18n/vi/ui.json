@@ -7,5 +7,12 @@
   "userMenu.admin": "Quản trị",
   "userMenu.docs": "Tài liệu",
   "userMenu.reportIssue": "Báo lỗi",
-  "userMenu.logout": "Đăng xuất"
+  "userMenu.logout": "Đăng xuất",
+  "passwordConfirmation.title": "Xác nhận mật khẩu",
+  "passwordConfirmation.description": "Nhập lại mật khẩu để tiếp tục.",
+  "passwordConfirmation.password": "Mật khẩu",
+  "passwordConfirmation.passwordPlaceholder": "Nhập mật khẩu",
+  "passwordConfirmation.cancel": "Hủy",
+  "passwordConfirmation.confirm": "Xác nhận",
+  "passwordConfirmation.failed": "Xác nhận mật khẩu thất bại"
 }

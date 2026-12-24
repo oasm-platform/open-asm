@@ -441,3 +441,13 @@ export enum ArtifactStatus {
   READY = 'ready',
   DELETED = 'deleted',
 }
+
+/**
+ * Machine-readable error codes shared between the API and the console. The
+ * console intercepts `PASSWORD_CONFIRMATION_REQUIRED` to prompt for the
+ * password and retry the original request.
+ */
+export enum ApiErrorCode {
+  PASSWORD_CONFIRMATION_REQUIRED = 'PASSWORD_CONFIRMATION_REQUIRED',
+  INVALID_PASSWORD = 'INVALID_PASSWORD',
+}

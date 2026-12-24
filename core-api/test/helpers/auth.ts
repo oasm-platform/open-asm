@@ -1,6 +1,6 @@
 import { auth } from '@/modules/auth/auth';
 import type { Auth } from 'better-auth';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Server } from 'http';
 import * as request from 'supertest';
 
@@ -32,7 +32,7 @@ export async function signUp(
   });
 
   const cookie = await signIn(server, email, password);
-  return { cookie, userId: user.id, email, password };
+  return { cookie: await confirmPassword(server, cookie, password), userId: user.id, email, password };
 }
 
 /** Signs in an existing account and returns its session cookie. */
@@ -59,6 +59,55 @@ export function cookieFrom(res: request.Response): string {
     | string[]
     | undefined;
   return (setCookie ?? []).map((c) => c.split(';')[0]).join('; ');
+}
+
+/** An address from 198.18.0.0/15 (RFC 2544 benchmarking), fresh per call. */
+function freshIp(): string {
+  return `198.${18 + randomInt(0, 2)}.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+}
+
+/**
+ * Adds a valid password-confirmation cookie to an existing session cookie by
+ * calling `POST /api/password-confirmation`. Each call uses a fresh client IP
+ * so suites do not share the per-IP rate-limit bucket; a collision retries
+ * after the server's `Retry-After` delay.
+ */
+export async function confirmPassword(
+  server: Server,
+  cookie: string,
+  password = 'Password123!',
+): Promise<string> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const res = await request(server)
+      .post('/api/password-confirmation')
+      .set('Cookie', cookie)
+      .set('X-Forwarded-For', freshIp())
+      .send({ password });
+    if (res.status === 429) {
+      const waitSeconds = Number(res.headers['retry-after'] ?? 1);
+      await new Promise((resolve) => setTimeout(resolve, Math.max(1, waitSeconds) * 1000));
+      continue;
+    }
+    expect(res.status).toBe(200);
+    const merged = new Map<string, string>();
+    const setCookie = (res.headers['set-cookie'] ?? []) as unknown as string[];
+    for (const part of [...cookie.split('; '), ...setCookie]) {
+      const pair = part.split(';')[0];
+      const eq = pair.indexOf('=');
+      if (eq > 0) merged.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    return [...merged].map(([name, value]) => `${name}=${value}`).join('; ');
+  }
+  throw new Error('Password confirmation stayed rate limited');
+}
+
+/** Signs in an existing account and confirms its password for protected routes. */
+export async function signInConfirmed(
+  server: Server,
+  email: string,
+  password = 'Password123!',
+): Promise<string> {
+  return confirmPassword(server, await signIn(server, email, password), password);
 }
 
 /** Headers every workspace-scoped request must carry. */

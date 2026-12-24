@@ -46,6 +46,7 @@ import {
 import { Target } from './entities/target.entity';
 import { TargetOverviewService } from './target-overview.service';
 import { TargetsService } from './targets.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 @Controller('targets')
 export class TargetsController {
@@ -311,6 +312,7 @@ export class TargetsController {
   // interceptor cannot see the deleted entity), with the actor context built
   // here from the request — see AuditService.buildActorContext.
   @ApiKeyAccess()
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('target.write')
   @Delete(':id')
   deleteTarget(
