@@ -15,14 +15,19 @@ import {
   settlePasswordConfirmation,
   subscribePasswordConfirmation,
 } from '@/lib/password-confirmation';
-import { getLanguage } from '@/utils/languageState';
+import { passwordConfirmationControllerConfirm } from '@/services/apis/gen/queries';
+import { AxiosError } from 'axios';
 import { Loader2 } from 'lucide-react';
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 
-type ConfirmResponse = { message?: string | string[] };
+type ConfirmErrorBody = { message?: string | string[] };
 
-/** Extracts the server's localized error message from a failed response body. */
-function errorMessageOf(data: ConfirmResponse | null, fallback: string): string {
+/** Extracts the server's localized error message from a failed request. */
+function errorMessageOf(error: unknown, fallback: string): string {
+  const data =
+    error instanceof AxiosError
+      ? (error.response?.data as ConfirmErrorBody | undefined)
+      : undefined;
   const message = data?.message;
   if (Array.isArray(message)) return message.join(', ');
   return message?.trim() || fallback;
@@ -57,26 +62,10 @@ export function PasswordConfirmationDialog() {
     setPending(true);
     setError(null);
     try {
-      const response = await fetch('/api/password-confirmation', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept-Language': getLanguage(),
-        },
-        body: JSON.stringify({ password }),
-      });
-      const data = (await response.json().catch(() => null)) as ConfirmResponse | null;
-      if (!response.ok) {
-        setError(
-          errorMessageOf(data, t('ui.passwordConfirmation.failed')),
-        );
-        setPending(false);
-        return;
-      }
+      await passwordConfirmationControllerConfirm({ password });
       settlePasswordConfirmation(true);
-    } catch {
-      setError(t('ui.passwordConfirmation.failed'));
+    } catch (error) {
+      setError(errorMessageOf(error, t('ui.passwordConfirmation.failed')));
       setPending(false);
     }
   };

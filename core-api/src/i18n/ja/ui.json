@@ -8,11 +8,11 @@
   "userMenu.docs": "ドキュメント",
   "userMenu.reportIssue": "問題を報告",
   "userMenu.logout": "ログアウト",
-  "passwordConfirmation.title": "????????",
-  "passwordConfirmation.description": "??????????????????????",
-  "passwordConfirmation.password": "?????",
-  "passwordConfirmation.passwordPlaceholder": "????????",
-  "passwordConfirmation.cancel": "?????",
-  "passwordConfirmation.confirm": "??",
-  "passwordConfirmation.failed": "???????????????"
+  "passwordConfirmation.title": "パスワードの確認",
+  "passwordConfirmation.description": "続行するにはパスワードを再入力してください。",
+  "passwordConfirmation.password": "パスワード",
+  "passwordConfirmation.passwordPlaceholder": "パスワードを入力",
+  "passwordConfirmation.cancel": "キャンセル",
+  "passwordConfirmation.confirm": "確認",
+  "passwordConfirmation.failed": "パスワードの確認に失敗しました"
 }

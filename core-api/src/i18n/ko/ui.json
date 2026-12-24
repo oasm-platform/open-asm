@@ -8,11 +8,11 @@
   "userMenu.docs": "문서",
   "userMenu.reportIssue": "문제 신고",
   "userMenu.logout": "로그아웃",
-  "passwordConfirmation.title": "???? ??",
-  "passwordConfirmation.description": "????? ????? ?? ?????.",
-  "passwordConfirmation.password": "????",
-  "passwordConfirmation.passwordPlaceholder": "???? ??",
-  "passwordConfirmation.cancel": "??",
-  "passwordConfirmation.confirm": "??",
-  "passwordConfirmation.failed": "???? ??? ??????"
+  "passwordConfirmation.title": "비밀번호 확인",
+  "passwordConfirmation.description": "계속하려면 비밀번호를 다시 입력하세요.",
+  "passwordConfirmation.password": "비밀번호",
+  "passwordConfirmation.passwordPlaceholder": "비밀번호 입력",
+  "passwordConfirmation.cancel": "취소",
+  "passwordConfirmation.confirm": "확인",
+  "passwordConfirmation.failed": "비밀번호 확인에 실패했습니다"
 }

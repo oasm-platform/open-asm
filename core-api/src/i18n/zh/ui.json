@@ -8,11 +8,11 @@
   "userMenu.docs": "文档",
   "userMenu.reportIssue": "报告问题",
   "userMenu.logout": "退出登录",
-  "passwordConfirmation.title": "????",
-  "passwordConfirmation.description": "???????????",
-  "passwordConfirmation.password": "??",
-  "passwordConfirmation.passwordPlaceholder": "????",
-  "passwordConfirmation.cancel": "??",
-  "passwordConfirmation.confirm": "??",
-  "passwordConfirmation.failed": "??????"
+  "passwordConfirmation.title": "确认密码",
+  "passwordConfirmation.description": "请重新输入密码以继续。",
+  "passwordConfirmation.password": "密码",
+  "passwordConfirmation.passwordPlaceholder": "输入密码",
+  "passwordConfirmation.cancel": "取消",
+  "passwordConfirmation.confirm": "确认",
+  "passwordConfirmation.failed": "密码确认失败"
 }

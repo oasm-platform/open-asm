@@ -1,16 +1,13 @@
 import {
+  AUTH_INSTANCE_KEY,
   PASSWORD_CONFIRMATION_IMPERSONATION_MESSAGE,
   PASSWORD_CONFIRMATION_REQUIRED_MESSAGE,
 } from '@/common/constants/app.constants';
-import {
-  BeforeHook,
-  Hook,
-} from '@/common/decorators/app.decorator';
+import { BeforeHook, Hook } from '@/common/decorators/app.decorator';
 import { ApiErrorCode, Role } from '@/common/enums/enum';
 import { Inject, Injectable } from '@nestjs/common';
 import { APIError } from 'better-auth/api';
 import type { Auth } from 'better-auth/auth';
-import { AUTH_INSTANCE_KEY } from '@/common/constants/app.constants';
 import { PasswordConfirmationService } from './password-confirmation.service';
 
 /**
