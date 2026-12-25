@@ -1039,6 +1039,20 @@ export type PresignDownloadResponseDto = {
   expiresIn: number;
 };
 
+export type NotificationType =
+  (typeof NotificationType)[keyof typeof NotificationType];
+
+export const NotificationType = {
+  VULNERABILITY_ANALYSIS_COMPLETED: 'VULNERABILITY_ANALYSIS_COMPLETED',
+  ASSET_NEW_DETECT: 'ASSET_NEW_DETECT',
+  SCAN_INCOMPLETE: 'SCAN_INCOMPLETE',
+  NEW_VULNERABILITY_FOUND: 'NEW_VULNERABILITY_FOUND',
+  WORKSPACE_INVITATION: 'WORKSPACE_INVITATION',
+  NEW_URL_FOUND: 'NEW_URL_FOUND',
+  REPORT_GENERATED: 'REPORT_GENERATED',
+  REPORT_FAILED: 'REPORT_FAILED',
+} as const;
+
 export type NotificationResponseDtoStatus =
   (typeof NotificationResponseDtoStatus)[keyof typeof NotificationResponseDtoStatus];
 
@@ -1050,6 +1064,9 @@ export const NotificationResponseDtoStatus = {
 
 export type NotificationResponseDto = {
   id: string;
+  type: NotificationType;
+  /** Monochrome SVG drawn in currentColor */
+  icon: string;
   status: NotificationResponseDtoStatus;
   createdAt: string;
   message: string;
@@ -8892,6 +8909,35 @@ export type TelegramConnectDto = {
   botUsername?: string;
 };
 
+export type NotificationIntegrationSettingDto = {
+  id: string;
+  name: string;
+  appType: string;
+  icon: string;
+  enabled: boolean;
+};
+
+export type NotificationSettingDto = {
+  type: NotificationType;
+  /** Monochrome SVG drawn in currentColor */
+  icon: string;
+  /** Whether the current user gets it in the app */
+  inApp: boolean;
+  /** Notification integrations of the workspace. Empty for types that are never sent to integrations, and for members without integration.read */
+  integrations: NotificationIntegrationSettingDto[];
+};
+
+export type NotificationSettingsResponseDto = {
+  data: NotificationSettingDto[];
+};
+
+export type UpdateNotificationSettingDto = {
+  type: NotificationType;
+  enabled: boolean;
+  /** Integration to switch (needs integration.write, applies to the whole workspace). Omit it to switch the in-app notification of the current user */
+  integrationId?: string;
+};
+
 export type Session = {
   readonly id: string;
   expiresAt: string;
@@ -9096,6 +9142,10 @@ export type NotificationsControllerGetNotificationsParams = {
    * @maximum 100
    */
   limit?: number;
+  /**
+   * Only notifications not read yet, whether seen or not
+   */
+  unread?: boolean;
 };
 
 export type NotificationsControllerDeleteNotificationsByRefParams = {
@@ -71021,6 +71071,344 @@ export const useIntegrationsControllerDisconnectTelegramConnect = <
 > => {
   return useMutation(
     getIntegrationsControllerDisconnectTelegramConnectMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Every notification type with the in-app choice of the current user and the switch of each notification integration of the workspace
+ * @summary Get notification settings
+ */
+export const notificationSettingsControllerGetNotificationSettings = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<NotificationSettingsResponseDto>(
+    { url: `/api/notifications/settings`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getNotificationSettingsControllerGetNotificationSettingsQueryKey =
+  () => {
+    return [`/api/notifications/settings`] as const;
+  };
+
+export const getNotificationSettingsControllerGetNotificationSettingsQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+    >,
+    TError = unknown,
+  >(options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof notificationSettingsControllerGetNotificationSettings
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  }) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getNotificationSettingsControllerGetNotificationSettingsQueryKey();
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+      >
+    > = ({ signal }) =>
+      notificationSettingsControllerGetNotificationSettings(
+        requestOptions,
+        signal,
+      );
+
+    return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+      Awaited<
+        ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type NotificationSettingsControllerGetNotificationSettingsQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+    >
+  >;
+export type NotificationSettingsControllerGetNotificationSettingsQueryError =
+  unknown;
+
+export function useNotificationSettingsControllerGetNotificationSettings<
+  TData = Awaited<
+    ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+  >,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof notificationSettingsControllerGetNotificationSettings
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof notificationSettingsControllerGetNotificationSettings
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof notificationSettingsControllerGetNotificationSettings
+            >
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useNotificationSettingsControllerGetNotificationSettings<
+  TData = Awaited<
+    ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+  >,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof notificationSettingsControllerGetNotificationSettings
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof notificationSettingsControllerGetNotificationSettings
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof notificationSettingsControllerGetNotificationSettings
+            >
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useNotificationSettingsControllerGetNotificationSettings<
+  TData = Awaited<
+    ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+  >,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof notificationSettingsControllerGetNotificationSettings
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get notification settings
+ */
+
+export function useNotificationSettingsControllerGetNotificationSettings<
+  TData = Awaited<
+    ReturnType<typeof notificationSettingsControllerGetNotificationSettings>
+  >,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof notificationSettingsControllerGetNotificationSettings
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getNotificationSettingsControllerGetNotificationSettingsQueryOptions(
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Without integrationId: the in-app choice of the current user. With it: the switch of that integration for the whole workspace (needs integration.write). Returns the updated type
+ * @summary Update one notification switch
+ */
+export const notificationSettingsControllerUpdateNotificationSetting = (
+  updateNotificationSettingDto: UpdateNotificationSettingDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<NotificationSettingDto>(
+    {
+      url: `/api/notifications/settings`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateNotificationSettingDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getNotificationSettingsControllerUpdateNotificationSettingMutationOptions =
+  <TError = unknown, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof notificationSettingsControllerUpdateNotificationSetting
+        >
+      >,
+      TError,
+      { data: UpdateNotificationSettingDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<typeof notificationSettingsControllerUpdateNotificationSetting>
+    >,
+    TError,
+    { data: UpdateNotificationSettingDto },
+    TContext
+  > => {
+    const mutationKey = [
+      'notificationSettingsControllerUpdateNotificationSetting',
+    ];
+    const { mutation: mutationOptions, request: requestOptions } = options
+      ? options.mutation &&
+        'mutationKey' in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey }, request: undefined };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof notificationSettingsControllerUpdateNotificationSetting
+        >
+      >,
+      { data: UpdateNotificationSettingDto }
+    > = (props) => {
+      const { data } = props ?? {};
+
+      return notificationSettingsControllerUpdateNotificationSetting(
+        data,
+        requestOptions,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type NotificationSettingsControllerUpdateNotificationSettingMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof notificationSettingsControllerUpdateNotificationSetting>
+    >
+  >;
+export type NotificationSettingsControllerUpdateNotificationSettingMutationBody =
+  UpdateNotificationSettingDto;
+export type NotificationSettingsControllerUpdateNotificationSettingMutationError =
+  unknown;
+
+/**
+ * @summary Update one notification switch
+ */
+export const useNotificationSettingsControllerUpdateNotificationSetting = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof notificationSettingsControllerUpdateNotificationSetting
+        >
+      >,
+      TError,
+      { data: UpdateNotificationSettingDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<
+    ReturnType<typeof notificationSettingsControllerUpdateNotificationSetting>
+  >,
+  TError,
+  { data: UpdateNotificationSettingDto },
+  TContext
+> => {
+  return useMutation(
+    getNotificationSettingsControllerUpdateNotificationSettingMutationOptions(
+      options,
+    ),
     queryClient,
   );
 };
