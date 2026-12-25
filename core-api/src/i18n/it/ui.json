@@ -8,5 +8,12 @@
   "userMenu.admin": "Amministrazione",
   "userMenu.docs": "Documentazione",
   "userMenu.reportIssue": "Segnala un problema",
-  "userMenu.logout": "Esci"
+  "userMenu.logout": "Esci",
+  "passwordConfirmation.title": "Conferma la password",
+  "passwordConfirmation.description": "Reinserisci la password per continuare.",
+  "passwordConfirmation.password": "Password",
+  "passwordConfirmation.passwordPlaceholder": "Inserisci la password",
+  "passwordConfirmation.cancel": "Annulla",
+  "passwordConfirmation.confirm": "Conferma",
+  "passwordConfirmation.failed": "Conferma della password non riuscita"
 }

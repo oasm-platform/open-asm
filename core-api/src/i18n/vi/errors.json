@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng",
   "unknownEnrichmentTarget": "Đích làm giàu dữ liệu không xác định \"{id}\"",
   "unknownEnrichmentProvider": "Nhà cung cấp làm giàu dữ liệu {target} không xác định \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Nhà cung cấp làm giàu dữ liệu \"{providerId}\" không dùng thông tin xác thực"
+  "enrichmentProviderTakesNoCredential": "Nhà cung cấp làm giàu dữ liệu \"{providerId}\" không dùng thông tin xác thực",
+  "passwordConfirmationRequired": "Cần xác nhận mật khẩu",
+  "passwordConfirmationImpersonation": "Không thể xác nhận mật khẩu khi đang đóng vai người dùng khác",
+  "passwordConfirmationInvalidPassword": "Mật khẩu không đúng",
+  "passwordConfirmationRateLimited": "Quá nhiều lần thử xác nhận mật khẩu"
 }

@@ -7,7 +7,7 @@ import type { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import type { App } from 'supertest/types';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
-import { signIn } from './helpers/auth';
+import { signIn, signInConfirmed } from './helpers/auth';
 import { createUser, createWorkspace, cleanupE2eData } from './helpers/workspace';
 
 /**
@@ -214,7 +214,7 @@ describe('Auth and tenancy matrix', () => {
           `UPDATE users SET role = 'admin' WHERE id = $1`,
           [admin.userId],
         );
-        const adminCookie = await signIn(server, admin.email, admin.password);
+        const adminCookie = await signInConfirmed(server, admin.email, admin.password);
         const approve = () =>
           request(server)
             .post('/api/auth/admin/unban-user')

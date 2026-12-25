@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "此徽标已被另一个 SSO 提供商使用",
   "unknownEnrichmentTarget": "未知的数据丰富目标 \"{id}\"",
   "unknownEnrichmentProvider": "未知的 {target} 数据丰富提供方 \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "数据丰富提供方 \"{providerId}\" 不使用凭据"
+  "enrichmentProviderTakesNoCredential": "数据丰富提供方 \"{providerId}\" 不使用凭据",
+  "passwordConfirmationRequired": "需要确认密码",
+  "passwordConfirmationImpersonation": "模拟用户期间无法确认密码",
+  "passwordConfirmationInvalidPassword": "密码错误",
+  "passwordConfirmationRateLimited": "密码确认尝试次数过多"
 }

@@ -212,6 +212,9 @@ export const auth: unknown = betterAuth({
     '/admin/get-user',
     '/delete-user',
     '/delete-user/callback',
+    // Replaced by POST /api/password-confirmation, which enforces the
+    // confirmation cookie's rate limits and binds the proof to the session.
+    '/verify-password',
   ],
   user: {
     modelName: 'users',

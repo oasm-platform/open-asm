@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "This logo is already used by another SSO provider",
   "unknownEnrichmentTarget": "Unknown enrichment target \"{id}\"",
   "unknownEnrichmentProvider": "Unknown {target} enrichment provider \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Enrichment provider \"{providerId}\" takes no credential"
+  "enrichmentProviderTakesNoCredential": "Enrichment provider \"{providerId}\" takes no credential",
+  "passwordConfirmationRequired": "Password confirmation required",
+  "passwordConfirmationImpersonation": "Password confirmation is not available while impersonating a user",
+  "passwordConfirmationInvalidPassword": "Invalid password",
+  "passwordConfirmationRateLimited": "Too many password confirmation attempts"
 }

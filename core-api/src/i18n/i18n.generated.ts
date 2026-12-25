@@ -2487,6 +2487,10 @@ export type I18nTranslations = {
         "unknownEnrichmentTarget": string;
         "unknownEnrichmentProvider": string;
         "enrichmentProviderTakesNoCredential": string;
+        "passwordConfirmationRequired": string;
+        "passwordConfirmationImpersonation": string;
+        "passwordConfirmationInvalidPassword": string;
+        "passwordConfirmationRateLimited": string;
     };
     "files": {
         "grid.folders": string;
@@ -4867,6 +4871,13 @@ export type I18nTranslations = {
         "userMenu.docs": string;
         "userMenu.reportIssue": string;
         "userMenu.logout": string;
+        "passwordConfirmation.title": string;
+        "passwordConfirmation.description": string;
+        "passwordConfirmation.password": string;
+        "passwordConfirmation.passwordPlaceholder": string;
+        "passwordConfirmation.cancel": string;
+        "passwordConfirmation.confirm": string;
+        "passwordConfirmation.failed": string;
         "notifications.unread.few": string;
         "notifications.unread.many": string;
     };

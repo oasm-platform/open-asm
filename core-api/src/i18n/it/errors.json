@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "Questo logo è già usato da un altro provider SSO",
   "unknownEnrichmentTarget": "Destinazione di arricchimento sconosciuta \"{id}\"",
   "unknownEnrichmentProvider": "Provider di arricchimento {target} sconosciuto \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Il provider di arricchimento \"{providerId}\" non usa credenziali"
+  "enrichmentProviderTakesNoCredential": "Il provider di arricchimento \"{providerId}\" non usa credenziali",
+  "passwordConfirmationRequired": "Conferma password richiesta",
+  "passwordConfirmationImpersonation": "La conferma della password non è disponibile durante l'impersonificazione di un utente",
+  "passwordConfirmationInvalidPassword": "Password non valida",
+  "passwordConfirmationRateLimited": "Troppi tentativi di conferma della password"
 }

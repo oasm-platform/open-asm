@@ -35,6 +35,7 @@ import { ProxyProtocol } from './entities/workspace-proxy.entity';
 import { isAcceptableProxyHost } from './proxy-validation';
 import { WorkspaceProxiesService } from './workspace-proxies.service';
 import { PROXY_NAME_MAX } from './workspace-proxy.constants';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 type Changes = Record<string, { after: unknown }>;
 
@@ -244,6 +245,7 @@ export class WorkspaceProxiesController {
     request: { getWorkspaceId: true },
   })
   @PublishEvent(EVENT_CATALOG.proxy.deleted, { resourceIdFromRoute: true })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('proxy.write')
   @Delete(':id')
   async remove(

@@ -26,6 +26,8 @@ All routes use `@WorkspaceAccess`:
 | `project.read` | `GET /`, `GET workflow-templates`, `POST scope-preview`, `GET :id`, `GET :id/{overview,assets,assets/candidates,scope-rules,workflows,triggers,runs,vulnerabilities,files}`, `GET :id/vulnerabilities/:vulnerabilityId/timeline` |
 | `project.write` | `POST /`, `PATCH`/`DELETE :id`, `POST :id/archive`, `POST :id/unarchive`, `POST`/`DELETE :id/assets`, `PUT :id/scope-rules`, `POST :id/workflows`, `PATCH`/`DELETE :id/workflows/:bindingId`, `POST :id/workflows/:bindingId/run`, `POST :id/triggers`, `PATCH`/`DELETE :id/triggers/:triggerId`, `POST :id/files/presign`, `POST :id/files/:artifactId/complete`, `DELETE :id/files/:artifactId` |
 
+`DELETE :id` additionally carries `@RequirePasswordConfirmation()`; the other project routes do not.
+
 - `@PublishEvent`: `project.created`, `project.deleted`, `project.archived`, `project.unarchived`. `project.updated` goes through `PROJECT_UPDATED(ProjectChange.X)` on settings, assets add/remove, scope, workflow add/update/remove and trigger create/update/delete; `metadata.change` names the change for the activity feed. A new mutating route needs its own `PROJECT_UPDATED`. Manual run and file routes publish nothing.
 - Direct `publishSafely`: `project.assets.added` (payload `ProjectAssetsAddedPayload`, only when ids were actually added), `project.updated` with `change: assets.discovered` and a System actor (discovery has no request), and `project.run.completed` (from the listener; cancelled runs never finish this way).
 - In-process: `PROJECT_DELETING_EVENT` (`'project.deleting'`) is awaited with `emitAsync` before a delete, while cascading rows can still be read. `AgentsService` handles it.

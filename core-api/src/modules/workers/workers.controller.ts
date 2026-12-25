@@ -60,6 +60,7 @@ import type {
   WorkerTelemetryAck,
   WorkerTelemetryRequest,
 } from './worker-telemetry.types';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 interface GrpcCall {
   getPeer?(): string | undefined;
@@ -156,6 +157,7 @@ export class WorkersController {
       getWorkspaceId: true,
     },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('worker.write')
   @Post('join-keys')
   createJoinKey(
@@ -176,6 +178,7 @@ export class WorkersController {
       getWorkspaceId: true,
     },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('worker.write')
   @Post('join-keys/:id/rotate')
   rotateJoinKey(
@@ -197,6 +200,7 @@ export class WorkersController {
       getWorkspaceId: true,
     },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('worker.write')
   @Delete('join-keys/:id')
   async revokeJoinKey(
@@ -272,6 +276,7 @@ export class WorkersController {
     },
   })
   @PublishEvent(EVENT_CATALOG.worker.removed, { resourceIdFromRoute: true })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('worker.write')
   @Delete(':id')
   async removeWorker(

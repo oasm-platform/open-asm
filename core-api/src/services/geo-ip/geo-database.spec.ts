@@ -151,7 +151,7 @@ describe('GeoDatabase', () => {
 
   it('treats databases with an unreadable build date as damaged', async () => {
     const reader = { metadata: { buildEpoch: new Date(NaN) }, get: jest.fn(), close: jest.fn() };
-    jest.mocked(open).mockResolvedValueOnce(reader as never).mockResolvedValueOnce(reader as never);
+    jest.mocked(open).mockResolvedValueOnce(reader).mockResolvedValueOnce(reader);
     const database = build();
 
     await expect(database.version()).resolves.toBeNull();

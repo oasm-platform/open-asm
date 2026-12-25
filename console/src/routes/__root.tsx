@@ -6,6 +6,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { useDeferredScrollRestoration } from '@/hooks/useDeferredScrollRestoration';
 import { OpenLinkDialog } from '@/components/ui/open-link';
 import { DocumentTitle } from '@/components/common/document-title';
+import { PasswordConfirmationDialog } from '@/components/common/password-confirmation-dialog';
 
 /**
  * Selects the workspace and warms its permissions for every route, so direct
@@ -37,6 +38,7 @@ function RootComponent() {
       <DocumentTitle />
       <Outlet />
       <OpenLinkDialog />
+      <PasswordConfirmationDialog />
     </>
   );
 }

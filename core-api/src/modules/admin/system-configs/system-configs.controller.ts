@@ -28,6 +28,7 @@ import {
 } from './dto/system-configs.dto';
 import { MailService } from './mail.service';
 import { SystemConfigsService } from './system-configs.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 const LOGO_MAX_SIZE_BYTES = 5 * 1024 * 1024;
 
@@ -77,6 +78,7 @@ export class SystemConfigsController {
    * @param dto Update data
    * @returns Success message
    */
+  @RequirePasswordConfirmation()
   @Put()
   @Doc<DefaultMessageResponseDto>({
     summary: 'Update system configuration',
@@ -113,6 +115,7 @@ export class SystemConfigsController {
    * @param dto Sections to update
    * @returns Success message
    */
+  @RequirePasswordConfirmation()
   @Patch('settings')
   @Doc<DefaultMessageResponseDto>({
     summary: 'Update system settings',

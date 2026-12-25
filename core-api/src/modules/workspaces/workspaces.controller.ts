@@ -64,6 +64,7 @@ import { WorkspaceMembersService } from './workspace-members.service';
 import { WorkspaceMembershipService } from './workspace-membership.service';
 import { WorkspacePermissionGroupsService } from './workspace-permission-groups.service';
 import { WorkspacesService } from './workspaces.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 @ApiTags('Workspaces')
 @Controller('workspaces')
@@ -266,6 +267,7 @@ export class WorkspacesController {
     response: { serialization: WorkspaceMembers },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('member.write')
   @Patch('members/:memberId')
   updateMemberPermissions(
@@ -291,6 +293,7 @@ export class WorkspacesController {
     response: { serialization: DefaultMessageResponseDto },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('member.write')
   @Delete('members/:memberId')
   removeMember(
@@ -346,6 +349,7 @@ export class WorkspacesController {
     response: { serialization: WorkspacePermission },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('workspace.write')
   @Post('permissions')
   createPermissionGroup(
@@ -369,6 +373,7 @@ export class WorkspacesController {
     response: { serialization: WorkspacePermission },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('workspace.write')
   @Patch('permissions/:permissionId')
   updatePermissionGroup(
@@ -394,6 +399,7 @@ export class WorkspacesController {
     response: { serialization: DefaultMessageResponseDto },
     request: { getWorkspaceId: true },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('workspace.write')
   @Delete('permissions/:permissionId')
   deletePermissionGroup(
@@ -427,6 +433,7 @@ export class WorkspacesController {
       emailsCount: (body as { emails?: string[] })?.emails?.length ?? 0,
     }),
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('invitation.write')
   @Post('invitations')
   createInvitations(
@@ -589,6 +596,7 @@ export class WorkspacesController {
       serialization: DefaultMessageResponseDto,
     },
   })
+  @RequirePasswordConfirmation()
   @WorkspaceAccess('workspace.delete', { workspaceParam: 'id' })
   @Delete(':id')
   deleteWorkspace(

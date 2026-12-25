@@ -19,6 +19,7 @@ import {
   GetManyAdminWorkspacesDto,
   UpdateAdminWorkspaceDto,
 } from './dto/admin-workspaces.dto';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 /**
  * Admin routes carry no workspace guard, so the request has no workspaceId.
@@ -100,6 +101,7 @@ export class AdminWorkspacesController {
       return changes;
     },
   })
+  @RequirePasswordConfirmation()
   @Patch(':id')
   updateWorkspace(
     @Param() { id }: IdQueryParamDto,
@@ -124,6 +126,7 @@ export class AdminWorkspacesController {
       },
     }),
   })
+  @RequirePasswordConfirmation()
   @Patch(':id/archived')
   setArchived(
     @Param() { id }: IdQueryParamDto,
@@ -150,6 +153,7 @@ export class AdminWorkspacesController {
       };
     },
   })
+  @RequirePasswordConfirmation()
   @Patch(':id/banned')
   setBanned(
     @Param() { id }: IdQueryParamDto,
@@ -178,6 +182,7 @@ export class AdminWorkspacesController {
       },
     }),
   })
+  @RequirePasswordConfirmation()
   @Patch(':id/storage-quota')
   updateStorageQuota(
     @Param() { id }: IdQueryParamDto,

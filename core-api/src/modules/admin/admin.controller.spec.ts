@@ -1,5 +1,6 @@
 import { ROLE_METADATA_KEY } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
+import { PasswordConfirmationService } from '@/modules/auth/password-confirmation.service';
 import { ToolsService } from '@/modules/tools/tools.service';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
@@ -33,6 +34,8 @@ describe('AdminController', () => {
         { provide: ToolsService, useValue: toolsService },
         // Injected by AdminGuard (`@Admin()`)
         { provide: SystemConfigsService, useValue: {} },
+        // Injected by PasswordConfirmationGuard
+        { provide: PasswordConfirmationService, useValue: {} },
       ],
     }).compile();
 

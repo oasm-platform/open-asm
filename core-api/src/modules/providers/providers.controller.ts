@@ -16,6 +16,7 @@ import { UserContextPayload } from '../../common/interfaces/app.interface';
 import { CreateProviderDto, ProvidersQueryDto, UpdateProviderDto } from './dto';
 import { ToolProvider } from './entities';
 import { ProvidersService } from './providers.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 @Controller('providers')
 export class ProvidersController {
@@ -90,6 +91,7 @@ export class ProvidersController {
       serialization: DefaultMessageResponseDto,
     },
   })
+  @RequirePasswordConfirmation()
   @Delete(':id')
   deleteProvider(
     @Param('id') id: string,

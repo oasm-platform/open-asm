@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "Этот логотип уже используется другим SSO-провайдером",
   "unknownEnrichmentTarget": "Неизвестная цель обогащения \"{id}\"",
   "unknownEnrichmentProvider": "Неизвестный поставщик обогащения {target} \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Поставщик обогащения \"{providerId}\" не использует учётные данные"
+  "enrichmentProviderTakesNoCredential": "Поставщик обогащения \"{providerId}\" не использует учётные данные",
+  "passwordConfirmationRequired": "Требуется подтверждение пароля",
+  "passwordConfirmationImpersonation": "Подтверждение пароля недоступно при олицетворении пользователя",
+  "passwordConfirmationInvalidPassword": "Неверный пароль",
+  "passwordConfirmationRateLimited": "Слишком много попыток подтверждения пароля"
 }

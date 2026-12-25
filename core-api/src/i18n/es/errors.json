@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "Este logotipo ya lo usa otro proveedor SSO",
   "unknownEnrichmentTarget": "Destino de enriquecimiento desconocido \"{id}\"",
   "unknownEnrichmentProvider": "Proveedor de enriquecimiento {target} desconocido \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "El proveedor de enriquecimiento \"{providerId}\" no usa credenciales"
+  "enrichmentProviderTakesNoCredential": "El proveedor de enriquecimiento \"{providerId}\" no usa credenciales",
+  "passwordConfirmationRequired": "Se requiere confirmar la contraseña",
+  "passwordConfirmationImpersonation": "La confirmación de contraseña no está disponible mientras se suplanta a un usuario",
+  "passwordConfirmationInvalidPassword": "Contraseña incorrecta",
+  "passwordConfirmationRateLimited": "Demasiados intentos de confirmación de contraseña"
 }

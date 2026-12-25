@@ -19,10 +19,10 @@ Scan worker nodes: join/identity, liveness, listing, the gRPC channels a worker 
 | Route (`workers/...`) | Permission |
 |---|---|
 | `POST alive`, `POST join` | `@Public()` (token / apiKey in the body) |
-| `POST join-keys`, `POST join-keys/:id/rotate`, `DELETE join-keys/:id` | `worker.write` |
+| `POST join-keys`, `POST join-keys/:id/rotate`, `DELETE join-keys/:id` | `worker.write`; all three also require password confirmation for session users |
 | `GET /` | `worker.read`. Non-admins are forced to `scope=workspace`, and `scope=cloud` returns 403 for them |
 | `GET :id` | `worker.read`. A cloud worker (no workspace) is visible only to admins; otherwise 404 |
-| `DELETE :id` | `worker.write`; `@PublishEvent(worker.removed)` (persisted audit action). Only a workspace-scoped worker of the caller's workspace; anything else is 404 |
+| `DELETE :id` | `worker.write`; `@PublishEvent(worker.removed)` (persisted audit action); requires password confirmation for session users. Only a workspace-scoped worker of the caller's workspace; anything else is 404 |
 
 - gRPC `WorkersService` (`src/proto/workers.proto`). `Join`, `Alive` (server stream, refresh every 10 s) and `GetManifest` have no guard. `Storage`, `WorkerTelemetry`, `ConnectInternalNetwork`, `BuiltinToolRegistry`, `RemoteExecuteSubscribe` and `RemoteExecuteResult` use `GrpcWorkerTokenGuard`. `Connect` validates the `worker-token` metadata itself. `ReportEgressHttpLogs` (agent HTTP request logs) is a `WorkersService` method too, but its handler is `AgentHttpLogGrpcController` in the agents module (agents imports this module, so the reverse would be a cycle).
 - Events (`EventBridgeService.publishSafely`): `worker.joined` (with `metadata.joinKeyId`), `worker.rejoined`, `worker.disconnected`. Only workers with a `workspaceId` are announced; cloud workers are skipped. `worker.removed` is the only persisted one, published by the `DELETE :id` decorator. Nothing publishes `worker.timed_out` any more (the catalog entry stays).

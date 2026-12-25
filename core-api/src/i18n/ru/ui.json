@@ -10,5 +10,12 @@
   "userMenu.admin": "Администрирование",
   "userMenu.docs": "Документация",
   "userMenu.reportIssue": "Сообщить о проблеме",
-  "userMenu.logout": "Выйти"
+  "userMenu.logout": "Выйти",
+  "passwordConfirmation.title": "Подтвердите пароль",
+  "passwordConfirmation.description": "Введите пароль ещё раз, чтобы продолжить.",
+  "passwordConfirmation.password": "Пароль",
+  "passwordConfirmation.passwordPlaceholder": "Введите пароль",
+  "passwordConfirmation.cancel": "Отмена",
+  "passwordConfirmation.confirm": "Подтвердить",
+  "passwordConfirmation.failed": "Не удалось подтвердить пароль"
 }

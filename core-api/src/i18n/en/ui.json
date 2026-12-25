@@ -8,5 +8,12 @@
   "userMenu.admin": "Admin",
   "userMenu.docs": "Docs",
   "userMenu.reportIssue": "Report an issue",
-  "userMenu.logout": "Log out"
+  "userMenu.logout": "Log out",
+  "passwordConfirmation.title": "Confirm your password",
+  "passwordConfirmation.description": "Re-enter your password to continue.",
+  "passwordConfirmation.password": "Password",
+  "passwordConfirmation.passwordPlaceholder": "Enter your password",
+  "passwordConfirmation.cancel": "Cancel",
+  "passwordConfirmation.confirm": "Confirm",
+  "passwordConfirmation.failed": "Password confirmation failed"
 }

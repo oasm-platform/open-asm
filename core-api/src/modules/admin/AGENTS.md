@@ -17,7 +17,7 @@ Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creat
 
 ## Public surface
 
-Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the six it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership.
+Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the six it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership. Sensitive mutations carry `@RequirePasswordConfirmation()` (issue #1001), which runs after `AdminGuard`; browser sessions without a valid confirmation cookie get 403 `code: PASSWORD_CONFIRMATION_REQUIRED`, API-key and SSO-only requests skip, impersonated sessions get a plain 403. The protected Nest routes are `POST /admin/tools`, `PUT /admin/system-configs`, `PATCH /admin/system-configs/settings`, `POST/PATCH/DELETE /admin/sso-providers`, `PATCH /admin/workspaces/{:id,:id/archived,:id/banned,:id/storage-quota}`, the three admin worker join-key routes and `DELETE /admin/workers/:id`. `POST /admin/init`, logo presign/confirm/delete, SSO logo presign/confirm and the mail-server test are exempt.
 
 | Route | Notes |
 |---|---|
@@ -41,13 +41,14 @@ Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `adm
 | `POST /admin/workers/join-keys`, `POST join-keys/:id/rotate`, `DELETE join-keys/:id` | one-time global join keys (`WorkerJoinKeyService.createGlobal` / `rotateGlobal` / `revokeGlobal`, TTL 300 s). Any admin may rotate or revoke any global key; a workspace key id is a silent no-op |
 
 Events: `workspace.updated` (admin update, archive and ban: `changes.isBanned` and `changes.banReason`), `storage.quota.updated`.
-User ban, unban, create-user and impersonation are better-auth admin-plugin routes under `/api/auth/admin/*`, not controllers here. A workspace ban is the Nest route above.
+User ban, unban, create-user, update-user, set-role, set-user-password, session revocation and impersonation are better-auth admin-plugin routes under `/api/auth/admin/*`, not controllers here; `PasswordConfirmationHook` (auth module) requires the same confirmation cookie on those nine routes. A workspace ban is the Nest route above.
 
 ## better-auth hooks (`@Hook()` providers, wired by `AuthModule`)
 
 - `SignUpHook` `@BeforeHook('/sign-up/email')`: throws `FORBIDDEN` unless `isSignUpAllowed()`, which needs **both** `settings.auth.allowSignUp` and `settings.mailServer.enabled`. It skips calls without `ctx.request`, so the server-side bootstrap passes.
 - `PendingApprovalHook` `@BeforeHook('/admin/unban-user')`: refuses to approve a pending sign-up whose email is unverified while the mail server is on. `@AfterHook('/sign-in/email')` replaces `BANNED_USER` with `EMAIL_NOT_VERIFIED` for those accounts. It runs after the password check, so it reveals nothing to someone guessing.
 - `SsoProvidersHook` `@BeforeHook('/sign-in/oauth2')` and `@BeforeHook('/oauth2/callback/:providerId')`: reloads the enabled providers from `sso_providers` (`SsoProvidersService.reload`) when the table's row count or latest `updatedAt` changed (one aggregate query otherwise), so a replica that did not serve the admin's change signs in with the current list.
+- `PasswordConfirmationHook` (in the auth module, not here) guards better-auth's admin-plugin mutations; it runs before the endpoint's own checks and skips unauthenticated and non-admin calls so those keep their existing answers.
 - "Pending approval" means `banned = true` and `banReason = PENDING_APPROVAL_REASON` (set in `auth.ts` `databaseHooks`). Approving is unbanning.
 
 ## Data model
@@ -73,7 +74,7 @@ User ban, unban, create-user and impersonation are better-auth admin-plugin rout
 ## Coupling
 
 - `AdminGuard` injects `SystemConfigsService`, so every module with an `@Admin()` controller imports `SystemConfigsModule` (including `AdminWorkspacesModule`). Controller specs that compile a `TestingModule` must provide it.
-- The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers.
+- The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers. Password confirmation does cover those routes through `PasswordConfirmationHook`.
 - `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
 - `AdminEnrichmentModule` imports `EnrichmentModule`, which itself imports `SystemConfigsModule` (no cycle: the admin submodule is the only importer from this side).
 - `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.

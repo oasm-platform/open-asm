@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "このロゴは別のSSOプロバイダーで既に使われています",
   "unknownEnrichmentTarget": "不明なエンリッチメント対象 \"{id}\"",
   "unknownEnrichmentProvider": "不明な {target} エンリッチメントプロバイダー \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "エンリッチメントプロバイダー \"{providerId}\" は認証情報を使用しません"
+  "enrichmentProviderTakesNoCredential": "エンリッチメントプロバイダー \"{providerId}\" は認証情報を使用しません",
+  "passwordConfirmationRequired": "パスワードの確認が必要です",
+  "passwordConfirmationImpersonation": "ユーザーをなりすまし中はパスワードを確認できません",
+  "passwordConfirmationInvalidPassword": "パスワードが正しくありません",
+  "passwordConfirmationRateLimited": "パスワード確認の試行回数が多すぎます"
 }

@@ -31,6 +31,7 @@ import { UpdateInternalNetworkDto } from './dto/update-internal-network.dto';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
 import { PublishEvent } from '../event-bridge/publishing/publish-event.decorator';
 import { InternalNetworksService } from './internal-networks.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 @Controller('internal-networks')
 export class InternalNetworksController {
@@ -192,6 +193,7 @@ export class InternalNetworksController {
     },
   })
   @PublishEvent(EVENT_CATALOG.network.deleted)
+  @RequirePasswordConfirmation()
   @Delete(':id')
   @WorkspaceAccess('network.write')
   deleteInternalNetwork(

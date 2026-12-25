@@ -9,6 +9,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Admin } from './admin.decorator';
 import { AdminService } from './admin.service';
 import { CreateFirstAdminDto } from './dto/admin.dto';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 /**
  * System administration endpoints.
@@ -48,6 +49,7 @@ export class AdminController {
       serialization: Tool,
     },
   })
+  @RequirePasswordConfirmation()
   @Post('tools')
   createTool(@Body() dto: CreateToolDto) {
     return this.toolsService.createTool(dto);

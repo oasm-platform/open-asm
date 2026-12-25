@@ -357,5 +357,9 @@
   "ssoLogoAlreadyUsed": "이 로고는 이미 다른 SSO 공급자가 사용 중입니다",
   "unknownEnrichmentTarget": "알 수 없는 보강 대상 \"{id}\"",
   "unknownEnrichmentProvider": "알 수 없는 {target} 보강 제공자 \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "보강 제공자 \"{providerId}\"은(는) 자격 증명을 사용하지 않습니다"
+  "enrichmentProviderTakesNoCredential": "보강 제공자 \"{providerId}\"은(는) 자격 증명을 사용하지 않습니다",
+  "passwordConfirmationRequired": "비밀번호 확인이 필요합니다",
+  "passwordConfirmationImpersonation": "사용자를 사칭하는 동안에는 비밀번호를 확인할 수 없습니다",
+  "passwordConfirmationInvalidPassword": "비밀번호가 올바르지 않습니다",
+  "passwordConfirmationRateLimited": "비밀번호 확인 시도가 너무 많습니다"
 }
