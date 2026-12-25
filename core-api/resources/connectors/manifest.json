@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T07:51:47.969573Z",
+  "generatedAt": "2026-12-25T08:14:38.959427Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -3263,6 +3263,20 @@
       "configSchema": {
         "additionalProperties": false,
         "properties": {
+          "censysCredential": {
+            "description": "Optional. Subfinder format: PAT (free) or PAT:ORG_ID (paid). Comma- or newline-separate multiple credentials.",
+            "maxLength": 4096,
+            "title": "Censys credential (PAT[:ORG_ID])",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "fofaCredential": {
+            "description": "Optional. Subfinder format: email:API key. Comma- or newline-separate multiple credentials.",
+            "maxLength": 4096,
+            "title": "FOFA credential (email:API key)",
+            "type": "string",
+            "ui:widget": "password"
+          },
           "githubApiKey": {
             "description": "Optional. Comma-separate multiple tokens. Selects the github source.",
             "maxLength": 4096,
