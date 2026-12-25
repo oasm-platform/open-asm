@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
+import { GeoDatabase } from '@/services/geo-ip/geo-database';
 import { StorageService } from '../storage/storage.service';
 import { SsoProvidersService } from '../admin/sso/sso-providers.service';
 import { SystemConfigsService } from '../admin/system-configs/system-configs.service';
@@ -47,6 +48,10 @@ describe('RootService', () => {
           useValue: {
             getPresignTtlSeconds: jest.fn().mockReturnValue(900),
           },
+        },
+        {
+          provide: GeoDatabase,
+          useValue: { version: jest.fn().mockResolvedValue('2026-12') },
         },
         {
           provide: ConfigService,
@@ -116,6 +121,20 @@ describe('RootService', () => {
 
       await expect(service.getMetadata()).resolves.toMatchObject({
         currentVersion: null,
+      });
+    });
+
+    it('reports the month of the DB-IP databases in use', async () => {
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        geoIpDatabaseVersion: '2026-12',
+      });
+    });
+
+    it('reports no DB-IP version when the databases are unavailable', async () => {
+      (module.get(GeoDatabase).version as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.getMetadata()).resolves.toMatchObject({
+        geoIpDatabaseVersion: null,
       });
     });
 

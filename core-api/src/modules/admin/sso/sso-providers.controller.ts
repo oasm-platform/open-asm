@@ -26,6 +26,7 @@ import {
   UpdateSsoProviderDto,
 } from './dto/sso-provider.dto';
 import { SsoProvidersService } from './sso-providers.service';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 @ApiTags('SSO Providers')
 @Controller('admin/sso-providers')
@@ -81,6 +82,7 @@ export class SsoProvidersController {
     return this.ssoProvidersService.list();
   }
 
+  @RequirePasswordConfirmation()
   @Post()
   @Doc<SsoProviderResponseDto>({
     summary: 'Create an SSO provider',
@@ -92,6 +94,7 @@ export class SsoProvidersController {
     return this.ssoProvidersService.create(dto);
   }
 
+  @RequirePasswordConfirmation()
   @Patch(':id')
   @Doc<SsoProviderResponseDto>({
     summary: 'Update an SSO provider',
@@ -107,6 +110,7 @@ export class SsoProvidersController {
     return this.ssoProvidersService.update(id, dto, actorId);
   }
 
+  @RequirePasswordConfirmation()
   @Delete(':id')
   @Doc<DefaultMessageResponseDto>({
     summary: 'Delete an SSO provider',

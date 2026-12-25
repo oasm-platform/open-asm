@@ -28,7 +28,7 @@ By opening a pull request you agree to the [Contributor License Agreement](.gith
 ```bash
 git clone https://github.com/oasm-platform/open-asm.git
 cd open-asm
-task init        # deps + example.env copies + postgres/redis/geo-ip/rustfs
+task init        # deps + example.env copies + postgres/redis/rustfs
 # worker/.env is NOT created by task init — copy it manually:
 cp worker/.example.env worker/.env   # then set WORKER_API_KEY
 task dev         # API :6276 + Console :5173

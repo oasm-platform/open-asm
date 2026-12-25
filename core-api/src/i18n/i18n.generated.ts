@@ -316,10 +316,15 @@ export type I18nTranslations = {
         "createTool.versionPlaceholder": string;
         "createTool.creating": string;
         "about.links.source": string;
-        "about.links.sourceDescription": string;
         "about.links.reportIssue": string;
-        "about.links.reportIssueDescription": string;
         "about.links.license": string;
+        "about.links.documentation": string;
+        "about.links.website": string;
+        "about.project.title": string;
+        "about.dataSources.title": string;
+        "about.dataSources.description": string;
+        "about.dataSources.dbIp": string;
+        "about.dataSources.modelsDev": string;
         "about.tagline": string;
         "about.currentVersion": string;
         "about.notAvailable": string;
@@ -2436,6 +2441,10 @@ export type I18nTranslations = {
         "ssoProviderIdCannotChange": string;
         "invalidSsoProviderConfiguration": string;
         "ssoLogoAlreadyUsed": string;
+        "passwordConfirmationRequired": string;
+        "passwordConfirmationImpersonation": string;
+        "passwordConfirmationInvalidPassword": string;
+        "passwordConfirmationRateLimited": string;
     };
     "files": {
         "grid.folders": string;
@@ -4816,6 +4825,13 @@ export type I18nTranslations = {
         "userMenu.docs": string;
         "userMenu.reportIssue": string;
         "userMenu.logout": string;
+        "passwordConfirmation.title": string;
+        "passwordConfirmation.description": string;
+        "passwordConfirmation.password": string;
+        "passwordConfirmation.passwordPlaceholder": string;
+        "passwordConfirmation.cancel": string;
+        "passwordConfirmation.confirm": string;
+        "passwordConfirmation.failed": string;
         "notifications.unread.few": string;
         "notifications.unread.many": string;
     };

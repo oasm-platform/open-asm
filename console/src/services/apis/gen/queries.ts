@@ -125,6 +125,14 @@ export type AuditActionCatalogResponseDto = {
   data: AuditActionCatalogEntryDto[];
 };
 
+export type DefaultMessageResponseDto = {
+  message: string;
+};
+
+export type ConfirmPasswordDto = {
+  password: string;
+};
+
 /**
  * The type of target (DOMAIN, CIDR, or IP)
  */
@@ -563,10 +571,6 @@ export type GetManyTargetChangeDtoDto = {
   limit: number;
   hasNextPage: boolean;
   pageCount: number;
-};
-
-export type DefaultMessageResponseDto = {
-  message: string;
 };
 
 export type UpdateTargetDtoScanSchedule =
@@ -3080,6 +3084,11 @@ export type GetMetadataDto = {
    * @nullable
    */
   currentVersion: string | null;
+  /**
+   * Month of the DB-IP Lite databases in use (YYYY-MM), null when they are unavailable
+   * @nullable
+   */
+  geoIpDatabaseVersion: string | null;
   /** TTL in seconds for storage presigned URLs */
   storagePresignTtlSeconds: number;
   /** Source code repository URL */
@@ -12768,6 +12777,101 @@ export function useAuditEventsControllerExportAuditEvents<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * Verifies the signed-in user password and sets an httpOnly confirmation cookie valid for 15 minutes, bound to the current user and session.
+ * @summary Confirm the current password
+ */
+export const passwordConfirmationControllerConfirm = (
+  confirmPasswordDto: ConfirmPasswordDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    {
+      url: `/api/password-confirmation`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: confirmPasswordDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getPasswordConfirmationControllerConfirmMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof passwordConfirmationControllerConfirm>>,
+    TError,
+    { data: ConfirmPasswordDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof passwordConfirmationControllerConfirm>>,
+  TError,
+  { data: ConfirmPasswordDto },
+  TContext
+> => {
+  const mutationKey = ['passwordConfirmationControllerConfirm'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof passwordConfirmationControllerConfirm>>,
+    { data: ConfirmPasswordDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return passwordConfirmationControllerConfirm(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PasswordConfirmationControllerConfirmMutationResult = NonNullable<
+  Awaited<ReturnType<typeof passwordConfirmationControllerConfirm>>
+>;
+export type PasswordConfirmationControllerConfirmMutationBody =
+  ConfirmPasswordDto;
+export type PasswordConfirmationControllerConfirmMutationError = unknown;
+
+/**
+ * @summary Confirm the current password
+ */
+export const usePasswordConfirmationControllerConfirm = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof passwordConfirmationControllerConfirm>>,
+      TError,
+      { data: ConfirmPasswordDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof passwordConfirmationControllerConfirm>>,
+  TError,
+  { data: ConfirmPasswordDto },
+  TContext
+> => {
+  return useMutation(
+    getPasswordConfirmationControllerConfirmMutationOptions(options),
+    queryClient,
+  );
+};
 
 /**
  * Creates multiple security testing targets in a single request, skipping any duplicates that already exist in the workspace. Supports both DOMAIN (root domain) and CIDR (/24 to /32 range) types. Returns detailed results including created targets and skipped values.

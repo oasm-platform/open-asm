@@ -33,17 +33,14 @@ describe('DbipGeoLookupProvider', () => {
     expect(lookupBatch).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['unavailable', new GeoProviderUnavailableError('Geo IP service unavailable', { reason: 'unavailable' })],
-    ['timeout', new GeoProviderUnavailableError('Geo IP service unavailable', { reason: 'timeout' })],
-  ])('reports a failed call (%s) as transient for every address instead of rejecting', async (reason, failure) => {
-    lookupBatch.mockRejectedValue(failure);
+  it('reports a failed call as transient for every address instead of rejecting', async () => {
+    lookupBatch.mockRejectedValue(new GeoProviderUnavailableError('Geo IP databases unavailable'));
 
     const results = await provider.lookup(['8.8.8.8', '1.1.1.1']);
 
     expect(results).toEqual([
-      { kind: 'transient_error', reason },
-      { kind: 'transient_error', reason },
+      { kind: 'transient_error', reason: 'unavailable' },
+      { kind: 'transient_error', reason: 'unavailable' },
     ]);
   });
 

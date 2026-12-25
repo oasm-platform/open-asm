@@ -53,6 +53,14 @@ export function pinTestEnv(): string {
   process.env.AUTH_RATE_LIMIT_DISABLED = 'true';
 
   /**
+   * Loopback is the only peer in e2e, so without this every password
+   * confirmation shares one rate-limit bucket. Letting suites identify their
+   * client with X-Forwarded-For keeps them independent without exempting
+   * production code from the limit.
+   */
+  process.env.TRUSTED_PROXIES = '127.0.0.1,::1,::ffff:127.0.0.1';
+
+  /**
    * Absolute-mode storage for e2e. An unset `STORAGE_URL_BASE` defaults to
    * `/api/storage` for the console's same-origin proxy, but the storage suites dereference the API's URL from the Node test process
    * (`new URL(...)` + `fetch`) with no proxy to resolve it — a relative URL is

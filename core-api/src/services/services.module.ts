@@ -1,7 +1,7 @@
-import { HttpModule } from '@nestjs/axios';
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Workspace } from '@/modules/workspaces/entities/workspace.entity';
+import { GeoDatabase } from './geo-ip/geo-database';
 import { GeoIpService } from './geo-ip/geo-ip.service';
 import { RedisLockService } from './redis/distributed-lock.service';
 import { RedisService } from './redis/redis.service';
@@ -11,6 +11,7 @@ import { WorkspaceEncryptionService } from './workspace-encryption/workspace-enc
 const services = [
   RedisService,
   RedisLockService,
+  GeoDatabase,
   GeoIpService,
   WorkspaceEncryptionService,
   EncryptionUpgradeService,
@@ -18,7 +19,7 @@ const services = [
 
 @Global()
 @Module({
-  imports: [HttpModule, TypeOrmModule.forFeature([Workspace])],
+  imports: [TypeOrmModule.forFeature([Workspace])],
   providers: [...services],
   exports: [...services],
 })

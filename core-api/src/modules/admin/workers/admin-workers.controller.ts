@@ -25,6 +25,7 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { Admin } from '../admin.decorator';
 import { GetManyAdminWorkersDto } from './dto/admin-workers.dto';
+import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 /** Columns `GET /admin/workers` may sort by; anything else sorts by `createdAt`. */
 const SORT_COLUMNS: Record<string, string> = {
@@ -82,6 +83,7 @@ export class AdminWorkersController {
       serialization: WorkerJoinKeyResponseDto,
     },
   })
+  @RequirePasswordConfirmation()
   @Post('join-keys')
   async createJoinKey(
     @UserContext() user: UserContextPayload,
@@ -99,6 +101,7 @@ export class AdminWorkersController {
       serialization: WorkerJoinKeyResponseDto,
     },
   })
+  @RequirePasswordConfirmation()
   @Post('join-keys/:id/rotate')
   async rotateJoinKey(
     @Param('id', ParseUUIDPipe) id: string,
@@ -119,6 +122,7 @@ export class AdminWorkersController {
       serialization: DefaultMessageResponseDto,
     },
   })
+  @RequirePasswordConfirmation()
   @Delete('join-keys/:id')
   async revokeJoinKey(
     @Param('id', ParseUUIDPipe) id: string,
@@ -152,6 +156,7 @@ export class AdminWorkersController {
       serialization: DefaultMessageResponseDto,
     },
   })
+  @RequirePasswordConfirmation()
   @Delete(':id')
   async removeWorker(
     @Param('id', ParseUUIDPipe) id: string,

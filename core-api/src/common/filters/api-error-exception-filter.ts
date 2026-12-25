@@ -14,10 +14,13 @@ export class APIErrorExceptionFilter implements ExceptionFilter {
     const status: number = error.statusCode ?? 500;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
     const message: string | undefined = error.body?.message;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+    const code: string | undefined = error.body?.code;
 
     response.status(status).json({
       statusCode: status,
       message,
+      ...(code !== undefined ? { code } : {}),
     });
   }
 }

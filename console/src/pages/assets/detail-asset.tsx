@@ -1,4 +1,5 @@
 import { formatDate, fromNow } from '@/lib/date-locale';
+import GeoIpAttribution from '@/components/common/geo-ip-attribution';
 import Page from '@/components/common/page';
 import { Badge } from '@/components/ui/badge';
 import { TlsDateBadge } from '@/components/tls-date-badge';
@@ -170,7 +171,11 @@ export default function DetailAsset() {
   const { value, httpResponses, ipAddresses, tags, dnsRecordGroups, ipAddressDetails } = data;
   // Details carry the geo hint; fall back to the bare addresses if absent.
   const ipRecords = ipAddressDetails ?? (ipAddresses ?? []).map((ip) => ({ value: ip }));
+  const hasGeo = !!ipAddressDetails?.some((ip) => ip.annotation?.kind === 'geo');
   const dnsGroups = dnsRecordGroups ?? [];
+  const hasDnsGeo = dnsGroups.some((group) =>
+    group.records.some((record) => record.annotation?.kind === 'geo'),
+  );
   const tls = asTlsInfo(httpResponses?.tls);
 
   // Calculate days left for SSL certificate
@@ -301,6 +306,7 @@ export default function DetailAsset() {
                         records={ipRecords}
                         renderValue={(ip) => <CopyButton text={ip} />}
                       />
+                      {hasGeo && <GeoIpAttribution />}
                     </div>
                   )}
                   {tls?.host && (
@@ -334,6 +340,7 @@ export default function DetailAsset() {
                     groups={dnsGroups}
                     renderValue={(record) => <CopyButton text={record} />}
                   />
+                  {hasDnsGeo && <GeoIpAttribution />}
                 </CardContent>
               </section>
             </>

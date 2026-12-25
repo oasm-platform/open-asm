@@ -7,6 +7,8 @@ npm-debug.log
 # Exclude per-service node_modules (root pnpm manages them centrally)
 core-api/node_modules
 console/node_modules
+# Downloaded by the image build itself
+core-api/.geoip
 # Exclude source maps and caches
 **/node_modules/.cache
 **/.env

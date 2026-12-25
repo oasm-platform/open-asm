@@ -14,7 +14,7 @@ import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 /**
  * Enrichment on write, end to end: an ingest commits, the hook records the IPs,
  * the BullMQ `drain` job runs the processor, and the rows end up resolved. The
- * geo source is stubbed (no dependency on the geo-ip container); everything
+ * geo source is stubbed (no dependency on the database files); everything
  * else (Redis queue, processor, repository, Postgres) is real.
  */
 describe('IP geolocation enrichment (e2e)', () => {

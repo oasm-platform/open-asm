@@ -22,7 +22,7 @@ Third-party apps connected to a workspace (notification, ticketing, cloud-provid
 |---|---|
 | `GET integrations/schemas`, `GET integrations`, `GET integrations/:id` | `integration.read` |
 | `GET integrations/:id/organizations`, `GET integrations/:id/repositories` | `integration.read` (SOURCE_CODE only, live provider call, nothing cached) |
-| `POST integrations`, `PATCH/DELETE integrations/:id` | `integration.write` |
+| `POST integrations`, `PATCH/DELETE integrations/:id` | `integration.write`; `DELETE :id` also requires password confirmation for session users |
 | `POST integrations/:id/test`, `POST integrations/:id/sync` | `integration.write` |
 | `POST integrations/aws/sso/{device,poll,complete}` | `integration.write` (`complete` creates the AWS integration) |
 | `POST integrations/:id/telegram/pairing`, `DELETE integrations/:id/telegram/connects/:connectId` | `integration.write` |
