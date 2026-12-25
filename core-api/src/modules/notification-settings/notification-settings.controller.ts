@@ -1,3 +1,4 @@
+import { requestClientIp } from '@/common/config/trusted-proxies';
 import { WorkspaceAccess } from '@/common/decorators/workspace-access.decorator';
 import { WorkspaceId } from '@/common/decorators/workspace-id.decorator';
 import { Doc } from '@/common/doc/doc.decorator';
@@ -5,6 +6,10 @@ import { AuthGuard } from '@/common/guards/auth.guard';
 import type { RequestWithMetadata } from '@/common/interfaces/app.interface';
 import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import {
+  sanitizeCorrelationId,
+  sanitizeUserAgent,
+} from '../event-bridge/publishing/request-headers';
 import {
   NotificationSettingDto,
   NotificationSettingsResponseDto,
@@ -63,6 +68,13 @@ export class NotificationSettingsController {
       workspaceId,
       permissions: req.permissions ?? [],
       user: { name: req.user.name, email: req.user.email },
+      origin: {
+        sourceIp: requestClientIp(req),
+        // Client-supplied, and they end up in the audit log
+        userAgent: sanitizeUserAgent(req.headers['user-agent']),
+        requestId: req.requestId,
+        correlationId: sanitizeCorrelationId(req.headers['x-correlation-id']),
+      },
     };
   }
 }

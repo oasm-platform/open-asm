@@ -29,6 +29,11 @@ export interface NotificationSettingsCaller {
   workspaceId: string;
   permissions: string[];
   user?: Pick<RequestWithMetadata['user'], 'name' | 'email'>;
+  /** Where the request came from, for the audit log. */
+  origin?: Pick<
+    EventEnvelopeData,
+    'sourceIp' | 'userAgent' | 'requestId' | 'correlationId'
+  >;
 }
 
 /** Every notification type, in the order the settings page shows them. */
@@ -121,6 +126,7 @@ export class NotificationSettingsService {
       resourceType: 'integration',
       resourceId: integrationId,
       changes: { [type]: { before: previous, after: enabled } },
+      ...caller.origin,
     };
     // The switch is already saved, so a failed publish must not fail the call
     await this.eventBridge.publishSafely(

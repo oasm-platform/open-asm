@@ -50,6 +50,7 @@ describe('NotificationSettingsService', () => {
     workspaceId: 'ws-1',
     permissions: ['integration.write'],
     user: { name: 'Ada', email: 'ada@example.com' },
+    origin: { sourceIp: '203.0.113.7', userAgent: 'Firefox' },
     ...overrides,
   });
 
@@ -314,6 +315,8 @@ describe('NotificationSettingsService', () => {
           changes: {
             [NotificationType.NEW_URL_FOUND]: { before: true, after: false },
           },
+          sourceIp: '203.0.113.7',
+          userAgent: 'Firefox',
         },
         { subject: 'workspace:ws-1/integration:integration-1' },
       );

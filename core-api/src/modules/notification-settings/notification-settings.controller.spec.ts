@@ -25,6 +25,9 @@ describe('NotificationSettingsController', () => {
     ({
       user: { id: 'user-1', name: 'Ada', email: 'ada@example.com' },
       permissions,
+      requestId: 'req-1',
+      socket: { remoteAddress: '203.0.113.7' },
+      headers: { 'user-agent': 'Firefox', 'x-correlation-id': 'corr-1' },
     }) as unknown as RequestWithMetadata;
 
   const expectedCaller = {
@@ -32,6 +35,12 @@ describe('NotificationSettingsController', () => {
     workspaceId: 'ws-1',
     permissions: ['integration.read'],
     user: { name: 'Ada', email: 'ada@example.com' },
+    origin: {
+      sourceIp: '203.0.113.7',
+      userAgent: 'Firefox',
+      requestId: 'req-1',
+      correlationId: 'corr-1',
+    },
   };
 
   beforeEach(() => {
