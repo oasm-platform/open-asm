@@ -71,6 +71,14 @@ import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
 import { PublishEvent } from '../event-bridge/publishing/publish-event.decorator';
 import { VulnerabilitiesService } from './vulnerabilities.service';
 import { VulnerabilityIntakeService } from './vulnerability-intake.service';
+import {
+  CveEnrichmentResponseDto,
+  type CveRecordDto,
+} from '../enrichment/targets/cve/dto/cve-enrichment.dto';
+import { GetEnrichmentQueryDto } from '../enrichment/dto/enrichment.dto';
+import { EnrichmentService } from '../enrichment/enrichment.service';
+import { EnrichmentTarget } from '@/common/enums/enum';
+import { cveIdsOfFinding } from '../enrichment/targets/cve/cve.target';
 import { VulnerabilityLifecycleService } from './vulnerability-lifecycle.service';
 import { VulnerabilityReviewService } from './vulnerability-review.service';
 
@@ -95,6 +103,7 @@ export class VulnerabilitiesController {
     private readonly lifecycleService: VulnerabilityLifecycleService,
     private readonly reviewService: VulnerabilityReviewService,
     private readonly intakeService: VulnerabilityIntakeService,
+    private readonly enrichmentService: EnrichmentService,
   ) {}
 
   @Doc({
@@ -362,6 +371,36 @@ export class VulnerabilitiesController {
   }
 
   @Doc({
+    summary: 'Get CVE details of a vulnerability',
+    description:
+      "Looks the finding's CVE ids up at the CVE enrichment providers an admin enabled and merges the answers (description, CVSS, CWE, affected products, CISA KEV, EPSS, references). Answers are cached per provider; refresh=true asks again. `enabled` is false and `records` empty while enrichment is off.",
+    response: {
+      serialization: CveEnrichmentResponseDto,
+    },
+    request: {
+      getWorkspaceId: true,
+    },
+  })
+  @ApiKeyAccess()
+  @WorkspaceAccess('vulnerability.read')
+  @Get(':id/cve-enrichment')
+  async getVulnerabilityCveEnrichment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+    @Query() query: GetEnrichmentQueryDto,
+  ): Promise<CveEnrichmentResponseDto> {
+    const finding = await this.vulnerabilitiesService.getVulnerabilityCveFields(
+      id,
+      workspaceId,
+    );
+    return this.enrichmentService.enrich<CveRecordDto>(
+      EnrichmentTarget.CVE,
+      cveIdsOfFinding(finding),
+      { refresh: query.refresh },
+    );
+  }
+
+  @Doc({
     summary: 'Get vulnerability timeline',
     description:
       'What happened to the finding, newest first: detection, status changes, dismissals, fix claims, review decisions.',
@@ -459,7 +498,8 @@ export class VulnerabilitiesController {
     resourceIdFromRoute: true,
     metadata: (body) => ({
       targetVulnerabilityId:
-        (body as MergeVulnerabilityDto | undefined)?.targetVulnerabilityId ?? '',
+        (body as MergeVulnerabilityDto | undefined)?.targetVulnerabilityId ??
+        '',
     }),
   })
   @ApiKeyAccess()

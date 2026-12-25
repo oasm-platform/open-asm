@@ -23,6 +23,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAboutRouteImport } from './routes/admin/about'
 import { Route as AdminAuthenticationRouteImport } from './routes/admin/authentication'
 import { Route as AdminBrandRouteImport } from './routes/admin/brand'
+import { Route as AdminEnrichmentRouteImport } from './routes/admin/enrichment'
 import { Route as AdminMailServerRouteImport } from './routes/admin/mail-server'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
@@ -145,6 +146,11 @@ const AdminAuthenticationRoute = AdminAuthenticationRouteImport.update({
 const AdminBrandRoute = AdminBrandRouteImport.update({
   id: '/brand',
   path: '/brand',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminEnrichmentRoute = AdminEnrichmentRouteImport.update({
+  id: '/enrichment',
+  path: '/enrichment',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMailServerRoute = AdminMailServerRouteImport.update({
@@ -444,6 +450,7 @@ export interface FileRoutesByFullPath {
   '/admin/about': typeof AdminAboutRoute
   '/admin/authentication': typeof AdminAuthenticationRoute
   '/admin/brand': typeof AdminBrandRoute
+  '/admin/enrichment': typeof AdminEnrichmentRoute
   '/admin/mail-server': typeof AdminMailServerRoute
   '/invite/$token': typeof InviteTokenRoute
   '/settings/$tab': typeof SettingsTabRoute
@@ -510,6 +517,7 @@ export interface FileRoutesByTo {
   '/admin/about': typeof AdminAboutRoute
   '/admin/authentication': typeof AdminAuthenticationRoute
   '/admin/brand': typeof AdminBrandRoute
+  '/admin/enrichment': typeof AdminEnrichmentRoute
   '/admin/mail-server': typeof AdminMailServerRoute
   '/invite/$token': typeof InviteTokenRoute
   '/settings/$tab': typeof SettingsTabRoute
@@ -581,6 +589,7 @@ export interface FileRoutesById {
   '/admin/about': typeof AdminAboutRoute
   '/admin/authentication': typeof AdminAuthenticationRoute
   '/admin/brand': typeof AdminBrandRoute
+  '/admin/enrichment': typeof AdminEnrichmentRoute
   '/admin/mail-server': typeof AdminMailServerRoute
   '/invite/$token': typeof InviteTokenRoute
   '/settings/$tab': typeof SettingsTabRoute
@@ -653,6 +662,7 @@ export interface FileRouteTypes {
     | '/admin/about'
     | '/admin/authentication'
     | '/admin/brand'
+    | '/admin/enrichment'
     | '/admin/mail-server'
     | '/invite/$token'
     | '/settings/$tab'
@@ -719,6 +729,7 @@ export interface FileRouteTypes {
     | '/admin/about'
     | '/admin/authentication'
     | '/admin/brand'
+    | '/admin/enrichment'
     | '/admin/mail-server'
     | '/invite/$token'
     | '/settings/$tab'
@@ -789,6 +800,7 @@ export interface FileRouteTypes {
     | '/admin/about'
     | '/admin/authentication'
     | '/admin/brand'
+    | '/admin/enrichment'
     | '/admin/mail-server'
     | '/invite/$token'
     | '/settings/$tab'
@@ -956,6 +968,13 @@ declare module '@tanstack/react-router' {
       path: '/brand'
       fullPath: '/admin/brand'
       preLoaderRoute: typeof AdminBrandRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/enrichment': {
+      id: '/admin/enrichment'
+      path: '/enrichment'
+      fullPath: '/admin/enrichment'
+      preLoaderRoute: typeof AdminEnrichmentRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/mail-server': {
@@ -1443,6 +1462,7 @@ interface AdminRouteChildren {
   AdminAboutRoute: typeof AdminAboutRoute
   AdminAuthenticationRoute: typeof AdminAuthenticationRoute
   AdminBrandRoute: typeof AdminBrandRoute
+  AdminEnrichmentRoute: typeof AdminEnrichmentRoute
   AdminMailServerRoute: typeof AdminMailServerRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminUsersIdRoute: typeof AdminUsersIdRoute
@@ -1457,6 +1477,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAboutRoute: AdminAboutRoute,
   AdminAuthenticationRoute: AdminAuthenticationRoute,
   AdminBrandRoute: AdminBrandRoute,
+  AdminEnrichmentRoute: AdminEnrichmentRoute,
   AdminMailServerRoute: AdminMailServerRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminUsersIdRoute: AdminUsersIdRoute,

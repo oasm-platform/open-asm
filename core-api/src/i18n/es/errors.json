@@ -354,5 +354,8 @@
   "ssoProviderIdHasLinkedAccounts": "El ID de proveedor SSO \"{providerId}\" lo usó un proveedor eliminado y aún tiene cuentas vinculadas. Elige otro ID",
   "ssoProviderIdCannotChange": "El ID del proveedor no se puede cambiar: está en la URL de callback y en las cuentas vinculadas",
   "invalidSsoProviderConfiguration": "Configuración de proveedor SSO no válida: {errors}",
-  "ssoLogoAlreadyUsed": "Este logotipo ya lo usa otro proveedor SSO"
+  "ssoLogoAlreadyUsed": "Este logotipo ya lo usa otro proveedor SSO",
+  "unknownEnrichmentTarget": "Destino de enriquecimiento desconocido \"{id}\"",
+  "unknownEnrichmentProvider": "Proveedor de enriquecimiento {target} desconocido \"{id}\"",
+  "enrichmentProviderTakesNoCredential": "El proveedor de enriquecimiento \"{providerId}\" no usa credenciales"
 }

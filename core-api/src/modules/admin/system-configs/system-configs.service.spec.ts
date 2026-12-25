@@ -236,6 +236,25 @@ describe('SystemConfigsService', () => {
 
       expect(mailServer).toMatchObject({ hasPassword: false });
     });
+
+    it('leaves out the enrichment sections, which hold provider credentials', async () => {
+      (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue({
+        id: 1,
+        settings: {
+          enrichment: { cve: { enabled: true } },
+          enrichmentCredentials: { nvd: 'cipher' },
+          cveEnrichment: { nvdApiKey: 'cipher' },
+          auth: { allowSignUp: true },
+        },
+      });
+
+      const view = await service.getSettingsView();
+
+      expect(view).not.toHaveProperty('enrichment');
+      expect(view).not.toHaveProperty('enrichmentCredentials');
+      expect(view).not.toHaveProperty('cveEnrichment');
+      expect(view.auth).toMatchObject({ allowSignUp: true });
+    });
   });
 
   describe('isSignUpAllowed', () => {
@@ -345,6 +364,18 @@ describe('SystemConfigsService', () => {
       expect(result).toEqual({
         message: 'System settings updated successfully',
       });
+    });
+
+    it('merges sections owned by another module the same way', async () => {
+      await service.updateSections({
+        enrichmentCredentials: { nvd: 'cipher' },
+      });
+
+      expect(queryBuilder.setParameter).toHaveBeenCalledWith(
+        'sections',
+        JSON.stringify({ enrichmentCredentials: { nvd: 'cipher' } }),
+      );
+      expect(queryBuilder.execute).toHaveBeenCalledTimes(1);
     });
 
     it('skips the update when no section is given', async () => {

@@ -354,5 +354,8 @@
   "ssoProviderIdHasLinkedAccounts": "ID nhà cung cấp SSO \"{providerId}\" đã được một nhà cung cấp đã xóa sử dụng và vẫn còn tài khoản liên kết. Hãy chọn ID khác",
   "ssoProviderIdCannotChange": "Không thể đổi ID nhà cung cấp: ID này nằm trong URL callback và các tài khoản đã liên kết",
   "invalidSsoProviderConfiguration": "Cấu hình nhà cung cấp SSO không hợp lệ: {errors}",
-  "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng"
+  "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng",
+  "unknownEnrichmentTarget": "Đích làm giàu dữ liệu không xác định \"{id}\"",
+  "unknownEnrichmentProvider": "Nhà cung cấp làm giàu dữ liệu {target} không xác định \"{id}\"",
+  "enrichmentProviderTakesNoCredential": "Nhà cung cấp làm giàu dữ liệu \"{providerId}\" không dùng thông tin xác thực"
 }
