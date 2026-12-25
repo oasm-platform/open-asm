@@ -9,12 +9,12 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 - `routing/`: `EVENT_POLICY` (`persist`, `severity` per event) and `SUBSCRIPTIONS` (domains per lane).
 - `transport/stream-codec.ts`: `toStreamFields`, `readEvent`, `parseData`. The one place that knows the entry layout.
 - `consuming/`: `StreamConsumer` (loop, retry, DLQ, lock), `EventConsumersService` (discovers the lanes, one consumer per lane), the `@EventLane()` decorator, `EventSink` interface, Redis idempotency helpers.
-- `sinks/<lane>/`: the lanes of the bus itself (audit, projection, notifications). `sinks/shared/run-steps.ts` holds wording shared by notifications and the integrations lane.
+- `sinks/<lane>/`: the lanes of the bus itself (audit, projection, notifications). `sinks/notifications/notification-config.service.ts` (`NotificationConfigService.getNotificationConfigs`) resolves each user's per-type notification choices from `users.settings`. `sinks/shared/run-steps.ts` holds wording shared by notifications and the integrations lane.
 - Domain lanes live in their modules: `integrations/event-lane/` (`IntegrationsSink`, message drafts, outbound envelope), `projects/event-lane/projects.sink.ts`, `issues/event-lane/issues.sink.ts`.
 
 ## Public surface
 
-- Exports `EventBridgeService`, `EVENT_CATALOG_TOKEN` and `NotificationsSink` (used by `NotificationsService`). No HTTP routes.
+- Exports `EventBridgeService`, `EVENT_CATALOG_TOKEN`, `NotificationsSink` (used by `NotificationsService`) and `NotificationConfigService`. No HTTP routes: the notification settings routes live in `modules/notification-settings`.
 - `EventPublishInterceptor` is registered here as `APP_INTERCEPTOR`, so `@PublishEvent(EVENT_CATALOG.<path>, config)` works on any controller handler in the app.
 - Lanes: every provider marked `@EventLane()`, in any module. `EventConsumersService.onApplicationBootstrap` finds them with Nest's `DiscoveryService` and refuses to boot unless each `EventBusGroup` has exactly one. `SINKS` in `event-bridge.module.ts` lists only the three this module registers.
 
@@ -39,6 +39,7 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 - A group is created from `0` at boot and recreated from `0` on `NOGROUP` (stream evicted or expired), so a new lane replays the whole retained stream.
 - Only `audit` is exclusive. Every other lane runs on every replica.
 - `notifications` must never subscribe to the `notification` domain (it would consume its own output).
+- In-app opt-outs are applied in `NotificationsSink.deliver`, before anything is written, so they cover the lane and the direct path alike. A recipient whose type is off gets no `notification_recipients` row and no push; with nobody left (or only unknown ids) no `notifications` row is saved either. Only an explicit `false` in `users.settings.notifications.<type>.inApp` disables: anything missing, null or malformed means enabled. Read it through `NotificationConfigService`, never from the column.
 - No lane subscribes to the `agent` domain: `agent.http_requests.recorded`, `agent.exploration.updated` and `agent.operator.question` (none persisted) exist only for `/events/stream`, which sends them to the conversation owner alone (`OWNER_ONLY_EVENTS` in the events module). The catalog has 124 leaves.
 
 ## Coupling
@@ -55,6 +56,7 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 - Counts in the header comments of `event-catalog.ts` and `event-policy.ts` (86, 85, 47, 35) and the `connectors/event.ts` / `event.spec.ts` file names they mention are stale. Trust the spec.
 - `@PublishEvent` only works on HTTP controller handlers: the interceptor reads the request. On a service method it does nothing. `PublishEventConfig.actor` is never read; the actor always comes from the request.
 - A delete handler whose result has no id needs `resourceIdFromRoute: true`, or the success event has no `resourceId`.
+- `NotificationsSink` looks up the enabled recipients BEFORE `claimEventOnce`, so a failed lookup is retried instead of losing the notification.
 - `IntegrationsSink` claims the event before pushing, and a failing endpoint is only logged. Integration delivery is best-effort and is not retried.
 - `ProjectionSink` must stay registered even though it does nothing: reading a group that does not exist is an error.
 

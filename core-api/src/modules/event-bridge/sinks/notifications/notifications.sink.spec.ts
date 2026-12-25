@@ -7,6 +7,7 @@ import type { User } from '../../../auth/entities/user.entity';
 import { EventBusGroup } from '@/modules/event-bridge/enums/event-bridge.enums';
 import type { StreamEntry } from '@/services/redis/redis.service';
 import { StreamConsumer } from '../../consuming/stream-consumer';
+import { NotificationConfigService } from './notification-config.service';
 import { NotificationsSink } from './notifications.sink';
 
 /**
@@ -32,12 +33,20 @@ describe('NotificationsSink', () => {
   let setex: jest.Mock;
   let notificationSave: jest.Mock;
   let recipientSave: jest.Mock;
-  let findBy: jest.Mock;
+  let find: jest.Mock;
   let publish: jest.Mock;
+  /** `users.settings` per user id; an absent id has a null column. */
+  let settingsById: Record<string, unknown>;
+
+  let sink: NotificationsSink;
 
   let service: StreamConsumer;
 
-  const entry = (type: string, payload: unknown): StreamEntry => ({
+  const entry = (
+    type: string,
+    payload: unknown,
+    envelope: { resourceId?: string } = {},
+  ): StreamEntry => ({
     id: '1759564000000-0',
     fields: {
       specversion: '1.0',
@@ -49,6 +58,7 @@ describe('NotificationsSink', () => {
         workspaceId: WORKSPACE,
         outcome: 'success',
         payload,
+        ...envelope,
       }),
     },
   });
@@ -64,17 +74,20 @@ describe('NotificationsSink', () => {
 
     notificationSave = jest.fn().mockResolvedValue({ id: 'notif-1' });
     recipientSave = jest.fn().mockResolvedValue([]);
-    // Respects the `In(recipients)` filter, like TypeORM does. Honouring it is
+    settingsById = {};
+    // Respects the `In(userIds)` filter, like TypeORM does. Honouring it is
     // what makes "addressed to one user only" a real assertion rather than a
     // mock that always hands back the whole workspace.
-findBy = jest.fn().mockImplementation((where: { id?: { _value: string[] } }) => {
-      const wanted = where.id?._value ?? MEMBERS.map((m) => m.id);
-      return Promise.resolve(
-        wanted.map(
-          (userId) => MEMBERS.find((m) => m.id === userId) ?? { id: userId },
+    find = jest
+      .fn()
+      .mockImplementation((options: { where: { id: { _value: string[] } } }) =>
+        Promise.resolve(
+          options.where.id._value.map((id) => ({
+            id,
+            settings: settingsById[id] ?? null,
+          })),
         ),
       );
-    });
 
     const redis = {
       xreadgroup,
@@ -91,7 +104,7 @@ findBy = jest.fn().mockImplementation((where: { id?: { _value: string[] } }) => 
     const notificationRepo = { save: notificationSave };
     const recipientRepo = { save: recipientSave };
     const userRepo = {
-      findBy,
+      find,
       createQueryBuilder: () => ({
         innerJoin: jest.fn().mockReturnThis(),
         innerJoinAndSelect: jest.fn().mockReturnThis(),
@@ -100,16 +113,14 @@ findBy = jest.fn().mockImplementation((where: { id?: { _value: string[] } }) => 
       }),
     };
 
-    service = new StreamConsumer(
+    sink = new NotificationsSink(
       redis,
-      {} as never,
-      new NotificationsSink(
-        redis,
-        notificationRepo as unknown as Repository<Notification>,
-        recipientRepo as unknown as Repository<NotificationRecipient>,
-        userRepo as unknown as Repository<User>,
-      ),
+      notificationRepo as unknown as Repository<Notification>,
+      recipientRepo as unknown as Repository<NotificationRecipient>,
+      userRepo as unknown as Repository<User>,
+      new NotificationConfigService(userRepo as unknown as Repository<User>),
     );
+    service = new StreamConsumer(redis, {} as never, sink);
   });
 
   afterEach(() => service.stop());
@@ -201,18 +212,25 @@ findBy = jest.fn().mockImplementation((where: { id?: { _value: string[] } }) => 
 
     it('adds the incomplete-run notice when the run stopped halfway', async () => {
       xreadgroup.mockResolvedValue([
-        entry('workflow.run.completed', {
-          targetValue: 'example.com',
-          targetId: 't-1',
-          failedSteps: ['step-2'],
-        }),
+        entry(
+          'workflow.run.completed',
+          {
+            targetValue: 'example.com',
+            targetId: 't-1',
+            failedSteps: ['step-2'],
+          },
+          { resourceId: 'run-1' },
+        ),
       ]);
       await service.runOnce();
 
       expect(notificationSave).toHaveBeenCalledWith(
         expect.objectContaining({
           type: NotificationType.SCAN_INCOMPLETE,
-          metadata: expect.objectContaining({ details: 'step-2 failed' }),
+          metadata: expect.objectContaining({
+            details: 'step-2 failed',
+            runId: 'run-1',
+          }),
         }),
       );
     });
@@ -326,7 +344,115 @@ findBy = jest.fn().mockImplementation((where: { id?: { _value: string[] } }) => 
     });
   });
 
+  describe('opted-out recipients', () => {
+    const optOut = (type: NotificationType) => ({
+      notifications: { [type]: { inApp: false } },
+    });
+
+    const newAssets = () =>
+      entry('workflow.run.completed', {
+        targetValue: 'example.com',
+        targetId: 't-1',
+        hosts: 3,
+      });
+
+    const pushedChannels = () =>
+      publish.mock.calls.map(([channel]) => channel as string);
+
+    const expectNothingDelivered = () => {
+      expect(notificationSave).not.toHaveBeenCalled();
+      expect(recipientSave).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    };
+
+    it('leaves an opted-out member out of a group notification', async () => {
+      settingsById[MEMBER_1] = optOut(NotificationType.ASSET_NEW_DETECT);
+      xreadgroup.mockResolvedValue([newAssets()]);
+      await service.runOnce();
+
+      expect(recipientSave).toHaveBeenCalledWith([
+        expect.objectContaining({ userId: MEMBER_2 }),
+      ]);
+      expect(pushedChannels()).toEqual([`notification:${MEMBER_2}`]);
+    });
+
+    it('saves and pushes nothing when the only recipient opted out', async () => {
+      settingsById[MEMBER_1] = optOut(
+        NotificationType.VULNERABILITY_ANALYSIS_COMPLETED,
+      );
+      xreadgroup.mockResolvedValue([
+        entry('vulnerability.analysis.completed', {
+          userId: MEMBER_1,
+          vulnerabilityId: 'v-1',
+        }),
+      ]);
+      await service.runOnce();
+
+      expectNothingDelivered();
+      expect(xack).toHaveBeenCalled();
+    });
+
+    it('still delivers when only another type is turned off', async () => {
+      settingsById[MEMBER_1] = optOut(NotificationType.NEW_URL_FOUND);
+      xreadgroup.mockResolvedValue([newAssets()]);
+      await service.runOnce();
+
+      expect(pushedChannels()).toEqual([
+        `notification:${MEMBER_1}`,
+        `notification:${MEMBER_2}`,
+      ]);
+    });
+
+    it('filters the direct delivery path too', async () => {
+      settingsById[MEMBER_1] = optOut(NotificationType.WORKSPACE_INVITATION);
+      const rule = {
+        type: NotificationType.WORKSPACE_INVITATION,
+        scope: NotificationScope.USER,
+      };
+
+      await sink.deliver(WORKSPACE, rule, [MEMBER_1, MEMBER_2], {});
+
+      expect(recipientSave).toHaveBeenCalledWith([
+        expect.objectContaining({ userId: MEMBER_2 }),
+      ]);
+      expect(pushedChannels()).toEqual([`notification:${MEMBER_2}`]);
+    });
+
+    it('leaves no orphan row when no recipient id exists', async () => {
+      find.mockResolvedValue([]);
+
+      await sink.deliver(
+        WORKSPACE,
+        {
+          type: NotificationType.WORKSPACE_INVITATION,
+          scope: NotificationScope.USER,
+        },
+        [MEMBER_1],
+        {},
+      );
+
+      expectNothingDelivered();
+    });
+  });
+
   describe('idempotency', () => {
+    it('does not claim the event when the settings lookup fails, so a retry delivers it', async () => {
+      find.mockRejectedValueOnce(new Error('db down'));
+      const event = {
+        eventId: 'evt-retry',
+        workspaceId: 'ws-1',
+        payload: { targetId: 't-1', targetValue: 'example.com', hosts: 1 },
+      };
+
+      await expect(
+        sink.handle('workflow.run.completed', event),
+      ).rejects.toThrow('db down');
+      expect(setIfAbsent).not.toHaveBeenCalled();
+
+      await sink.handle('workflow.run.completed', event);
+      expect(notificationSave).toHaveBeenCalledTimes(1);
+    });
+
     it('does not duplicate a redelivered event', async () => {
       setIfAbsent.mockResolvedValue(false);
       xreadgroup.mockResolvedValue([

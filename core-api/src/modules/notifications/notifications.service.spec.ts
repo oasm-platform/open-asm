@@ -134,6 +134,31 @@ describe('NotificationsService', () => {
     );
   });
 
+  it('returns the type and its icon with every notification', async () => {
+    notificationRecipientRepo.createQueryBuilder.mockReturnValue(
+      buildQueryBuilderMock(rows(1)),
+    );
+
+    const page = await service.getNotifications('user-1', 'ws-1', query, 'en');
+
+    expect(page.data[0]).toMatchObject({
+      type: 'ASSET_NEW_DETECT',
+      icon: '/static/images/notifications/asset_new_detect.svg',
+    });
+  });
+
+  it('narrows to everything not read yet, seen or not, when asked for unread', async () => {
+    const qb = buildQueryBuilderMock();
+    notificationRecipientRepo.createQueryBuilder.mockReturnValue(qb);
+    const unreadFilter = ['recipient.status != :read', { read: NotificationStatus.READ }];
+
+    await service.getNotifications('user-1', 'ws-1', query, 'en');
+    expect(qb.andWhere).not.toHaveBeenCalledWith(...unreadFilter);
+
+    await service.getNotifications('user-1', 'ws-1', { ...query, unread: true }, 'en');
+    expect(qb.andWhere).toHaveBeenCalledWith(...unreadFilter);
+  });
+
   describe('keyset pagination', () => {
     it('reads one row past the page, newest first, with id breaking ties', async () => {
       const qb = buildQueryBuilderMock();

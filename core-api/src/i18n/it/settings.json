@@ -438,5 +438,21 @@
   "proxies.form.headerValueInvalid": "I valori non possono contenere a capo o caratteri di controllo",
   "proxies.form.headersLimit": "Fino a {max} header",
   "proxies.form.headersSocks5": "I proxy SOCKS5 non possono inviare header.",
-  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi."
+  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi.",
+  "tabs.notifications.label": "Notifiche",
+  "tabs.notifications.title": "Notifiche",
+  "tabs.notifications.description": "Scegli quali notifiche ricevere e dove inviarle",
+  "notifications.push": "Notifiche push",
+  "notifications.integrationScope": "Gli interruttori delle integrazioni valgono per l'intero workspace.",
+  "notifications.integrationHint": "Per modificarli serve il permesso di gestire le integrazioni.",
+  "notifications.loadFailed": "Impossibile caricare le impostazioni delle notifiche.",
+  "notifications.updateFailed": "Impossibile modificare l'impostazione di notifica.",
+  "notifications.types.assetNewDetect": "Nuovi asset",
+  "notifications.types.newVulnerabilityFound": "Nuove vulnerabilità",
+  "notifications.types.newUrlFound": "Nuovi URL",
+  "notifications.types.scanIncomplete": "Scansione incompleta",
+  "notifications.types.vulnerabilityAnalysisCompleted": "Analisi della vulnerabilità completata",
+  "notifications.types.reportGenerated": "Report pronto",
+  "notifications.types.reportFailed": "Generazione del report non riuscita",
+  "notifications.types.workspaceInvitation": "Invito al workspace"
 }

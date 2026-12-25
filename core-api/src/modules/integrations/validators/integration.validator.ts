@@ -52,12 +52,21 @@ const SENSITIVE_FIELDS = getSensitiveFieldsFromSchema();
  */
 const DISCRIMINATOR_FIELDS = ['app_type', 'category', 'capabilities'];
 
-/** Drops the injected discriminator keys so they never land in stored config. */
+/**
+ * Switches of notification types that no longer exist. Configs saved earlier
+ * may still hold them, and `additionalProperties: false` would reject those.
+ */
+const RETIRED_FIELDS = ['WORKSPACE_CREATED'];
+
+/**
+ * Drops the injected discriminator keys so they never land in stored config,
+ * and the retired ones so an old config still validates.
+ */
 export function omitDiscriminatorFields(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...config };
-  for (const field of DISCRIMINATOR_FIELDS) {
+  for (const field of [...DISCRIMINATOR_FIELDS, ...RETIRED_FIELDS]) {
     delete result[field];
   }
   return result;

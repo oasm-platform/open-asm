@@ -80,6 +80,8 @@ export const NOTIFICATION_RULES: Partial<Record<EventName, NotificationRule[]>> 
             targetValue: p.targetValue ?? '',
             targetId: p.targetId ?? '',
             details: describeIncompleteSteps(p),
+            // Absent when the event names no run: the link then opens the target
+            ...(event.resourceId ? { runId: event.resourceId } : {}),
           };
         },
       },

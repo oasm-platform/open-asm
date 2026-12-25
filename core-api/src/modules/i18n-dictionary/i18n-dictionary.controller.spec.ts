@@ -24,7 +24,9 @@ describe('I18nDictionaryController', () => {
 
   beforeEach(async () => {
     module = await buildModule({
-      en: { notification: { WORKSPACE_CREATED: 'Workspace {name} created' } },
+      en: {
+        notification: { ASSET_NEW_DETECT: 'New assets for {targetValue}' },
+      },
     });
     controller = module.get(I18nDictionaryController);
   });
@@ -36,8 +38,8 @@ describe('I18nDictionaryController', () => {
   it('returns the merged dictionary for a supported language', () => {
     const res = controller.getDictionary('en');
     expect(res.lang).toBe('en');
-    expect(res.dictionaries.notification.WORKSPACE_CREATED).toBe(
-      'Workspace {name} created',
+    expect(res.dictionaries.notification.ASSET_NEW_DETECT).toBe(
+      'New assets for {targetValue}',
     );
   });
 

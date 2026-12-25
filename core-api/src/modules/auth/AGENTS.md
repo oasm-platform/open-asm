@@ -19,7 +19,7 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 
 ## Request authentication (`AuthGuard`)
 
-- Registered globally in `bootstrap/configure-app.ts` with `app.useGlobalGuards(new AuthGuard(...))`. It is not an `APP_GUARD` provider. A few controllers (`agents`, `events`, `notifications`) also add `@UseGuards(AuthGuard)`.
+- Registered globally in `bootstrap/configure-app.ts` with `app.useGlobalGuards(new AuthGuard(...))`. It is not an `APP_GUARD` provider. A few controllers (`agents`, `events`, `notifications`, `notification-settings`) also add `@UseGuards(AuthGuard)`.
 - Order of checks: paths in `disabledPaths` (prefix match) and `@Public()` pass. MCP has no shortcut any more: `/api/mcp*` takes an API key like every other route (`@ApiKeyOnly()` on `McpController`), authenticated by AuthGuard, never by a path exemption. Otherwise `auth.api.getSession` runs. Its refreshed `Set-Cookie` is copied onto the response. `@Optional()` lets a request without a session through. Then `request.session` / `request.user` are set, presence is touched (except while an admin impersonates), and `@Roles` is checked.
 - `@Public()` and `@Optional()` are read from the **handler only**, so class-level use does nothing. `@Roles` uses `getAllAndOverride`, so class-level works.
 - `@Roles()` with no roles allows everyone, whatever the comment in `app.decorator.ts` says. The role check is skipped when the user has no `role`.
@@ -59,7 +59,7 @@ Wires the better-auth instance into Nest: it mounts the handler on `/api/auth/*`
 
 ## Data model
 
-- `users`: `email` unique, `role` varchar (default `user`), ban columns from the admin plugin, `language`. Many modules point at `User` with `onDelete: CASCADE`, one-way: `User` declares only the inverse relations something reads (`sessions`, `accounts`, and `workspaceMembers`, which the notifications lane joins). Add one only with a reader, or the entity imports half the modules again.
+- `users`: `email` unique, `role` varchar (default `user`), ban columns from the admin plugin, `language`, `settings` (nullable jsonb, `select: false`; type in `entities/user-settings.ts`, read through `NotificationConfigService`, written by `UsersService.setInAppNotification`). Many modules point at `User` with `onDelete: CASCADE`, one-way: `User` declares only the inverse relations something reads (`sessions`, `accounts`, and `workspaceMembers`, which the notifications lane joins). Add one only with a reader, or the entity imports half the modules again.
 - `sessions` and `accounts` cascade on user delete. `sessions.impersonatedBy` is a second FK to `users`.
 - `UsersService.onModuleInit` (users module) seeds the bot user `BOT_ID`.
 - `accounts.password` holds better-auth's hash. Never write it through TypeORM.

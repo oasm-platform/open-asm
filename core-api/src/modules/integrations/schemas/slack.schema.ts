@@ -17,6 +17,7 @@ export const slackSchema = {
   type: 'object',
   title: 'Slack',
   isAvailable: true,
+  icon: '/static/images/integrations/slack.svg',
   description: 'Sends alerts to a Slack channel via incoming webhook.',
   properties: {
     app_type: { const: 'slack', title: 'App Type' },

@@ -5,6 +5,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Column, Entity, OneToMany, Relation } from 'typeorm';
 import { Account } from './account.entity';
 import { Session } from './session.entity';
+import type { UserSettings } from './user-settings';
 
 @Entity('users')
 export class User extends BaseEntity {
@@ -27,6 +28,13 @@ export class User extends BaseEntity {
 
   @Column({ type: 'text', default: 'en' })
   language: string;
+
+  /**
+   * User preferences. `select: false`: no user query or response carries it
+   * unless it asks for it.
+   */
+  @Column('jsonb', { nullable: true, select: false })
+  settings?: UserSettings | null;
 
   @OneToMany(() => Session, (session) => session.user)
   sessions: Relation<Session[]>;

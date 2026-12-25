@@ -11,6 +11,7 @@ import { EVENT_CATALOG, EVENT_CATALOG_TOKEN } from './contracts/event-catalog';
 import { EventBridgeService } from './publishing/event-bridge.service';
 import { EventPublishInterceptor } from './publishing/event-publish.interceptor';
 import { AuditSink } from './sinks/audit/audit.sink';
+import { NotificationConfigService } from './sinks/notifications/notification-config.service';
 import { NotificationsSink } from './sinks/notifications/notifications.sink';
 import { ProjectionSink } from './sinks/projection/projection.sink';
 
@@ -61,8 +62,14 @@ export const SINKS = [AuditSink, ProjectionSink, NotificationsSink] as const;
 
     // Consuming
     ...SINKS,
+    NotificationConfigService,
     EventConsumersService,
   ],
-  exports: [EventBridgeService, EVENT_CATALOG_TOKEN, NotificationsSink],
+  exports: [
+    EventBridgeService,
+    EVENT_CATALOG_TOKEN,
+    NotificationsSink,
+    NotificationConfigService,
+  ],
 })
 export class EventBridgeModule {}

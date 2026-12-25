@@ -1,7 +1,7 @@
-import { NotificationStatus } from '@/common/enums/enum';
+import { NotificationStatus, NotificationType } from '@/common/enums/enum';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 /**
  * Keyset pagination over the user's notifications, newest first. No page
@@ -25,11 +25,31 @@ export class GetNotificationsQueryDto {
   @Max(100)
   @Transform(({ value }) => Number(value))
   limit: number = 20;
+
+  @ApiProperty({
+    required: false,
+    description: 'Only notifications not read yet, whether seen or not',
+  })
+  @IsOptional()
+  @IsBoolean()
+  @Transform(({ value }) =>
+    value === undefined ? undefined : value === true || value === 'true',
+  )
+  unread?: boolean;
 }
 
 export class NotificationResponseDto {
   @ApiProperty()
   id: string;
+
+  @ApiProperty({ enum: NotificationType, enumName: 'NotificationType' })
+  type: NotificationType;
+
+  @ApiProperty({
+    example: '/static/images/notifications/asset_new_detect.svg',
+    description: 'Monochrome SVG drawn in currentColor',
+  })
+  icon: string;
 
   @ApiProperty({ enum: NotificationStatus })
   status: NotificationStatus;

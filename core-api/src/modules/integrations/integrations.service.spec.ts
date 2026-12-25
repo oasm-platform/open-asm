@@ -1,10 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 import type { WorkspaceEncryptionService } from '@/services/workspace-encryption/workspace-encryption.service';
-import { IntegrationType } from '@/common/enums/enum';
-import type { Integration } from './entities/integration.entity';
+import { IntegrationType, NotificationType } from '@/common/enums/enum';
+import { Integration } from './entities/integration.entity';
 import { IntegrationConfigReader } from './integration-config.reader';
 import { IntegrationsService } from './integrations.service';
+import { universalIntegrationSchema } from './schemas';
 import type { IntegrationSyncService } from './integrations-sync.service';
 
 // The service dispatches non-cloud tests through the connector factory.
@@ -727,6 +728,157 @@ describe('IntegrationsService', () => {
         ).rejects.toThrow(InvalidInputError);
         expect(resolveSourceCodeConnectorMock).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('setNotificationToggle', () => {
+    let updateBuilder: {
+      update: jest.Mock;
+      set: jest.Mock;
+      where: jest.Mock;
+      setParameters: jest.Mock;
+      execute: jest.Mock;
+    };
+
+    const slackEntity = (overrides: Record<string, unknown> = {}) =>
+      integrationEntity({
+        appType: 'slack',
+        category: IntegrationType.NOTIFICATION,
+        capabilities: [IntegrationType.NOTIFICATION],
+        config: { webhookUrl: 'iv:ciphertext', username: 'bot' },
+        ...overrides,
+      });
+
+    const toggle = (enabled = false) =>
+      service.setNotificationToggle(
+        'integration-1',
+        'ws-1',
+        NotificationType.NEW_URL_FOUND,
+        enabled,
+      );
+
+    const configExpression = (): string => {
+      const [[values]] = updateBuilder.set.mock.calls as [
+        [{ config: () => string }],
+      ];
+      return values.config();
+    };
+
+    beforeEach(() => {
+      updateBuilder = {
+        update: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        setParameters: jest.fn().mockReturnThis(),
+        execute: jest.fn().mockResolvedValue({ affected: 1 }),
+      };
+      Object.assign(repoMock, {
+        createQueryBuilder: jest.fn().mockReturnValue(updateBuilder),
+      });
+      repoMock.findOne.mockResolvedValue(slackEntity());
+    });
+
+    it('looks the integration up by id and workspace', async () => {
+      await toggle();
+
+      expect(repoMock.findOne).toHaveBeenCalledWith({
+        where: { id: 'integration-1', workspaceId: 'ws-1' },
+      });
+      expect(updateBuilder.update).toHaveBeenCalledWith(Integration);
+      expect(updateBuilder.where).toHaveBeenCalledWith({
+        id: 'integration-1',
+        workspaceId: 'ws-1',
+      });
+    });
+
+    it('throws NotFoundError for an integration of another workspace', async () => {
+      repoMock.findOne.mockResolvedValue(null);
+
+      await expect(toggle()).rejects.toThrow(NotFoundError);
+      expect(updateBuilder.execute).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundError when the row disappeared before the update', async () => {
+      updateBuilder.execute.mockResolvedValue({ affected: 0 });
+
+      await expect(toggle()).rejects.toThrow(NotFoundError);
+    });
+
+    it('requires the NOTIFICATION capability', async () => {
+      repoMock.findOne.mockResolvedValue(integrationEntity());
+
+      await expect(toggle()).rejects.toThrow(InvalidInputError);
+      expect(updateBuilder.execute).not.toHaveBeenCalled();
+    });
+
+    it('updates only the one config key, with bound parameters', async () => {
+      await toggle();
+
+      expect(updateBuilder.set.mock.calls[0]).toEqual([
+        { config: expect.any(Function) },
+      ]);
+      expect(updateBuilder.setParameters).toHaveBeenCalledWith({
+        notificationType: NotificationType.NEW_URL_FOUND,
+        enabled: false,
+      });
+      const sql = configExpression();
+      expect(sql).toContain('||');
+      expect(sql).toContain(':notificationType');
+      expect(sql).toContain(':enabled');
+      expect(sql).not.toContain(NotificationType.NEW_URL_FOUND);
+    });
+
+    it('does not rewrite the entity, decrypt secrets or register a webhook', async () => {
+      repoMock.findOne.mockResolvedValue(slackEntity({ appType: 'telegram' }));
+      const webhook = jest.spyOn(service, 'autoConfigureTelegramWebhook');
+
+      await toggle();
+
+      expect(repoMock.save).not.toHaveBeenCalled();
+      expect(workspaceEncryptionMock.getDEK).not.toHaveBeenCalled();
+      expect(webhook).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [undefined, true],
+      [null, true],
+      [true, true],
+      [false, false],
+    ])('reports a stored value of %p as previously %p', async (stored, previous) => {
+      repoMock.findOne.mockResolvedValue(
+        slackEntity({
+          config: { [NotificationType.NEW_URL_FOUND]: stored },
+        }),
+      );
+
+      await expect(toggle()).resolves.toEqual({ previous });
+    });
+  });
+
+  describe('app icons', () => {
+    it.each(['slack', 'discord', 'telegram', 'webhook'])(
+      'the %s schema declares its icon',
+      (appType) => {
+        const schema = universalIntegrationSchema.oneOf.find(
+          (candidate) => candidate.$id === appType,
+        ) as { icon?: string } | undefined;
+
+        expect(schema?.icon).toBe(
+          `/static/images/integrations/${appType}.svg`,
+        );
+      },
+    );
+
+    it('reads the icon from the app schema', () => {
+      expect(service.getAppIcon('aws')).toBe(
+        '/static/images/integrations/aws.svg',
+      );
+    });
+
+    it('falls back to the app type for a schema without an icon', () => {
+      expect(service.getAppIcon('jira')).toBe(
+        '/static/images/integrations/jira.svg',
+      );
     });
   });
 });

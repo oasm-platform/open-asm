@@ -430,5 +430,21 @@
   "proxies.form.headerValueInvalid": "값에는 줄바꿈이나 제어 문자를 넣을 수 없습니다",
   "proxies.form.headersLimit": "헤더는 최대 {max}개",
   "proxies.form.headersSocks5": "SOCKS5 프록시는 헤더를 보낼 수 없습니다.",
-  "proxies.form.headersSocks5Removed": "저장하면 현재 헤더가 삭제됩니다."
+  "proxies.form.headersSocks5Removed": "저장하면 현재 헤더가 삭제됩니다.",
+  "tabs.notifications.label": "알림",
+  "tabs.notifications.title": "알림",
+  "tabs.notifications.description": "받을 알림과 보낼 곳을 선택합니다",
+  "notifications.push": "푸시 알림",
+  "notifications.integrationScope": "연동 스위치는 워크스페이스 전체에 적용됩니다.",
+  "notifications.integrationHint": "변경하려면 연동 관리 권한이 필요합니다.",
+  "notifications.loadFailed": "알림 설정을 불러올 수 없습니다.",
+  "notifications.updateFailed": "알림 설정을 변경할 수 없습니다.",
+  "notifications.types.assetNewDetect": "새 자산 발견",
+  "notifications.types.newVulnerabilityFound": "새 취약점",
+  "notifications.types.newUrlFound": "새 URL",
+  "notifications.types.scanIncomplete": "미완료 스캔",
+  "notifications.types.vulnerabilityAnalysisCompleted": "취약점 분석 완료",
+  "notifications.types.reportGenerated": "보고서 준비 완료",
+  "notifications.types.reportFailed": "보고서 생성 실패",
+  "notifications.types.workspaceInvitation": "워크스페이스 초대"
 }
