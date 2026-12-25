@@ -320,6 +320,7 @@
   "validSubagentIdRequired": "유효한 서브에이전트 ID가 필요합니다",
   "validVulnerabilityIdRequired": "유효한 취약점 ID가 필요합니다",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId는 승인된 발견 사항이어야 합니다",
+  "verifiesVulnerabilityIdMustSameAsset": "verifiesVulnerabilityId는 같은 자산의 발견 사항이어야 합니다",
   "vulnerabilitiesAlreadyDismissed": "이미 무시된 취약점: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "취약점을 찾을 수 없습니다: {notFoundIds}",
   "vulnerabilityIdNotFound": "ID가 {id}인 취약점을 찾을 수 없습니다",
@@ -368,5 +369,13 @@
   "technologyMappingInvalidLength": "기술 또는 CPE가 비어 있거나 너무 깁니다",
   "technologyMappingExists": "이 기술은 이미 이 제품에 매핑되어 있습니다",
   "technologyMappingNotFound": "기술 매핑을 찾을 수 없습니다",
-  "builtinMappingOnlyOff": "기본 제공 매핑은 끌 수만 있습니다"
+  "builtinMappingOnlyOff": "기본 제공 매핑은 끌 수만 있습니다",
+  "cveSourceUrlInvalid": "URL은 경로 또는 쿼리에 CVE ID 자리 표시자가 한 번만 포함된 공개 https 주소여야 합니다",
+  "cveSourceNameTaken": "이 이름의 CVE 소스가 이미 있습니다",
+  "cveSourceLimit": "사용자 지정 CVE 소스가 너무 많습니다",
+  "cveSourceTestIdInvalid": "테스트 CVE가 CVE ID가 아닙니다",
+  "cveSourceUnreachable": "CVE 소스에 연결할 수 없거나 주소가 공개 주소가 아닙니다",
+  "cveSourceTokenRejected": "CVE 소스가 토큰을 거부했습니다",
+  "cveSourceError": "CVE 소스가 오류를 반환했습니다",
+  "cveSourceNoRecord": "CVE 소스가 이 형식으로 테스트 CVE의 레코드를 반환하지 않았습니다"
 }

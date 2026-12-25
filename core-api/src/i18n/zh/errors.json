@@ -320,6 +320,7 @@
   "validSubagentIdRequired": "需要有效的子代理 ID",
   "validVulnerabilityIdRequired": "需要有效的漏洞 ID",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId 必须是已批准的发现",
+  "verifiesVulnerabilityIdMustSameAsset": "verifiesVulnerabilityId 必须是同一资产上的发现",
   "vulnerabilitiesAlreadyDismissed": "漏洞已被忽略：{alreadyDismissed}",
   "vulnerabilitiesNotFound": "未找到漏洞：{notFoundIds}",
   "vulnerabilityIdNotFound": "未找到 ID 为 {id} 的漏洞",
@@ -368,5 +369,13 @@
   "technologyMappingInvalidLength": "技术名称或 CPE 为空或过长",
   "technologyMappingExists": "此技术已映射到此产品",
   "technologyMappingNotFound": "未找到技术映射",
-  "builtinMappingOnlyOff": "内置映射只能停用"
+  "builtinMappingOnlyOff": "内置映射只能停用",
+  "cveSourceUrlInvalid": "URL 必须是公开的 https 地址，并且路径或查询参数中只包含一个 CVE 编号占位符",
+  "cveSourceNameTaken": "已存在同名的 CVE 来源",
+  "cveSourceLimit": "自定义 CVE 来源过多",
+  "cveSourceTestIdInvalid": "测试 CVE 不是有效的 CVE 编号",
+  "cveSourceUnreachable": "无法连接到 CVE 来源，或其地址不是公开地址",
+  "cveSourceTokenRejected": "CVE 来源拒绝了令牌",
+  "cveSourceError": "CVE 来源返回了错误",
+  "cveSourceNoRecord": "CVE 来源未以此格式返回测试 CVE 的记录"
 }

@@ -1,6 +1,6 @@
 import { GeoIpService } from '@/services/geo-ip/geo-ip.service';
 import { Injectable } from '@nestjs/common';
-import { normalizeIp } from '../domain/ip-classification';
+import { normalizeIp } from '@/common/utils/ip-classification.util';
 import type { GeoLookupProvider, GeoLookupResult } from '../domain/ports';
 import { parseGeoResponse } from './geo-response.parser';
 

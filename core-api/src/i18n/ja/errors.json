@@ -320,6 +320,7 @@
   "validSubagentIdRequired": "有効なサブエージェント ID が必要です",
   "validVulnerabilityIdRequired": "有効な脆弱性 ID が必要です",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId は承認済みの検出結果である必要があります",
+  "verifiesVulnerabilityIdMustSameAsset": "verifiesVulnerabilityId には同じアセットの検出結果を指定してください",
   "vulnerabilitiesAlreadyDismissed": "すでに却下された脆弱性: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "脆弱性が見つかりません: {notFoundIds}",
   "vulnerabilityIdNotFound": "ID {id} の脆弱性が見つかりません",
@@ -368,5 +369,13 @@
   "technologyMappingInvalidLength": "テクノロジーまたは CPE が空か、長すぎます",
   "technologyMappingExists": "このテクノロジーは既にこの製品に対応付けられています",
   "technologyMappingNotFound": "テクノロジーの対応付けが見つかりません",
-  "builtinMappingOnlyOff": "組み込みの対応付けは無効化のみ可能です"
+  "builtinMappingOnlyOff": "組み込みの対応付けは無効化のみ可能です",
+  "cveSourceUrlInvalid": "URL は公開された https アドレスで、パスまたはクエリに CVE ID のプレースホルダーを 1 つだけ含む必要があります",
+  "cveSourceNameTaken": "同じ名前の CVE ソースが既に存在します",
+  "cveSourceLimit": "カスタム CVE ソースが多すぎます",
+  "cveSourceTestIdInvalid": "テスト用 CVE が CVE ID ではありません",
+  "cveSourceUnreachable": "CVE ソースに接続できないか、アドレスが公開されていません",
+  "cveSourceTokenRejected": "CVE ソースがトークンを拒否しました",
+  "cveSourceError": "CVE ソースがエラーを返しました",
+  "cveSourceNoRecord": "CVE ソースはこの形式でテスト用 CVE のレコードを返しませんでした"
 }

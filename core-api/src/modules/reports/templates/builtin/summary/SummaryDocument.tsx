@@ -546,7 +546,10 @@ const NewFindings: React.FC<{ data: ReportData }> = ({ data }) => (
             key={i}
             style={[styles.tableRow, ...(i % 2 === 1 ? [styles.tableRowAlt] : [])]}
           >
-            <Text style={[styles.td, { width: '28%' }]}>{f.title}</Text>
+            <Text style={[styles.td, { width: '28%' }]}>
+              {f.title}
+              {f.isPotential && ' (potential, not confirmed)'}
+            </Text>
             <View
               style={[
                 styles.td,

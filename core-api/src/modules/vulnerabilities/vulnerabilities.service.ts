@@ -70,6 +70,7 @@ import { VulnerabilityEvent } from './entities/vulnerability-event.entity';
 import { Vulnerability } from './entities/vulnerability.entity';
 import {
   knownExploitedCondition,
+  publicExploitCondition,
   openVulnerabilityCondition,
   potentialVulnerabilityCondition,
 } from './open-vulnerability';
@@ -420,6 +421,7 @@ export class VulnerabilitiesService {
         ...(vulnerability as Omit<Vulnerability, 'sources'>),
         isPotential: flags.get(vulnerability.id)?.isPotential ?? false,
         isKnownExploited: flags.get(vulnerability.id)?.isKnownExploited ?? false,
+        hasPublicExploit: flags.get(vulnerability.id)?.hasPublicExploit ?? false,
         sources: sources.get(vulnerability.id) ?? [],
         dismissal: toDismissalInfo(vulnerability.vulnerabilityDismissal),
         openIssue: openIssues.get(vulnerability.id) ?? null,
@@ -486,6 +488,7 @@ export class VulnerabilitiesService {
       ...(vulnerability as Omit<Vulnerability, 'sources'>),
       isPotential: flags.get(id)?.isPotential ?? false,
       isKnownExploited: flags.get(id)?.isKnownExploited ?? false,
+      hasPublicExploit: flags.get(id)?.hasPublicExploit ?? false,
       sources: sourceRows.map((row) => ({
         id: row.id as string,
         kind: row.kind as VulnerabilitySourceKind,
@@ -548,13 +551,14 @@ export class VulnerabilitiesService {
 
   private async cveFlags(
     ids: string[],
-  ): Promise<Map<string, { isPotential: boolean; isKnownExploited: boolean }>> {
+  ): Promise<Map<string, { isPotential: boolean; isKnownExploited: boolean; hasPublicExploit: boolean }>> {
     if (ids.length === 0) return new Map();
     const rows = await this.dataSource.query<
-      { id: string; isPotential: boolean; isKnownExploited: boolean }[]
+      { id: string; isPotential: boolean; isKnownExploited: boolean; hasPublicExploit: boolean }[]
     >(
       `SELECT v.id, ${potentialVulnerabilityCondition('v')} AS "isPotential",
-              ${knownExploitedCondition('v')} AS "isKnownExploited"
+              ${knownExploitedCondition('v')} AS "isKnownExploited",
+              ${publicExploitCondition('v')} AS "hasPublicExploit"
          FROM unnest($1::uuid[]) AS v(id)`,
       [ids],
     );
@@ -726,7 +730,8 @@ export class VulnerabilitiesService {
             AND v."reviewStatus" = 'approved'
             AND e.type = '${VulnerabilityEventType.STATUS_CHANGED}'
             AND e."toStatus" = '${VulnerabilityDetectionStatus.RESURFACED}'
-            AND e."occurredAt" >= now() - interval '30 days'`,
+            AND e."occurredAt" >= now() - interval '30 days'
+            AND ${confirmed}`,
         params,
       ),
       this.dataSource.query<
@@ -1005,6 +1010,15 @@ export class VulnerabilitiesService {
       );
     }
 
+    // Version matching checks those: the next response with a fixed version closes them
+    const potential = new Set(
+      (
+        await this.dataSource.query<{ id: string }[]>(
+          `SELECT v.id FROM vulnerabilities v WHERE v.id = ANY($1::uuid[]) AND ${potentialVulnerabilityCondition('v')}`,
+          [unique],
+        )
+      ).map((row) => row.id),
+    );
     const now = new Date();
     await this.dataSource.transaction(async (manager) => {
       await manager.update(
@@ -1023,7 +1037,7 @@ export class VulnerabilitiesService {
           data: {
             note: note ?? null,
             // The next covering scan that misses it closes it as usual.
-            verification: v.scanScopeKey
+            verification: v.scanScopeKey || potential.has(v.id)
               ? 'next_covering_scan'
               : 'not_verifiable_by_scan',
           },

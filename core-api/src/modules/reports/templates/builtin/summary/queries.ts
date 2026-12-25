@@ -66,7 +66,7 @@ export function summaryQueries(o: ReportOptions, now: Date): QueryBatchInput[] {
     },
     newFindings: {
       from: 'vulnerabilities',
-      select: ['name', 'severity', 'cvssScore', 'host.value', 'firstSeen'],
+      select: ['name', 'severity', 'cvssScore', 'isPotential', 'host.value', 'firstSeen'],
       where: and([open, { field: 'severity', op: 'neq', value: 'info' }, ...datesAndTargets]),
       orderBy: [{ field: 'firstSeen', dir: 'desc' }],
       limit: LIST_LIMIT,

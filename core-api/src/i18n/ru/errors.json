@@ -320,6 +320,7 @@
   "validSubagentIdRequired": "Требуется корректный идентификатор субагента",
   "validVulnerabilityIdRequired": "Требуется корректный идентификатор уязвимости",
   "verifiesVulnerabilityIdMustApprovedFinding": "verifiesVulnerabilityId должен указывать на одобренную находку",
+  "verifiesVulnerabilityIdMustSameAsset": "verifiesVulnerabilityId должен указывать на находку того же актива",
   "vulnerabilitiesAlreadyDismissed": "Уязвимости уже отклонены: {alreadyDismissed}",
   "vulnerabilitiesNotFound": "Уязвимости не найдены: {notFoundIds}",
   "vulnerabilityIdNotFound": "Уязвимость с ID {id} не найдена",
@@ -368,5 +369,13 @@
   "technologyMappingInvalidLength": "Технология или CPE не указаны либо слишком длинные",
   "technologyMappingExists": "Эта технология уже сопоставлена с этим продуктом",
   "technologyMappingNotFound": "Сопоставление технологии не найдено",
-  "builtinMappingOnlyOff": "Встроенное сопоставление можно только отключить"
+  "builtinMappingOnlyOff": "Встроенное сопоставление можно только отключить",
+  "cveSourceUrlInvalid": "URL должен быть публичным https-адресом, в пути или параметрах которого один раз указано место для идентификатора CVE",
+  "cveSourceNameTaken": "Источник CVE с таким именем уже существует",
+  "cveSourceLimit": "Слишком много пользовательских источников CVE",
+  "cveSourceTestIdInvalid": "Тестовый CVE не является идентификатором CVE",
+  "cveSourceUnreachable": "Не удалось подключиться к источнику CVE, или его адрес не публичный",
+  "cveSourceTokenRejected": "Источник CVE отклонил токен",
+  "cveSourceError": "Источник CVE вернул ошибку",
+  "cveSourceNoRecord": "Источник CVE не вернул запись о тестовом CVE в этом формате"
 }

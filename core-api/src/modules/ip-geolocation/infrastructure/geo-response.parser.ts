@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { GEO_FIELD_LIMITS, type GeoLocation, toAsn, toContinentCode, toCountryCode } from '../domain/geo-location';
-import { normalizeIp } from '../domain/ip-classification';
+import { normalizeIp } from '@/common/utils/ip-classification.util';
 import type { GeoLookupResult } from '../domain/ports';
 
 const NOT_FOUND_ERROR = 'IP not found';

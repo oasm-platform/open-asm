@@ -154,7 +154,7 @@ describe('VulnerabilitiesService lifecycle API', () => {
           { vulnerabilityId: 'v-1', kind: 'ai_agent', toolName: null, agentName: 'pentest' },
         ])
         .mockResolvedValueOnce([{ resourceId: 'v-1', id: 'i-1', no: 7, status: 'in_progress' }])
-        .mockResolvedValueOnce([{ id: 'v-1', isPotential: false, isKnownExploited: true }]);
+        .mockResolvedValueOnce([{ id: 'v-1', isPotential: false, isKnownExploited: true, hasPublicExploit: true }]);
 
       const result = await service.getVulnerabilities(listQuery(), WS);
 
@@ -165,6 +165,7 @@ describe('VulnerabilitiesService lifecycle API', () => {
         id: 'v-1',
         isPotential: false,
         isKnownExploited: true,
+        hasPublicExploit: true,
         sources: [
           { kind: 'tool', toolName: 'nuclei', agentName: null },
           { kind: 'ai_agent', toolName: null, agentName: 'pentest' },
@@ -392,6 +393,8 @@ describe('VulnerabilitiesService lifecycle API', () => {
       });
       expect(stats.mttr).toContainEqual({ severity: Severity.HIGH, days: 3.5, count: 2 });
       expect(stats.mttr).toContainEqual({ severity: Severity.CRITICAL, days: null, count: 0 });
+      // Potential findings close and resurface without a fix that failed
+      expect(dataSource.query.mock.calls[2][0]).toContain('NOT EXISTS');
       // Every query is workspace + target scoped
       for (const [sql, params] of dataSource.query.mock.calls as Array<[string, unknown[]]>) {
         expect(sql).toContain('t."workspaceId" = $1');
@@ -597,6 +600,14 @@ describe('VulnerabilitiesService lifecycle API', () => {
           data: { note: 'patched', verification: 'not_verifiable_by_scan' },
         }),
       ]);
+    });
+
+    it('says that the next check verifies the claim on a potential finding', async () => {
+      const { service, vulnRepo, manager, dataSource } = setup();
+      vulnRepo.find.mockResolvedValue([{ id: 'v-1', reviewStatus: 'approved', detectionStatus: 'new', scanScopeKey: null }]);
+      dataSource.query.mockResolvedValue([{ id: 'v-1' }]);
+      await service.claimFix(['v-1'], WS, user);
+      expect(eventsOf(manager)[0].data).toEqual({ note: null, verification: 'next_covering_scan' });
     });
 
     it('refuses fixed findings and proposals', async () => {

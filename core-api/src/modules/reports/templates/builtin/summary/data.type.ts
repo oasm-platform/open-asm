@@ -63,6 +63,8 @@ interface NewFinding {
   title: string;
   severity: Severity;
   cvss: number;
+  /** Raised from the detected version only. */
+  isPotential: boolean;
   asset: string;
   discovered: string;
 }

@@ -288,12 +288,12 @@ describe('Builtin report templates (e2e)', () => {
 
       // Open, not info, newest first; a null CVSS renders as 0.
       expect(data.newFindings).toEqual([
-        { title: 'Crit RCE', severity: 'critical', cvss: 9, asset: A.h1Value, discovered: formatDay(THIS) },
-        { title: 'High SQLi', severity: 'high', cvss: 8, asset: A.h1Value, discovered: formatDay(THIS_EARLIER) },
-        { title: 'Med XSS', severity: 'medium', cvss: 5, asset: A.h2Value, discovered: formatDay(LAST_WEEK) },
-        { title: 'Low Banner', severity: 'low', cvss: 2, asset: A.h3Value, discovered: formatDay(LAST_WEEK_EARLIER) },
-        { title: 'Expired Dismissal', severity: 'critical', cvss: 10, asset: A.h3Value, discovered: formatDay(OLD) },
-        { title: 'Med NoCvss', severity: 'medium', cvss: 0, asset: A.h3Value, discovered: formatDay(OLD_EARLIER) },
+        { title: 'Crit RCE', severity: 'critical', cvss: 9, isPotential: false, asset: A.h1Value, discovered: formatDay(THIS) },
+        { title: 'High SQLi', severity: 'high', cvss: 8, isPotential: false, asset: A.h1Value, discovered: formatDay(THIS_EARLIER) },
+        { title: 'Med XSS', severity: 'medium', cvss: 5, isPotential: false, asset: A.h2Value, discovered: formatDay(LAST_WEEK) },
+        { title: 'Low Banner', severity: 'low', cvss: 2, isPotential: false, asset: A.h3Value, discovered: formatDay(LAST_WEEK_EARLIER) },
+        { title: 'Expired Dismissal', severity: 'critical', cvss: 10, isPotential: false, asset: A.h3Value, discovered: formatDay(OLD) },
+        { title: 'Med NoCvss', severity: 'medium', cvss: 0, isPotential: false, asset: A.h3Value, discovered: formatDay(OLD_EARLIER) },
       ]);
 
       expect(data.newDiscoveries).toEqual({

@@ -430,6 +430,7 @@ export type I18nTranslations = {
         "cve.total.cves": string;
         "cve.total.kev": string;
         "cve.total.epss": string;
+        "cve.total.exploits": string;
         "cve.total.pending": string;
         "cve.sources": string;
         "cve.sourcesHint": string;
@@ -442,6 +443,9 @@ export type I18nTranslations = {
         "cve.provider.circl": string;
         "cve.provider.github_advisory": string;
         "cve.provider.osv": string;
+        "cve.provider.exploit_db": string;
+        "cve.provider.metasploit": string;
+        "cve.provider.nuclei": string;
         "cve.moveUp": string;
         "cve.moveDown": string;
         "cve.toggle": string;
@@ -453,6 +457,23 @@ export type I18nTranslations = {
         "cve.key.optional": string;
         "cve.key.saved": string;
         "cve.key.remove": string;
+        "cve.provider.custom": string;
+        "cve.custom.badge": string;
+        "cve.custom.add": string;
+        "cve.custom.addHint": string;
+        "cve.custom.added": string;
+        "cve.custom.name": string;
+        "cve.custom.url": string;
+        "cve.custom.urlHint": string;
+        "cve.custom.format": string;
+        "cve.custom.format.cve5": string;
+        "cve.custom.format.osv": string;
+        "cve.custom.testCve": string;
+        "cve.custom.testCveHint": string;
+        "cve.custom.submit": string;
+        "cve.custom.delete": string;
+        "cve.custom.deleteTitle": string;
+        "cve.custom.deleteHint": string;
         "cve.sync.button": string;
         "cve.sync.started": string;
         "cve.sync.running": string;
@@ -486,7 +507,8 @@ export type I18nTranslations = {
         "cve.import.choose": string;
         "cve.import.uploading": string;
         "cve.import.failed": string;
-        "cve.import.started": string;
+        "cve.import.started.one": string;
+        "cve.import.started.other": string;
         "cve.mapping.hint": string;
         "cve.mapping.technology": string;
         "cve.mapping.product": string;
@@ -504,6 +526,8 @@ export type I18nTranslations = {
         "detail.targetCount.many": string;
         "detail.memberCount.few": string;
         "detail.memberCount.many": string;
+        "cve.import.started.few": string;
+        "cve.import.started.many": string;
     };
     "agents": {
         "provider.updated": string;
@@ -2487,6 +2511,7 @@ export type I18nTranslations = {
         "validSubagentIdRequired": string;
         "validVulnerabilityIdRequired": string;
         "verifiesVulnerabilityIdMustApprovedFinding": string;
+        "verifiesVulnerabilityIdMustSameAsset": string;
         "vulnerabilitiesAlreadyDismissed": string;
         "vulnerabilitiesNotFound": string;
         "vulnerabilityIdNotFound": string;
@@ -2536,6 +2561,14 @@ export type I18nTranslations = {
         "technologyMappingExists": string;
         "technologyMappingNotFound": string;
         "builtinMappingOnlyOff": string;
+        "cveSourceUrlInvalid": string;
+        "cveSourceNameTaken": string;
+        "cveSourceLimit": string;
+        "cveSourceTestIdInvalid": string;
+        "cveSourceUnreachable": string;
+        "cveSourceTokenRejected": string;
+        "cveSourceError": string;
+        "cveSourceNoRecord": string;
     };
     "files": {
         "grid.folders": string;
@@ -5462,11 +5495,17 @@ export type I18nTranslations = {
         "cve.showAll": string;
         "cve.showLess": string;
         "cve.sources": string;
+        "cve.allSources": string;
+        "cve.sourceTabs": string;
+        "cve.exploits": string;
+        "cve.templates": string;
         "cve.fetched": string;
         "cve.pending": string;
         "cve.notFound": string;
         "cve.notStored": string;
         "flag.kev": string;
+        "flag.exploit": string;
+        "flag.exploitHint": string;
         "flag.potential": string;
         "flag.potentialHint": string;
         "tl.potential.version_match": string;
@@ -5475,6 +5514,7 @@ export type I18nTranslations = {
         "tl.potential.mapping_removed": string;
         "tl.potential.not_detected": string;
         "tl.potential.confirmed_by_scanner": string;
+        "tl.potential.confirmed_by_review": string;
         "tl.potential.distribution_package": string;
         "tl.potential.service_removed": string;
         "tl.potential.potential_findings_disabled": string;

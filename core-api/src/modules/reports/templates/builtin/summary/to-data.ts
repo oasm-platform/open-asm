@@ -106,6 +106,7 @@ export function summaryToData(results: QueryBatchResult[], ctx: TemplateContext<
       title: String(v.name),
       severity: v.severity as Severity,
       cvss: num(v.cvssScore),
+      isPotential: v.isPotential === true,
       asset: str(at(v, 'host', 'value')) || 'Unknown',
       discovered: formatDay(v.firstSeen),
     })),

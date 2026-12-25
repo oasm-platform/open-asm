@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { ipType, toBlockList } from '@/common/utils/ip-range.util';
+import { ipType, toBlockList } from './ip-range.util';
 
 /**
  * Addresses that never identify a host on the internet, so they have no
