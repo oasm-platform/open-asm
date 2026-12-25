@@ -138,6 +138,7 @@
   "schema.group.Event": "イベント",
   "schema.field.SCAN_INCOMPLETE.title": "スキャン未完了",
   "schema.field.NEW_VULNERABILITY_FOUND.title": "新しい脆弱性を検出",
+  "schema.field.KEV_VULNERABILITY_ADDED.title": "CISA KEV に脆弱性が追加",
   "schema.field.WORKSPACE_INVITATION.title": "ワークスペースへの招待",
   "schema.field.NEW_URL_FOUND.title": "新しい URL を検出",
   "schema.field.critical.title": "重大",

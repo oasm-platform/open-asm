@@ -430,5 +430,11 @@
   "proxies.form.headerValueInvalid": "値に改行や制御文字は使用できません",
   "proxies.form.headersLimit": "ヘッダーは最大 {max} 個まで",
   "proxies.form.headersSocks5": "SOCKS5 プロキシはヘッダーを送信できません。",
-  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。"
+  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。",
+  "vuln.cve.title": "CVE 照合",
+  "vuln.cve.description": "管理者が CVE データベースを有効にしている間に動作します。",
+  "vuln.cve.potential": "潜在的な検出結果を作成",
+  "vuln.cve.potentialHint": "検出されたバージョンが、重大度が高以上、悪用確認済み、または悪用の可能性が高い (EPSS 10% 以上) CVE の影響を受ける場合に作成します。SLA はありません。無効にするとクローズされます。",
+  "vuln.cve.kev": "新たに悪用が確認された CVE を通知",
+  "vuln.cve.kevHint": "未解決の検出結果の CVE が CISA KEV カタログに追加されたときに通知します。"
 }

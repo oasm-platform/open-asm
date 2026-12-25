@@ -430,5 +430,11 @@
   "proxies.form.headerValueInvalid": "值不能包含换行符或控制字符",
   "proxies.form.headersLimit": "最多 {max} 个请求头",
   "proxies.form.headersSocks5": "SOCKS5 代理无法发送请求头。",
-  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。"
+  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。",
+  "vuln.cve.title": "CVE 匹配",
+  "vuln.cve.description": "在管理员启用 CVE 数据库时生效。",
+  "vuln.cve.potential": "生成潜在漏洞",
+  "vuln.cve.potentialHint": "当检测到的版本受高危或严重、已被利用或很可能被利用（EPSS 不低于 10%）的 CVE 影响时生成。这些漏洞没有 SLA，关闭此项会将其关闭。",
+  "vuln.cve.kev": "新增被利用 CVE 告警",
+  "vuln.cve.kevHint": "当未解决漏洞的 CVE 被加入 CISA KEV 目录时发出通知。"
 }

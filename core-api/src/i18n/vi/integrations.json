@@ -138,6 +138,7 @@
   "schema.group.Event": "Sự kiện",
   "schema.field.SCAN_INCOMPLETE.title": "Quét chưa hoàn tất",
   "schema.field.NEW_VULNERABILITY_FOUND.title": "Phát hiện lỗ hổng mới",
+  "schema.field.KEV_VULNERABILITY_ADDED.title": "Lỗ hổng được thêm vào CISA KEV",
   "schema.field.WORKSPACE_INVITATION.title": "Lời mời vào workspace",
   "schema.field.NEW_URL_FOUND.title": "Phát hiện URL mới",
   "schema.field.critical.title": "Nghiêm trọng",

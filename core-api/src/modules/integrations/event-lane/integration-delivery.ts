@@ -24,6 +24,7 @@ import { eventSeverity } from '@/modules/event-bridge/routing/event-policy';
  */
 const PUSHABLE_EVENTS = new Set<EventName>([
   'vulnerability.detected',
+  'vulnerability.kev.added',
   'vulnerability.dismissed',
   'vulnerability.status.updated',
   'workflow.run.completed',
@@ -108,6 +109,8 @@ export function notificationTypeFor(
   switch (name) {
     case 'vulnerability.detected':
       return NotificationType.NEW_VULNERABILITY_FOUND;
+    case 'vulnerability.kev.added':
+      return NotificationType.KEV_VULNERABILITY_ADDED;
     case 'workflow.run.completed':
       return event.outcome === AuditOutcome.Failure ||
         hasUnfinishedSteps(readPayload(name, event))

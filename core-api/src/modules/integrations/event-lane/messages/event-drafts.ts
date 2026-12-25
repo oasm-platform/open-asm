@@ -48,6 +48,8 @@ export function draftMessage(name: EventName, event: ConsumedEvent): MessageDraf
   switch (name) {
     case 'vulnerability.detected':
       return { ...draftVulnerabilityDetected(event), footer };
+    case 'vulnerability.kev.added':
+      return { ...draftKevAdded(event), footer };
     case 'workflow.run.completed':
       return { ...draftWorkflowRun(event), footer };
     case 'vulnerability.status.updated':
@@ -173,6 +175,25 @@ function draftWorkflowRun(event: ConsumedEvent): Body {
   return event.outcome === AuditOutcome.Failure || incomplete
     ? { icon: '⚠️', title: 'Scan finished incomplete', fields, list }
     : { icon: '✅', title: 'Scan completed', fields, list };
+}
+
+function draftKevAdded(event: ConsumedEvent): Body {
+  const p = readPayload('vulnerability.kev.added', event);
+  const cveIds = p.cveIds ?? [];
+  const preview = cveIds.slice(0, FINDINGS_PREVIEW);
+  return {
+    icon: '🚨',
+    title: `${cveIds.length} ${plural(cveIds.length, 'CVE', 'CVEs')} of your findings added to CISA KEV`,
+    fields: [{ label: 'Open findings', value: [String(p.count ?? 0)] }],
+    list:
+      preview.length > 0
+        ? {
+            heading: 'Known to be exploited',
+            items: preview.map((id): Line => [{ code: clip(id) }]),
+            more: Math.max(0, cveIds.length - preview.length),
+          }
+        : undefined,
+  };
 }
 
 function draftUrlDiscovered(event: ConsumedEvent): Body {

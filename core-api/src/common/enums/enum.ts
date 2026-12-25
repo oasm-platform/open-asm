@@ -169,6 +169,12 @@ export enum BullMQName {
   REPORT_SCHEDULE = 'report-schedule',
   /** Drains the due rows of `ip_geolocations` (ip-geolocation module). */
   IP_GEOLOCATION = 'ip-geolocation',
+  /** Bulk CVE feeds and file imports (cve-intelligence module). */
+  CVE_SYNC = 'cve-sync',
+  /** Single CVE lookups for ids the feeds do not have (cve-intelligence module). */
+  CVE_LOOKUP = 'cve-lookup',
+  /** Detected product versions against affected ranges (cve-matching module). */
+  CVE_MATCHING = 'cve-matching',
 }
 
 export enum NotificationStatus {
@@ -191,6 +197,10 @@ export enum NotificationType {
    * that needed it was skipped). */
   SCAN_INCOMPLETE = 'SCAN_INCOMPLETE',
   NEW_VULNERABILITY_FOUND = 'NEW_VULNERABILITY_FOUND',
+  /** A detected version is in the affected range of a known CVE. */
+  POTENTIAL_VULNERABILITY_FOUND = 'POTENTIAL_VULNERABILITY_FOUND',
+  /** A CVE of an open finding was added to CISA KEV. */
+  KEV_VULNERABILITY_ADDED = 'KEV_VULNERABILITY_ADDED',
   WORKSPACE_INVITATION = 'WORKSPACE_INVITATION',
   /** A URL discovery run stored URLs no earlier run had. */
   NEW_URL_FOUND = 'NEW_URL_FOUND',
@@ -440,36 +450,6 @@ export enum ArtifactStatus {
   PENDING = 'pending',
   READY = 'ready',
   DELETED = 'deleted',
-}
-
-/**
- * The kinds of value enrichment can look up. Each has its own providers and
- * its own settings (`settings.enrichment.<target>`); add a value here and a
- * target under `modules/enrichment/targets/` to support a new kind.
- */
-export enum EnrichmentTarget {
-  CVE = 'cve',
-}
-
-/**
- * The providers of the CVE enrichment target. The order the admin saves is
- * the priority when two providers give the same field.
- */
-export enum CveSourceId {
-  /** CVE.org record (CNA data plus the CISA ADP "Vulnrichment" container) */
-  CVE_ORG = 'cve_org',
-  /** CISA Known Exploited Vulnerabilities catalog */
-  CISA_KEV = 'cisa_kev',
-  /** FIRST Exploit Prediction Scoring System */
-  FIRST_EPSS = 'first_epss',
-  /** NIST National Vulnerability Database (API 2.0) */
-  NVD = 'nvd',
-  /** GitHub Advisory Database */
-  GITHUB_ADVISORY = 'github_advisory',
-  /** OSV.dev (open source package advisories) */
-  OSV = 'osv',
-  /** CIRCL vulnerability-lookup */
-  CIRCL = 'circl',
 }
 
 /**

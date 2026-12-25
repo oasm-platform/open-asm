@@ -430,5 +430,11 @@
   "proxies.form.headerValueInvalid": "Giá trị không được chứa xuống dòng hoặc ký tự điều khiển",
   "proxies.form.headersLimit": "Tối đa {max} header",
   "proxies.form.headersSocks5": "Proxy SOCKS5 không gửi được header.",
-  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa."
+  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa.",
+  "vuln.cve.title": "Đối chiếu CVE",
+  "vuln.cve.description": "Hoạt động khi quản trị viên đã bật cơ sở dữ liệu CVE.",
+  "vuln.cve.potential": "Tạo lỗ hổng tiềm ẩn",
+  "vuln.cve.potentialHint": "Khi phiên bản phát hiện được bị ảnh hưởng bởi CVE mức cao hoặc nghiêm trọng, đã bị khai thác, hoặc có khả năng bị khai thác (EPSS từ 10%). Không áp dụng SLA. Tắt đi sẽ đóng các lỗ hổng này.",
+  "vuln.cve.kev": "Cảnh báo CVE mới bị khai thác",
+  "vuln.cve.kevHint": "Thông báo khi CVE của một lỗ hổng đang mở được thêm vào danh mục CISA KEV."
 }

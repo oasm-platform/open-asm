@@ -12,6 +12,7 @@ import {
   approvedVulnerabilityCondition,
   fixedVulnerabilityCondition,
   openVulnerabilityCondition,
+  potentialVulnerabilityCondition,
 } from '@/modules/vulnerabilities/open-vulnerability';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -226,7 +227,7 @@ export class TargetOverviewService {
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v
           WHERE v."assetId" IN (${TARGET_ASSETS}) AND ${fixedVulnerabilityCondition('v')}
-            AND v."fixedAt" > now() - interval '7 days'`,
+            AND NOT ${potentialVulnerabilityCondition('v')} AND v."fixedAt" > now() - interval '7 days'`,
       ),
       q<WeeklyNewVulnerabilitiesDto[]>(
         `SELECT to_char(w.week, 'YYYY-MM-DD') AS week,
@@ -431,7 +432,7 @@ export class TargetOverviewService {
         select: `'fixed' AS kind, v."fixedAt"::timestamp AS at, v.id, v.name AS label,
                  a.value AS "assetValue", v.severity`,
         from: `vulnerabilities v JOIN assets a ON a.id = v."assetId"
-               WHERE a."targetId" = $1::uuid AND ${fixedVulnerabilityCondition('v')}
+               WHERE a."targetId" = $1::uuid AND ${fixedVulnerabilityCondition('v')} AND NOT ${potentialVulnerabilityCondition('v')}
                  AND v."fixedAt" IS NOT NULL`,
         at: 'v."fixedAt"',
       },

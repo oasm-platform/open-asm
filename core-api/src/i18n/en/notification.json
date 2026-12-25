@@ -4,6 +4,8 @@
   "ASSET_NEW_DETECT": "New assets discovered for {targetValue}: {hosts, plural, =0 {} one {# host} other {# hosts}}{ports, plural, =0 {} one { # port} other { # ports}}{services, plural, =0 {} one { # service} other { # services}}{tech, plural, =0 {} one { # technology} other { # technologies}}",
   "SCAN_INCOMPLETE": "Scan of {targetValue} did not finish. {details}",
   "NEW_VULNERABILITY_FOUND": "{count, plural, =1 {# new vulnerability} other {# new vulnerabilities}} found on {assetValue}",
+  "POTENTIAL_VULNERABILITY_FOUND": "{count, plural, =1 {# potential vulnerability} other {# potential vulnerabilities}} from detected versions on {assetCount, plural, =1 {{assetValue}} other {# assets}}",
+  "KEV_VULNERABILITY_ADDED": "{cveCount, plural, =1 {{cveId} is} other {# CVEs are}} now known to be exploited (CISA KEV): {count, plural, =1 {# open finding} other {# open findings}} affected",
   "WORKSPACE_INVITATION": "{action, select, created {You have been invited to workspace {workspaceName}} accepted {{userName} accepted your invitation to workspace {workspaceName}} declined {{userName} declined your invitation to workspace {workspaceName}} other {Workspace invitation}}",
   "NEW_URL_FOUND": "{count, plural, =1 {# new URL} other {# new URLs}} found on {targetValue}",
   "REPORT_GENERATED": "Report {fileName} is ready",

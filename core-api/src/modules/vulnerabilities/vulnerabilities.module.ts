@@ -16,10 +16,10 @@ import { VulnerabilityLifecycleService } from './vulnerability-lifecycle.service
 import { VulnerabilityReviewService } from './vulnerability-review.service';
 import { VulnerabilityRiskExpiryCron } from './vulnerability-risk-expiry.cron';
 import { VulnerabilityAnalyzerRegistry } from './vulnerability-analyzer';
+import { CveIntelligenceModule } from '../cve-intelligence/cve-intelligence.module';
 import { JobsRegistryModule } from '../jobs-registry/jobs-registry.module';
 import { ToolsModule } from '../tools/tools.module';
 import { WorkflowsModule } from '../workflows/workflows.module';
-import { EnrichmentModule } from '../enrichment/enrichment.module';
 
 @Module({
   imports: [
@@ -38,10 +38,10 @@ import { EnrichmentModule } from '../enrichment/enrichment.module';
         removeOnFail: true,
       },
     }),
+    CveIntelligenceModule,
     JobsRegistryModule,
     ToolsModule,
     WorkflowsModule,
-    EnrichmentModule,
   ],
   controllers: [VulnerabilitiesController],
   providers: [

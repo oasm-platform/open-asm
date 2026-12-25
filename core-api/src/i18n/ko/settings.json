@@ -430,5 +430,11 @@
   "proxies.form.headerValueInvalid": "값에는 줄바꿈이나 제어 문자를 넣을 수 없습니다",
   "proxies.form.headersLimit": "헤더는 최대 {max}개",
   "proxies.form.headersSocks5": "SOCKS5 프록시는 헤더를 보낼 수 없습니다.",
-  "proxies.form.headersSocks5Removed": "저장하면 현재 헤더가 삭제됩니다."
+  "proxies.form.headersSocks5Removed": "저장하면 현재 헤더가 삭제됩니다.",
+  "vuln.cve.title": "CVE 매칭",
+  "vuln.cve.description": "관리자가 CVE 데이터베이스를 켜 둔 동안 작동합니다.",
+  "vuln.cve.potential": "잠재적 취약점 생성",
+  "vuln.cve.potentialHint": "탐지된 버전이 심각도 높음 이상이거나, 악용이 확인되었거나, 악용 가능성이 높은(EPSS 10% 이상) CVE의 영향을 받을 때 생성합니다. SLA가 없으며, 끄면 닫힙니다.",
+  "vuln.cve.kev": "새로 악용된 CVE 알림",
+  "vuln.cve.kevHint": "미해결 취약점의 CVE가 CISA KEV 카탈로그에 추가되면 알립니다."
 }

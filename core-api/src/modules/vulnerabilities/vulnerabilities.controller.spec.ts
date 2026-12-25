@@ -20,9 +20,9 @@ describe('VulnerabilitiesController workspace permission guards', () => {
     ['updateSettings', 'PUT /settings', ['workspace.config']],
     ['claimFix', 'POST /claim-fix', ['vulnerability.write']],
     ['getVulnerabilityTimeline', 'GET /:id/timeline', ['vulnerability.read']],
-    ['getVulnerabilityCveEnrichment', 'GET /:id/cve-enrichment', ['vulnerability.read']],
     ['approveProposal', 'POST /:id/review/approve', ['vulnerability.write']],
     ['rejectProposal', 'POST /:id/review/reject', ['vulnerability.write']],
+    ['getVulnerabilityCveDetails', 'GET /:id/cve-details', ['vulnerability.read']],
     ['mergeProposal', 'POST /:id/review/merge', ['vulnerability.write']],
     ['getProposalDuplicates', 'GET /:id/review/duplicates', ['vulnerability.read']],
     ['bulkApproveProposals', 'POST /review/approve', ['vulnerability.write']],
@@ -52,7 +52,7 @@ describe('VulnerabilitiesController API key allow-list', () => {
       .filter((name) => name !== 'constructor')
       .filter((name) => typeof VulnerabilitiesController.prototype[name] === 'function');
 
-  const open = ['createVulnerability', 'scan', 'getVulnerabilities', 'getVulnerabilitiesStatistics', 'getActivity', 'getSettings', 'claimFix', 'getVulnerabilityById', 'getVulnerabilityCveEnrichment', 'getVulnerabilityTimeline', 'approveProposal', 'rejectProposal', 'mergeProposal', 'getProposalDuplicates', 'bulkApproveProposals', 'bulkRejectProposals', 'bulkDismissVulnerabilities', 'bulkReopenVulnerabilities'];
+  const open = ['createVulnerability', 'scan', 'getVulnerabilities', 'getVulnerabilitiesStatistics', 'getActivity', 'getSettings', 'claimFix', 'getVulnerabilityById', 'getVulnerabilityTimeline', 'getVulnerabilityCveDetails', 'approveProposal', 'rejectProposal', 'mergeProposal', 'getProposalDuplicates', 'bulkApproveProposals', 'bulkRejectProposals', 'bulkDismissVulnerabilities', 'bulkReopenVulnerabilities'];
 
   it.each(open)('%s is open to API keys', (method) => {
     expect(allowsApiKey(VulnerabilitiesController.prototype[method])).toBe(true);

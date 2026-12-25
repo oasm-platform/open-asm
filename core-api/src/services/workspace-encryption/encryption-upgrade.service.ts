@@ -27,6 +27,8 @@ interface SecretColumn {
   jsonb: boolean;
   /** System-wide tables have no workspace, so their secrets use the KEK */
   systemWide?: boolean;
+  /** Primary key column, when it is not `id` */
+  key?: string;
   /** For a table without a workspaceId column: SELECT id, "workspaceId", value */
   rows?: string;
   map: (value: unknown, reencrypt: Reencrypt) => unknown;
@@ -128,40 +130,33 @@ export const SECRET_COLUMNS: SecretColumn[] = [
       typeof value === 'string' ? reencrypt(value) : value,
   },
   {
-    // The SMTP password or API key (system-configs.service.ts), and every
-    // enrichment provider credential (enrichment.service.ts), also those
-    // still in the CVE-only section of the first release
+    // The API token of a CVE source (cve-intelligence)
+    table: 'cve_provider_settings',
+    column: 'credentialEncrypted',
+    key: 'providerId',
+    jsonb: false,
+    systemWide: true,
+    map: (value, reencrypt) =>
+      typeof value === 'string' ? reencrypt(value) : value,
+  },
+  {
+    // The SMTP password or API key (system-configs.service.ts)
     table: 'system_configs',
     column: 'settings',
     jsonb: true,
     systemWide: true,
     map: (value, reencrypt) => {
-      const sections = value as Record<
-        string,
-        Record<string, unknown> | undefined
-      > | null;
-      if (!sections) return value;
-      const reencryptFields = (
-        section: string,
-        fields: (section: Record<string, unknown>) => string[],
-      ) => {
-        const current = sections[section];
-        if (!current) return {};
-        const secrets = Object.fromEntries(
-          fields(current)
-            .filter((field) => typeof current[field] === 'string' && current[field])
-            .map((field) => [field, reencrypt(current[field] as string)]),
-        );
-        return Object.keys(secrets).length
-          ? { [section]: { ...current, ...secrets } }
-          : {};
-      };
-      const changed = {
-        ...reencryptFields('mailServer', () => ['password']),
-        ...reencryptFields('enrichmentCredentials', (s) => Object.keys(s)),
-        ...reencryptFields('cveEnrichment', () => ['nvdApiKey', 'githubToken']),
-      };
-      return Object.keys(changed).length ? { ...sections, ...changed } : value;
+      const mailServer = (value as { mailServer?: Record<string, unknown> })
+        ?.mailServer;
+      return typeof mailServer?.password === 'string'
+        ? {
+            ...(value as object),
+            mailServer: {
+              ...mailServer,
+              password: reencrypt(mailServer.password),
+            },
+          }
+        : value;
     },
   },
 ];
@@ -259,14 +254,14 @@ export class EncryptionUpgradeService implements OnApplicationBootstrap {
   }
 
   private async reencryptColumn(
-    { table, column, jsonb, systemWide, rows: rowsQuery, map }: SecretColumn,
+    { table, column, key = 'id', jsonb, systemWide, rows: rowsQuery, map }: SecretColumn,
     counts: UpgradeCounts,
   ): Promise<void> {
     const workspace = systemWide ? 'NULL' : '"workspaceId"';
     const rows: { id: string; workspaceId: string | null; value: unknown }[] =
       await this.dataSource.query(
         rowsQuery ??
-          `SELECT id, ${workspace} AS "workspaceId", "${column}" AS value FROM "${table}" WHERE "${column}" IS NOT NULL`,
+          `SELECT "${key}" AS id, ${workspace} AS "workspaceId", "${column}" AS value FROM "${table}" WHERE "${column}" IS NOT NULL`,
       );
 
     for (const { id, workspaceId, value } of rows) {
@@ -291,7 +286,7 @@ export class EncryptionUpgradeService implements OnApplicationBootstrap {
       const serialize = (v: unknown) => (jsonb ? JSON.stringify(v) : v);
       // Skipped when the row changed meanwhile
       const result: unknown = await this.dataSource.query(
-        `UPDATE "${table}" SET "${column}" = $1${cast} WHERE id = $2 AND "${column}" = $3${cast}`,
+        `UPDATE "${table}" SET "${column}" = $1${cast} WHERE "${key}" = $2 AND "${column}" = $3${cast}`,
         [serialize(next), id, serialize(value)],
       );
       if (affectedRows(result)) counts.reencrypted += changed;

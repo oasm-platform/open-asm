@@ -4,6 +4,8 @@
   "ASSET_NEW_DETECT": "Phát hiện tài sản mới cho {targetValue}: {hosts, plural, =0 {} other {# máy chủ}}{ports, plural, =0 {} other { # cổng}}{services, plural, =0 {} other { # dịch vụ}}{tech, plural, =0 {} other { # công nghệ}}",
   "SCAN_INCOMPLETE": "Quá trình quét {targetValue} chưa hoàn tất. {details}",
   "NEW_VULNERABILITY_FOUND": "Phát hiện {count} lỗ hổng mới trên {assetValue}",
+  "POTENTIAL_VULNERABILITY_FOUND": "Phát hiện {count} lỗ hổng tiềm ẩn từ phiên bản phần mềm trên {assetCount, plural, =1 {{assetValue}} other {# tài sản}}",
+  "KEV_VULNERABILITY_ADDED": "{cveCount, plural, =1 {{cveId} đang bị khai thác} other {# CVE đang bị khai thác}} ngoài thực tế (CISA KEV): ảnh hưởng {count} lỗ hổng đang mở",
   "WORKSPACE_INVITATION": "{action, select, created {Bạn được mời vào workspace {workspaceName}} accepted {{userName} đã chấp nhận lời mời vào workspace {workspaceName}} declined {{userName} đã từ chối lời mời vào workspace {workspaceName}} other {Lời mời tham gia workspace}}",
   "NEW_URL_FOUND": "Phát hiện {count} URL mới trên {targetValue}",
   "REPORT_GENERATED": "Báo cáo {fileName} đã sẵn sàng",

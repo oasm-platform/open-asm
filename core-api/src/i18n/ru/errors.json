@@ -355,11 +355,18 @@
   "ssoProviderIdCannotChange": "ID провайдера нельзя изменить: он указан в callback URL и в связанных аккаунтах",
   "invalidSsoProviderConfiguration": "Недопустимая конфигурация SSO-провайдера: {errors}",
   "ssoLogoAlreadyUsed": "Этот логотип уже используется другим SSO-провайдером",
-  "unknownEnrichmentTarget": "Неизвестная цель обогащения \"{id}\"",
-  "unknownEnrichmentProvider": "Неизвестный поставщик обогащения {target} \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Поставщик обогащения \"{providerId}\" не использует учётные данные",
   "passwordConfirmationRequired": "Требуется подтверждение пароля",
   "passwordConfirmationImpersonation": "Подтверждение пароля недоступно при олицетворении пользователя",
   "passwordConfirmationInvalidPassword": "Неверный пароль",
-  "passwordConfirmationRateLimited": "Слишком много попыток подтверждения пароля"
+  "passwordConfirmationRateLimited": "Слишком много попыток подтверждения пароля",
+  "unknownCveProvider": "Неизвестный источник CVE",
+  "cveProviderTakesNoCredential": "Этот источник CVE не использует учётные данные",
+  "cveCredentialInvalidCharacters": "Учётные данные не должны содержать пробелы и специальные символы",
+  "cveFileTooLarge": "Файл CVE слишком большой",
+  "invalidCpeName": "Это не имя CPE 2.3 с производителем и продуктом",
+  "onlyApplicationCpes": "Поддерживаются только CPE приложений (cpe:2.3:a:)",
+  "technologyMappingInvalidLength": "Технология или CPE не указаны либо слишком длинные",
+  "technologyMappingExists": "Эта технология уже сопоставлена с этим продуктом",
+  "technologyMappingNotFound": "Сопоставление технологии не найдено",
+  "builtinMappingOnlyOff": "Встроенное сопоставление можно только отключить"
 }

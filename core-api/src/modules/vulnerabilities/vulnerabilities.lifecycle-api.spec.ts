@@ -153,7 +153,8 @@ describe('VulnerabilitiesService lifecycle API', () => {
           { vulnerabilityId: 'v-1', kind: 'tool', toolName: 'nuclei', agentName: null },
           { vulnerabilityId: 'v-1', kind: 'ai_agent', toolName: null, agentName: 'pentest' },
         ])
-        .mockResolvedValueOnce([{ resourceId: 'v-1', id: 'i-1', no: 7, status: 'in_progress' }]);
+        .mockResolvedValueOnce([{ resourceId: 'v-1', id: 'i-1', no: 7, status: 'in_progress' }])
+        .mockResolvedValueOnce([{ id: 'v-1', isPotential: false, isKnownExploited: true }]);
 
       const result = await service.getVulnerabilities(listQuery(), WS);
 
@@ -162,6 +163,8 @@ describe('VulnerabilitiesService lifecycle API', () => {
       expect(result.total).toBe(1);
       expect(result.data[0]).toMatchObject({
         id: 'v-1',
+        isPotential: false,
+        isKnownExploited: true,
         sources: [
           { kind: 'tool', toolName: 'nuclei', agentName: null },
           { kind: 'ai_agent', toolName: null, agentName: 'pentest' },

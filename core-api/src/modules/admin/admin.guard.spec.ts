@@ -4,8 +4,9 @@ import type { ExecutionContext } from '@nestjs/common';
 import { ForbiddenException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AdminController } from './admin.controller';
-import { AdminEnrichmentController } from './enrichment/admin-enrichment.controller';
 import { AdminGuard } from './admin.guard';
+import { AdminCveIntelligenceController } from './cve-intelligence/admin-cve-intelligence.controller';
+import { AdminTechnologyMappingsController } from './cve-intelligence/admin-technology-mappings.controller';
 import { SystemConfigsController } from './system-configs/system-configs.controller';
 import type { SystemConfigsService } from './system-configs/system-configs.service';
 import { AdminUsersController } from './users/admin-users.controller';
@@ -14,7 +15,8 @@ import { AdminWorkspacesController } from './workspaces/admin-workspaces.control
 
 describe.each([
   AdminController,
-  AdminEnrichmentController,
+  AdminCveIntelligenceController,
+  AdminTechnologyMappingsController,
   AdminUsersController,
   AdminWorkersController,
   AdminWorkspacesController,

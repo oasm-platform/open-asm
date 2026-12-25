@@ -30,6 +30,7 @@ S3-compatible object storage (RustFS locally, any S3 in the cloud): bucket setup
 | `cached-static` | authenticated | no writer any more (held technology icons, now static files); kept for existing installs |
 | `screenshot` | tenant | `DataAdapterService.screenshot` |
 | `job-results` | private | `jobs-registry` result files (cleaned by `job-result-cleanup.service.ts`) |
+| `cve-imports` | private | CVE files uploaded on the admin page; deleted after the import, abandoned ones after a day (`cve-intelligence`) |
 | `reports` | private | `ReportsService` PDFs |
 | `artifacts` | private | `ArtifactsService` |
 | `default` | blocked | nothing should use it |

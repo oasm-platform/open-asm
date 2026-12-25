@@ -355,11 +355,18 @@
   "ssoProviderIdCannotChange": "The provider ID cannot be changed: it is in the callback URL and on linked accounts",
   "invalidSsoProviderConfiguration": "Invalid SSO provider configuration: {errors}",
   "ssoLogoAlreadyUsed": "This logo is already used by another SSO provider",
-  "unknownEnrichmentTarget": "Unknown enrichment target \"{id}\"",
-  "unknownEnrichmentProvider": "Unknown {target} enrichment provider \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Enrichment provider \"{providerId}\" takes no credential",
   "passwordConfirmationRequired": "Password confirmation required",
   "passwordConfirmationImpersonation": "Password confirmation is not available while impersonating a user",
   "passwordConfirmationInvalidPassword": "Invalid password",
-  "passwordConfirmationRateLimited": "Too many password confirmation attempts"
+  "passwordConfirmationRateLimited": "Too many password confirmation attempts",
+  "unknownCveProvider": "Unknown CVE provider",
+  "cveProviderTakesNoCredential": "This CVE provider does not take a credential",
+  "cveCredentialInvalidCharacters": "The credential must not contain spaces or special characters",
+  "cveFileTooLarge": "The CVE file is too large",
+  "invalidCpeName": "This is not a CPE 2.3 name with a vendor and a product",
+  "onlyApplicationCpes": "Only application CPEs (cpe:2.3:a:) are supported",
+  "technologyMappingInvalidLength": "The technology or CPE is empty or too long",
+  "technologyMappingExists": "This technology is already mapped to this product",
+  "technologyMappingNotFound": "Technology mapping not found",
+  "builtinMappingOnlyOff": "A builtin mapping can only be turned off"
 }

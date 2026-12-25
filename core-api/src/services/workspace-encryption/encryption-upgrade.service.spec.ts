@@ -78,32 +78,4 @@ describe('EncryptionUpgradeService', () => {
     ]);
     expect(column?.map(null, reencrypt)).toBeNull();
   });
-
-  it('rotates the mail password and every enrichment credential in system settings', () => {
-    const column = SECRET_COLUMNS.find(
-      (c) => c.table === 'system_configs' && c.column === 'settings',
-    );
-    const reencrypt = jest.fn((v: string) => `${v}:new`);
-    expect(
-      column?.map(
-        {
-          mailServer: { host: 'smtp', password: 'v2:pw' },
-          enrichment: { cve: { enabled: true } },
-          enrichmentCredentials: { nvd: 'v2:nvd', github_advisory: null },
-          cveEnrichment: { enabled: true, nvdApiKey: 'v2:old-nvd' },
-        },
-        reencrypt,
-      ),
-    ).toEqual({
-      mailServer: { host: 'smtp', password: 'v2:pw:new' },
-      enrichment: { cve: { enabled: true } },
-      enrichmentCredentials: { nvd: 'v2:nvd:new', github_advisory: null },
-      cveEnrichment: { enabled: true, nvdApiKey: 'v2:old-nvd:new' },
-    });
-    expect(reencrypt).toHaveBeenCalledTimes(3);
-
-    const plain = { auth: { allowSignUp: true } };
-    expect(column?.map(plain, reencrypt)).toBe(plain);
-    expect(column?.map(null, reencrypt)).toBeNull();
-  });
 });

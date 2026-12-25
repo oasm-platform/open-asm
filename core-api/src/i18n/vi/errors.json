@@ -355,11 +355,18 @@
   "ssoProviderIdCannotChange": "Không thể đổi ID nhà cung cấp: ID này nằm trong URL callback và các tài khoản đã liên kết",
   "invalidSsoProviderConfiguration": "Cấu hình nhà cung cấp SSO không hợp lệ: {errors}",
   "ssoLogoAlreadyUsed": "Logo này đã được nhà cung cấp SSO khác sử dụng",
-  "unknownEnrichmentTarget": "Đích làm giàu dữ liệu không xác định \"{id}\"",
-  "unknownEnrichmentProvider": "Nhà cung cấp làm giàu dữ liệu {target} không xác định \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "Nhà cung cấp làm giàu dữ liệu \"{providerId}\" không dùng thông tin xác thực",
   "passwordConfirmationRequired": "Cần xác nhận mật khẩu",
   "passwordConfirmationImpersonation": "Không thể xác nhận mật khẩu khi đang đóng vai người dùng khác",
   "passwordConfirmationInvalidPassword": "Mật khẩu không đúng",
-  "passwordConfirmationRateLimited": "Quá nhiều lần thử xác nhận mật khẩu"
+  "passwordConfirmationRateLimited": "Quá nhiều lần thử xác nhận mật khẩu",
+  "unknownCveProvider": "Nguồn CVE không tồn tại",
+  "cveProviderTakesNoCredential": "Nguồn CVE này không dùng thông tin xác thực",
+  "cveCredentialInvalidCharacters": "Thông tin xác thực không được chứa khoảng trắng hoặc ký tự đặc biệt",
+  "cveFileTooLarge": "Tệp CVE quá lớn",
+  "invalidCpeName": "Đây không phải tên CPE 2.3 có nhà cung cấp và sản phẩm",
+  "onlyApplicationCpes": "Chỉ hỗ trợ CPE của ứng dụng (cpe:2.3:a:)",
+  "technologyMappingInvalidLength": "Tên công nghệ hoặc CPE bị trống hoặc quá dài",
+  "technologyMappingExists": "Công nghệ này đã được ánh xạ tới sản phẩm này",
+  "technologyMappingNotFound": "Không tìm thấy ánh xạ công nghệ",
+  "builtinMappingOnlyOff": "Ánh xạ có sẵn chỉ có thể tắt, không thể xóa"
 }

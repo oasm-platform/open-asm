@@ -355,11 +355,18 @@
   "ssoProviderIdCannotChange": "プロバイダーIDは変更できません。コールバックURLと連携済みアカウントに使われています",
   "invalidSsoProviderConfiguration": "SSOプロバイダーの設定が無効です: {errors}",
   "ssoLogoAlreadyUsed": "このロゴは別のSSOプロバイダーで既に使われています",
-  "unknownEnrichmentTarget": "不明なエンリッチメント対象 \"{id}\"",
-  "unknownEnrichmentProvider": "不明な {target} エンリッチメントプロバイダー \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "エンリッチメントプロバイダー \"{providerId}\" は認証情報を使用しません",
   "passwordConfirmationRequired": "パスワードの確認が必要です",
   "passwordConfirmationImpersonation": "ユーザーをなりすまし中はパスワードを確認できません",
   "passwordConfirmationInvalidPassword": "パスワードが正しくありません",
-  "passwordConfirmationRateLimited": "パスワード確認の試行回数が多すぎます"
+  "passwordConfirmationRateLimited": "パスワード確認の試行回数が多すぎます",
+  "unknownCveProvider": "不明な CVE プロバイダーです",
+  "cveProviderTakesNoCredential": "この CVE プロバイダーは認証情報を使用しません",
+  "cveCredentialInvalidCharacters": "認証情報に空白や特殊文字を含めることはできません",
+  "cveFileTooLarge": "CVE ファイルが大きすぎます",
+  "invalidCpeName": "ベンダーと製品を含む CPE 2.3 名ではありません",
+  "onlyApplicationCpes": "アプリケーションの CPE (cpe:2.3:a:) のみ対応しています",
+  "technologyMappingInvalidLength": "テクノロジーまたは CPE が空か、長すぎます",
+  "technologyMappingExists": "このテクノロジーは既にこの製品に対応付けられています",
+  "technologyMappingNotFound": "テクノロジーの対応付けが見つかりません",
+  "builtinMappingOnlyOff": "組み込みの対応付けは無効化のみ可能です"
 }

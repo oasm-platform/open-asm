@@ -355,11 +355,18 @@
   "ssoProviderIdCannotChange": "El ID del proveedor no se puede cambiar: está en la URL de callback y en las cuentas vinculadas",
   "invalidSsoProviderConfiguration": "Configuración de proveedor SSO no válida: {errors}",
   "ssoLogoAlreadyUsed": "Este logotipo ya lo usa otro proveedor SSO",
-  "unknownEnrichmentTarget": "Destino de enriquecimiento desconocido \"{id}\"",
-  "unknownEnrichmentProvider": "Proveedor de enriquecimiento {target} desconocido \"{id}\"",
-  "enrichmentProviderTakesNoCredential": "El proveedor de enriquecimiento \"{providerId}\" no usa credenciales",
   "passwordConfirmationRequired": "Se requiere confirmar la contraseña",
   "passwordConfirmationImpersonation": "La confirmación de contraseña no está disponible mientras se suplanta a un usuario",
   "passwordConfirmationInvalidPassword": "Contraseña incorrecta",
-  "passwordConfirmationRateLimited": "Demasiados intentos de confirmación de contraseña"
+  "passwordConfirmationRateLimited": "Demasiados intentos de confirmación de contraseña",
+  "unknownCveProvider": "Proveedor de CVE desconocido",
+  "cveProviderTakesNoCredential": "Este proveedor de CVE no admite credenciales",
+  "cveCredentialInvalidCharacters": "La credencial no puede contener espacios ni caracteres especiales",
+  "cveFileTooLarge": "El archivo CVE es demasiado grande",
+  "invalidCpeName": "No es un nombre CPE 2.3 con proveedor y producto",
+  "onlyApplicationCpes": "Solo se admiten CPE de aplicaciones (cpe:2.3:a:)",
+  "technologyMappingInvalidLength": "La tecnología o el CPE están vacíos o son demasiado largos",
+  "technologyMappingExists": "Esta tecnología ya está asociada a este producto",
+  "technologyMappingNotFound": "No se encontró la asociación de tecnología",
+  "builtinMappingOnlyOff": "Una asociación integrada solo se puede desactivar"
 }

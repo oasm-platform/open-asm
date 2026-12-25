@@ -143,6 +143,15 @@ tasks:
   geoip:sync:test:
     cmds:
       - node --test scripts/sync-geoip.test.mjs
+  # CVE files for a server without internet access, see
+  # scripts/download-cve-feeds.mjs. Usage: task cve:download -- --dir <directory>
+  cve:download:
+    dir: '{{.USER_WORKING_DIR}}'
+    cmds:
+      - node {{.TASKFILE_DIR}}/scripts/download-cve-feeds.mjs {{.CLI_ARGS}}
+  cve:download:test:
+    cmds:
+      - node --test scripts/download-cve-feeds.test.mjs
   # Refresh the bundled models.dev snapshot (resources/models-dev/catalog.json)
   # Fallback for context-window limits when models.dev is unreachable at runtime.
   models:snapshot:

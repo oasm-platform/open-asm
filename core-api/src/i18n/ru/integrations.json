@@ -138,6 +138,7 @@
   "schema.group.Event": "События",
   "schema.field.SCAN_INCOMPLETE.title": "Сканирование не завершено",
   "schema.field.NEW_VULNERABILITY_FOUND.title": "Найдена новая уязвимость",
+  "schema.field.KEV_VULNERABILITY_ADDED.title": "Уязвимость добавлена в CISA KEV",
   "schema.field.WORKSPACE_INVITATION.title": "Приглашение в рабочее пространство",
   "schema.field.NEW_URL_FOUND.title": "Найден новый URL",
   "schema.field.critical.title": "Критическая",

@@ -30,6 +30,9 @@ import { DataSource, In, Repository } from 'typeorm';
 import { User } from '../auth/entities/user.entity';
 import { JobsRegistryService } from '../jobs-registry/jobs-registry.service';
 import { WorkflowRunnerService } from '../jobs-registry/workflow-runner.service';
+import { CveEnrichmentService } from '../cve-intelligence/cve-enrichment.service';
+import { extractCveIds } from '../cve-intelligence/domain/cve-id';
+import type { CveEnrichmentResponseDto } from '../cve-intelligence/dto/cve-details.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Target } from '../targets/entities/target.entity';
 import { ToolsService } from '../tools/tools.service';
@@ -65,7 +68,11 @@ import {
 import { VulnerabilityDismissal } from './entities/vulnerability-dismissal.entity';
 import { VulnerabilityEvent } from './entities/vulnerability-event.entity';
 import { Vulnerability } from './entities/vulnerability.entity';
-import { openVulnerabilityCondition } from './open-vulnerability';
+import {
+  knownExploitedCondition,
+  openVulnerabilityCondition,
+  potentialVulnerabilityCondition,
+} from './open-vulnerability';
 import {
   collectStatusConditions,
   compileVulnerabilityFilter,
@@ -149,6 +156,7 @@ export class VulnerabilitiesService {
     private targetRepository: Repository<Target>,
     private workflowRunnerService: WorkflowRunnerService,
     private readonly dataSource: DataSource,
+    private readonly cveEnrichment: CveEnrichmentService,
   ) {}
 
   /**
@@ -398,17 +406,20 @@ export class VulnerabilitiesService {
       queryBuilder.setQueryRunner(runner).getManyAndCount(),
     );
     const ids = vulnerabilities.map((v) => v.id);
-    const [sources, openIssues, sightings] = await Promise.all([
+    const [sources, openIssues, sightings, flags] = await Promise.all([
       this.sourceSummaries(ids),
       this.openIssues(ids),
       projectId
         ? this.projectSightings(projectId, ids)
         : Promise.resolve(new Map<string, VulnerabilityProjectSightingDto>()),
+      this.cveFlags(ids),
     ]);
 
     const data = vulnerabilities.map(
       (vulnerability): VulnerabilityListItemDto => ({
         ...(vulnerability as Omit<Vulnerability, 'sources'>),
+        isPotential: flags.get(vulnerability.id)?.isPotential ?? false,
+        isKnownExploited: flags.get(vulnerability.id)?.isKnownExploited ?? false,
         sources: sources.get(vulnerability.id) ?? [],
         dismissal: toDismissalInfo(vulnerability.vulnerabilityDismissal),
         openIssue: openIssues.get(vulnerability.id) ?? null,
@@ -425,35 +436,6 @@ export class VulnerabilitiesService {
    * One vulnerability of the workspace, AI proposals included (a reviewer
    * opens them here), with every source and its evidence.
    */
-  /**
-   * The fields CVE enrichment reads from a finding (its CVE ids, and the name
-   * and references to find one in when `cveId` is empty).
-   * @throws NotFoundError when the finding is not in the workspace
-   */
-  async getVulnerabilityCveFields(
-    id: string,
-    workspaceId: string,
-  ): Promise<Pick<Vulnerability, 'cveId' | 'name' | 'references' | 'cveUrl'>> {
-    const vulnerability = await this.vulnerabilitiesRepository
-      .createQueryBuilder('vulnerabilities')
-      .select([
-        'vulnerabilities.id',
-        'vulnerabilities.cveId',
-        'vulnerabilities.name',
-        'vulnerabilities.references',
-        'vulnerabilities.cveUrl',
-      ])
-      .where('vulnerabilities.workspaceId = :workspaceId', { workspaceId })
-      .andWhere('vulnerabilities.id = :id', { id })
-      .getOne();
-    if (!vulnerability) {
-      throw new NotFoundError(
-        `Vulnerability with id ${id} not found in workspace`,
-      );
-    }
-    return vulnerability;
-  }
-
   async getVulnerability(
     id: string,
     workspaceId: string,
@@ -477,7 +459,8 @@ export class VulnerabilitiesService {
       );
     }
 
-    const [sourceRows, openIssues, users] = await Promise.all([
+    const [flags, sourceRows, openIssues, users] = await Promise.all([
+      this.cveFlags([id]),
       this.dataSource.query<Array<Record<string, unknown>>>(
         `SELECT s.id, s.kind, s.channel, s."toolId", t.name AS "toolName", t."logoUrl" AS "toolLogoUrl", s."jobHistoryId",
                 s."agentName", s."agentConversationId", s."toolCallIds", s.evidence,
@@ -501,6 +484,8 @@ export class VulnerabilitiesService {
 
     return {
       ...(vulnerability as Omit<Vulnerability, 'sources'>),
+      isPotential: flags.get(id)?.isPotential ?? false,
+      isKnownExploited: flags.get(id)?.isKnownExploited ?? false,
       sources: sourceRows.map((row) => ({
         id: row.id as string,
         kind: row.kind as VulnerabilitySourceKind,
@@ -540,6 +525,40 @@ export class VulnerabilitiesService {
         ? (users.get(vulnerability.fixClaimedById) ?? null)
         : null,
     };
+  }
+
+  /**
+   * What the CVE database knows about the CVEs of a finding. Findings without
+   * CVE ids of their own fall back to the ids their name and links mention.
+   */
+  async getCveDetails(id: string, workspaceId: string): Promise<CveEnrichmentResponseDto> {
+    const rows = await this.dataSource.query<
+      { cveId: string[] | null; name: string; cveUrl: string | null; references: string[] | null }[]
+    >(
+      `SELECT v."cveId", v.name, v."cveUrl", v."references"
+         FROM vulnerabilities v JOIN assets a ON a.id = v."assetId" JOIN targets t ON t.id = a."targetId"
+        WHERE v.id = $1 AND t."workspaceId" = $2`,
+      [id, workspaceId],
+    );
+    if (rows.length === 0) throw new NotFoundError(`Vulnerability with id ${id} not found in workspace`);
+    const [row] = rows;
+    const mentioned = [row.name, row.cveUrl, ...(row.references ?? [])].filter((text) => text !== null);
+    return this.cveEnrichment.describe(row.cveId?.length ? row.cveId : extractCveIds(mentioned.join('\n')));
+  }
+
+  private async cveFlags(
+    ids: string[],
+  ): Promise<Map<string, { isPotential: boolean; isKnownExploited: boolean }>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.dataSource.query<
+      { id: string; isPotential: boolean; isKnownExploited: boolean }[]
+    >(
+      `SELECT v.id, ${potentialVulnerabilityCondition('v')} AS "isPotential",
+              ${knownExploitedCondition('v')} AS "isKnownExploited"
+         FROM unnest($1::uuid[]) AS v(id)`,
+      [ids],
+    );
+    return new Map(rows.map((row) => [row.id, row]));
   }
 
   /** Timeline of a finding, newest first. */
@@ -675,6 +694,8 @@ export class VulnerabilitiesService {
                   JOIN "targets" t ON t.id = a."targetId"
                  WHERE t."workspaceId" = $1${targetFilter}`;
     const open = openVulnerabilityCondition('v');
+    // Potential findings also close when nobody fixed anything
+    const confirmed = `NOT ${potentialVulnerabilityCondition('v')}`;
 
     const [severityRows, counts, resurfaced, mttrRows, provenanceRows] = await Promise.all([
       this.dataSource.query<Array<{ severity: Severity; count: string }>>(
@@ -689,7 +710,7 @@ export class VulnerabilitiesService {
            COUNT(*) FILTER (WHERE v."reviewStatus" = 'approved' AND v."detectionStatus" = 'fixed') AS "fixed",
            COUNT(*) FILTER (WHERE ${open} AND v."firstDetectedDate" >= now() - interval '7 days') AS "newLast7Days",
            COUNT(*) FILTER (WHERE v."reviewStatus" = 'approved' AND v."detectionStatus" = 'fixed'
-                              AND v."fixedAt" >= now() - interval '30 days') AS "fixedLast30Days",
+                              AND v."fixedAt" >= now() - interval '30 days' AND ${confirmed}) AS "fixedLast30Days",
            COUNT(*) FILTER (WHERE ${open} AND v."dueAt" < now()) AS "overdue",
            COUNT(*) FILTER (WHERE v."reviewStatus" = 'pending_review') AS "pendingReview"
          ${from}`,
@@ -718,6 +739,7 @@ export class VulnerabilitiesService {
            AND v."reviewStatus" = 'approved'
            AND v."detectionStatus" = 'fixed'
            AND v."fixedAt" >= now() - interval '90 days'
+           AND ${confirmed}
          GROUP BY v.severity`,
         params,
       ),

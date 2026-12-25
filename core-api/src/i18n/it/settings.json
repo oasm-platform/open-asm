@@ -438,5 +438,11 @@
   "proxies.form.headerValueInvalid": "I valori non possono contenere a capo o caratteri di controllo",
   "proxies.form.headersLimit": "Fino a {max} header",
   "proxies.form.headersSocks5": "I proxy SOCKS5 non possono inviare header.",
-  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi."
+  "proxies.form.headersSocks5Removed": "Salvando, gli header attuali vengono rimossi.",
+  "vuln.cve.title": "Corrispondenza CVE",
+  "vuln.cve.description": "Funziona quando un amministratore ha attivato il database CVE.",
+  "vuln.cve.potential": "Crea vulnerabilità potenziali",
+  "vuln.cve.potentialHint": "Quando una versione rilevata è interessata da una CVE alta o critica, sfruttata o probabilmente sfruttata (EPSS 10% o più). Non hanno SLA. Disattivando l'opzione vengono chiuse.",
+  "vuln.cve.kev": "Avvisa per le CVE appena sfruttate",
+  "vuln.cve.kevHint": "Notifica quando una CVE di una vulnerabilità aperta viene aggiunta al catalogo CISA KEV."
 }

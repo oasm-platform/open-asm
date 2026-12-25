@@ -3,7 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../auth/entities/user.entity';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
-import { AdminEnrichmentModule } from './enrichment/admin-enrichment.module';
+import { AdminCveIntelligenceModule } from './cve-intelligence/admin-cve-intelligence.module';
 import { SsoProvidersModule } from './sso/sso-providers.module';
 import { SystemConfigsModule } from './system-configs/system-configs.module';
 import { AdminUsersModule } from './users/admin-users.module';
@@ -22,7 +22,7 @@ import { ToolsModule } from '../tools/tools.module';
     AdminUsersModule,
     AdminWorkersModule,
     AdminWorkspacesModule,
-    AdminEnrichmentModule,
+    AdminCveIntelligenceModule,
     ToolsModule,
   ],
   controllers: [AdminController],

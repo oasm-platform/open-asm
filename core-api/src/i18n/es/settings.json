@@ -438,5 +438,11 @@
   "proxies.form.headerValueInvalid": "Los valores no pueden contener saltos de línea ni caracteres de control",
   "proxies.form.headersLimit": "Hasta {max} cabeceras",
   "proxies.form.headersSocks5": "Los proxies SOCKS5 no pueden enviar cabeceras.",
-  "proxies.form.headersSocks5Removed": "Al guardar se eliminan las cabeceras actuales."
+  "proxies.form.headersSocks5Removed": "Al guardar se eliminan las cabeceras actuales.",
+  "vuln.cve.title": "Correspondencia con CVE",
+  "vuln.cve.description": "Funciona mientras un administrador tenga activada la base de datos CVE.",
+  "vuln.cve.potential": "Crear hallazgos potenciales",
+  "vuln.cve.potentialHint": "Cuando una versión detectada está afectada por una CVE alta o crítica, explotada o con probabilidad de serlo (EPSS del 10 % o más). No tienen SLA. Al desactivarlo se cierran.",
+  "vuln.cve.kev": "Avisar de CVE recién explotadas",
+  "vuln.cve.kevHint": "Notifica cuando una CVE de un hallazgo abierto se añade al catálogo CISA KEV."
 }

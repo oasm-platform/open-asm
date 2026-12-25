@@ -7,6 +7,8 @@ import { AssetsModule } from './assets/assets.module';
 import { AuthModule } from './auth/auth.module';
 import { CommentsModule } from './comments/comments.module';
 import { ConnectorsModule } from './connectors/connectors.module';
+import { CveIntelligenceModule } from './cve-intelligence/cve-intelligence.module';
+import { CveMatchingModule } from './cve-matching/cve-matching.module';
 import { DataAdapterModule } from './data-adapter/data-adapter.module';
 import { EventsModule } from './events/events.module';
 import { InternalNetworksModule } from './internal-networks/internal-networks.module';
@@ -57,6 +59,8 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     VulnerabilitiesModule,
     DataAdapterModule,
     IpGeolocationModule,
+    CveIntelligenceModule,
+    CveMatchingModule,
     WorkflowsModule,
     StatisticModule,
     ApiKeysModule,

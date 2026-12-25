@@ -219,6 +219,16 @@ tasks:
     cmds:
       - task: api:geoip:sync:test
 
+  # Download the public CVE files for the offline import on a server without
+  # internet access (admin page, CVE database). A relative directory is one of
+  # where you are.
+  #   task cve:download -- --dir ./cve-files
+  cve:download:
+    desc: Download the CVE files for the offline import
+    cmds:
+      - task: api:cve:download
+        vars: { CLI_ARGS: '{{.CLI_ARGS}}' }
+
   sync:catalogue:test:
     desc: Test the catalogue sync script
     cmds:

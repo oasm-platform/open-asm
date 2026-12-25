@@ -43,6 +43,8 @@ type NotificationTypeProperty = {
 const ignoredNotificationTypes: NotificationType[] = [
   NotificationType.WORKSPACE_CREATED,
   NotificationType.VULNERABILITY_ANALYSIS_COMPLETED,
+  // Shown in the app only, see PUSHABLE_EVENTS
+  NotificationType.POTENTIAL_VULNERABILITY_FOUND,
 ];
 
 export const notificationTypeProperties: Record<
