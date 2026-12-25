@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T04:01:50.800562Z",
+  "generatedAt": "2026-12-25T06:24:40.730967Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -3215,8 +3215,8 @@
     {
       "name": "Subfinder",
       "slug": "subfinder",
-      "version": "2.17.0",
-      "image": "ghcr.io/oasm-platform/connector-subfinder:2.17.0",
+      "version": "2.17.0-1",
+      "image": "ghcr.io/oasm-platform/connector-subfinder:2.17.0-1",
       "author": "oasm",
       "pricingTier": [
         "free"
