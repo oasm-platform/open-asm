@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T06:24:40.730967Z",
+  "generatedAt": "2026-12-25T07:51:47.969573Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -3263,10 +3263,38 @@
       "configSchema": {
         "additionalProperties": false,
         "properties": {
-          "providerConfig": {
-            "description": "Optional YAML mapping source names to API key lists, e.g. securitytrails: [\"key\"]. Leave empty to use Subfinder default anonymous sources.",
-            "maxLength": 65536,
-            "title": "Subfinder provider config",
+          "githubApiKey": {
+            "description": "Optional. Comma-separate multiple tokens. Selects the github source.",
+            "maxLength": 4096,
+            "title": "GitHub token",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "netlasApiKey": {
+            "description": "Optional. Comma-separate multiple keys. Selects the netlas source.",
+            "maxLength": 4096,
+            "title": "Netlas API key",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "securitytrailsApiKey": {
+            "description": "Optional. Comma-separate multiple keys.",
+            "maxLength": 4096,
+            "title": "SecurityTrails API key",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "shodanApiKey": {
+            "description": "Optional. Comma-separate multiple keys.",
+            "maxLength": 4096,
+            "title": "Shodan API key",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "virustotalApiKey": {
+            "description": "Optional. Comma-separate multiple keys.",
+            "maxLength": 4096,
+            "title": "VirusTotal API key",
             "type": "string",
             "ui:widget": "password"
           }
