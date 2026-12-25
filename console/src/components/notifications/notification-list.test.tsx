@@ -50,6 +50,8 @@ const page = (count: number) => ({
   data: Array.from({ length: count }, (_, i) => ({
     id: `n-${i}`,
     status: 'unread',
+    type: 'ASSET_NEW_DETECT',
+    icon: '/static/images/notifications/asset_new_detect.svg',
     createdAt: '2026-10-28T10:00:00.000Z',
     message: `Notification ${i}`,
     url: '/',
@@ -78,6 +80,46 @@ describe('NotificationList', () => {
   it('requests 20 notifications per page', () => {
     render(<NotificationList />);
     expect(h.useInfinite).toHaveBeenCalledWith({ limit: 20 }, expect.anything());
+  });
+
+  it('asks the API for unread ones only, and starts fresh each time', () => {
+    render(<NotificationList unreadOnly />);
+    expect(h.useInfinite).toHaveBeenCalledWith(
+      { limit: 20, unread: true },
+      expect.objectContaining({ query: expect.objectContaining({ gcTime: 0 }) }),
+    );
+  });
+
+  it('drops an item from the unread list once it is read, but not from the full one', () => {
+    const loaded = page(2);
+    loaded.data[0].status = 'read';
+    h.useInfinite.mockReturnValue(listState({ data: { pages: [loaded] } }));
+
+    const { rerender } = render(<NotificationList unreadOnly />);
+    expect(screen.queryByText('Notification 0')).not.toBeInTheDocument();
+    expect(screen.getByText('Notification 1')).toBeInTheDocument();
+
+    rerender(<NotificationList />);
+    expect(screen.getByText('Notification 0')).toBeInTheDocument();
+  });
+
+  it('keeps loading when every loaded item was read and more pages remain', () => {
+    const loaded = page(1);
+    loaded.data[0].status = 'read';
+    h.useInfinite.mockReturnValue(listState({ data: { pages: [loaded] } }));
+    render(<NotificationList unreadOnly />);
+    expect(screen.queryByText('No unread notifications')).not.toBeInTheDocument();
+
+    scrollToEnd();
+    expect(h.fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when nothing is unread', () => {
+    h.useInfinite.mockReturnValue(
+      listState({ data: { pages: [page(0)] }, hasNextPage: false }),
+    );
+    render(<NotificationList unreadOnly />);
+    expect(screen.getByText('No unread notifications')).toBeInTheDocument();
   });
 
   it('pages by the cursor the previous page returned', () => {

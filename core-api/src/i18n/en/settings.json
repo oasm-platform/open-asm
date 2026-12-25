@@ -438,5 +438,21 @@
   "proxies.form.headerValueInvalid": "Values cannot contain line breaks or control characters",
   "proxies.form.headersLimit": "Up to {max} headers",
   "proxies.form.headersSocks5": "SOCKS5 proxies cannot send headers.",
-  "proxies.form.headersSocks5Removed": "Saving removes the current headers."
+  "proxies.form.headersSocks5Removed": "Saving removes the current headers.",
+  "tabs.notifications.label": "Notifications",
+  "tabs.notifications.title": "Notifications",
+  "tabs.notifications.description": "Choose which notifications you get and where they are sent",
+  "notifications.push": "Push notifications",
+  "notifications.integrationScope": "Integration switches apply to the whole workspace.",
+  "notifications.integrationHint": "You need permission to manage integrations to change them.",
+  "notifications.loadFailed": "Could not load the notification settings.",
+  "notifications.updateFailed": "Could not change the notification setting.",
+  "notifications.types.assetNewDetect": "New assets",
+  "notifications.types.newVulnerabilityFound": "New vulnerabilities",
+  "notifications.types.newUrlFound": "New URLs",
+  "notifications.types.scanIncomplete": "Incomplete scan",
+  "notifications.types.vulnerabilityAnalysisCompleted": "Vulnerability analysis completed",
+  "notifications.types.reportGenerated": "Report ready",
+  "notifications.types.reportFailed": "Report failed",
+  "notifications.types.workspaceInvitation": "Workspace invitation"
 }

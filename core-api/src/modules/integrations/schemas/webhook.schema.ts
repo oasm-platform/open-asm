@@ -17,6 +17,7 @@ export const webhookSchema = {
   type: 'object',
   title: 'Webhook',
   isAvailable: true,
+  icon: '/static/images/integrations/webhook.svg',
   description: 'Sends events to a custom webhook endpoint.',
   properties: {
     app_type: { const: 'webhook', title: 'App Type' },

@@ -430,5 +430,21 @@
   "proxies.form.headerValueInvalid": "Giá trị không được chứa xuống dòng hoặc ký tự điều khiển",
   "proxies.form.headersLimit": "Tối đa {max} header",
   "proxies.form.headersSocks5": "Proxy SOCKS5 không gửi được header.",
-  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa."
+  "proxies.form.headersSocks5Removed": "Khi lưu, các header hiện tại sẽ bị xóa.",
+  "tabs.notifications.label": "Thông báo",
+  "tabs.notifications.title": "Thông báo",
+  "tabs.notifications.description": "Chọn thông báo bạn muốn nhận và nơi gửi đến",
+  "notifications.push": "Thông báo đẩy",
+  "notifications.integrationScope": "Công tắc tích hợp áp dụng cho toàn bộ workspace.",
+  "notifications.integrationHint": "Bạn cần quyền quản lý tích hợp để thay đổi.",
+  "notifications.loadFailed": "Không thể tải cài đặt thông báo.",
+  "notifications.updateFailed": "Không thể thay đổi cài đặt thông báo.",
+  "notifications.types.assetNewDetect": "Phát hiện assets mới",
+  "notifications.types.newVulnerabilityFound": "Phát hiện lỗ hổng mới",
+  "notifications.types.newUrlFound": "Phát hiện URL mới",
+  "notifications.types.scanIncomplete": "Quá trình quét chưa hoàn tất",
+  "notifications.types.vulnerabilityAnalysisCompleted": "Đã hoàn tất phân tích lỗ hổng",
+  "notifications.types.reportGenerated": "Báo cáo đã sẵn sàng",
+  "notifications.types.reportFailed": "Tạo báo cáo thất bại",
+  "notifications.types.workspaceInvitation": "Lời mời vào workspace"
 }

@@ -41,7 +41,6 @@ type NotificationTypeProperty = {
 };
 
 const ignoredNotificationTypes: NotificationType[] = [
-  NotificationType.WORKSPACE_CREATED,
   NotificationType.VULNERABILITY_ANALYSIS_COMPLETED,
 ];
 

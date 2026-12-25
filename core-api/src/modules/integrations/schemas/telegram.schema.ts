@@ -17,6 +17,7 @@ export const telegramSchema = {
   type: 'object',
   title: 'Telegram',
   isAvailable: true,
+  icon: '/static/images/integrations/telegram.svg',
   description: 'Sends alerts to a Telegram chat via a bot.',
   properties: {
     app_type: { const: 'telegram', title: 'App Type' },

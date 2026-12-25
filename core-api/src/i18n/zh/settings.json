@@ -430,5 +430,21 @@
   "proxies.form.headerValueInvalid": "值不能包含换行符或控制字符",
   "proxies.form.headersLimit": "最多 {max} 个请求头",
   "proxies.form.headersSocks5": "SOCKS5 代理无法发送请求头。",
-  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。"
+  "proxies.form.headersSocks5Removed": "保存后将删除当前的请求头。",
+  "tabs.notifications.label": "通知",
+  "tabs.notifications.title": "通知",
+  "tabs.notifications.description": "选择接收哪些通知以及发送到哪里",
+  "notifications.push": "推送通知",
+  "notifications.integrationScope": "集成开关对整个工作区生效。",
+  "notifications.integrationHint": "需要管理集成的权限才能更改。",
+  "notifications.loadFailed": "无法加载通知设置。",
+  "notifications.updateFailed": "无法更改通知设置。",
+  "notifications.types.assetNewDetect": "发现新资产",
+  "notifications.types.newVulnerabilityFound": "发现新漏洞",
+  "notifications.types.newUrlFound": "发现新 URL",
+  "notifications.types.scanIncomplete": "扫描未完成",
+  "notifications.types.vulnerabilityAnalysisCompleted": "漏洞分析已完成",
+  "notifications.types.reportGenerated": "报告已就绪",
+  "notifications.types.reportFailed": "报告生成失败",
+  "notifications.types.workspaceInvitation": "工作区邀请"
 }

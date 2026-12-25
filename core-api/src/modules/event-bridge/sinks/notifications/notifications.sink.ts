@@ -7,12 +7,13 @@ import { Notification } from '@/modules/notifications/entities/notification.enti
 import { RedisService } from '@/services/redis/redis.service';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, type Repository } from 'typeorm';
+import type { Repository } from 'typeorm';
 import type { EventSink } from '../../consuming/event-sink';
 import { claimEventOnce } from '../../consuming/idempotency';
 import type { EventName } from '../../contracts/event-catalog';
 import type { ConsumedEvent } from '../../contracts/event-envelope';
 import { SUBSCRIPTIONS } from '../../routing/subscriptions';
+import { NotificationConfigService } from './notification-config.service';
 import { NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
 
 /**
@@ -55,6 +56,7 @@ export class NotificationsSink implements EventSink {
     private readonly recipientRepo: Repository<NotificationRecipient>,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    private readonly notificationConfig: NotificationConfigService,
   ) {}
 
   accepts(name: EventName): boolean {
@@ -72,10 +74,13 @@ export class NotificationsSink implements EventSink {
         continue;
       }
 
-      const recipients =
+      const audience =
         rule.audience === 'workspace-members'
           ? await (members ??= this.workspaceMembers(event.workspaceId))
           : this.namedRecipient(rule, event);
+      // Before the claim: if this lookup fails, the redelivery must still find
+      // the event unclaimed.
+      const recipients = await this.enabledRecipients(rule.type, audience);
       if (recipients.length === 0) {
         continue;
       }
@@ -92,7 +97,7 @@ export class NotificationsSink implements EventSink {
         continue;
       }
 
-      await this.deliver(
+      await this.write(
         event.workspaceId,
         rule,
         recipients,
@@ -104,6 +109,9 @@ export class NotificationsSink implements EventSink {
   /**
    * Fans a notification out to its recipients and pushes it over SSE.
    *
+   * Recipients who turned this type off are dropped first; when nobody is left
+   * nothing is written or pushed.
+   *
    * Reused by the direct (non-event) path so both routes produce byte-identical
    * rows and pushes.
    */
@@ -111,6 +119,34 @@ export class NotificationsSink implements EventSink {
     workspaceId: string | undefined,
     rule: { type: NotificationType; scope: NotificationScope },
     recipients: string[],
+    metadata: Record<string, string>,
+    ref?: { name: string; id: string },
+  ): Promise<void> {
+    // Before any write: a notification nobody receives must not leave a row.
+    const userIds = await this.enabledRecipients(rule.type, recipients);
+    if (userIds.length === 0) {
+      return;
+    }
+    await this.write(workspaceId, rule, userIds, metadata, ref);
+  }
+
+  /** The existing users among `userIds` who did not turn this type off. */
+  private async enabledRecipients(
+    type: NotificationType,
+    userIds: string[],
+  ): Promise<string[]> {
+    const configs =
+      await this.notificationConfig.getNotificationConfigs(userIds);
+    return configs
+      .filter((config) => config.types[type].inApp)
+      .map((config) => config.userId);
+  }
+
+  /** Writes the rows and pushes; `userIds` are already filtered. */
+  private async write(
+    workspaceId: string | undefined,
+    rule: { type: NotificationType; scope: NotificationScope },
+    userIds: string[],
     metadata: Record<string, string>,
     ref?: { name: string; id: string },
   ): Promise<void> {
@@ -122,15 +158,10 @@ export class NotificationsSink implements EventSink {
       ...(ref ? { ref: ref.name, refId: ref.id } : {}),
     });
 
-    const users = await this.userRepo.findBy({ id: In(recipients) });
-    if (users.length === 0) {
-      return;
-    }
-
     await this.recipientRepo.save(
-      users.map((user) => ({
+      userIds.map((userId) => ({
         notificationId: notification.id,
-        userId: user.id,
+        userId,
         status: NotificationStatus.SENT,
       })),
     );
@@ -141,8 +172,8 @@ export class NotificationsSink implements EventSink {
       metadata,
       ...(ref ? { ref: ref.name, refId: ref.id } : {}),
     });
-    for (const user of users) {
-      await this.redis.publisher.publish(notificationChannel(user.id), message);
+    for (const userId of userIds) {
+      await this.redis.publisher.publish(notificationChannel(userId), message);
     }
   }
 

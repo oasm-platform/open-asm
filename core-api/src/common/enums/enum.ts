@@ -184,7 +184,6 @@ export enum NotificationScope {
 }
 
 export enum NotificationType {
-  WORKSPACE_CREATED = 'WORKSPACE_CREATED',
   VULNERABILITY_ANALYSIS_COMPLETED = 'VULNERABILITY_ANALYSIS_COMPLETED',
   ASSET_NEW_DETECT = 'ASSET_NEW_DETECT',
   /** A scan ended without running its whole workflow (a step failed, or a step

@@ -430,5 +430,21 @@
   "proxies.form.headerValueInvalid": "値に改行や制御文字は使用できません",
   "proxies.form.headersLimit": "ヘッダーは最大 {max} 個まで",
   "proxies.form.headersSocks5": "SOCKS5 プロキシはヘッダーを送信できません。",
-  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。"
+  "proxies.form.headersSocks5Removed": "保存すると現在のヘッダーは削除されます。",
+  "tabs.notifications.label": "通知",
+  "tabs.notifications.title": "通知",
+  "tabs.notifications.description": "受け取る通知と送信先を選択します",
+  "notifications.push": "プッシュ通知",
+  "notifications.integrationScope": "連携のスイッチはワークスペース全体に適用されます。",
+  "notifications.integrationHint": "変更するには連携を管理する権限が必要です。",
+  "notifications.loadFailed": "通知設定を読み込めませんでした。",
+  "notifications.updateFailed": "通知設定を変更できませんでした。",
+  "notifications.types.assetNewDetect": "新しいアセットの検出",
+  "notifications.types.newVulnerabilityFound": "新しい脆弱性",
+  "notifications.types.newUrlFound": "新しい URL",
+  "notifications.types.scanIncomplete": "未完了のスキャン",
+  "notifications.types.vulnerabilityAnalysisCompleted": "脆弱性分析の完了",
+  "notifications.types.reportGenerated": "レポートの準備完了",
+  "notifications.types.reportFailed": "レポートの失敗",
+  "notifications.types.workspaceInvitation": "ワークスペースへの招待"
 }
