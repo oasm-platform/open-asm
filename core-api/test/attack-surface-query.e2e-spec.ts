@@ -233,7 +233,7 @@ describe('Attack surface query (e2e)', () => {
     });
 
     it('never lists AI proposals under review', async () => {
-      const rows = rowsOf(await asq.run(scopeOf(A), { queries: { v: { from: 'vulnerabilities', select: ['name', 'isOpen'] } } }), 'v');
+      const rows = rowsOf(await asq.run(scopeOf(A), { queries: { v: { from: 'vulnerabilities', select: ['name', 'isOpen', 'isPotential'] } } }), 'v');
       expect(rows.map((r) => r.name)).toEqual(['Exposed admin asqa']);
     });
 

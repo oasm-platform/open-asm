@@ -543,7 +543,7 @@ export class VulnerabilitiesService {
     if (rows.length === 0) throw new NotFoundError(`Vulnerability with id ${id} not found in workspace`);
     const [row] = rows;
     const mentioned = [row.name, row.cveUrl, ...(row.references ?? [])].filter((text) => text !== null);
-    return this.cveEnrichment.describe(row.cveId?.length ? row.cveId : extractCveIds(mentioned.join('\n')));
+    return this.cveEnrichment.describe(row.cveId?.length ? row.cveId : extractCveIds(mentioned.join('\n')), workspaceId);
   }
 
   private async cveFlags(

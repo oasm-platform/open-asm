@@ -62,6 +62,14 @@ export class AddCveIntelligence1798152946155 implements MigrationInterface {
         await queryRunner.query(`ALTER TABLE "vulnerability_version_matches" ADD CONSTRAINT "FK_vulnerability_version_matches_asset_service" FOREIGN KEY ("assetServiceId") REFERENCES "asset_services"("id") ON DELETE SET NULL ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "vulnerability_version_matches" ADD CONSTRAINT "FK_vulnerability_version_matches_vulnerability" FOREIGN KEY ("vulnerabilityId") REFERENCES "vulnerabilities"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
         await queryRunner.query(`ALTER TABLE "vulnerability_cves" ADD CONSTRAINT "FK_vulnerability_cves_vulnerability" FOREIGN KEY ("vulnerabilityId") REFERENCES "vulnerabilities"("id") ON DELETE CASCADE ON UPDATE NO ACTION`);
+
+        // Attack surface queries tell potential findings apart; the role is missing where it could not be created
+        await queryRunner.query(`DO $$
+            BEGIN
+              IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'asq_reader') THEN
+                GRANT SELECT ON "vulnerability_version_matches" TO asq_reader;
+              END IF;
+            END $$`);
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
