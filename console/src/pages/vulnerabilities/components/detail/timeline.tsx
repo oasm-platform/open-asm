@@ -58,7 +58,7 @@ const TONES = {
   muted: 'bg-muted text-muted-foreground',
 };
 
-/** Why version matching changed a potential finding (core-api CloseReason, and the match itself). */
+/** Why version matching changed a potential finding (core-api CloseReason, the match itself, and a merged proposal). */
 const POTENTIAL_REASONS = new Set([
   'version_match',
   'version_changed',
@@ -66,6 +66,7 @@ const POTENTIAL_REASONS = new Set([
   'mapping_removed',
   'not_detected',
   'confirmed_by_scanner',
+  'confirmed_by_review',
   'distribution_package',
   'service_removed',
   'potential_findings_disabled',

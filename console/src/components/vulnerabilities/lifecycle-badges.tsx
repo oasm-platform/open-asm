@@ -48,14 +48,28 @@ export function DetectionStatusBadge({
   );
 }
 
-/** Says that a finding is only derived from a detected version, or that its CVE is known to be exploited. */
-export function CveFlagBadges({ isPotential, isKnownExploited }: { isPotential: boolean; isKnownExploited: boolean }) {
+/** Says that a finding is only derived from a detected version, or that its CVE is exploited or easy to exploit. */
+export function CveFlagBadges({
+  isPotential,
+  isKnownExploited,
+  hasPublicExploit,
+}: {
+  isPotential: boolean;
+  isKnownExploited: boolean;
+  hasPublicExploit: boolean;
+}) {
   const t = useT();
   return (
     <>
       {isKnownExploited && (
         <Badge tone="danger" className="shrink-0" title={t('vulnerabilities.cve.kevTitle')}>
           {t('vulnerabilities.flag.kev')}
+        </Badge>
+      )}
+      {/* Known exploitation says more */}
+      {hasPublicExploit && !isKnownExploited && (
+        <Badge tone="warning" className="shrink-0" title={t('vulnerabilities.flag.exploitHint')}>
+          {t('vulnerabilities.flag.exploit')}
         </Badge>
       )}
       {isPotential && (

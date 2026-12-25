@@ -139,7 +139,14 @@ export function TechnologyMappings() {
       mutation: { onSuccess: refresh, onError },
     });
   const { mutate: remove } = useAdminTechnologyMappingsControllerDelete({
-    mutation: { onSuccess: refresh, onError },
+    mutation: {
+      onSuccess: () => {
+        // The page has no rows left
+        if (page > 1 && data?.data.length === 1) setPage(page - 1);
+        return refresh();
+      },
+      onError,
+    },
   });
 
   const columns = useMemo<ColumnDef<TechnologyCpeMappingDto>[]>(

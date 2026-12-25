@@ -3637,6 +3637,8 @@ export type VulnerabilityListItemDto = {
   isPotential: boolean;
   /** One of its CVEs is in the CISA KEV catalogue */
   isKnownExploited: boolean;
+  /** One of its CVEs has a public exploit */
+  hasPublicExploit: boolean;
   /** @nullable */
   dismissal: VulnerabilityDismissalInfoDto | null;
   /** @nullable */
@@ -4086,6 +4088,8 @@ export type VulnerabilityDetailDto = {
   isPotential: boolean;
   /** One of its CVEs is in the CISA KEV catalogue */
   isKnownExploited: boolean;
+  /** One of its CVEs has a public exploit */
+  hasPublicExploit: boolean;
   /** @nullable */
   dismissal: VulnerabilityDismissalInfoDto | null;
   /** @nullable */
@@ -4095,16 +4099,6 @@ export type VulnerabilityDetailDto = {
   /** @nullable */
   fixClaimedByUser: VulnerabilityUserRefDto | null;
 };
-
-export type CveAvailability =
-  (typeof CveAvailability)[keyof typeof CveAvailability];
-
-export const CveAvailability = {
-  available: 'available',
-  pending: 'pending',
-  not_found: 'not_found',
-  not_stored: 'not_stored',
-} as const;
 
 export type CveKevDto = {
   dateAdded: string;
@@ -4195,10 +4189,79 @@ export const CveProviderId = {
   circl: 'circl',
   github_advisory: 'github_advisory',
   osv: 'osv',
+  exploit_db: 'exploit_db',
+  metasploit: 'metasploit',
+  nuclei: 'nuclei',
 } as const;
 
-export type CveSourceLinkDto = {
+export type CveExploitDto = {
   provider: CveProviderId;
+  /** Name of the source */
+  source: string;
+  /** @nullable */
+  title: string | null;
+  url: string;
+  /** @nullable */
+  publishedAt: string | null;
+};
+
+export type CveAvailability =
+  (typeof CveAvailability)[keyof typeof CveAvailability];
+
+export const CveAvailability = {
+  available: 'available',
+  pending: 'pending',
+  not_found: 'not_found',
+  not_stored: 'not_stored',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CveSourceDtoSeverity =
+  (typeof CveSourceDtoSeverity)[keyof typeof CveSourceDtoSeverity] | null;
+
+export const CveSourceDtoSeverity = {
+  info: 'info',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+} as const;
+
+export type CveSourceDto = {
+  /** The id was withdrawn */
+  rejected: boolean;
+  /** @nullable */
+  title: string | null;
+  /** @nullable */
+  description: string | null;
+  /** @nullable */
+  severity: CveSourceDtoSeverity;
+  /** @nullable */
+  cvssScore: number | null;
+  /** @nullable */
+  publishedAt: string | null;
+  /** @nullable */
+  modifiedAt: string | null;
+  /**
+   * Set when the CVE is in the CISA KEV catalogue
+   * @nullable
+   */
+  kev: CveKevDto | null;
+  /** @nullable */
+  epss: CveEpssDto | null;
+  /** @nullable */
+  ssvc: CveSsvcDto | null;
+  cvss: CveCvssDto[];
+  cwe: string[];
+  references: string[];
+  aliases: string[];
+  affected: CveAffectedDto[];
+  /** Public exploits, and Nuclei templates that check for the CVE */
+  exploits: CveExploitDto[];
+  /** Id of a built-in source, or `custom_…` */
+  provider: string;
   name: string;
   url: string;
   /**
@@ -4223,8 +4286,6 @@ export const CveDetailsDtoSeverity = {
 } as const;
 
 export type CveDetailsDto = {
-  cveId: string;
-  availability: CveAvailability;
   /** The id was withdrawn */
   rejected: boolean;
   /** @nullable */
@@ -4253,7 +4314,12 @@ export type CveDetailsDto = {
   references: string[];
   aliases: string[];
   affected: CveAffectedDto[];
-  sources: CveSourceLinkDto[];
+  /** Public exploits, and Nuclei templates that check for the CVE */
+  exploits: CveExploitDto[];
+  cveId: string;
+  availability: CveAvailability;
+  /** What each source says on its own, in the order of the settings; the fields above merge them */
+  sources: CveSourceDto[];
 };
 
 export type CveEnrichmentResponseDto = {
@@ -6295,6 +6361,19 @@ export type UpdateStorageQuotaDto = {
   quotaBytes: number | null;
 };
 
+export type CveCustomSourceDtoFormat =
+  (typeof CveCustomSourceDtoFormat)[keyof typeof CveCustomSourceDtoFormat];
+
+export const CveCustomSourceDtoFormat = {
+  cve5: 'cve5',
+  osv: 'osv',
+} as const;
+
+export type CveCustomSourceDto = {
+  urlTemplate: string;
+  format: CveCustomSourceDtoFormat;
+};
+
 /**
  * bulk: the whole data set is synced or imported. lookup: asked for one CVE at a time
  */
@@ -6307,7 +6386,8 @@ export const CveProviderDtoKind = {
 } as const;
 
 export type CveProviderDto = {
-  id: CveProviderId;
+  /** Id of a built-in source, or `custom_…` */
+  id: string;
   name: string;
   homepage: string;
   /** bulk: the whole data set is synced or imported. lookup: asked for one CVE at a time */
@@ -6321,6 +6401,11 @@ export type CveProviderDto = {
    * @nullable
    */
   credentialHelpUrl: string | null;
+  /**
+   * Set for a source an admin added; it takes a token
+   * @nullable
+   */
+  custom: CveCustomSourceDto | null;
   /**
    * Bulk only: last time all its data was up to date
    * @nullable
@@ -6348,6 +6433,8 @@ export type CveStatisticsDto = {
   kev: number;
   /** CVEs with an EPSS score (an estimate) */
   epss: number;
+  /** CVEs with a public exploit */
+  exploits: number;
   /** Single lookups that wait for an answer */
   lookupsPending: number;
   /** CVE ids of findings that no source knows */
@@ -6376,6 +6463,33 @@ export type UpdateCveProviderDto = {
    * @nullable
    */
   credential?: string | null;
+};
+
+/**
+ * cve5: a CVE JSON 5 record. osv: an OSV record
+ */
+export type CreateCveSourceDtoFormat =
+  (typeof CreateCveSourceDtoFormat)[keyof typeof CreateCveSourceDtoFormat];
+
+export const CreateCveSourceDtoFormat = {
+  cve5: 'cve5',
+  osv: 'osv',
+} as const;
+
+export type CreateCveSourceDto = {
+  /** @maxLength 60 */
+  name: string;
+  /**
+   * Public https URL with {cveId} once
+   * @maxLength 500
+   */
+  urlTemplate: string;
+  /** cve5: a CVE JSON 5 record. osv: an OSV record */
+  format: CreateCveSourceDtoFormat;
+  /** Sent as a bearer token; write-only, stored encrypted */
+  credential?: string;
+  /** The source is added only when it answers for this CVE */
+  testCveId: string;
 };
 
 export type StartCveSyncResponseDto = {
@@ -56450,7 +56564,7 @@ export const useAdminCveIntelligenceControllerUpdateSettings = <
  * @summary Update a CVE source
  */
 export const adminCveIntelligenceControllerUpdateProvider = (
-  provider: CveProviderId,
+  provider: string,
   updateCveProviderDto: UpdateCveProviderDto,
   options?: SecondParameter<typeof orvalClient>,
   signal?: AbortSignal,
@@ -56474,14 +56588,14 @@ export const getAdminCveIntelligenceControllerUpdateProviderMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
     TError,
-    { provider: CveProviderId; data: UpdateCveProviderDto },
+    { provider: string; data: UpdateCveProviderDto },
     TContext
   >;
   request?: SecondParameter<typeof orvalClient>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
   TError,
-  { provider: CveProviderId; data: UpdateCveProviderDto },
+  { provider: string; data: UpdateCveProviderDto },
   TContext
 > => {
   const mutationKey = ['adminCveIntelligenceControllerUpdateProvider'];
@@ -56495,7 +56609,7 @@ export const getAdminCveIntelligenceControllerUpdateProviderMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
-    { provider: CveProviderId; data: UpdateCveProviderDto }
+    { provider: string; data: UpdateCveProviderDto }
   > = (props) => {
     const { provider, data } = props ?? {};
 
@@ -56528,7 +56642,7 @@ export const useAdminCveIntelligenceControllerUpdateProvider = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
       TError,
-      { provider: CveProviderId; data: UpdateCveProviderDto },
+      { provider: string; data: UpdateCveProviderDto },
       TContext
     >;
     request?: SecondParameter<typeof orvalClient>;
@@ -56537,11 +56651,199 @@ export const useAdminCveIntelligenceControllerUpdateProvider = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
   TError,
-  { provider: CveProviderId; data: UpdateCveProviderDto },
+  { provider: string; data: UpdateCveProviderDto },
   TContext
 > => {
   return useMutation(
     getAdminCveIntelligenceControllerUpdateProviderMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * With all the data it gave. Built-in sources can only be turned off
+ * @summary Delete a CVE source an admin added
+ */
+export const adminCveIntelligenceControllerRemoveSource = (
+  provider: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    {
+      url: `/api/admin/cve-intelligence/providers/${provider}`,
+      method: 'DELETE',
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerRemoveSourceMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+    TError,
+    { provider: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+  TError,
+  { provider: string },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerRemoveSource'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+    { provider: string }
+  > = (props) => {
+    const { provider } = props ?? {};
+
+    return adminCveIntelligenceControllerRemoveSource(provider, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerRemoveSourceMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>
+  >;
+
+export type AdminCveIntelligenceControllerRemoveSourceMutationError = unknown;
+
+/**
+ * @summary Delete a CVE source an admin added
+ */
+export const useAdminCveIntelligenceControllerRemoveSource = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+      TError,
+      { provider: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+  TError,
+  { provider: string },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerRemoveSourceMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * A source that is asked for one CVE at a time and answers with a CVE JSON 5 or OSV record. It is asked for the test CVE first, and added below all others only when it answers
+ * @summary Add a CVE source
+ */
+export const adminCveIntelligenceControllerAddSource = (
+  createCveSourceDto: CreateCveSourceDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    {
+      url: `/api/admin/cve-intelligence/providers`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createCveSourceDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerAddSourceMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+    TError,
+    { data: CreateCveSourceDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+  TError,
+  { data: CreateCveSourceDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerAddSource'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+    { data: CreateCveSourceDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCveIntelligenceControllerAddSource(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerAddSourceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>
+>;
+export type AdminCveIntelligenceControllerAddSourceMutationBody =
+  CreateCveSourceDto;
+export type AdminCveIntelligenceControllerAddSourceMutationError = unknown;
+
+/**
+ * @summary Add a CVE source
+ */
+export const useAdminCveIntelligenceControllerAddSource = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+      TError,
+      { data: CreateCveSourceDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+  TError,
+  { data: CreateCveSourceDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerAddSourceMutationOptions(options),
     queryClient,
   );
 };

@@ -16,9 +16,8 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
 }));
 
 async function withMailServer(enabled: boolean) {
-  const { useSystemConfigsControllerGetSettings } = await import(
-    '@/services/apis/gen/queries'
-  );
+  const { useSystemConfigsControllerGetSettings } =
+    await import('@/services/apis/gen/queries');
   vi.mocked(useSystemConfigsControllerGetSettings).mockReturnValue({
     data: { mailServer: { enabled } },
   } as unknown as ReturnType<typeof useSystemConfigsControllerGetSettings>);
@@ -58,9 +57,7 @@ describe('UserEdit', () => {
       />,
     );
 
-    expect(
-      await screen.findByText('Waiting for approval'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Waiting for approval')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
     expect(
       screen.queryByRole('button', { name: /Unban user/ }),

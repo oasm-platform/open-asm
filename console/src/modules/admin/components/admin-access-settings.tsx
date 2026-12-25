@@ -61,8 +61,10 @@ export default function AdminAccessSettings() {
         },
         onError: (error) => {
           toast.error(
-            (error as AxiosError<{ message?: string | string[] }>).response
-              ?.data?.message?.toString() ?? t('admin.adminAccess.saveFailed'),
+            (
+              error as AxiosError<{ message?: string | string[] }>
+            ).response?.data?.message?.toString() ??
+              t('admin.adminAccess.saveFailed'),
           );
         },
       },
@@ -73,12 +75,12 @@ export default function AdminAccessSettings() {
     <Card className="gap-4">
       <CardHeader>
         <CardTitle>{t('admin.adminAccess.title')}</CardTitle>
-        <CardDescription>
-          {t('admin.adminAccess.description')}
-        </CardDescription>
+        <CardDescription>{t('admin.adminAccess.description')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
-        <Label htmlFor="admin-allowed-ips">{t('admin.adminAccess.allowedIps')}</Label>
+        <Label htmlFor="admin-allowed-ips">
+          {t('admin.adminAccess.allowedIps')}
+        </Label>
         {isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : (
@@ -96,7 +98,10 @@ export default function AdminAccessSettings() {
         </p>
       </CardContent>
       <CardFooter className="justify-end">
-        <Button onClick={save} disabled={isLoading || isPending || draft === null}>
+        <Button
+          onClick={save}
+          disabled={isLoading || isPending || draft === null}
+        >
           {isPending && <Loader2 className="animate-spin" />}
           {t('common.save')}
         </Button>
