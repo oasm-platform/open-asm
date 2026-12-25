@@ -425,6 +425,35 @@ export class VulnerabilitiesService {
    * One vulnerability of the workspace, AI proposals included (a reviewer
    * opens them here), with every source and its evidence.
    */
+  /**
+   * The fields CVE enrichment reads from a finding (its CVE ids, and the name
+   * and references to find one in when `cveId` is empty).
+   * @throws NotFoundError when the finding is not in the workspace
+   */
+  async getVulnerabilityCveFields(
+    id: string,
+    workspaceId: string,
+  ): Promise<Pick<Vulnerability, 'cveId' | 'name' | 'references' | 'cveUrl'>> {
+    const vulnerability = await this.vulnerabilitiesRepository
+      .createQueryBuilder('vulnerabilities')
+      .select([
+        'vulnerabilities.id',
+        'vulnerabilities.cveId',
+        'vulnerabilities.name',
+        'vulnerabilities.references',
+        'vulnerabilities.cveUrl',
+      ])
+      .where('vulnerabilities.workspaceId = :workspaceId', { workspaceId })
+      .andWhere('vulnerabilities.id = :id', { id })
+      .getOne();
+    if (!vulnerability) {
+      throw new NotFoundError(
+        `Vulnerability with id ${id} not found in workspace`,
+      );
+    }
+    return vulnerability;
+  }
+
   async getVulnerability(
     id: string,
     workspaceId: string,

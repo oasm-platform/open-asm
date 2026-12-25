@@ -18,7 +18,7 @@ Findings on assets: list/detail/statistics, the lifecycle (new → active → fi
 
 | Route | Permission |
 |---|---|
-| `GET vulnerabilities`, `statistics`, `activity`, `settings`, `:id`, `:id/timeline`, `:id/review/duplicates` | `vulnerability.read` |
+| `GET vulnerabilities`, `statistics`, `activity`, `settings`, `:id`, `:id/timeline`, `:id/cve-enrichment`, `:id/review/duplicates` | `vulnerability.read` |
 | `POST vulnerabilities` (create, `@ApiKeyAccess`), `scan`, `claim-fix`, `dismiss`, `reopen` | `vulnerability.write` |
 | `POST :id/review/approve`, `:id/review/reject`, `:id/review/merge` | `vulnerability.write` |
 | `POST review/approve`, `review/reject` (bulk, at most `BULK_REVIEW_MAX` = 200 ids) | `vulnerability.write` |
@@ -69,7 +69,7 @@ Findings on assets: list/detail/statistics, the lifecycle (new → active → fi
 ## Coupling
 
 - No import of `AgentsModule`: AI analysis runs through `VulnerabilityAnalyzerRegistry` (`vulnerability-analyzer.ts`, exported), in which the agents module's `VulnerabilityAnalyzerAdapter` registers itself on init (`get()` throws if nothing registered). Agents depends on this module: `VulnerabilityReviewService` (`propose_vulnerability`) and `VulnerabilitiesService`. `VulnerabilityReviewService` injects the global `RedisService` and reads the agents' tool-output keys (`toolOutputKey`).
-- Imports `NotificationsModule`, `JobsRegistryModule` (`JobsRegistryService`, `WorkflowRunnerService`), `ToolsModule` and `WorkflowsModule`. The `vulnerabilities -> apikeys` edge in `architecture.spec.ts` is the `ApiKeyEntity` relation of `VulnerabilitySource` and the `api_keys` join in the detail query; nothing writes `api_keys`. Uses the global `EventBridgeService`. Registers the `Target` repository itself.
+- Imports `NotificationsModule`, `JobsRegistryModule` (`JobsRegistryService`, `WorkflowRunnerService`), `ToolsModule`, `WorkflowsModule` and `EnrichmentModule`. `GET :id/cve-enrichment` reads the finding's CVE fields (`getVulnerabilityCveFields`), picks the ids with `cveIdsOfFinding` (the `cveId` column, else CVE ids in the name and references) and calls `EnrichmentService.enrich` for the CVE target; nothing is written to `vulnerabilities`. The `vulnerabilities -> apikeys` edge in `architecture.spec.ts` is the `ApiKeyEntity` relation of `VulnerabilitySource` and the `api_keys` join in the detail query; nothing writes `api_keys`. Uses the global `EventBridgeService`. Registers the `Target` repository itself.
 - `scan` runs the first job of `vulnerability_scan_basic.yaml` (nuclei) for host targets, and the whole `repository_scan.yaml` for GIT_ORG targets. Both workflows must exist in the workspace, or the call returns 404.
 - Writers outside: `DataAdapterService` inserts and upserts findings, `vulnerability_events` (`DETECTED`) and `vulnerability_sources`, and publishes `vulnerability.detected` / `vulnerability.resurfaced`.
 - The list reads `issue_links` / `issues` with raw SQL (`openIssues`). The issues lane consumes `vulnerability.detected|resurfaced|fixed`. Projects, reports, statistic, search, comments, target overview and attack-surface-query (`vulnerabilities` resource, uses `approvedVulnerabilityCondition` / `openVulnerabilityCondition`) all query `vulnerabilities` directly.

@@ -354,5 +354,8 @@
   "ssoProviderIdHasLinkedAccounts": "SSO provider ID \"{providerId}\" was used by a removed provider and still has linked accounts. Choose another ID",
   "ssoProviderIdCannotChange": "The provider ID cannot be changed: it is in the callback URL and on linked accounts",
   "invalidSsoProviderConfiguration": "Invalid SSO provider configuration: {errors}",
-  "ssoLogoAlreadyUsed": "This logo is already used by another SSO provider"
+  "ssoLogoAlreadyUsed": "This logo is already used by another SSO provider",
+  "unknownEnrichmentTarget": "Unknown enrichment target \"{id}\"",
+  "unknownEnrichmentProvider": "Unknown {target} enrichment provider \"{id}\"",
+  "enrichmentProviderTakesNoCredential": "Enrichment provider \"{providerId}\" takes no credential"
 }

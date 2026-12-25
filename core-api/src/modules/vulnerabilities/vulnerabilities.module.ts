@@ -19,6 +19,7 @@ import { VulnerabilityAnalyzerRegistry } from './vulnerability-analyzer';
 import { JobsRegistryModule } from '../jobs-registry/jobs-registry.module';
 import { ToolsModule } from '../tools/tools.module';
 import { WorkflowsModule } from '../workflows/workflows.module';
+import { EnrichmentModule } from '../enrichment/enrichment.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { WorkflowsModule } from '../workflows/workflows.module';
     JobsRegistryModule,
     ToolsModule,
     WorkflowsModule,
+    EnrichmentModule,
   ],
   controllers: [VulnerabilitiesController],
   providers: [

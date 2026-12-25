@@ -354,5 +354,8 @@
   "ssoProviderIdHasLinkedAccounts": "SSO プロバイダー ID \"{providerId}\" は削除済みのプロバイダーで使われており、連携済みのアカウントが残っています。別の ID を選んでください",
   "ssoProviderIdCannotChange": "プロバイダーIDは変更できません。コールバックURLと連携済みアカウントに使われています",
   "invalidSsoProviderConfiguration": "SSOプロバイダーの設定が無効です: {errors}",
-  "ssoLogoAlreadyUsed": "このロゴは別のSSOプロバイダーで既に使われています"
+  "ssoLogoAlreadyUsed": "このロゴは別のSSOプロバイダーで既に使われています",
+  "unknownEnrichmentTarget": "不明なエンリッチメント対象 \"{id}\"",
+  "unknownEnrichmentProvider": "不明な {target} エンリッチメントプロバイダー \"{id}\"",
+  "enrichmentProviderTakesNoCredential": "エンリッチメントプロバイダー \"{providerId}\" は認証情報を使用しません"
 }

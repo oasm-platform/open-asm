@@ -114,6 +114,7 @@
   "VulnerabilitiesController.getVulnerabilities",
   "VulnerabilitiesController.getVulnerabilitiesStatistics",
   "VulnerabilitiesController.getVulnerabilityById",
+  "VulnerabilitiesController.getVulnerabilityCveEnrichment",
   "VulnerabilitiesController.getVulnerabilityTimeline",
   "VulnerabilitiesController.mergeProposal",
   "VulnerabilitiesController.rejectProposal",
