@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  getNotificationSettingsControllerGetNotificationSettingsQueryKey,
   type NotificationResponseDto,
   NotificationResponseDtoStatus,
 } from '@/services/apis/gen/queries';
@@ -71,9 +72,12 @@ const notification = (
   url: '/targets/t-1/inventory?isNew=true',
 });
 
-function renderItem(status: NotificationResponseDtoStatus) {
+function renderItem(
+  status: NotificationResponseDtoStatus,
+  queryClient = new QueryClient(),
+) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <NotificationItem notification={notification(status)} />
     </QueryClientProvider>,
   );
@@ -111,6 +115,22 @@ describe('NotificationItem', () => {
     action.onClick();
     expect(h.updateSetting).toHaveBeenLastCalledWith({
       data: { type: 'ASSET_NEW_DETECT', enabled: true },
+    });
+  });
+
+  it('remembers the new state for the next time the menu opens', async () => {
+    const queryClient = new QueryClient();
+    const queryKey = getNotificationSettingsControllerGetNotificationSettingsQueryKey();
+    const other = { type: 'NEW_URL_FOUND', icon: '', inApp: true, integrations: [] };
+    queryClient.setQueryData(queryKey, {
+      data: [{ ...other, type: 'ASSET_NEW_DETECT' }, other],
+    });
+    const { container } = renderItem(NotificationResponseDtoStatus.read, queryClient);
+    await openMenu(container);
+    await userEvent.click(screen.getByText('Turn off this type'));
+
+    expect(queryClient.getQueryData(queryKey)).toEqual({
+      data: [{ ...other, type: 'ASSET_NEW_DETECT', inApp: false }, other],
     });
   });
 

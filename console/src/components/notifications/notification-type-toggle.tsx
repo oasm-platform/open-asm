@@ -2,6 +2,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useT } from '@/lib/i18n-dictionary';
 import {
   getNotificationSettingsControllerGetNotificationSettingsQueryKey,
+  type NotificationSettingsResponseDto,
   type NotificationType,
   useNotificationSettingsControllerGetNotificationSettings,
   useNotificationSettingsControllerUpdateNotificationSetting,
@@ -25,9 +26,19 @@ export function NotificationTypeToggle({ type }: { type: NotificationType }) {
   const { mutate } = useNotificationSettingsControllerUpdateNotificationSetting({
     mutation: {
       onSuccess: (_, { data: change }) => {
-        void queryClient.invalidateQueries({
-          queryKey: getNotificationSettingsControllerGetNotificationSettingsQueryKey(),
-        });
+        const queryKey = getNotificationSettingsControllerGetNotificationSettingsQueryKey();
+        // The menu is closed by now, so nothing refetches until it opens again:
+        // without this it would open on the old state.
+        queryClient.setQueryData<NotificationSettingsResponseDto>(
+          queryKey,
+          (old) =>
+            old && {
+              data: old.data.map((item) =>
+                item.type === type ? { ...item, inApp: change.enabled } : item,
+              ),
+            },
+        );
+        void queryClient.invalidateQueries({ queryKey });
         const name = notificationTypeName(type, t);
         if (change.enabled) {
           toast.success(t('components.notifications.turnedOn', { name }));
