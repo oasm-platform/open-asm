@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
+  CveFlagBadges,
   DetectionStatusBadge,
   IssueRefLink,
   SlaDue,
@@ -304,6 +305,7 @@ export function DetailHero({
               status={data.detectionStatus}
               className="rounded-md"
             />
+            <CveFlagBadges {...data} />
             <TriageChip data={data} />
             {ids.length > 0 && (
               <span className="mx-1 h-4 w-px bg-border" aria-hidden />

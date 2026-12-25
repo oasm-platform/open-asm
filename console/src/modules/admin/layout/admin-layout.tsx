@@ -63,9 +63,9 @@ const adminMenu = (t: TFunction): NavGroup[] => [
         url: '/admin/mail-server',
       },
       {
-        title: t('admin.nav.enrichment'),
+        title: t('admin.nav.cve'),
         icon: <DatabaseZap />,
-        url: '/admin/enrichment',
+        url: '/admin/cve-database',
       },
       {
         title: t('admin.nav.about'),
