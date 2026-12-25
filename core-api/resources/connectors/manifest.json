@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T02:53:10.873296Z",
+  "generatedAt": "2026-12-25T04:01:50.800562Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1627,8 +1627,8 @@
     {
       "name": "Naabu",
       "slug": "naabu",
-      "version": "2.6.1",
-      "image": "ghcr.io/oasm-platform/connector-naabu:2.6.1",
+      "version": "2.8.0",
+      "image": "ghcr.io/oasm-platform/connector-naabu:2.8.0",
       "author": "oasm",
       "pricingTier": [
         "free"
@@ -3260,6 +3260,20 @@
         }
       ],
       "agentTool": true,
+      "configSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "providerConfig": {
+            "description": "Optional YAML mapping source names to API key lists, e.g. securitytrails: [\"key\"]. Leave empty to use Subfinder default anonymous sources.",
+            "maxLength": 65536,
+            "title": "Subfinder provider config",
+            "type": "string",
+            "ui:widget": "password"
+          }
+        },
+        "type": "object"
+      },
+      "configInband": true,
       "resourceDefaults": {
         "cpu": "500m",
         "memory": "512Mi",
