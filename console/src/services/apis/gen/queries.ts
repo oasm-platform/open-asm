@@ -449,6 +449,8 @@ export type TargetTopVulnerabilityDto = {
   assetValue: string;
   /** @nullable */
   cveId?: string[] | null;
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential: boolean;
   createdAt: string;
 };
 
@@ -3303,11 +3305,148 @@ export type UpdateSsoProviderDto = {
   config: UpdateSsoProviderDtoConfig;
 };
 
+export type SearchVulnerabilityDtoSeverity =
+  (typeof SearchVulnerabilityDtoSeverity)[keyof typeof SearchVulnerabilityDtoSeverity];
+
+export const SearchVulnerabilityDtoSeverity = {
+  info: 'info',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+} as const;
+
+export type SearchVulnerabilityDtoDetectionStatus =
+  (typeof SearchVulnerabilityDtoDetectionStatus)[keyof typeof SearchVulnerabilityDtoDetectionStatus];
+
+export const SearchVulnerabilityDtoDetectionStatus = {
+  new: 'new',
+  active: 'active',
+  fixed: 'fixed',
+  resurfaced: 'resurfaced',
+} as const;
+
+export type SearchVulnerabilityDtoReviewStatus =
+  (typeof SearchVulnerabilityDtoReviewStatus)[keyof typeof SearchVulnerabilityDtoReviewStatus];
+
+export const SearchVulnerabilityDtoReviewStatus = {
+  pending_review: 'pending_review',
+  approved: 'approved',
+  rejected: 'rejected',
+} as const;
+
+export type SearchVulnerabilityDtoDiscoveredBy =
+  (typeof SearchVulnerabilityDtoDiscoveredBy)[keyof typeof SearchVulnerabilityDtoDiscoveredBy];
+
+export const SearchVulnerabilityDtoDiscoveredBy = {
+  tool: 'tool',
+  ai: 'ai',
+  ai_tool: 'ai_tool',
+  manual: 'manual',
+} as const;
+
+export type SearchVulnerabilityDtoAnalyzeStatus =
+  (typeof SearchVulnerabilityDtoAnalyzeStatus)[keyof typeof SearchVulnerabilityDtoAnalyzeStatus];
+
+export const SearchVulnerabilityDtoAnalyzeStatus = {
+  not_analyzed: 'not_analyzed',
+  running: 'running',
+  done: 'done',
+  failed: 'failed',
+} as const;
+
+export type SearchVulnerabilityDto = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  name: string;
+  description: string;
+  synopsis: string;
+  severity: SearchVulnerabilityDtoSeverity;
+  tags: string[];
+  references: string[];
+  authors: string[];
+  affectedUrl: string;
+  ipAddress: string;
+  host: string;
+  ports: string[];
+  cvssMetric: string;
+  cvssScore: number;
+  epssScore: number;
+  vprScore: number;
+  cveId: string[];
+  bidId: string[];
+  cweId: string[];
+  ceaId: string[];
+  iava: string[];
+  cveUrl: string;
+  cweUrl: string;
+  solution: string;
+  extractorName: string;
+  extractedResults: string[];
+  publicationDate: string;
+  modificationDate: string;
+  firstDetectedDate: string;
+  lastSeenDate: string;
+  tool: Tool;
+  asset: Asset;
+  /** Code findings: file path relative to the repository root */
+  filePath?: string;
+  /** @nullable */
+  lineStart?: number | null;
+  /** @nullable */
+  lineEnd?: number | null;
+  /**
+   * Commit the finding was observed in
+   * @nullable
+   */
+  commit?: string | null;
+  /**
+   * Vulnerable dependency (SCA)
+   * @nullable
+   */
+  packageName?: string | null;
+  /** @nullable */
+  installedVersion?: string | null;
+  /** @nullable */
+  fixedVersion?: string | null;
+  detectionStatus: SearchVulnerabilityDtoDetectionStatus;
+  /** Distinct scan runs that reported the finding */
+  timesDetected: number;
+  resurfacedCount: number;
+  /** @nullable */
+  lastSeenJobHistoryId?: string | null;
+  /** @nullable */
+  fixedAt?: string | null;
+  /** @nullable */
+  fixedByJobHistoryId?: string | null;
+  /** @nullable */
+  fixClaimedAt?: string | null;
+  /** @nullable */
+  fixClaimedById?: string | null;
+  /** @nullable */
+  dueAt?: string | null;
+  reviewStatus: SearchVulnerabilityDtoReviewStatus;
+  /** @nullable */
+  reviewedById?: string | null;
+  /** @nullable */
+  reviewedAt?: string | null;
+  /** @nullable */
+  reviewNote?: string | null;
+  discoveredBy: SearchVulnerabilityDtoDiscoveredBy;
+  sources?: VulnerabilitySource[];
+  vulnerabilityDismissal: VulnerabilityDismissal;
+  analyzeStatus: SearchVulnerabilityDtoAnalyzeStatus;
+  analyzeResult: string;
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential: boolean;
+};
+
 export type SearchData = {
   assets: Asset[];
   targets: Target[];
   /** Top matching findings, newest first */
-  vulnerabilities: Vulnerability[];
+  vulnerabilities: SearchVulnerabilityDto[];
 };
 
 export type SearchResponseDto = {
@@ -5960,6 +6099,8 @@ export type IssueLinkResourceSummaryDto = {
   dueAt?: string | null;
   /** Dismissal in effect */
   dismissed?: boolean;
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential?: boolean;
   /** Run status: running | completed */
   status?: string;
   createdAt?: string;
@@ -6578,7 +6719,7 @@ export type PresignCveImportResponseDto = {
 export type PresignCveImportDto = {
   /**
    * @minimum 1
-   * @maximum 1073741824
+   * @maximum 2147483648
    */
   sizeBytes: number;
 };

@@ -55,8 +55,8 @@ export function CveFlagBadges({
   hasPublicExploit,
 }: {
   isPotential: boolean;
-  isKnownExploited: boolean;
-  hasPublicExploit: boolean;
+  isKnownExploited?: boolean;
+  hasPublicExploit?: boolean;
 }) {
   const t = useT();
   return (

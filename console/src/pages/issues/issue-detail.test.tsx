@@ -48,6 +48,17 @@ describe('IssueDetail', () => {
     expect(await screen.findByText('Rule “Critical & high”')).toBeInTheDocument();
   });
 
+  it('marks a potential finding in the remediation section', async () => {
+    const issue = detail();
+    issue.links[1].resource.isPotential = true;
+    serve(issue);
+    renderWithProviders(<IssueDetail issueId="iss-1" />);
+
+    const section = await screen.findByTestId('remediation-section');
+    expect(within(section).getAllByText('Potential')).toHaveLength(1);
+    expect(within(section).getByText('Potential').closest('tr')).toHaveTextContent('api.example.com:443');
+  });
+
   it('skips the remediation section for other types', async () => {
     serve(detail({ type: 'task', progress: null, ruleId: null }));
     renderWithProviders(<IssueDetail issueId="iss-1" />);
