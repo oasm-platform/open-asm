@@ -312,6 +312,7 @@
   "hero.fixedOn": "Đã khắc phục {date}",
   "hero.closed": "Đã đóng",
   "hero.noSla": "Không có SLA cho mức độ này.",
+  "hero.noSlaPotential": "Lỗ hổng tiềm ẩn chưa có SLA cho đến khi được xác nhận.",
   "hero.slaUsed": "Thời gian SLA đã dùng",
   "hero.pausedRisk": "Tạm dừng trong khi rủi ro được chấp nhận",
   "hero.due": "Hạn {date}",

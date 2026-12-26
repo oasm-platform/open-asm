@@ -5324,6 +5324,7 @@ export type I18nTranslations = {
         "hero.fixedOn": string;
         "hero.closed": string;
         "hero.noSla": string;
+        "hero.noSlaPotential": string;
         "hero.slaUsed": string;
         "hero.pausedRisk": string;
         "hero.due": string;

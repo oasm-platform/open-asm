@@ -315,6 +315,7 @@
   "hero.fixedOn": "Corregida el {date}",
   "hero.closed": "Cerrado",
   "hero.noSla": "No se aplica SLA a esta severidad.",
+  "hero.noSlaPotential": "Los hallazgos potenciales no tienen SLA hasta que se confirmen.",
   "hero.slaUsed": "Tiempo de SLA consumido",
   "hero.pausedRisk": "En pausa mientras el riesgo está aceptado",
   "hero.due": "Vence el {date}",

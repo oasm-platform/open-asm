@@ -116,7 +116,7 @@ function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
   const policyDays = settings?.slaDays?.[severity] ?? null;
   const paused = isRiskAccepted(data.dismissal);
   const severityName = t(`vulnerabilities.severity.${severity}`);
-  const label = policyDays
+  const label = policyDays && !data.isPotential
     ? t('vulnerabilities.hero.slaLabelDays', { severity: severityName, days: policyDays })
     : t('vulnerabilities.hero.slaLabel', { severity: severityName });
 
@@ -145,7 +145,11 @@ function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
       <Metric
         label={label}
         testId="sla-card"
-        sub={t('vulnerabilities.hero.noSla')}
+        sub={t(
+          data.isPotential
+            ? 'vulnerabilities.hero.noSlaPotential'
+            : 'vulnerabilities.hero.noSla',
+        )}
       >
         <span className="text-muted-foreground">—</span>
       </Metric>

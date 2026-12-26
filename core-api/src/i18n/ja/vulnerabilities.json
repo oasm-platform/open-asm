@@ -312,6 +312,7 @@
   "hero.fixedOn": "{date} に修正",
   "hero.closed": "クローズ",
   "hero.noSla": "この深刻度には SLA が適用されません。",
+  "hero.noSlaPotential": "潜在的な検出結果には、確認されるまで SLA は適用されません。",
   "hero.slaUsed": "SLA の経過時間",
   "hero.pausedRisk": "リスク受容中は一時停止",
   "hero.due": "期限 {date}",

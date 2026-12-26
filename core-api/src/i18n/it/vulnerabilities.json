@@ -315,6 +315,7 @@
   "hero.fixedOn": "Risolta il {date}",
   "hero.closed": "Chiusa",
   "hero.noSla": "Nessuno SLA per questa gravità.",
+  "hero.noSlaPotential": "Le vulnerabilità potenziali non hanno SLA finché non vengono confermate.",
   "hero.slaUsed": "Tempo SLA usato",
   "hero.pausedRisk": "In pausa mentre il rischio è accettato",
   "hero.due": "Scade il {date}",

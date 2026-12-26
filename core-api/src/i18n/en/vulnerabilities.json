@@ -315,6 +315,7 @@
   "hero.fixedOn": "Fixed {date}",
   "hero.closed": "Closed",
   "hero.noSla": "No SLA applies to this severity.",
+  "hero.noSlaPotential": "Potential findings have no SLA until they are confirmed.",
   "hero.slaUsed": "SLA time used",
   "hero.pausedRisk": "Paused while the risk is accepted",
   "hero.due": "Due {date}",

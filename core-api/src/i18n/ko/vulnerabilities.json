@@ -312,6 +312,7 @@
   "hero.fixedOn": "{date} 수정됨",
   "hero.closed": "종료됨",
   "hero.noSla": "이 심각도에는 SLA가 적용되지 않습니다.",
+  "hero.noSlaPotential": "잠재적 취약점에는 확인될 때까지 SLA가 적용되지 않습니다.",
   "hero.slaUsed": "사용한 SLA 시간",
   "hero.pausedRisk": "위험 수용 기간 동안 일시 중지됨",
   "hero.due": "마감 {date}",

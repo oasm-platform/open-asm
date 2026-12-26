@@ -312,6 +312,7 @@
   "hero.fixedOn": "已于 {date} 修复",
   "hero.closed": "已关闭",
   "hero.noSla": "此严重级别不适用 SLA。",
+  "hero.noSlaPotential": "潜在漏洞在确认之前不适用 SLA。",
   "hero.slaUsed": "已用 SLA 时间",
   "hero.pausedRisk": "风险被接受期间暂停",
   "hero.due": "截止 {date}",
