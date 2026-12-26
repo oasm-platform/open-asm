@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "Технология или CPE не указаны либо слишком длинные",
   "technologyMappingExists": "Эта технология уже сопоставлена с этим продуктом",
   "technologyMappingNotFound": "Сопоставление технологии не найдено",
+  "cveSettingsRoute": "Для базы данных CVE используйте /admin/cve-intelligence/settings",
   "builtinMappingOnlyOff": "Встроенное сопоставление можно только отключить",
   "cveSourceUrlInvalid": "URL должен быть публичным https-адресом, в пути или параметрах которого один раз указано место для идентификатора CVE",
   "cveSourceNameTaken": "Источник CVE с таким именем уже существует",

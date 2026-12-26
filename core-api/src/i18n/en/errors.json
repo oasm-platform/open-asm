@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "The technology or CPE is empty or too long",
   "technologyMappingExists": "This technology is already mapped to this product",
   "technologyMappingNotFound": "Technology mapping not found",
+  "cveSettingsRoute": "Use /admin/cve-intelligence/settings for the CVE database",
   "builtinMappingOnlyOff": "A builtin mapping can only be turned off",
   "cveSourceUrlInvalid": "The URL must be a public https address with the CVE id placeholder once in its path or query",
   "cveSourceNameTaken": "A CVE source with this name exists already",

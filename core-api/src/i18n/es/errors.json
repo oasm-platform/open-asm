@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "La tecnología o el CPE están vacíos o son demasiado largos",
   "technologyMappingExists": "Esta tecnología ya está asociada a este producto",
   "technologyMappingNotFound": "No se encontró la asociación de tecnología",
+  "cveSettingsRoute": "Use /admin/cve-intelligence/settings para la base de datos de CVE",
   "builtinMappingOnlyOff": "Una asociación integrada solo se puede desactivar",
   "cveSourceUrlInvalid": "La URL debe ser una dirección https pública con el marcador del ID de CVE una sola vez en la ruta o la consulta",
   "cveSourceNameTaken": "Ya existe una fuente de CVE con este nombre",

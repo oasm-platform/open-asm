@@ -4423,7 +4423,7 @@ export type CveSourceDto = {
   name: string;
   url: string;
   /**
-   * When the data was read; null for all but the NVD feeds
+   * When the stored data last changed; null for all but NVD and CVE.org
    * @nullable
    */
   fetchedAt: string | null;
@@ -10366,7 +10366,7 @@ export type VulnerabilitiesControllerGetVulnerabilitiesParams = {
    */
   discoveredBy?: VulnerabilityDiscoveredBy[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"severity","op":"in","value":["high","critical"]},{"logic":"or","conditions":[{"field":"cve","op":"contains","value":"2024"},{"field":"cvssScore","op":"gte","value":"7"}]}]}. Fields: name, severity, tag, host, ip, port, cve, cwe, target, tool, affectedUrl, cvssScore, epssScore, status (open|new|active|resurfaced|fixed|dismissed|pending_review|rejected), discoveredBy (tool|ai|ai_tool|manual), overdue (true|false), created (first detection date). Ops: eq, neq, contains, notContains, in, notIn, gt, gte, lt, lte (created takes ISO-8601 dates or datetimes), exists, missing (no value; tag, cve, cwe, port, ip, affectedUrl, tool). A "status" condition replaces the legacy status param.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"severity","op":"in","value":["high","critical"]},{"logic":"or","conditions":[{"field":"cve","op":"contains","value":"2024"},{"field":"cvssScore","op":"gte","value":"7"}]}]}. Fields: name, severity, tag, host, ip, port, cve, cwe, target, tool, affectedUrl, cvssScore, epssScore, status (open|new|active|resurfaced|fixed|dismissed|pending_review|rejected), discoveredBy (tool|ai|ai_tool|manual), overdue (true|false), created (first detection date), potential (true|false: found by comparing versions, not confirmed), kev (true|false: known to be exploited), exploit (true|false: a public exploit exists), channel. Ops: eq, neq, contains, notContains, in, notIn, gt, gte, lt, lte (created takes ISO-8601 dates or datetimes), exists, missing (no value; tag, cve, cwe, port, ip, affectedUrl, tool). A "status" condition replaces the legacy status param.
    */
   filter?: string;
   /**
@@ -56657,7 +56657,7 @@ export function useAdminCveIntelligenceControllerOverview<
 }
 
 /**
- * Turning it on starts the first sync. While it is off, no request goes out and findings show no CVE data; stored data stays
+ * Turning it on starts the first sync. While it is off, no request goes out and findings show no CVE details; stored data stays, and so do the flags and potential findings made from it
  * @summary Turn the CVE database on or off
  */
 export const adminCveIntelligenceControllerUpdateSettings = (
@@ -57137,7 +57137,7 @@ export const useAdminCveIntelligenceControllerStartSync = <
 };
 
 /**
- * The last 30 runs, newest first
+ * The last 100 runs and every one that is not over, newest first
  * @summary List the latest syncs and imports
  */
 export const adminCveIntelligenceControllerListRuns = (

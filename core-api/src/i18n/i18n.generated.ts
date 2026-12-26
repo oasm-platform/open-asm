@@ -2569,6 +2569,7 @@ export type I18nTranslations = {
         "technologyMappingInvalidLength": string;
         "technologyMappingExists": string;
         "technologyMappingNotFound": string;
+        "cveSettingsRoute": string;
         "builtinMappingOnlyOff": string;
         "cveSourceUrlInvalid": string;
         "cveSourceNameTaken": string;

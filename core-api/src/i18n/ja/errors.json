@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "テクノロジーまたは CPE が空か、長すぎます",
   "technologyMappingExists": "このテクノロジーは既にこの製品に対応付けられています",
   "technologyMappingNotFound": "テクノロジーの対応付けが見つかりません",
+  "cveSettingsRoute": "CVE データベースには /admin/cve-intelligence/settings を使用してください",
   "builtinMappingOnlyOff": "組み込みの対応付けは無効化のみ可能です",
   "cveSourceUrlInvalid": "URL は公開された https アドレスで、パスまたはクエリに CVE ID のプレースホルダーを 1 つだけ含む必要があります",
   "cveSourceNameTaken": "同じ名前の CVE ソースが既に存在します",

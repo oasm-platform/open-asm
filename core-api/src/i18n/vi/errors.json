@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "Tên công nghệ hoặc CPE bị trống hoặc quá dài",
   "technologyMappingExists": "Công nghệ này đã được ánh xạ tới sản phẩm này",
   "technologyMappingNotFound": "Không tìm thấy ánh xạ công nghệ",
+  "cveSettingsRoute": "Dùng /admin/cve-intelligence/settings cho cơ sở dữ liệu CVE",
   "builtinMappingOnlyOff": "Ánh xạ có sẵn chỉ có thể tắt, không thể xóa",
   "cveSourceUrlInvalid": "URL phải là địa chỉ https công khai, có đúng một chỗ dành cho mã CVE trong đường dẫn hoặc tham số",
   "cveSourceNameTaken": "Đã có nguồn CVE dùng tên này",

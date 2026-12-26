@@ -64,6 +64,12 @@ const TARGET_RUNS = `
   SELECT jh.id FROM job_histories jh
    WHERE jh.scope -> 'targetIds' @> jsonb_build_array($1::uuid::text)`;
 
+/**
+ * When a vulnerability `v` became one. Not `createdAt`: the row of a potential
+ * finding is older than the scan that confirmed it.
+ */
+const DETECTED_AT = `COALESCE(v."firstDetectedDate"::timestamp, v."createdAt")`;
+
 /** A run still to finish, among those of the last week. */
 const ACTIVE_RUN_SQL = `(NOT jh."isCompleted"
   AND jh."createdAt" > LOCALTIMESTAMP - interval '7 days'
@@ -222,7 +228,7 @@ export class TargetOverviewService {
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v
           WHERE v."assetId" IN (${TARGET_ASSETS}) AND ${openVulnerabilityCondition('v')}
-            AND v."createdAt" > LOCALTIMESTAMP - interval '7 days'`,
+            AND ${DETECTED_AT} > LOCALTIMESTAMP - interval '7 days'`,
       ),
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v
@@ -238,7 +244,7 @@ export class TargetOverviewService {
            LEFT JOIN vulnerabilities v
              ON v."assetId" IN (${TARGET_ASSETS}) AND ${approvedVulnerabilityCondition('v')}
             AND NOT ${potentialVulnerabilityCondition('v')}
-            AND date_trunc('week', v."createdAt") = w.week
+            AND date_trunc('week', ${DETECTED_AT}) = w.week
           GROUP BY w.week ORDER BY w.week`,
       ),
       q<TargetTopVulnerabilityDto[]>(
@@ -426,11 +432,11 @@ export class TargetOverviewService {
         at: 's."createdAt"',
       },
       [TargetChangeKind.VULNERABILITY]: {
-        select: `'vulnerability' AS kind, v."createdAt" AS at, v.id, v.name AS label,
+        select: `'vulnerability' AS kind, ${DETECTED_AT} AS at, v.id, v.name AS label,
                  a.value AS "assetValue", v.severity`,
         from: `vulnerabilities v JOIN assets a ON a.id = v."assetId"
                WHERE a."targetId" = $1::uuid AND ${approvedVulnerabilityCondition('v')} AND NOT ${potentialVulnerabilityCondition('v')}`,
-        at: 'v."createdAt"',
+        at: DETECTED_AT,
       },
       [TargetChangeKind.FIXED]: {
         select: `'fixed' AS kind, v."fixedAt"::timestamp AS at, v.id, v.name AS label,

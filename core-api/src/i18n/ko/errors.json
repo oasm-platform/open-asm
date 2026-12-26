@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "기술 또는 CPE가 비어 있거나 너무 깁니다",
   "technologyMappingExists": "이 기술은 이미 이 제품에 매핑되어 있습니다",
   "technologyMappingNotFound": "기술 매핑을 찾을 수 없습니다",
+  "cveSettingsRoute": "CVE 데이터베이스에는 /admin/cve-intelligence/settings 를 사용하세요",
   "builtinMappingOnlyOff": "기본 제공 매핑은 끌 수만 있습니다",
   "cveSourceUrlInvalid": "URL은 경로 또는 쿼리에 CVE ID 자리 표시자가 한 번만 포함된 공개 https 주소여야 합니다",
   "cveSourceNameTaken": "이 이름의 CVE 소스가 이미 있습니다",

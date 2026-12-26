@@ -143,6 +143,17 @@ describe('Targets bulk create and lifecycle', () => {
     expect(await changes('vulnerability')).toEqual([1, ['Flagfind confirmed']]);
     expect(await changes('fixed')).toEqual([0, []]);
 
+    // Its row is older than the scan that confirmed it
+    await dataSource.query(
+      `UPDATE vulnerabilities SET "createdAt" = now() - interval '60 days', "firstDetectedDate" = now() WHERE id = $1`,
+      [confirmed],
+    );
+    const later = await get(`/api/targets/${targetId}/overview`).expect(200);
+    expect((later.body.weekly as Record<string, unknown>[]).at(-1)).toMatchObject({ high: 1 });
+    expect(later.body.newVulnerabilities).toBe(overview.body.newVulnerabilities);
+    const feed = await get(`/api/targets/${targetId}/changes`).query({ kind: 'vulnerability', page: 1, limit: 10 }).expect(200);
+    expect(Math.abs(Date.now() - Date.parse((feed.body.data as { at: string }[])[0].at))).toBeLessThan(86_400_000);
+
     const week = (overview.body.weekly as Record<string, unknown>[]).at(-1);
     expect(week).toMatchObject({ critical: 0, high: 1 });
 

@@ -369,6 +369,7 @@
   "technologyMappingInvalidLength": "技术名称或 CPE 为空或过长",
   "technologyMappingExists": "此技术已映射到此产品",
   "technologyMappingNotFound": "未找到技术映射",
+  "cveSettingsRoute": "CVE 数据库请使用 /admin/cve-intelligence/settings",
   "builtinMappingOnlyOff": "内置映射只能停用",
   "cveSourceUrlInvalid": "URL 必须是公开的 https 地址，并且路径或查询参数中只包含一个 CVE 编号占位符",
   "cveSourceNameTaken": "已存在同名的 CVE 来源",
