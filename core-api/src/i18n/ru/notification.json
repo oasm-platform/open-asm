@@ -1,5 +1,4 @@
 {
-  "WORKSPACE_CREATED": "Рабочее пространство {name} создано",
   "VULNERABILITY_ANALYSIS_COMPLETED": "Анализ уязвимости для {name} завершён",
   "ASSET_NEW_DETECT": "Обнаружены новые активы для {targetValue}: {hosts, plural, =0 {} one {# хост} few {# хоста} many {# хостов} other {# хоста}}{ports, plural, =0 {} one { # порт} few { # порта} many { # портов} other { # порта}}{services, plural, =0 {} one { # сервис} few { # сервиса} many { # сервисов} other { # сервиса}}{tech, plural, =0 {} one { # технология} few { # технологии} many { # технологий} other { # технологии}}",
   "SCAN_INCOMPLETE": "Сканирование {targetValue} не завершено. {details}",

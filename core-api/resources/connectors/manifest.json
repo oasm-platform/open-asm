@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T02:53:10.873296Z",
+  "generatedAt": "2026-12-25T08:14:38.959427Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -1627,8 +1627,8 @@
     {
       "name": "Naabu",
       "slug": "naabu",
-      "version": "2.6.1",
-      "image": "ghcr.io/oasm-platform/connector-naabu:2.6.1",
+      "version": "2.8.0",
+      "image": "ghcr.io/oasm-platform/connector-naabu:2.8.0",
       "author": "oasm",
       "pricingTier": [
         "free"
@@ -3215,8 +3215,8 @@
     {
       "name": "Subfinder",
       "slug": "subfinder",
-      "version": "2.17.0",
-      "image": "ghcr.io/oasm-platform/connector-subfinder:2.17.0",
+      "version": "2.17.0-1",
+      "image": "ghcr.io/oasm-platform/connector-subfinder:2.17.0-1",
       "author": "oasm",
       "pricingTier": [
         "free"
@@ -3260,6 +3260,62 @@
         }
       ],
       "agentTool": true,
+      "configSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "censysCredential": {
+            "description": "Optional. Subfinder format: PAT (free) or PAT:ORG_ID (paid). Comma- or newline-separate multiple credentials.",
+            "maxLength": 4096,
+            "title": "Censys credential (PAT[:ORG_ID])",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "fofaCredential": {
+            "description": "Optional. Subfinder format: email:API key. Comma- or newline-separate multiple credentials.",
+            "maxLength": 4096,
+            "title": "FOFA credential (email:API key)",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "githubApiKey": {
+            "description": "Optional. Comma-separate multiple tokens. Selects the github source.",
+            "maxLength": 4096,
+            "title": "GitHub token",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "netlasApiKey": {
+            "description": "Optional. Comma-separate multiple keys. Selects the netlas source.",
+            "maxLength": 4096,
+            "title": "Netlas API key",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "securitytrailsApiKey": {
+            "description": "Optional. Comma-separate multiple keys.",
+            "maxLength": 4096,
+            "title": "SecurityTrails API key",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "shodanApiKey": {
+            "description": "Optional. Comma-separate multiple keys.",
+            "maxLength": 4096,
+            "title": "Shodan API key",
+            "type": "string",
+            "ui:widget": "password"
+          },
+          "virustotalApiKey": {
+            "description": "Optional. Comma-separate multiple keys.",
+            "maxLength": 4096,
+            "title": "VirusTotal API key",
+            "type": "string",
+            "ui:widget": "password"
+          }
+        },
+        "type": "object"
+      },
+      "configInband": true,
       "resourceDefaults": {
         "cpu": "500m",
         "memory": "512Mi",

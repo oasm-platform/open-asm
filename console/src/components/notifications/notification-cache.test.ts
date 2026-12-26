@@ -14,6 +14,8 @@ const item = (
 ): NotificationResponseDto => ({
   id,
   status,
+  type: 'ASSET_NEW_DETECT',
+  icon: '/static/images/notifications/asset_new_detect.svg',
   createdAt: '2026-10-28T10:00:00.000Z',
   message: id,
   url: '/',

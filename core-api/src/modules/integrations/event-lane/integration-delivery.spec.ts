@@ -2,6 +2,7 @@ import { AuditOutcome, NotificationType, Severity } from '@/common/enums/enum';
 import type { VulnerabilityDetectedPayload } from '@/modules/event-bridge/contracts/event-payloads';
 import {
   eventForIntegration,
+  INTEGRATION_NOTIFICATION_TYPES,
   isPushable,
   isTicketable,
   notificationTypeFor,
@@ -103,6 +104,21 @@ describe('integration delivery policy', () => {
       }),
     ).toBe(NotificationType.SCAN_INCOMPLETE);
     expect(notificationTypeFor('vulnerability.status.updated', base)).toBeUndefined();
+  });
+
+  it('lists exactly the types an integration can receive', () => {
+    const events: [Parameters<typeof notificationTypeFor>[0], ConsumedEvent][] = [
+      ['vulnerability.detected', base],
+      ['vulnerability.kev.added', base],
+      ['workflow.run.completed', base],
+      ['workflow.run.completed', { ...base, outcome: AuditOutcome.Failure }],
+      ['asset.url.discovered', base],
+    ];
+    const received = events.map(([name, event]) =>
+      notificationTypeFor(name, event),
+    );
+
+    expect([...INTEGRATION_NOTIFICATION_TYPES].sort()).toEqual(received.sort());
   });
 
   it('pushes new URLs, muted by their own notification-type toggle', () => {

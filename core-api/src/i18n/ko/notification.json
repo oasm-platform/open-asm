@@ -1,5 +1,4 @@
 {
-  "WORKSPACE_CREATED": "워크스페이스 {name}이(가) 생성되었습니다",
   "VULNERABILITY_ANALYSIS_COMPLETED": "{name}의 취약점 분석이 완료되었습니다",
   "ASSET_NEW_DETECT": "{targetValue}에서 새 자산 발견: {hosts, plural, =0 {} other {호스트 #개}}{ports, plural, =0 {} other { 포트 #개}}{services, plural, =0 {} other { 서비스 #개}}{tech, plural, =0 {} other { 기술 #개}}",
   "SCAN_INCOMPLETE": "{targetValue} 스캔이 완료되지 않았습니다. {details}",

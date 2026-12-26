@@ -98,6 +98,18 @@ export function eventForIntegration(
 }
 
 /**
+ * Every type {@link notificationTypeFor} can return: the only types an
+ * integration ever receives, so the only ones worth a per-integration switch.
+ */
+export const INTEGRATION_NOTIFICATION_TYPES: readonly NotificationType[] = [
+  NotificationType.ASSET_NEW_DETECT,
+  NotificationType.SCAN_INCOMPLETE,
+  NotificationType.NEW_VULNERABILITY_FOUND,
+  NotificationType.KEV_VULNERABILITY_ADDED,
+  NotificationType.NEW_URL_FOUND,
+];
+
+/**
  * The integration-config toggle that governs an event, mirroring the
  * notification types the in-app lane emits for the same event. Undefined means
  * the event has no toggle of its own and is always delivered.

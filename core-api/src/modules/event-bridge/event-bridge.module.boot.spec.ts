@@ -10,6 +10,7 @@ import { SUBSCRIPTIONS } from './routing/subscriptions';
 import { AuditSink } from './sinks/audit/audit.sink';
 import { IntegrationsSink } from '../integrations/event-lane/integrations.sink';
 import { IssuesSink } from '../issues/event-lane/issues.sink';
+import { NotificationConfigService } from './sinks/notifications/notification-config.service';
 import { NotificationsSink } from './sinks/notifications/notifications.sink';
 import { ProjectionSink } from './sinks/projection/projection.sink';
 import { ProjectsSink } from '../projects/event-lane/projects.sink';
@@ -73,7 +74,7 @@ describe('EventBridgeModule wiring', () => {
     const groups = [
       new AuditSink(dummy),
       new ProjectionSink(),
-      new NotificationsSink(dummy, dummy, dummy, dummy),
+      new NotificationsSink(dummy, dummy, dummy, dummy, dummy),
       new IntegrationsSink(dummy, dummy, dummy),
       new ProjectsSink(dummy, dummy, dummy),
       new IssuesSink(dummy, dummy),
@@ -88,6 +89,11 @@ describe('EventBridgeModule wiring', () => {
   it('exports the bridge, the catalog token and the direct notification path', () => {
     expect(exports()).toContain(EventBridgeService);
     expect(exports()).toContain(NotificationsSink);
+  });
+
+  it('provides and exports the notification config reader', () => {
+    expect(providers()).toContain(NotificationConfigService);
+    expect(exports()).toContain(NotificationConfigService);
   });
 
   it('registers the publish interceptor as the only global enhancer', () => {

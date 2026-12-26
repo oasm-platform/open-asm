@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { getGlobalWorkspaceId } from '@/utils/workspaceState';
 import {
   getNotificationsControllerGetUnreadCountQueryKey,
   type NotificationResponseDto,
@@ -21,6 +22,8 @@ import { CheckCheck, Mail, MoreVertical, Trash2 } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { Link } from '@tanstack/react-router';
 import { patchNotificationPages } from './notification-cache';
+import { NotificationTypeIcon } from './notification-type';
+import { NotificationTypeToggle } from './notification-type-toggle';
 import { splitNotificationUrl } from './notification-url';
 
 
@@ -122,23 +125,31 @@ export const NotificationItem = memo(function NotificationItem({
         to={to}
         search={search}
         onClick={handleClick}
-        className="flex-1 space-y-1"
+        className="flex min-w-0 flex-1 items-start gap-3"
       >
-        <p
-          className={cn(
-            'text-sm leading-none font-medium',
-            isUnread
-              ? 'font-semibold text-foreground'
-              : 'text-muted-foreground',
-          )}
-        >
-          {notification.message || t('components.notifications.new')}
-        </p>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>{fromNow(notification.createdAt)}</span>
-          {notification.status === NotificationResponseDtoStatus.read && (
-            <CheckCheck className="h-3 w-3" />
-          )}
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted">
+          <NotificationTypeIcon
+            url={notification.icon}
+            className={cn('size-4', isUnread && 'bg-primary')}
+          />
+        </span>
+        <div className="min-w-0 flex-1 space-y-1">
+          <p
+            className={cn(
+              'text-sm leading-none font-medium',
+              isUnread
+                ? 'font-semibold text-foreground'
+                : 'text-muted-foreground',
+            )}
+          >
+            {notification.message || t('components.notifications.new')}
+          </p>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>{fromNow(notification.createdAt)}</span>
+            {notification.status === NotificationResponseDtoStatus.read && (
+              <CheckCheck className="h-3 w-3" />
+            )}
+          </div>
         </div>
       </Link>
       <div className="flex items-center gap-2">
@@ -164,6 +175,10 @@ export const NotificationItem = memo(function NotificationItem({
                 ? t('components.notifications.markRead')
                 : t('components.notifications.markUnread')}
             </DropdownMenuItem>
+            {/* The settings routes need a workspace */}
+            {getGlobalWorkspaceId() && (
+              <NotificationTypeToggle type={notification.type} />
+            )}
             <ConfirmDialog
               title={t('components.notifications.deleteTitle')}
               description={t('components.notifications.deleteDescription')}

@@ -17,6 +17,7 @@ export const discordSchema = {
   type: 'object',
   title: 'Discord',
   isAvailable: true,
+  icon: '/static/images/integrations/discord.svg',
   description: 'Sends alerts to a Discord channel via webhook.',
   properties: {
     app_type: { const: 'discord', title: 'App Type' },

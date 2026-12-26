@@ -1,6 +1,6 @@
 # notifications module
 
-In-app notifications: the read side (list, unread count, read/unread, delete) plus `createNotification` for hand-picked recipient lists. Registered in `app.module.ts` (not `combine.module.ts`) and imported by `WorkspacesModule`, `VulnerabilitiesModule` and `StatisticModule`.
+In-app notifications: the read side (list, unread count, read/unread, delete) plus `createNotification` for hand-picked recipient lists. The notification settings routes (`notifications/settings`) are not here: they live in `modules/notification-settings`. Registered in `app.module.ts` (not `combine.module.ts`) and imported by `WorkspacesModule`, `VulnerabilitiesModule` and `StatisticModule`.
 
 Workspace-addressed notifications are NOT written here: the event bridge `notifications` lane (`event-bridge/sinks/notifications/`) turns events into rows. The live push is `GET /events/stream` in the events module. The doc comment in `notifications.module.ts` still says "SSE stream"; this module has no stream route.
 
@@ -8,13 +8,14 @@ Workspace-addressed notifications are NOT written here: the event bridge `notifi
 
 - `notifications.controller.ts`: HTTP routes.
 - `notifications.service.ts`: queries, status changes, `createNotification`, `deleteByRef`.
+- `notification-icon.ts`: `notificationIcon(type)`, the icon path returned with every notification and by `notification-settings`.
 - `notification-cursor.ts`: keyset cursor encode/decode and `CURSOR_TS_SQL`.
 - `entities/notification.entity.ts`, `entities/notification-recipient.entity.ts`.
 - `dto/`: `CreateNotificationDto` (internal only), `GetNotificationsQueryDto`, `DeleteNotificationByRefDto`.
 
 ## Public surface
 
-All routes are under `notifications`, need authentication only (`AuthGuard`, no `@WorkspaceAccess`), and are scoped to the caller's `userId`.
+All routes of this module are under `notifications`, need authentication only (`AuthGuard`, no `@WorkspaceAccess`), and are scoped to the caller's `userId`.
 
 | Route | Behaviour |
 |---|---|
@@ -39,9 +40,11 @@ All routes are under `notifications`, need authentication only (`AuthGuard`, no 
 ## Invariants
 
 - Status meaning: `sent` = new (counted by the badge), `unread` = seen but not opened, `read`.
-- Text and link are rendered at read time, not stored: `i18n.translate('notification.<type>')` with `metadata` as arguments in the request language, and the URL from `buildNotificationUrl()` (`notification-link.ts`, pure switch, no i18n). A new `NotificationType` needs a key in `src/i18n/en/notification.json` plus a branch in `buildNotificationUrl()`.
+- Text and link are rendered at read time, not stored: `i18n.translate('notification.<type>')` with `metadata` as arguments in the request language, and the URL from `buildNotificationUrl()` (`notification-link.ts`, no i18n). A new `NotificationType` needs a key in `src/i18n/en/notification.json` plus an entry in `STATIC_URLS`; both are checked by the compiler. `SCAN_INCOMPLETE` opens the run (`metadata.runId`), or the target's activity for rows stored without one.
+- `GET /notifications?unread=true` returns every status but `read`, so its size differs from `unread-count`, which counts `sent` only.
 - Cursor = base64url(`createdAt|id`). `createdAt` is the microsecond string from `CURSOR_TS_SQL`, never a JS `Date` (milliseconds would skip rows created in the same millisecond). Malformed or impossible values give 400. Order is `createdAt DESC, id DESC` and the query fetches `limit + 1` without counting.
 - The row shape is defined once, in `NotificationsSink.deliver`; both the bridge lane and `createNotification` go through it.
+- `deliver` first drops recipients who turned the type off in-app (`NotificationConfigService`; only an explicit `false` disables) and ids with no user. A dropped recipient gets no row and no push; if none remain, no `notifications` row is saved.
 
 ## Coupling
 
@@ -51,7 +54,6 @@ All routes are under `notifications`, need authentication only (`AuthGuard`, no 
 
 ## Gotchas
 
-- `deliver` saves the `notifications` row before it looks up the users. If none of the recipient ids exist, a notification with no recipients is left behind.
 - The workspace filter on the list is not a membership check. That is harmless because the rows are always the caller's own.
 
 ## Testing

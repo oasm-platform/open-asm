@@ -1,5 +1,4 @@
 {
-  "WORKSPACE_CREATED": "Đã tạo workspace {name}",
   "VULNERABILITY_ANALYSIS_COMPLETED": "Đã hoàn tất phân tích lỗ hổng cho {name}",
   "ASSET_NEW_DETECT": "Phát hiện tài sản mới cho {targetValue}: {hosts, plural, =0 {} other {# máy chủ}}{ports, plural, =0 {} other { # cổng}}{services, plural, =0 {} other { # dịch vụ}}{tech, plural, =0 {} other { # công nghệ}}",
   "SCAN_INCOMPLETE": "Quá trình quét {targetValue} chưa hoàn tất. {details}",

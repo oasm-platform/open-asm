@@ -8,7 +8,7 @@ import {
 } from './validators/integration.validator';
 
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
-import { IntegrationType } from '@/common/enums/enum';
+import { IntegrationType, NotificationType } from '@/common/enums/enum';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -79,6 +79,12 @@ export function verifyTelegramWebhookSecret(
     expected.length === received.length && timingSafeEqual(expected, received)
   );
 }
+
+/**
+ * `integrations.config` with one top-level boolean set. `||` leaves every
+ * other key, encrypted secrets included, as stored.
+ */
+const CONFIG_WITH_TOGGLE = `(CASE WHEN jsonb_typeof("config") = 'object' THEN "config" ELSE '{}'::jsonb END) || jsonb_build_object(CAST(:notificationType AS text), CAST(:enabled AS boolean))`;
 
 @Injectable()
 export class IntegrationsService {
@@ -718,6 +724,59 @@ export class IntegrationsService {
         { capability },
       )
       .getMany();
+  }
+
+  /**
+   * Switches one notification type of one integration on or off and returns
+   * whether it was on before. Only that top-level key of `config` is written,
+   * in one statement: going through {@link updateIntegration} would replace the
+   * whole config, decrypt its secrets and re-register the Telegram webhook.
+   */
+  async setNotificationToggle(
+    id: string,
+    workspaceId: string,
+    type: NotificationType,
+    enabled: boolean,
+  ): Promise<{ previous: boolean }> {
+    const integration = await this.integrationRepository.findOne({
+      where: { id, workspaceId },
+    });
+
+    if (!integration) {
+      throw new NotFoundError('Integration not found');
+    }
+
+    const capability = IntegrationType.NOTIFICATION;
+    if (!hasCapability(integration, capability)) {
+      throw new InvalidInputError(
+        `Capability ${capability} is not enabled on this integration`,
+      );
+    }
+
+    const { affected } = await this.integrationRepository
+      .createQueryBuilder()
+      .update(Integration)
+      .set({ config: () => CONFIG_WITH_TOGGLE })
+      .where({ id, workspaceId })
+      .setParameters({ notificationType: type, enabled })
+      .execute();
+
+    if (!affected) {
+      throw new NotFoundError('Integration not found');
+    }
+
+    // Only an explicit false is off, as the delivery lane reads it
+    return { previous: integration.config[type] !== false };
+  }
+
+  /** The icon of an app, from its schema when it declares one. */
+  getAppIcon(appType: string): string {
+    const schemas: readonly { $id: string; icon?: string }[] =
+      universalIntegrationSchema.oneOf;
+    return (
+      schemas.find((schema) => schema.$id === appType)?.icon ??
+      `/static/images/integrations/${appType}.svg`
+    );
   }
 
   /**

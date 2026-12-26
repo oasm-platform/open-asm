@@ -1,6 +1,7 @@
 import { useT } from '@/lib/i18n-dictionary';
 import {
   type NotificationResponseDto,
+  NotificationResponseDtoStatus,
   useNotificationsControllerGetNotificationsInfinite,
 } from '@/services/apis/gen/queries';
 import { Loader2 } from 'lucide-react';
@@ -10,14 +11,19 @@ import { NotificationItem } from './notification-item';
 const PAGE_SIZE = 20;
 
 interface NotificationListProps {
+  /** Leaves out what is already read, including items read while it is open. */
+  unreadOnly?: boolean;
   onClose?: () => void;
 }
 
-export function NotificationList({ onClose }: NotificationListProps) {
+export function NotificationList({
+  unreadOnly = false,
+  onClose,
+}: NotificationListProps) {
   const t = useT();
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
     useNotificationsControllerGetNotificationsInfinite(
-      { limit: PAGE_SIZE },
+      unreadOnly ? { limit: PAGE_SIZE, unread: true } : { limit: PAGE_SIZE },
       {
         query: {
           getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
@@ -26,6 +32,9 @@ export function NotificationList({ onClose }: NotificationListProps) {
           // back to the console would fire N page requests. New notifications
           // already arrive through useNotificationStream.
           refetchOnWindowFocus: false,
+          // Marking an item unread in the full list cannot add it to a cached
+          // unread list, so that one is fetched again every time it is shown.
+          ...(unreadOnly && { gcTime: 0 }),
         },
       },
     );
@@ -58,12 +67,20 @@ export function NotificationList({ onClose }: NotificationListProps) {
   }
 
   // Flatten all pages
-  const notifications = data?.pages.flatMap((page) => page.data) ?? [];
+  const loaded = data?.pages.flatMap((page) => page.data) ?? [];
+  const notifications = unreadOnly
+    ? loaded.filter(
+        ({ status }) => status !== NotificationResponseDtoStatus.read,
+      )
+    : loaded;
 
-  if (notifications.length === 0) {
+  // With pages left, fall through: the end marker below loads the next one
+  if (notifications.length === 0 && !hasNextPage) {
     return (
       <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
-        {t('components.notifications.empty')}
+        {unreadOnly
+          ? t('components.notifications.emptyUnread')
+          : t('components.notifications.empty')}
       </div>
     );
   }

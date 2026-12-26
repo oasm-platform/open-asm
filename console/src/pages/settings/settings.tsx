@@ -4,6 +4,7 @@ import { useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useMemo, type JSX } from 'react';
 import { t, useT } from '@/lib/i18n-dictionary';
 import {
+  Bell,
   Building2,
   FileCode,
   FolderOpen,
@@ -22,6 +23,7 @@ import Templates from '@/pages/templates/templates';
 import { TemplatesHeaderActions } from '@/pages/templates/components/templates-header-actions';
 import AuditLogSettings from './components/audit-log-settings';
 import MembersSettings from './components/members-settings';
+import NotificationSettings from './components/notification-settings';
 import Preferences from './components/preferences';
 import ProxiesSettings from './components/proxies-settings';
 import SecuritySettings from './components/security-settings';
@@ -233,6 +235,23 @@ export const settingsTabGroups: SettingsTabGroup[] = [
           },
         },
         component: <Preferences />,
+      },
+      {
+        id: 'notifications',
+        get label() {
+          return t('settings.tabs.notifications.label');
+        },
+        path: '/settings/notifications',
+        icon: <Bell />,
+        content: {
+          get title() {
+            return t('settings.tabs.notifications.title');
+          },
+          get description() {
+            return t('settings.tabs.notifications.description');
+          },
+        },
+        component: <NotificationSettings />,
       },
       {
         id: 'security',

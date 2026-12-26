@@ -1,5 +1,4 @@
 {
-  "WORKSPACE_CREATED": "Espacio de trabajo {name} creado",
   "VULNERABILITY_ANALYSIS_COMPLETED": "Análisis de vulnerabilidad completado para {name}",
   "ASSET_NEW_DETECT": "Nuevos activos detectados en {targetValue}: {hosts, plural, =0 {} one {# host} other {# hosts}}{ports, plural, =0 {} one { # puerto} other { # puertos}}{services, plural, =0 {} one { # servicio} other { # servicios}}{tech, plural, =0 {} one { # tecnología} other { # tecnologías}}",
   "SCAN_INCOMPLETE": "El escaneo de {targetValue} no finalizó. {details}",

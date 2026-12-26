@@ -26,6 +26,7 @@ import { ToolsModule } from './tools/tools.module';
 import { UsersModule } from './users/users.module';
 import { VulnerabilitiesModule } from './vulnerabilities/vulnerabilities.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+import { NotificationSettingsModule } from './notification-settings/notification-settings.module';
 import { WorkersModule } from './workers/workers.module';
 import { WorkflowsModule } from './workflows/workflows.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
@@ -78,6 +79,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     ReportsModule,
     ArtifactsModule,
     IntegrationsModule,
+    NotificationSettingsModule,
     ConnectorsModule,
     EventsModule,
     AttackSurfaceQueryModule,

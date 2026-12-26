@@ -19,6 +19,7 @@ import {
   decodeNotificationCursor,
   encodeNotificationCursor,
 } from './notification-cursor';
+import { notificationIcon } from './notification-icon';
 import { buildNotificationUrl } from './notification-link';
 
 @Injectable()
@@ -100,6 +101,12 @@ export class NotificationsService {
       // recipients and TypeORM's two-query `take` path is pure overhead.
       .limit(limit + 1);
 
+    if (query.unread) {
+      qb.andWhere('recipient.status != :read', {
+        read: NotificationStatus.READ,
+      });
+    }
+
     if (query.cursor) {
       const cursor = decodeNotificationCursor(query.cursor);
       qb.andWhere(
@@ -133,6 +140,8 @@ export class NotificationsService {
 
       return {
         id: n.id,
+        type: n.notification.type,
+        icon: notificationIcon(n.notification.type),
         status: n.status,
         createdAt: n.createdAt,
         message,

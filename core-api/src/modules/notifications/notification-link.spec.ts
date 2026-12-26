@@ -3,9 +3,6 @@ import { buildNotificationUrl } from './notification-link';
 describe('buildNotificationUrl', () => {
   it('maps static types to paths with placeholders filled', () => {
     expect(
-      buildNotificationUrl('WORKSPACE_CREATED', {}),
-    ).toBe('/settings/workspaces');
-    expect(
       buildNotificationUrl('VULNERABILITY_ANALYSIS_COMPLETED', { id: '1' }),
     ).toBe('/vulnerabilities/1?tab=analysis');
     expect(
@@ -16,6 +13,13 @@ describe('buildNotificationUrl', () => {
     ).toBe('/targets/9/vulnerabilities');
     expect(buildNotificationUrl('NEW_URL_FOUND', { targetId: '9' })).toBe(
       '/targets/9/inventory?tab=urls&isNew=true',
+    );
+    expect(
+      buildNotificationUrl('SCAN_INCOMPLETE', { targetId: '9', runId: '7' }),
+    ).toBe('/jobs/runs/7');
+    // Rows stored before the run id was kept
+    expect(buildNotificationUrl('SCAN_INCOMPLETE', { targetId: '9' })).toBe(
+      '/targets/9/activity',
     );
   });
 
@@ -49,12 +53,14 @@ describe('buildNotificationUrl', () => {
       '/targets/{targetId}/inventory?isNew=true',
     );
     expect(
-      buildNotificationUrl('WORKSPACE_CREATED', {
-        name: "a{b}'c",
+      buildNotificationUrl('VULNERABILITY_ANALYSIS_COMPLETED', {
+        id: "a{b}'c",
       }),
-    ).toBe('/settings/workspaces');
+    ).toBe("/vulnerabilities/a{b}'c?tab=analysis");
     expect(() =>
       buildNotificationUrl('UNKNOWN_TYPE' as never, {}),
     ).not.toThrow();
+    // The console has no /notifications page
+    expect(buildNotificationUrl('UNKNOWN_TYPE' as never, {})).toBe('/');
   });
 });
