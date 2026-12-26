@@ -28,6 +28,7 @@ import { JobDispatchService } from './job-dispatch.service';
 import { JobHistoryQueryService } from './job-history-query.service';
 import {
   JOB_ALREADY_FINISHED_MESSAGE,
+  RUN_ALREADY_FINISHED_MESSAGE,
   JobsRegistryService,
 } from './jobs-registry.service';
 import { authenticatedWorkerId } from './worker-identity';
@@ -350,7 +351,7 @@ export class JobsRegistryController {
   @Doc({
     summary: 'Re-run a job',
     description:
-      'Queue a finished job again (status pending, retry count + 1). A job that is still queued or running is left as is and the response message says so.',
+      'Queue a finished job again (status pending, retry count + 1). A job that is still queued or running is left as is and answered with 409 Conflict.',
     response: {
       serialization: DefaultMessageResponseDto,
     },
@@ -392,13 +393,18 @@ export class JobsRegistryController {
     return this.jobsRegistryService.cancelJob(workspaceId, params.id);
   }
 
-  @PublishEvent(EVENT_CATALOG.job.cancelled)
+  // A run that had already finished is left alone: no cancel to audit.
+  @PublishEvent(EVENT_CATALOG.job.cancelled, {
+    skipWhen: (result) =>
+      (result as DefaultMessageResponseDto | undefined)?.message ===
+      RUN_ALREADY_FINISHED_MESSAGE,
+  })
   @ApiKeyAccess()
   @WorkspaceAccess('job.write')
   @Doc({
     summary: 'Cancel a job history',
     description:
-      'Cancels every job of a run that has not reached a terminal state and stops the workflow from spawning further steps',
+      'Cancels every job of a run that is still queued, running or due to be retried (finished jobs keep their result) and stops the workflow from spawning further steps',
     response: {
       serialization: DefaultMessageResponseDto,
     },

@@ -4,7 +4,9 @@ import {
   WORKER_TIMEOUT,
 } from '@/common/constants/app.constants';
 import {
+  BullMQName,
   DataKind,
+  EventTriggerType,
   JobPriority,
   JobRunType,
   JobStatus,
@@ -17,9 +19,14 @@ import { ConnectorRegistryService } from '@/modules/connectors/connector-registr
 import { JobHistory } from '@/modules/jobs-registry/entities/job-history.entity';
 import { Job } from '@/modules/jobs-registry/entities/job.entity';
 import { JobDispatchService } from '@/modules/jobs-registry/job-dispatch.service';
+import { JobHistoryQueryService } from '@/modules/jobs-registry/job-history-query.service';
 import { JobPendingExpiryService } from '@/modules/jobs-registry/job-pending-expiry.service';
-import { JobsRegistryService } from '@/modules/jobs-registry/jobs-registry.service';
+import {
+  JobsRegistryService,
+  RUN_ALREADY_FINISHED_MESSAGE,
+} from '@/modules/jobs-registry/jobs-registry.service';
 import { WorkflowRunnerService } from '@/modules/jobs-registry/workflow-runner.service';
+import { RUN_STATUS_SQL } from '@/modules/projects/provenance';
 import {
   Target,
   TargetSource,
@@ -38,6 +45,9 @@ import {
   ProxyProtocol,
   WorkspaceProxy,
 } from '@/modules/workspace-proxies/entities/workspace-proxy.entity';
+import { getQueueToken } from '@nestjs/bullmq';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import type { Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
 import { Subject } from 'rxjs';
 import { In, type DataSource } from 'typeorm';
@@ -981,7 +991,10 @@ describe('Job registry at scale (e2e)', () => {
   });
 
   describe('cancel replay after a stream reconnect (#994)', () => {
-    async function framesOfNewStream(workerId: string) {
+    async function framesOfNewStream(
+      workerId: string,
+      { runGeneration = false } = {},
+    ) {
       const registry = app.app.get(WorkerStreamRegistry);
       const subject = new Subject<Record<string, unknown>>();
       const frames: Record<string, unknown>[] = [];
@@ -996,7 +1009,9 @@ describe('Job registry at scale (e2e)', () => {
       );
       try {
         registry.register(workerId, subject);
-        await replay.mock.results[0].value;
+        // What the register frame of a capable worker asks for.
+        if (runGeneration) registry.replaySupersededCancels(workerId, subject);
+        await Promise.all(replay.mock.results.map(({ value }) => value as unknown));
       } finally {
         replay.mockRestore();
         registry.unregister(workerId, subject);
@@ -1035,6 +1050,13 @@ describe('Job registry at scale (e2e)', () => {
           .getRepository(Job)
           .update({ id: jobId }, { status: JobStatus.IN_PROGRESS, workerId });
         expect(await framesOfNewStream(workerId)).toEqual([]);
+        // A worker that honours run generations is still told to stop run 0:
+        // its container may be running, and it leaves run 1 alone.
+        expect(
+          await framesOfNewStream(workerId, { runGeneration: true }),
+        ).toEqual([
+          { cancel: { jobId, reason: 'cancelled by user', runGeneration: 0 } },
+        ]);
 
         // That run cancelled too (#1015): only its own cancel is replayed,
         // never the one of run 0.
@@ -1057,6 +1079,244 @@ describe('Job registry at scale (e2e)', () => {
           .get(RedisService)
           .client.del(`${WORKER_STREAM_CANCEL_REPLAY_PREFIX}${workerId}`);
       }
+    });
+  });
+
+  describe('result of an earlier run (#1009)', () => {
+    async function settled(queueJobId: string): Promise<void> {
+      const queue = app.app.get<Queue>(getQueueToken(BullMQName.JOB_RESULT));
+      // Removed on completion and on final failure.
+      for (let i = 0; i < 200; i++) {
+        if (!(await queue.getJob(queueJobId))) return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error(`result ${queueJobId} was not processed`);
+    }
+
+    it('is discarded, while the current run takes its own', async () => {
+      // Given: a job re-run once, claimed again by the same worker
+      const worker = await createWorker();
+      const [job] = await createPendingJobs(1);
+      const jobs = dataSource.getRepository(Job);
+      await jobs.update(
+        { id: job.id },
+        { status: JobStatus.IN_PROGRESS, workerId: worker.id, retryCount: 1 },
+      );
+      const report = async (runGeneration: number, raw: string) => {
+        const { jobId } = await app.app
+          .get(JobsRegistryService)
+          .updateResultByCategory(
+            worker.id,
+            { jobId: job.id, error: true, raw, runGeneration },
+            ToolCategory.SCREENSHOT,
+          );
+        await settled(jobId);
+        return jobs.findOneOrFail({
+          where: { id: job.id },
+          relations: { errorLogs: true },
+        });
+      };
+
+      // When the old execution reports, then the current one
+      const afterStale = await report(0, 'old run killed');
+      const afterCurrent = await report(1, 'current run failed');
+
+      // Then
+      expect(afterStale.status).toBe(JobStatus.IN_PROGRESS);
+      expect(afterStale.errorLogs).toEqual([]);
+      expect(afterCurrent.status).toBe(JobStatus.FAILED);
+      expect(afterCurrent.errorLogs.map((log) => log.logMessage)).toEqual([
+        'current run failed',
+      ]);
+    });
+  });
+
+  describe('what a run cancel leaves behind (#1009)', () => {
+    const cleanup: { workflowIds: string[]; targetIds: string[] } = {
+      workflowIds: [],
+      targetIds: [],
+    };
+
+    beforeAll(async () => {
+      await seedConnectorWorker(dataSource, workspaceId);
+    });
+
+    afterAll(async () => {
+      for (const id of cleanup.workflowIds) {
+        await dataSource.getRepository(Workflow).delete({ id });
+      }
+      for (const id of cleanup.targetIds) {
+        await dataSource.getRepository(Target).delete({ id });
+      }
+      await removeConnectorWorkers(dataSource, workspaceId);
+    });
+
+    /** The run's status as both rollups report it. */
+    async function rolledUpStatus(runId: string) {
+      const [project] = await dataSource.query<{ status: string }[]>(
+        `SELECT ${RUN_STATUS_SQL} AS status FROM job_histories jh WHERE jh.id = $1`,
+        [runId],
+      );
+      const list = await app.app
+        .get(JobHistoryQueryService)
+        .getManyJobHistories(workspaceId, {
+          page: 1,
+          limit: 100,
+          sortBy: 'createdAt',
+          sortOrder: 'DESC',
+        });
+      return {
+        project: project.status,
+        list: list.data.find((run) => run.id === runId)?.status,
+      };
+    }
+
+    /** A port scan → http probe run whose port scan jobs have all completed. */
+    async function runBetweenSteps(steps: Record<string, unknown>) {
+      const domain = `e2e-between-${randomUUID()}.example.com`;
+      const target = await dataSource.getRepository(Target).save({
+        value: domain,
+        type: TargetType.DOMAIN,
+        source: TargetSource.MANUAL,
+        workspaceId,
+        lastDiscoveredAt: new Date(),
+        reScanCount: 0,
+      });
+      cleanup.targetIds.push(target.id);
+      await dataSource.getRepository(Asset).save({
+        value: domain,
+        targetId: target.id,
+        isPrimary: true,
+        isEnabled: true,
+      });
+      const workflow = await dataSource.getRepository(Workflow).save({
+        name: 'e2e between steps',
+        filePath: `e2e-between-${randomUUID()}.yaml`,
+        workspace: { id: workspaceId },
+        content: { name: 'e2e between steps', on: { target: [] }, jobs: steps },
+      } as unknown as Workflow);
+      cleanup.workflowIds.push(workflow.id);
+      const { jobHistory } = await app.app.get(WorkflowRunnerService).startRun({
+        workflow,
+        workspaceId,
+        jobName: 'e2e-between',
+        targetIds: [target.id],
+      });
+      const runId = jobHistory!.id;
+      // Committed as the result processor does, but the engine has not seen it.
+      await dataSource
+        .getRepository(Job)
+        .update(
+          { jobHistory: { id: runId } },
+          { status: JobStatus.COMPLETED, completedAt: new Date() },
+        );
+      return runId;
+    }
+
+    it('keeps finished jobs and cancels the ones still to run', async () => {
+      // Given: one job in each state
+      const finishedAt = new Date('2026-01-01T00:00:00.000Z');
+      const states = [
+        { status: JobStatus.COMPLETED, completedAt: finishedAt },
+        { status: JobStatus.SKIPPED, completedAt: finishedAt },
+        { status: JobStatus.CANCELLED, completedAt: finishedAt },
+        { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES },
+        { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES - 1 },
+        { status: JobStatus.PENDING },
+        { status: JobStatus.IN_PROGRESS },
+      ];
+      const created = await createPendingJobs(states.length);
+      const jobs = dataSource.getRepository(Job);
+      for (const [i, state] of states.entries()) {
+        await jobs.update({ id: created[i].id }, state);
+      }
+      const { jobHistory } = await jobs.findOneOrFail({
+        where: { id: created[0].id },
+        relations: { jobHistory: true },
+      });
+
+      // When
+      await app.app
+        .get(JobsRegistryService)
+        .cancelJobHistory(workspaceId, jobHistory.id);
+
+      // Then
+      const rows = await jobs.findBy({ id: In(created.map((job) => job.id)) });
+      const after = created.map(
+        (job) => rows.find((row) => row.id === job.id)!,
+      );
+      expect(after.map((row) => row.status)).toEqual([
+        JobStatus.COMPLETED,
+        JobStatus.SKIPPED,
+        JobStatus.CANCELLED,
+        JobStatus.FAILED,
+        JobStatus.CANCELLED,
+        JobStatus.CANCELLED,
+        JobStatus.CANCELLED,
+      ]);
+      expect(after[0].completedAt).toEqual(after[2].completedAt);
+      expect(after[3].completedAt).toBeNull();
+      expect(await rolledUpStatus(jobHistory.id)).toEqual({
+        project: JobStatus.CANCELLED,
+        list: JobStatus.CANCELLED,
+      });
+    });
+
+    it('reads a run cancelled between two steps as cancelled', async () => {
+      const runId = await runBetweenSteps({
+        port_scan: { run: 'naabu' },
+        http_probe: { run: 'httpx', needs: ['port_scan'] },
+      });
+
+      await app.app
+        .get(JobsRegistryService)
+        .cancelJobHistory(workspaceId, runId);
+
+      const jobs = await dataSource
+        .getRepository(Job)
+        .findBy({ jobHistory: { id: runId } });
+      expect(jobs.map((job) => job.status)).toEqual([JobStatus.COMPLETED]);
+      expect(await rolledUpStatus(runId)).toEqual({
+        project: JobStatus.CANCELLED,
+        list: JobStatus.CANCELLED,
+      });
+    });
+
+    it('leaves a run with nothing left to stop for the engine to complete', async () => {
+      const runId = await runBetweenSteps({ port_scan: { run: 'naabu' } });
+      const history = dataSource.getRepository(JobHistory);
+      const emit = jest.spyOn(app.app.get(EventEmitter2), 'emit');
+      const ended = () =>
+        emit.mock.calls.filter(([name]) => name === EventTriggerType.WORKFLOW_END);
+      const cancel = () =>
+        app.app.get(JobsRegistryService).cancelJobHistory(workspaceId, runId);
+
+      try {
+        await expect(cancel()).resolves.toEqual({
+          message: RUN_ALREADY_FINISHED_MESSAGE,
+        });
+        await expect(history.findOneByOrFail({ id: runId })).resolves.toMatchObject(
+          { isCompleted: false, steps: { port_scan: { status: 'dispatched' } } },
+        );
+
+        // The pass the last job's completion would run next.
+        await app.app.get(WorkflowRunnerService).advanceRun(runId);
+
+        await expect(history.findOneByOrFail({ id: runId })).resolves.toMatchObject(
+          { isCompleted: true, steps: { port_scan: { status: 'done' } } },
+        );
+        expect(ended()).toHaveLength(1);
+        await expect(cancel()).resolves.toEqual({
+          message: RUN_ALREADY_FINISHED_MESSAGE,
+        });
+      } finally {
+        emit.mockRestore();
+      }
+
+      expect(await rolledUpStatus(runId)).toEqual({
+        project: JobStatus.COMPLETED,
+        list: JobStatus.COMPLETED,
+      });
     });
   });
 

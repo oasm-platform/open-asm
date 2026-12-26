@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "工作区中未找到任务历史",
   "jobNotFoundInRun": "运行中未找到任务",
   "jobNotFoundWorkspace": "工作区中未找到任务",
+  "jobStillActive": "任务仍在排队或运行中",
   "keyOwnerNotMemberThisWorkspace": "密钥所有者不是此工作区的成员",
   "leastOnePermissionGroupRequired": "至少需要一个权限组",
   "linkIdNotFound": "未找到 ID 为 {linkId} 的链接",

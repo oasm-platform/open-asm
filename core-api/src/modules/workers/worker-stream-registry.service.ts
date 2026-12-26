@@ -27,7 +27,8 @@ export const WORKER_STREAM_JOBS_CHANNEL = 'worker:stream:jobs';
  * opens next gets these replayed, so the container still stops. A member is
  * the JSON `{ jobId, gen, reason }` (see `CancelReplayEntry`). Only the jobs
  * still cancelled on that worker, at the same run, are replayed: a re-run
- * keeps the job id.
+ * keeps the job id. A worker that honours run generations also gets the
+ * cancels of superseded runs (`replaySupersededCancels`).
  */
 export const WORKER_STREAM_CANCEL_REPLAY_PREFIX = 'worker:stream:cancels:';
 /** Covers a reconnect or a core-api restart; older cancels are dropped. */
@@ -164,6 +165,21 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * For a stream whose worker applies a cancel only to the run it names or an
+   * earlier one (`RegisterRequest.run_generation`): also replay the cancels of
+   * runs their job has since been re-run past, whose container may still be
+   * running. `register` cannot do it: the worker declares this in a frame that
+   * may arrive later, and an older worker would kill the re-run.
+   */
+  replaySupersededCancels(
+    workerId: string,
+    subject: Subject<Record<string, unknown>>,
+  ): void {
+    if (this.outbound.get(workerId)?.subject !== subject) return;
+    void this.replayCancels(workerId, subject, true);
+  }
+
+  /**
    * Fan a cancel out to all instances. Publish failures are surfaced to the
    * caller (job cancellation still succeeds in the DB; the worker simply keeps
    * running until its own timeout if the event cannot be routed).
@@ -203,9 +219,15 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * `superseded` picks the entries whose job has moved to a later run, whatever
+   * its status or worker now; otherwise those still cancelled on this worker at
+   * the cancelled run. The two never overlap.
+   */
   private async replayCancels(
     workerId: string,
     subject: Subject<Record<string, unknown>>,
+    superseded = false,
   ): Promise<void> {
     let frames: Record<string, unknown>[];
     try {
@@ -219,20 +241,25 @@ export class WorkerStreamRegistry implements OnModuleInit, OnModuleDestroy {
         .map(decodeReplayEntry)
         .filter((entry): entry is CancelReplayEntry => entry !== null);
       const ids = [...new Set(recent.map((entry) => entry.jobId))];
-      // A job re-run since its cancel keeps its id: only the jobs still
-      // cancelled on this worker, at the cancelled run, may be stopped.
-      const stillCancelled = ids.length
+      // A job re-run since its cancel keeps its id: without a run number to
+      // tell them apart, only the jobs still cancelled on this worker, at the
+      // cancelled run, may be stopped.
+      const jobs = ids.length
         ? await this.jobs.find({
             select: { id: true, retryCount: true },
-            where: { id: In(ids), status: JobStatus.CANCELLED, workerId },
+            where: superseded
+              ? { id: In(ids) }
+              : { id: In(ids), status: JobStatus.CANCELLED, workerId },
           })
         : [];
-      const runs = new Map(stillCancelled.map((job) => [job.id, job.retryCount]));
+      const runs = new Map(jobs.map((job) => [job.id, job.retryCount]));
       frames = recent
-        .filter(
-          ({ jobId, gen }) =>
-            runs.has(jobId) && (gen === undefined || runs.get(jobId) === gen),
-        )
+        .filter(({ jobId, gen }) => {
+          if (!runs.has(jobId)) return false;
+          const run = runs.get(jobId)!;
+          if (superseded) return gen !== undefined && run > gen;
+          return gen === undefined || run === gen;
+        })
         .map(({ jobId, gen, reason }) => ({
           cancel: {
             jobId,

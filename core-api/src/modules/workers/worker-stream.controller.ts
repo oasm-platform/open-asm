@@ -23,7 +23,7 @@ export const MAX_EARLY_FRAMES = CANCEL_REPLAY_MAX + 16;
 
 /** A worker → core frame: exactly one of these oneof fields is set. */
 interface InboundFrame {
-  register?: unknown;
+  register?: { runGeneration?: boolean };
   heartbeat?: unknown;
 }
 
@@ -112,6 +112,9 @@ export class WorkerStreamController {
     const handleFrame = (frame: InboundFrame | undefined): void => {
       if (!frame) return;
       if (frame.register) {
+        if (frame.register.runGeneration && workerId) {
+          this.registry.replaySupersededCancels(workerId, outbound$);
+        }
         emit({
           registerResp: {
             workerId: workerId ?? '',

@@ -5,6 +5,7 @@ import {
   PortsResultDto,
   ScreenshotResultDto,
   SubdomainResultDto,
+  UpdateResultDto,
   UrlDiscoveryResultDto,
   VulnerabilitiesResultDto,
 } from './jobs-registry.dto';
@@ -160,5 +161,41 @@ describe('jobs-registry result DTOs — global whitelist pipe', () => {
       expect(out.error).toBe(false);
       expect(out.raw).toBeNull();
     });
+  });
+});
+
+describe('jobs-registry result DTOs — run generation', () => {
+  const bodies = [
+    ['PortsResultDto', PortsResultDto, { jobId: isValidUuid, payload: [80] }],
+    ['UpdateResultDto', UpdateResultDto, { jobId: isValidUuid, data: {} }],
+  ] as const;
+
+  it.each(bodies)('%s keeps it, and accepts its absence', async (_name, metatype, body) => {
+    const named = await pipe.transform(
+      { ...body, runGeneration: 2 },
+      { type: 'body', metatype },
+    );
+    const unnamed = await pipe.transform({ ...body }, { type: 'body', metatype });
+
+    expect(named.runGeneration).toBe(2);
+    expect(unnamed.runGeneration).toBeUndefined();
+  });
+
+  it.each(bodies)('%s reads null as absent', async (_name, metatype, body) => {
+    const out = await pipe.transform(
+      { ...body, runGeneration: null },
+      { type: 'body', metatype },
+    );
+
+    expect(out.runGeneration).toBeUndefined();
+  });
+
+  it.each(['2', 1.5, -1])('rejects %p', async (runGeneration) => {
+    await expect(
+      pipe.transform(
+        { jobId: isValidUuid, payload: [80], runGeneration },
+        { type: 'body', metatype: PortsResultDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

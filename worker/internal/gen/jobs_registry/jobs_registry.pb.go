@@ -526,12 +526,15 @@ func (x *JobResponse) GetSuccess() bool {
 }
 
 type SubdomainResultRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Error         bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
-	Raw           *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
-	Assets        *AssetList             `protobuf:"bytes,5,opt,name=assets,proto3" json:"assets,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	JobId    string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Error    bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
+	Raw      *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
+	Assets   *AssetList             `protobuf:"bytes,5,opt,name=assets,proto3" json:"assets,omitempty"`
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -601,13 +604,23 @@ func (x *SubdomainResultRequest) GetAssets() *AssetList {
 	return nil
 }
 
+func (x *SubdomainResultRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
+}
+
 type HttpProbeResultRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Error         bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
-	Raw           *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
-	HttpResponse  *HttpResponse          `protobuf:"bytes,5,opt,name=http_response,json=httpResponse,proto3" json:"http_response,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId     string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	JobId        string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Error        bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
+	Raw          *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
+	HttpResponse *HttpResponse          `protobuf:"bytes,5,opt,name=http_response,json=httpResponse,proto3" json:"http_response,omitempty"`
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -677,13 +690,23 @@ func (x *HttpProbeResultRequest) GetHttpResponse() *HttpResponse {
 	return nil
 }
 
+func (x *HttpProbeResultRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
+}
+
 type PortsResultRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Error         bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
-	Raw           *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
-	Numbers       *NumberList            `protobuf:"bytes,5,opt,name=numbers,proto3" json:"numbers,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	JobId    string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Error    bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
+	Raw      *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
+	Numbers  *NumberList            `protobuf:"bytes,5,opt,name=numbers,proto3" json:"numbers,omitempty"`
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -753,6 +776,13 @@ func (x *PortsResultRequest) GetNumbers() *NumberList {
 	return nil
 }
 
+func (x *PortsResultRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
+}
+
 type VulnerabilitiesResultRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId        string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
@@ -760,8 +790,11 @@ type VulnerabilitiesResultRequest struct {
 	Error           bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
 	Raw             *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
 	Vulnerabilities *VulnerabilityList     `protobuf:"bytes,5,opt,name=vulnerabilities,proto3" json:"vulnerabilities,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VulnerabilitiesResultRequest) Reset() {
@@ -829,12 +862,22 @@ func (x *VulnerabilitiesResultRequest) GetVulnerabilities() *VulnerabilityList {
 	return nil
 }
 
+func (x *VulnerabilitiesResultRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
+}
+
 type ScreenshotResultRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Error         bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
-	Raw           *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	JobId    string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Error    bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
+	Raw      *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,5,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -897,6 +940,13 @@ func (x *ScreenshotResultRequest) GetRaw() string {
 	return ""
 }
 
+func (x *ScreenshotResultRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
+}
+
 type JobResultRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
@@ -950,9 +1000,12 @@ func (x *JobResultRequest) GetData() *UpdateResultDto {
 }
 
 type UpdateResultDto struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Data          *DataPayloadResult     `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	JobId string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Data  *DataPayloadResult     `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,3,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -999,6 +1052,13 @@ func (x *UpdateResultDto) GetData() *DataPayloadResult {
 		return x.Data
 	}
 	return nil
+}
+
+func (x *UpdateResultDto) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
 }
 
 type DataPayloadResult struct {
@@ -2031,12 +2091,15 @@ func (x *Vulnerability) GetFixedVersion() string {
 }
 
 type UrlDiscoveryResultRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Error         bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
-	Raw           *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
-	Urls          []*DiscoveredUrl       `protobuf:"bytes,5,rep,name=urls,proto3" json:"urls,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	JobId    string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Error    bool                   `protobuf:"varint,3,opt,name=error,proto3" json:"error,omitempty"`
+	Raw      *string                `protobuf:"bytes,4,opt,name=raw,proto3,oneof" json:"raw,omitempty"`
+	Urls     []*DiscoveredUrl       `protobuf:"bytes,5,rep,name=urls,proto3" json:"urls,omitempty"`
+	// Job.run_generation of the claim that produced this report; a report of an
+	// earlier run is discarded. Absent from an older worker.
+	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2104,6 +2167,13 @@ func (x *UrlDiscoveryResultRequest) GetUrls() []*DiscoveredUrl {
 		return x.Urls
 	}
 	return nil
+}
+
+func (x *UrlDiscoveryResultRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
 }
 
 type DiscoveredUrl struct {
@@ -2194,47 +2264,59 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\aJobList\x12*\n" +
 	"\x06values\x18\x01 \x03(\v2\x12.jobs_registry.JobR\x06values\"'\n" +
 	"\vJobResponse\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess\"\xb3\x01\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\"\xf2\x01\n" +
 	"\x16SubdomainResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x120\n" +
-	"\x06assets\x18\x05 \x01(\v2\x18.jobs_registry.AssetListR\x06assetsB\x06\n" +
-	"\x04_raw\"\xc3\x01\n" +
+	"\x06assets\x18\x05 \x01(\v2\x18.jobs_registry.AssetListR\x06assets\x12*\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x04_rawB\x11\n" +
+	"\x0f_run_generation\"\x82\x02\n" +
 	"\x16HttpProbeResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x12@\n" +
-	"\rhttp_response\x18\x05 \x01(\v2\x1b.jobs_registry.HttpResponseR\fhttpResponseB\x06\n" +
-	"\x04_raw\"\xb2\x01\n" +
+	"\rhttp_response\x18\x05 \x01(\v2\x1b.jobs_registry.HttpResponseR\fhttpResponse\x12*\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x04_rawB\x11\n" +
+	"\x0f_run_generation\"\xf1\x01\n" +
 	"\x12PortsResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x123\n" +
-	"\anumbers\x18\x05 \x01(\v2\x19.jobs_registry.NumberListR\anumbersB\x06\n" +
-	"\x04_raw\"\xd3\x01\n" +
+	"\anumbers\x18\x05 \x01(\v2\x19.jobs_registry.NumberListR\anumbers\x12*\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x04_rawB\x11\n" +
+	"\x0f_run_generation\"\x92\x02\n" +
 	"\x1cVulnerabilitiesResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x12J\n" +
-	"\x0fvulnerabilities\x18\x05 \x01(\v2 .jobs_registry.VulnerabilityListR\x0fvulnerabilitiesB\x06\n" +
-	"\x04_raw\"\x82\x01\n" +
+	"\x0fvulnerabilities\x18\x05 \x01(\v2 .jobs_registry.VulnerabilityListR\x0fvulnerabilities\x12*\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x04_rawB\x11\n" +
+	"\x0f_run_generation\"\xc1\x01\n" +
 	"\x17ScreenshotResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
-	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01B\x06\n" +
-	"\x04_raw\"c\n" +
+	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x12*\n" +
+	"\x0erun_generation\x18\x05 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x04_rawB\x11\n" +
+	"\x0f_run_generation\"c\n" +
 	"\x10JobResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x122\n" +
-	"\x04data\x18\x02 \x01(\v2\x1e.jobs_registry.UpdateResultDtoR\x04data\"^\n" +
+	"\x04data\x18\x02 \x01(\v2\x1e.jobs_registry.UpdateResultDtoR\x04data\"\x9d\x01\n" +
 	"\x0fUpdateResultDto\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x124\n" +
-	"\x04data\x18\x02 \x01(\v2 .jobs_registry.DataPayloadResultR\x04data\"\xd0\x02\n" +
+	"\x04data\x18\x02 \x01(\v2 .jobs_registry.DataPayloadResultR\x04data\x12*\n" +
+	"\x0erun_generation\x18\x03 \x01(\x05H\x00R\rrunGeneration\x88\x01\x01B\x11\n" +
+	"\x0f_run_generation\"\xd0\x02\n" +
 	"\x11DataPayloadResult\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x02 \x01(\tH\x01R\x03raw\x88\x01\x01\x122\n" +
@@ -2355,14 +2437,16 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\x06commit\x18% \x01(\tR\x06commit\x12!\n" +
 	"\fpackage_name\x18& \x01(\tR\vpackageName\x12+\n" +
 	"\x11installed_version\x18' \x01(\tR\x10installedVersion\x12#\n" +
-	"\rfixed_version\x18( \x01(\tR\ffixedVersion\"\xb6\x01\n" +
+	"\rfixed_version\x18( \x01(\tR\ffixedVersion\"\xf5\x01\n" +
 	"\x19UrlDiscoveryResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x120\n" +
-	"\x04urls\x18\x05 \x03(\v2\x1c.jobs_registry.DiscoveredUrlR\x04urlsB\x06\n" +
-	"\x04_raw\"!\n" +
+	"\x04urls\x18\x05 \x03(\v2\x1c.jobs_registry.DiscoveredUrlR\x04urls\x12*\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x04_rawB\x11\n" +
+	"\x0f_run_generation\"!\n" +
 	"\rDiscoveredUrl\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url*A\n" +
 	"\bSeverity\x12\b\n" +
@@ -2490,6 +2574,7 @@ func file_jobs_registry_proto_init() {
 	file_jobs_registry_proto_msgTypes[8].OneofWrappers = []any{}
 	file_jobs_registry_proto_msgTypes[9].OneofWrappers = []any{}
 	file_jobs_registry_proto_msgTypes[10].OneofWrappers = []any{}
+	file_jobs_registry_proto_msgTypes[12].OneofWrappers = []any{}
 	file_jobs_registry_proto_msgTypes[13].OneofWrappers = []any{
 		(*DataPayloadResult_Assets)(nil),
 		(*DataPayloadResult_HttpResponse)(nil),

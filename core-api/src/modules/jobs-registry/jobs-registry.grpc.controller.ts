@@ -508,12 +508,14 @@ export class JobsRegistryGrpcController {
     jobId,
     error,
     raw,
+    runGeneration,
     assets,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
+    runGeneration?: number;
     assets?: { values: Asset[] };
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -521,6 +523,7 @@ export class JobsRegistryGrpcController {
       jobId,
       error,
       raw,
+      runGeneration,
       payload: assets?.values,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
@@ -538,12 +541,14 @@ export class JobsRegistryGrpcController {
     jobId,
     error,
     raw,
+    runGeneration,
     httpResponse,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
+    runGeneration?: number;
     httpResponse?: HttpResponse;
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -551,6 +556,7 @@ export class JobsRegistryGrpcController {
       jobId,
       error,
       raw,
+      runGeneration,
       payload: httpResponse,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
@@ -568,12 +574,14 @@ export class JobsRegistryGrpcController {
     jobId,
     error,
     raw,
+    runGeneration,
     numbers,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
+    runGeneration?: number;
     numbers?: { values: number[] };
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -581,6 +589,7 @@ export class JobsRegistryGrpcController {
       jobId,
       error,
       raw,
+      runGeneration,
       payload: numbers?.values,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
@@ -598,12 +607,14 @@ export class JobsRegistryGrpcController {
     jobId,
     error,
     raw,
+    runGeneration,
     vulnerabilities,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
+    runGeneration?: number;
     vulnerabilities?: { values: Vulnerability[] };
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -611,6 +622,7 @@ export class JobsRegistryGrpcController {
       jobId,
       error,
       raw,
+      runGeneration,
       payload: vulnerabilities?.values?.map((vuln) => ({
         ...vuln,
         severity: normalizeSeverity(vuln.severity),
@@ -631,17 +643,20 @@ export class JobsRegistryGrpcController {
     jobId,
     error,
     raw,
+    runGeneration,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
+    runGeneration?: number;
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
     const dto = plainToInstance(ScreenshotResultDto, {
       jobId,
       error,
       raw,
+      runGeneration,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
       authenticatedWorkerId(this.logger, worker, workerId),
@@ -658,12 +673,14 @@ export class JobsRegistryGrpcController {
     jobId,
     error,
     raw,
+    runGeneration,
     urls,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
+    runGeneration?: number;
     urls?: DiscoveredUrl[];
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -671,6 +688,7 @@ export class JobsRegistryGrpcController {
       jobId,
       error,
       raw,
+      runGeneration,
       payload: urls ?? [],
     });
     const result = await this.jobsRegistryService.updateResultByCategory(

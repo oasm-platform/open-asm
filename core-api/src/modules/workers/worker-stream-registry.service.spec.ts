@@ -337,6 +337,81 @@ describe('WorkerStreamRegistry', () => {
       expect(staleReceived).toHaveLength(0);
     });
 
+    describe('to a worker that honours run generations', () => {
+      const frames = () => {
+        const subject = new Subject<Record<string, unknown>>();
+        const received: Record<string, unknown>[] = [];
+        subject.subscribe((value) => received.push(value));
+        return { subject, received };
+      };
+
+      it('replays the cancel of a run the job was re-run past', async () => {
+        // Re-run while the stream was down: the old container still runs.
+        client.zrangebyscore.mockResolvedValue([entry(JOB_1, 1)]);
+        findJobs.mockResolvedValue([{ id: JOB_1, retryCount: 2 }]);
+        // The first pass (status CANCELLED) no longer matches a re-run job.
+        findJobs.mockResolvedValueOnce([]);
+        const { subject, received } = frames();
+
+        registry.register('worker-1', subject);
+        registry.replaySupersededCancels('worker-1', subject);
+        await flush();
+
+        // Any status, any worker: the re-run may be anywhere by now.
+        const [{ where }] = findJobs.mock.calls[1] as [
+          { where: { id: FindOperator<string[]> } },
+        ];
+        expect(Object.keys(where)).toEqual(['id']);
+        expect(received).toEqual([
+          { cancel: { jobId: JOB_1, reason: 'cancelled by user', runGeneration: 1 } },
+        ]);
+      });
+
+      it('adds nothing for the current run or a cancel that names no run', async () => {
+        // The current run was replayed at register; a cancel without a run
+        // stops by job id and would kill the re-run.
+        client.zrangebyscore.mockResolvedValue([entry(JOB_1, 2), entry(JOB_2)]);
+        findJobs.mockResolvedValue([
+          { id: JOB_1, retryCount: 2 },
+          { id: JOB_2, retryCount: 5 },
+        ]);
+        const { subject, received } = frames();
+
+        registry.register('worker-1', subject);
+        await flush();
+        const atRegister = received.length;
+        registry.replaySupersededCancels('worker-1', subject);
+        await flush();
+
+        expect(received).toHaveLength(atRegister);
+      });
+
+      it('ignores a stream that is no longer the live one', async () => {
+        const { subject } = frames();
+        registry.register('worker-1', subject);
+        registry.register('worker-1', new Subject<Record<string, unknown>>());
+        await flush();
+        client.zrangebyscore.mockClear();
+
+        registry.replaySupersededCancels('worker-1', subject);
+        await flush();
+
+        expect(client.zrangebyscore).not.toHaveBeenCalled();
+      });
+
+      it('leaves a stream that declared nothing on the current-run filter', async () => {
+        client.zrangebyscore.mockResolvedValueOnce([entry(JOB_1, 1)]);
+        findJobs.mockResolvedValueOnce([]);
+        const { subject, received } = frames();
+
+        registry.register('worker-1', subject);
+        await flush();
+
+        expect(received).toHaveLength(0);
+        expect(findJobs).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('keeps the stream when the replay read fails', async () => {
       client.zrangebyscore.mockRejectedValueOnce(new Error('redis down'));
       const subject = new Subject<Record<string, unknown>>();

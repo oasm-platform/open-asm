@@ -1119,6 +1119,41 @@ describe('JobsRegistryController', () => {
       expect(result).toEqual({ jobId: 'bull-job-id', queueId: 'job-result' });
     });
 
+    it.each([
+      'resultSubdomains',
+      'resultHttpProbe',
+      'resultPorts',
+      'resultVulnerabilities',
+      'resultScreenshot',
+      'resultUrlDiscovery',
+    ] as const)('gRPC %s forwards the run of the report', async (method) => {
+      await grpc[method](
+        { workerId: 'worker-1', jobId: 'job-uuid', error: false, runGeneration: 3 },
+        metadata,
+      );
+
+      const [, passedDto] =
+        mockJobsRegistryService.updateResultByCategory.mock.calls[0];
+      expect(passedDto.runGeneration).toBe(3);
+    });
+
+    it('gRPC Result (deprecated) forwards the run of the report', async () => {
+      mockJobsRegistryService.updateResult = jest
+        .fn()
+        .mockResolvedValue({ jobId: 'bull-job-id' });
+
+      await grpc.result(
+        {
+          workerId: 'worker-1',
+          data: { jobId: 'job-uuid', runGeneration: 0 } as never,
+        },
+        metadata,
+      );
+
+      const [, passedDto] = mockJobsRegistryService.updateResult.mock.calls[0];
+      expect(passedDto.runGeneration).toBe(0);
+    });
+
     it('S1 gRPC: ResultUrlDiscovery maps proto urls → dto.payload and returns {success:true}', async () => {
       const urls = [
         { url: 'https://a.example.com' },

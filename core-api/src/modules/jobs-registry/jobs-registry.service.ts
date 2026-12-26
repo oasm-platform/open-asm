@@ -47,7 +47,11 @@ import { JobErrorLog } from './entities/job-error-log.entity';
 import { JobHistory } from './entities/job-history.entity';
 import { Job } from './entities/job.entity';
 import { isNotFound } from '@/common/errors/error-checks';
-import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
+import {
+  ConflictError,
+  InvalidInputError,
+  NotFoundError,
+} from '@/common/errors/domain.errors';
 
 /**
  * Sortable columns for Job, whitelisted to prevent SQL injection via
@@ -76,7 +80,10 @@ const NO_SINGLE_DATA_CONNECTOR_WORKER_MESSAGE =
 /** `cancelJob`'s answer for a job it left alone; the audit skips it. */
 export const JOB_ALREADY_FINISHED_MESSAGE = 'Job already finished';
 
-/** `reRunJob`'s answer for a job it left alone. */
+/** `cancelJobHistory`'s answer when it changed nothing; the audit skips it. */
+export const RUN_ALREADY_FINISHED_MESSAGE = 'Run already finished';
+
+/** The conflict `reRunJob` answers for a job it left alone. */
 export const JOB_STILL_ACTIVE_MESSAGE = 'Job is still queued or running';
 
 /** Platform-set config keys: from TemplatesService.run and claim-time signing only. */
@@ -645,6 +652,7 @@ export class JobsRegistryService {
         workerId,
         jobId: dto.jobId,
         resultRef,
+        runGeneration: dto.runGeneration,
       },
       {
         attempts: 3,
@@ -686,6 +694,7 @@ export class JobsRegistryService {
         jobId: dto.jobId,
         resultRef,
         category,
+        runGeneration: dto.runGeneration,
       },
       {
         attempts: 3,
@@ -732,9 +741,13 @@ export class JobsRegistryService {
     // (or re-run) while this failure was in flight must KEEP that outcome. A
     // worker legitimately reports an error when its execution is torn down by a
     // cancellation, so an unconditional save here would turn every user cancel
-    // into a failure.
+    // into a failure. The run is part of the condition: a re-run already
+    // claimed again is IN_PROGRESS too. A claim being failed before dispatch
+    // carries no retryCount and has no earlier run to confuse it with.
+    const run =
+      job.retryCount === undefined ? {} : { retryCount: job.retryCount };
     const failed = await this.repo.update(
-      { id: job.id, status: JobStatus.IN_PROGRESS },
+      { id: job.id, status: JobStatus.IN_PROGRESS, ...run },
       {
         status: JobStatus.FAILED,
         // Not `job.retryCount + 1`: that read is not locked, and the run
@@ -747,6 +760,13 @@ export class JobsRegistryService {
       this.logger.warn(
         `Job ${job.id} left IN_PROGRESS before its failure was applied; keeping its current status`,
       );
+      // A failure of an earlier run is not the current run's error.
+      if (
+        job.retryCount !== undefined &&
+        !(await this.repo.exists({ where: { id: job.id, ...run } }))
+      ) {
+        return;
+      }
     }
 
     // Deduplicate error logs - only create new log if message differs from last error
@@ -852,8 +872,7 @@ export class JobsRegistryService {
         { status: JobStatus.PENDING, retryCount: () => '"retryCount" + 1' },
       );
       if (!rerun.affected) {
-        await queryRunner.rollbackTransaction();
-        return { message: JOB_STILL_ACTIVE_MESSAGE };
+        throw new ConflictError(JOB_STILL_ACTIVE_MESSAGE);
       }
 
       await queryRunner.commitTransaction();
@@ -973,13 +992,22 @@ export class JobsRegistryService {
   }
 
   /**
-   * Cancels a whole run: every job of the history becomes CANCELLED, so the run
-   * and the tools it spans all report the same thing the user just did. The run
-   * status itself is derived from its jobs (see getManyJobHistories).
+   * Cancels a whole run: every job still to finish (pending, in progress, or
+   * failed with a retry coming) becomes CANCELLED; finished jobs keep their
+   * result. The run is closed (`isCompleted`) and the steps it never
+   * dispatched are marked `run-cancelled`, which the status rollups read as
+   * cancelled even when no job was left to cancel.
+   *
+   * A run with no job to cancel and no step waiting is left untouched
+   * (`RUN_ALREADY_FINISHED_MESSAGE`): its last jobs may have finished without
+   * the engine having seen them yet, and closing it would mark their step
+   * cancelled and swallow `WORKFLOW_END`. `closeRun` closes it anyway, for a
+   * run the engine will never complete (banned workspace).
    */
   public async cancelJobHistory(
     workspaceId: string,
     jobHistoryId: string,
+    { closeRun = false }: { closeRun?: boolean } = {},
   ): Promise<DefaultMessageResponseDto> {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
@@ -1017,17 +1045,16 @@ export class JobsRegistryService {
         .getOne();
 
       // Then lock every job of the run: a claim committing now holds its row,
-      // so this waits for it, and no claim or requeue can change one before
-      // the cancel commits. Unfiltered: the bulk update below writes them all
-      // anyway, and a status filter would let a sweep requeue a FAILED job
-      // under it. Counted, not returned, so a run of 50,000 jobs costs no
-      // transfer.
-      await queryRunner.query(
+      // so this waits for it, and no claim, result or requeue can change one
+      // before the cancel commits. Unfiltered: a status filter would miss a job
+      // about to fail and be requeued. Counted, not returned, so a run of
+      // 50,000 jobs costs no transfer.
+      const [{ count: jobsInRun }] = (await queryRunner.query(
         `SELECT count(*) FROM (
            SELECT 1 FROM jobs WHERE "jobHistoryId" = $1 FOR UPDATE
          ) locked`,
         [jobHistoryId],
-      );
+      )) as { count: string }[];
 
       // Capture which jobs are executing right now BEFORE the bulk update: only
       // those need a stop signal, and their status is lost once flipped. This
@@ -1042,10 +1069,8 @@ export class JobsRegistryService {
         .andWhere('job.workerId IS NOT NULL')
         .getRawMany<{ jobId: string; workerId: string; retryCount: number }>();
 
-      // Every job of the run reports cancelled, matching what the user did —
-      // a run is cancelled as a whole, so leaving some jobs "completed" made
-      // the tool and group statuses disagree with the run. completedAt is kept
-      // for jobs that had already finished, so their duration stays real.
+      // Only what would still run. A failed job the sweep would requeue
+      // (`isRetriedFailedJob`) is one of those; it keeps its completedAt.
       const result = await queryRunner.manager
         .createQueryBuilder()
         .update(Job)
@@ -1054,7 +1079,32 @@ export class JobsRegistryService {
           completedAt: () => 'COALESCE("completedAt", now())',
         })
         .where('"jobHistoryId" = :jobHistoryId', { jobHistoryId })
+        .andWhere(
+          '(status IN (:...active) OR (status = :failed AND "retryCount" < :maxRetries AND "assetId" IS NOT NULL))',
+          {
+            active: [JobStatus.PENDING, JobStatus.IN_PROGRESS],
+            failed: JobStatus.FAILED,
+            maxRetries: JOB_MAX_RETRIES,
+          },
+        )
         .execute();
+
+      // Nothing to stop: no job was cancelled and no step is waiting. An open
+      // run with jobs is the engine's (or its reconciler's) to complete; one
+      // with none was cancelled before its first dispatch.
+      const waiting = Object.values(history?.steps ?? {}).some(
+        (step) => step.status === 'pending',
+      );
+      const leftToEngine = !closeRun && Number(jobsInRun) > 0;
+      if (
+        history &&
+        !result.affected &&
+        !waiting &&
+        (history.isCompleted || leftToEngine)
+      ) {
+        await queryRunner.rollbackTransaction();
+        return { message: RUN_ALREADY_FINISHED_MESSAGE };
+      }
 
       // Close the run out. `isCompleted` is the engine's hard stop: without it a
       // straggler job result could dispatch another step of a run the user just

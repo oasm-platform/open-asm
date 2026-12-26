@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "Cronologia del job non trovata nel workspace",
   "jobNotFoundInRun": "Job non trovato nell'esecuzione",
   "jobNotFoundWorkspace": "Job non trovato nel workspace",
+  "jobStillActive": "Il job è ancora in coda o in esecuzione",
   "keyOwnerNotMemberThisWorkspace": "Il proprietario della chiave non è membro di questo workspace",
   "leastOnePermissionGroupRequired": "È richiesto almeno un gruppo di permessi",
   "linkIdNotFound": "Collegamento con ID {linkId} non trovato",

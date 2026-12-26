@@ -13,10 +13,12 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
   IsUUID,
+  Min,
 } from 'class-validator';
 import { JobHistory } from '../entities/job-history.entity';
 import { Job } from '../entities/job.entity';
@@ -102,6 +104,13 @@ export class DataPayloadResult {
   payload: JobDataResultType;
 }
 
+const RUN_GENERATION_DESCRIPTION =
+  'Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded';
+
+/** `null` passes `@IsOptional`; it names no run, like an omitted field. */
+const nullAsAbsent = ({ value }: { value: number | null | undefined }) =>
+  value ?? undefined;
+
 export class UpdateResultDto {
   @ApiProperty()
   @IsUUID()
@@ -113,6 +122,14 @@ export class UpdateResultDto {
   @Type(() => DataPayloadResult)
   @Expose()
   data: DataPayloadResult;
+
+  @ApiProperty({ required: false, description: RUN_GENERATION_DESCRIPTION })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Expose()
+  @Transform(nullAsAbsent)
+  runGeneration?: number;
 }
 
 export class GetManyJobsQueryParams extends GetManyBaseQueryParams {
@@ -250,6 +267,14 @@ export class BaseResultDto {
   @Expose()
   @Transform(({ value }: { value: string }) => value ?? null)
   raw?: string | null;
+
+  @ApiProperty({ required: false, description: RUN_GENERATION_DESCRIPTION })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Expose()
+  @Transform(nullAsAbsent)
+  runGeneration?: number;
 }
 
 export class SubdomainResultDto extends BaseResultDto {

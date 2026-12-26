@@ -17,6 +17,7 @@ describe('WorkerStreamController', () => {
   let registry: {
     register: jest.Mock;
     unregister: jest.Mock;
+    replaySupersededCancels: jest.Mock;
   };
   let findWorker: jest.Mock;
 
@@ -34,7 +35,11 @@ describe('WorkerStreamController', () => {
   } as WorkerInstance;
 
   beforeEach(async () => {
-    registry = { register: jest.fn(), unregister: jest.fn() };
+    registry = {
+      register: jest.fn(),
+      unregister: jest.fn(),
+      replaySupersededCancels: jest.fn(),
+    };
     findWorker = jest.fn().mockResolvedValue(validWorker);
 
     const module = await Test.createTestingModule({
@@ -91,6 +96,41 @@ describe('WorkerStreamController', () => {
     expect(received[1]).toEqual({
       heartbeatAck: expect.objectContaining({ workerId: 'worker-1' }),
     });
+  });
+
+  it.each(['before', 'after'])(
+    'asks for superseded cancels when a worker declares run generations %s authentication',
+    async (when) => {
+      const inbound$ = new Subject<Record<string, unknown>>();
+      const outbound$ = controller.connect(inbound$, metadataWithToken());
+      outbound$.subscribe({ error: () => undefined });
+      if (when === 'after') {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      inbound$.next({ register: { runGeneration: true } });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      // For the stream `register` tracks, after it is tracked.
+      expect(registry.replaySupersededCancels).toHaveBeenCalledWith(
+        'worker-1',
+        registry.register.mock.calls[0][1],
+      );
+      expect(registry.register.mock.invocationCallOrder[0]).toBeLessThan(
+        registry.replaySupersededCancels.mock.invocationCallOrder[0],
+      );
+    },
+  );
+
+  it('asks for none when the worker does not declare run generations', async () => {
+    const inbound$ = new Subject<Record<string, unknown>>();
+    const outbound$ = controller.connect(inbound$, metadataWithToken());
+    outbound$.subscribe({ error: () => undefined });
+
+    inbound$.next({ register: {} });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(registry.replaySupersededCancels).not.toHaveBeenCalled();
   });
 
   it('delivers frames produced before the subscription once, in order', async () => {
