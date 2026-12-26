@@ -16,10 +16,26 @@ import (
 func resetWorkerGlobals() {
 	bridgeMu.Lock()
 	bridge = make(map[string]*bridgeEntry)
+	starting = make(map[string][]*jobStart)
+	earlyCancels = make(map[string]earlyCancel)
 	bridgeMu.Unlock()
 	activeJobsMu.Lock()
 	activeJobs = make(map[string]struct{})
 	activeJobsMu.Unlock()
+	// An earlier run of a test leaves its image backing off, for longer on
+	// every -count iteration.
+	imageBackoff = execution.NewImageBackoff()
+}
+
+func findExecutionByJob(jobID string) (string, bool) {
+	bridgeMu.Lock()
+	defer bridgeMu.Unlock()
+	for execID, entry := range bridge {
+		if entry != nil && entry.jobID == jobID {
+			return execID, true
+		}
+	}
+	return "", false
 }
 
 // swapImageBackoff replaces the package-level backoff for the duration of the

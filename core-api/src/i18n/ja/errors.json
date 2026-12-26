@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "ワークスペースにジョブ履歴が見つかりません",
   "jobNotFoundInRun": "実行にジョブが見つかりません",
   "jobNotFoundWorkspace": "ワークスペースにジョブが見つかりません",
+  "jobStillActive": "ジョブはまだ待機中または実行中です",
   "keyOwnerNotMemberThisWorkspace": "キーの所有者はこのワークスペースのメンバーではありません",
   "leastOnePermissionGroupRequired": "権限グループが少なくとも 1 つ必要です",
   "linkIdNotFound": "ID {linkId} のリンクが見つかりません",

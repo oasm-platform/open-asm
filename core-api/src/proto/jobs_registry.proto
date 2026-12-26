@@ -68,6 +68,9 @@ message Job {
   // them under "upstream", and the worker must route the connector through
   // them or fail the job, never go direct.
   bool upstream_required = 16;
+  // The job's run counter at this claim (jobs.retryCount). A re-run keeps the
+  // job id and bumps it, so a cancel of an earlier run can be told apart.
+  optional int32 run_generation = 17;
 }
 
 // HPKE (RFC 9180) base mode, one shot. Plaintext is the JSON
@@ -110,6 +113,9 @@ message SubdomainResultRequest {
   bool error = 3;
   optional string raw = 4;
   AssetList assets = 5;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 6;
 }
 
 message HttpProbeResultRequest {
@@ -118,6 +124,9 @@ message HttpProbeResultRequest {
   bool error = 3;
   optional string raw = 4;
   HttpResponse http_response = 5;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 6;
 }
 
 message PortsResultRequest {
@@ -126,6 +135,9 @@ message PortsResultRequest {
   bool error = 3;
   optional string raw = 4;
   NumberList numbers = 5;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 6;
 }
 
 message VulnerabilitiesResultRequest {
@@ -134,6 +146,9 @@ message VulnerabilitiesResultRequest {
   bool error = 3;
   optional string raw = 4;
   VulnerabilityList vulnerabilities = 5;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 6;
 }
 
 message ScreenshotResultRequest {
@@ -141,6 +156,9 @@ message ScreenshotResultRequest {
   string job_id = 2;
   bool error = 3;
   optional string raw = 4;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 5;
 }
 
 message JobResultRequest{
@@ -151,6 +169,9 @@ message JobResultRequest{
 message UpdateResultDto {
   string job_id = 1;
   DataPayloadResult data = 2;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 3;
 }
 
 message DataPayloadResult {
@@ -305,6 +326,9 @@ message UrlDiscoveryResultRequest {
   bool error = 3;
   optional string raw = 4;
   repeated DiscoveredUrl urls = 5;
+  // Job.run_generation of the claim that produced this report; a report of an
+  // earlier run is discarded. Absent from an older worker.
+  optional int32 run_generation = 6;
 }
 
 message DiscoveredUrl {

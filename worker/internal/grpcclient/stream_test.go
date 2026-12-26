@@ -2,6 +2,7 @@ package grpcclient
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 	workers "oasm-worker/internal/gen/workers"
 )
 
@@ -123,7 +125,7 @@ func TestRunWorkerStream_CoalescesJobsAvailableHints(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	go func() {
-		_ = client.RunWorkerStream(ctx, func(string, string) { afterHints <- struct{}{} })
+		_ = client.RunWorkerStream(ctx, func(string, string, *int32) { afterHints <- struct{}{} })
 	}()
 
 	select {
@@ -155,14 +157,18 @@ func TestRunWorkerStream_DeliversCancelToHandler(t *testing.T) {
 		}
 		return srv.Send(&workers.CoreToWorker{
 			Payload: &workers.CoreToWorker_Cancel{
-				Cancel: &workers.CancelRequest{JobId: "job-1", Reason: "cancelled by user"},
+				Cancel: &workers.CancelRequest{JobId: "job-1", Reason: "cancelled by user", RunGeneration: proto.Int32(3)},
 			},
 		})
 	}))
 
 	received := make(chan string, 4)
-	client.SetStreamCancelHandler(func(jobID, reason string) {
-		received <- jobID + "|" + reason
+	client.SetStreamCancelHandler(func(jobID, reason string, runGeneration *int32) {
+		gen := "none"
+		if runGeneration != nil {
+			gen = fmt.Sprint(*runGeneration)
+		}
+		received <- jobID + "|" + reason + "|" + gen
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -177,8 +183,8 @@ func TestRunWorkerStream_DeliversCancelToHandler(t *testing.T) {
 
 	select {
 	case got := <-received:
-		if got != "job-1|cancelled by user" {
-			t.Fatalf("cancel handler got %q, want %q", got, "job-1|cancelled by user")
+		if got != "job-1|cancelled by user|3" {
+			t.Fatalf("cancel handler got %q, want %q", got, "job-1|cancelled by user|3")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("cancel was never delivered to the handler")
@@ -241,7 +247,7 @@ func TestRunWorkerStream_IgnoresCancelWithoutJobID(t *testing.T) {
 	}))
 
 	called := make(chan struct{}, 1)
-	client.SetStreamCancelHandler(func(jobID, reason string) {
+	client.SetStreamCancelHandler(func(jobID, reason string, _ *int32) {
 		called <- struct{}{}
 	})
 
@@ -253,5 +259,38 @@ func TestRunWorkerStream_IgnoresCancelWithoutJobID(t *testing.T) {
 	case <-called:
 		t.Fatal("a cancel without a job id must not reach the handler")
 	default:
+	}
+}
+
+// Core replays the cancels of superseded runs only to a worker that registers
+// with run_generation.
+func TestRunWorkerStream_RegistersRunGenerationSupport(t *testing.T) {
+	registered := make(chan *workers.RegisterRequest, 1)
+	client, _ := newStreamTestClient(t, func(
+		srv grpc.BidiStreamingServer[workers.WorkerToCore, workers.CoreToWorker],
+	) error {
+		frame, err := srv.Recv()
+		if err != nil {
+			return err
+		}
+		select {
+		case registered <- frame.GetRegister():
+		default:
+		}
+		<-srv.Context().Done()
+		return srv.Context().Err()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() { _ = client.RunWorkerStream(ctx, nil) }()
+
+	select {
+	case req := <-registered:
+		if !req.GetRunGeneration() {
+			t.Fatalf("register run_generation = %v, want true", req.RunGeneration)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no register frame")
 	}
 }

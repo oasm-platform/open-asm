@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "Không tìm thấy lịch sử job trong workspace",
   "jobNotFoundInRun": "Không tìm thấy job trong lần chạy",
   "jobNotFoundWorkspace": "Không tìm thấy job trong workspace",
+  "jobStillActive": "Job vẫn đang chờ hoặc đang chạy",
   "keyOwnerNotMemberThisWorkspace": "Chủ sở hữu khóa không phải là thành viên của workspace này",
   "leastOnePermissionGroupRequired": "Cần ít nhất một nhóm quyền",
   "linkIdNotFound": "Không tìm thấy liên kết có ID {linkId}",

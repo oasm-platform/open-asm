@@ -135,6 +135,10 @@ func NewProxy() *Proxy {
 	}
 }
 
+// adhocKey is the container key of a stream registered before (or without) a
+// BindExec for its execution.
+func adhocKey(execID string) string { return "adhoc-" + execID }
+
 // RegisterConnector stores the live bidi stream for execID's container and
 // flushes any ExecuteJob queued before the connector connected. An empty
 // execID is never registered here: the server rejects empty execution_id in
@@ -151,7 +155,7 @@ func (p *Proxy) RegisterConnector(execID string, stream pb.ConnectorService_Conn
 	if !ok {
 		// No prior BindExec: direct runtime / legacy single-exec path. Track
 		// the stream under an adhoc container key so routing stays uniform.
-		containerID = "adhoc-" + execID
+		containerID = adhocKey(execID)
 		p.execIndex[execID] = containerID
 	}
 	cs, exists := p.containers[containerID]
@@ -219,21 +223,28 @@ func (p *Proxy) WaitRegistered(execID string) <-chan struct{} {
 // BindExec pre-binds an execution to a pooled container before the connector
 // SDK registers. The Manager calls it on container create and on pool acquire
 // (reuse). If the container's stream is already live (reuse), the registration
-// signal is pre-closed so the drain skips the connect timer. Calling BindExec
-// twice for the same execID is a no-op.
+// signal is pre-closed so the drain skips the connect timer. A connector that
+// registered before this call (DockerRuntime.Create starts the container) has
+// its stream moved from the adhoc key to containerID. Otherwise calling
+// BindExec twice for the same execID is a no-op.
 func (p *Proxy) BindExec(execID, containerID string) {
 	if execID == "" || containerID == "" {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if key, bound := p.execIndex[execID]; bound {
+		if adhoc := adhocKey(execID); key == adhoc {
+			p.containers[containerID] = p.containers[adhoc]
+			delete(p.containers, adhoc)
+			p.execIndex[execID] = containerID
+		}
+		return
+	}
 	cs, ok := p.containers[containerID]
 	if !ok {
 		cs = &connStream{ownerExecID: execID}
 		p.containers[containerID] = cs
-	}
-	if _, bound := p.execIndex[execID]; bound {
-		return
 	}
 	p.execIndex[execID] = containerID
 	if cs.stream != nil {

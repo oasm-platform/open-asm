@@ -148,6 +148,56 @@ describe('JobResultProcessor', () => {
     expect(processor).toBeDefined();
   });
 
+  describe('when the report is of an earlier run of the job', () => {
+    // A re-run keeps the job id: retryCount is the run the job is on now.
+    const rerunJob = { ...baseJob, retryCount: 1 };
+    const reportOfRun = (runGeneration?: number | null) =>
+      ({
+        ...baseBullJob,
+        data: { ...baseBullJob.data, runGeneration },
+        attemptsMade: 2,
+      }) as unknown as Parameters<JobResultProcessor['process']>[0];
+
+    beforeEach(() => {
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(rerunJob);
+    });
+
+    it.each([
+      ['a success', { error: false, payload: [{ url: 'https://a.example.com' }] }],
+      ['a failure', { error: true, raw: 'killed' }],
+    ])('discards %s without touching the job', async (_name, result) => {
+      mockStorageService.readJsonFile.mockResolvedValue(result);
+
+      await processor.process(reportOfRun(0));
+
+      expect(mockDataAdapterService.syncData).not.toHaveBeenCalled();
+      expect(mockJobRepository.update).not.toHaveBeenCalled();
+      expect(mockJobsRegistryService.handleJobError).not.toHaveBeenCalled();
+      expect(mockWorkflowRunnerService.onJobTerminal).not.toHaveBeenCalled();
+      expect(mockStorageService.deleteFile).toHaveBeenCalledWith(
+        'job-1-1710000000000.json',
+        'job-results',
+      );
+    });
+
+    it.each([
+      ['of the current run', 1],
+      ['of an older worker, which names no run', undefined],
+      ['whose run is null', null],
+    ])('completes the job for a report %s', async (_name, runGeneration) => {
+      mockStorageService.readJsonFile.mockResolvedValue({ error: false });
+
+      await processor.process(reportOfRun(runGeneration));
+
+      // Still conditional on the run read: a cancel and re-run may land while
+      // the result is being synced.
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        { id: 'job-1', status: JobStatus.IN_PROGRESS, retryCount: 1 },
+        expect.objectContaining({ status: JobStatus.COMPLETED }),
+      );
+    });
+  });
+
   describe('when the job is not found', () => {
     it('should delete the orphaned result file instead of leaking it', async () => {
       mockJobsRegistryService.findJobForUpdate.mockResolvedValue(null);

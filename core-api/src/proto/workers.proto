@@ -351,6 +351,9 @@ message RegisterRequest {
   optional string token = 3;
   optional WorkerMetadata metadata = 4;
   optional string version = 5;
+  // The worker honours CancelRequest.run_generation, so core may replay the
+  // cancel of a run it has since replaced with a re-run.
+  optional bool run_generation = 6;
 }
 
 message RegisterResponse {
@@ -380,6 +383,9 @@ message CancelRequest {
   string job_id = 1;
   string reason = 2;
   optional string cancelled_by = 3;
+  // Job.run_generation of the run this cancel stops. The worker ignores it
+  // for a later run of the same job id. Absent from an older core.
+  optional int32 run_generation = 4;
 }
 
 message EgressHttpLogBatch {

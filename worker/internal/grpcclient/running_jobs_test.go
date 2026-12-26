@@ -169,6 +169,37 @@ func TestReleaseJob_IgnoresAJobItNeverClaimed(t *testing.T) {
 	}
 }
 
+// A re-run keeps the job id and can be claimed while the earlier run is still
+// draining here: that run's release must not drop the re-run from the list,
+// or core requeues a job this worker is running.
+func TestReleaseJob_KeepsAJobClaimedAgainUntilBothRunsAreReleased(t *testing.T) {
+	// Given: the same id claimed twice
+	srv := newTestServer(t)
+	joins := recordJoins(srv)
+	srv.jobsSrv.nextBatchFn = func(ctx context.Context, req *jobsRegistry.NextBatchRequest) (*jobsRegistry.JobList, error) {
+		return batchOf("job-1"), nil
+	}
+	for range 2 {
+		if _, err := srv.client.NextJobs(context.Background(), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// When: one run is released and the worker rejoins, then the other
+	for range 2 {
+		srv.client.ReleaseJob("job-1")
+		if err := srv.client.Join(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Then
+	got := joins()
+	if len(got) != 2 || !equalIDs(got[0], []string{"job-1"}) || len(got[1]) != 0 {
+		t.Errorf("joins reported %v, want [[job-1] []]", got)
+	}
+}
+
 func equalIDs(got, want []string) bool {
 	if len(got) != len(want) {
 		return false

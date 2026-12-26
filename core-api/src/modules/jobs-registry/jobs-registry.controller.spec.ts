@@ -238,6 +238,36 @@ describe('JobsRegistryController', () => {
       expect(result.directEgress).toBe(false);
     });
 
+    it('sends the run number of the claim with every job (#1015)', async () => {
+      // Connector path.
+      mockJobsRegistryService.getNextJob.mockResolvedValue({
+        id: 'job-run',
+        workspaceId: 'ws-1',
+        category: 'vulnerabilities',
+        asset: { value: 'example.com' },
+        config: null,
+        tool: { id: 'nuclei', name: 'nuclei' },
+        runGeneration: 3,
+      });
+      mockConnectorRegistry.getConnector.mockReturnValue({
+        slug: 'nuclei',
+        image: 'ghcr.io/oasm-platform/connector-nuclei:3',
+      });
+      mockToolConfigProfilesService.resolveConfigForJob.mockResolvedValue({});
+      expect((await grpc.next({ id: 'worker-1' }, metadata)).runGeneration).toBe(3);
+
+      // Legacy path.
+      mockJobsRegistryService.getNextJob.mockResolvedValue({
+        id: 'job-legacy',
+        workspaceId: 'ws-1',
+        category: 'subdomains',
+        asset: { value: 'example.com' },
+        command: 'subfinder -d example.com',
+        runGeneration: 0,
+      });
+      expect((await grpc.next({ id: 'worker-1' }, metadata)).runGeneration).toBe(0);
+    });
+
     it('passes manifest egress: direct to the worker', async () => {
       mockJobsRegistryService.getNextJob.mockResolvedValue({
         id: 'job-nmap',
@@ -1087,6 +1117,41 @@ describe('JobsRegistryController', () => {
       expect(passedDto).toBe(dto);
       expect(category).toBe(ToolCategory.URL_DISCOVERY);
       expect(result).toEqual({ jobId: 'bull-job-id', queueId: 'job-result' });
+    });
+
+    it.each([
+      'resultSubdomains',
+      'resultHttpProbe',
+      'resultPorts',
+      'resultVulnerabilities',
+      'resultScreenshot',
+      'resultUrlDiscovery',
+    ] as const)('gRPC %s forwards the run of the report', async (method) => {
+      await grpc[method](
+        { workerId: 'worker-1', jobId: 'job-uuid', error: false, runGeneration: 3 },
+        metadata,
+      );
+
+      const [, passedDto] =
+        mockJobsRegistryService.updateResultByCategory.mock.calls[0];
+      expect(passedDto.runGeneration).toBe(3);
+    });
+
+    it('gRPC Result (deprecated) forwards the run of the report', async () => {
+      mockJobsRegistryService.updateResult = jest
+        .fn()
+        .mockResolvedValue({ jobId: 'bull-job-id' });
+
+      await grpc.result(
+        {
+          workerId: 'worker-1',
+          data: { jobId: 'job-uuid', runGeneration: 0 } as never,
+        },
+        metadata,
+      );
+
+      const [, passedDto] = mockJobsRegistryService.updateResult.mock.calls[0];
+      expect(passedDto.runGeneration).toBe(0);
     });
 
     it('S1 gRPC: ResultUrlDiscovery maps proto urls → dto.payload and returns {success:true}', async () => {

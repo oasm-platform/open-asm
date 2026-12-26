@@ -509,6 +509,18 @@ describe('JobDispatchService', () => {
         expect(job.inputs).toEqual({ target: 'https://example.com:8443' });
       });
 
+      it('carries the run number the claim took (#1015)', async () => {
+        // A re-run keeps the job id: the worker needs the run to ignore a
+        // cancel of an earlier one.
+        givenWorkerAndQueue(buildWorker(), [
+          { id: 'job-1', retryCount: 2, asset: { id: 'a1', value: 'x' } },
+        ]);
+
+        const [job] = await service.getNextJobs('worker-uuid', 1);
+
+        expect(job.runGeneration).toBe(2);
+      });
+
       it('carries the run id so a denied job can advance its run', async () => {
         const { qb } = givenWorkerAndQueue(buildWorker(), [
           { id: 'job-1', asset: { id: 'a1', value: 'x' }, jobHistory: { id: 'run-1' } },

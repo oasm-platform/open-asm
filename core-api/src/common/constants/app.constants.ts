@@ -203,6 +203,16 @@ export const TIMELINE_LOOKBACK_DAYS = 30;
 export const JOB_MAX_RETRIES = 4;
 
 /**
+ * Whether the stale-worker sweep (`WorkersService.resetStuckAndFailedJobs`)
+ * requeues a FAILED job. Its SQL must say the same: a cancel relies on this to
+ * stop the retries of a failed job.
+ */
+export const isRetriedFailedJob = (job: {
+  retryCount: number;
+  hasAsset: boolean;
+}): boolean => job.retryCount < JOB_MAX_RETRIES && job.hasAsset;
+
+/**
  * Cap on the running jobs returned per worker detail response. The console
  * polls that endpoint, so the payload is bounded on purpose; `currentJobsCount`
  * still reports the true total.

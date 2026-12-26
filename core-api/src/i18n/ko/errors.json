@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "워크스페이스에서 작업 기록을 찾을 수 없습니다",
   "jobNotFoundInRun": "실행에서 작업을 찾을 수 없습니다",
   "jobNotFoundWorkspace": "워크스페이스에서 작업을 찾을 수 없습니다",
+  "jobStillActive": "작업이 아직 대기 중이거나 실행 중입니다",
   "keyOwnerNotMemberThisWorkspace": "키 소유자가 이 워크스페이스의 멤버가 아닙니다",
   "leastOnePermissionGroupRequired": "권한 그룹이 하나 이상 필요합니다",
   "linkIdNotFound": "ID가 {linkId}인 링크를 찾을 수 없습니다",

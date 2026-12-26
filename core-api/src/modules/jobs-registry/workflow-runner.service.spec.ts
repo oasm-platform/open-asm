@@ -635,7 +635,10 @@ describe('WorkflowRunnerService', () => {
       expect(createNewJob).not.toHaveBeenCalled();
       // The run lock is released before the cancel opens its own transaction.
       expect(db.queryRunner.rollbackTransaction).toHaveBeenCalled();
-      expect(cancelJobHistory).toHaveBeenCalledWith('workspace-1', 'history-1');
+      // Closed even with nothing left to stop: a banned run is never advanced.
+      expect(cancelJobHistory).toHaveBeenCalledWith('workspace-1', 'history-1', {
+        closeRun: true,
+      });
     });
 
     it('keeps dispatching when the ban has expired', async () => {
