@@ -32,8 +32,8 @@ func waitStarting(t *testing.T, jobID string) {
 	waitFor(t, 3*time.Second, func() bool {
 		bridgeMu.Lock()
 		defer bridgeMu.Unlock()
-		js, ok := starting[jobID]
-		return ok && js.stop != nil
+		claims := starting[jobID]
+		return len(claims) > 0 && claims[len(claims)-1].stop != nil
 	})
 }
 

@@ -59,10 +59,12 @@ type Client struct {
 	// while it reports running. So no job core marked IN_PROGRESS for this
 	// worker is missing from the list core keeps on rejoin.
 	claimMu sync.RWMutex
-	// running holds the claimed jobs whose slot is not released yet; Join
-	// reports them (JoinRequest.running_job_ids). Guarded by runningMu.
+	// running counts, per job id, the claims whose slot is not released yet;
+	// Join reports the ids (JoinRequest.running_job_ids). A count because a
+	// re-run keeps the id and can be claimed while the earlier run still
+	// drains. Guarded by runningMu.
 	runningMu sync.Mutex
-	running   map[string]struct{}
+	running   map[string]int
 	// claimTimeout bounds one claim RPC: Join waits for claims in flight.
 	claimTimeout time.Duration // default 30s
 
@@ -153,7 +155,7 @@ func NewClient(apiKey, grpcHost string, logger Logger, dialOpts ...grpc.DialOpti
 		telemetryMaxDelay:    30 * time.Second,
 		telemetryCallTimeout: 3 * time.Second,
 		jobsAvailable:        make(chan struct{}, 1),
-		running:              make(map[string]struct{}),
+		running:              make(map[string]int),
 		claimTimeout:         30 * time.Second,
 	}
 

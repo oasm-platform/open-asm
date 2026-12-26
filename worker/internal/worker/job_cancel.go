@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -48,6 +49,12 @@ func (c runGeneration) stops(run runGeneration) bool {
 	return !c.known || !run.known || c.value >= run.value
 }
 
+// targets reports whether run is the run a cancel of generation c names, not
+// just an older one it stops too. Without both generations the id decides.
+func (c runGeneration) targets(run runGeneration) bool {
+	return !c.known || !run.known || c.value == run.value
+}
+
 func (c runGeneration) String() string {
 	if !c.known {
 		return "unknown"
@@ -71,6 +78,9 @@ func jobCancelReason(ctx context.Context) (string, bool) {
 
 // jobStart is a claimed job that has no running container yet.
 type jobStart struct {
+	// job is the claim this entry belongs to: each claim response carries its
+	// own message, even when a re-run repeats the id.
+	job       *pb.Job
 	gen       runGeneration
 	cancelled bool
 	reason    string
@@ -102,7 +112,7 @@ const (
 )
 
 var (
-	starting     = make(map[string]*jobStart)   // guarded by bridgeMu
+	starting     = make(map[string][]*jobStart) // one per claim; guarded by bridgeMu
 	earlyCancels = make(map[string]earlyCancel) // guarded by bridgeMu
 )
 
@@ -118,7 +128,7 @@ func trackClaimedJobs(jobs []*pb.Job, claimedAt time.Time) map[string]*jobStart 
 	tracked := make(map[string]*jobStart, len(jobs))
 	for _, job := range jobs {
 		id := job.GetId()
-		s := &jobStart{gen: generationOf(job.RunGeneration)}
+		s := &jobStart{job: job, gen: generationOf(job.RunGeneration)}
 		if early, ok := earlyCancels[id]; ok {
 			delete(earlyCancels, id)
 			applies := early.at.After(claimedAt)
@@ -129,20 +139,23 @@ func trackClaimedJobs(jobs []*pb.Job, claimedAt time.Time) map[string]*jobStart 
 				s.cancel(early.reason)
 			}
 		}
-		starting[id] = s
+		starting[id] = append(starting[id], s)
 		tracked[id] = s
 	}
 	return tracked
 }
 
-// untrackClaimedJob drops a claimed job's start entry, unless a later claim of
-// the same id replaced it.
+// untrackClaimedJob drops one claim's start entry. Entries of other claims of
+// the same id stay.
 func untrackClaimedJob(id string, s *jobStart) {
 	bridgeMu.Lock()
-	if starting[id] == s {
+	defer bridgeMu.Unlock()
+	rest := slices.DeleteFunc(starting[id], func(other *jobStart) bool { return other == s })
+	if len(rest) == 0 {
 		delete(starting, id)
+		return
 	}
-	bridgeMu.Unlock()
+	starting[id] = rest
 }
 
 // beginJobStart opens the start phase of a job: the returned context ends when
@@ -151,10 +164,11 @@ func beginJobStart(ctx context.Context, job *pb.Job) (startCtx context.Context, 
 	id := job.GetId()
 	startCtx, stop := context.WithCancelCause(ctx)
 	bridgeMu.Lock()
-	s, ok := starting[id]
-	if !ok {
-		s = &jobStart{gen: generationOf(job.RunGeneration)}
-		starting[id] = s
+	if i := slices.IndexFunc(starting[id], func(c *jobStart) bool { return c.job == job }); i >= 0 {
+		s = starting[id][i]
+	} else {
+		s = &jobStart{job: job, gen: generationOf(job.RunGeneration)}
+		starting[id] = append(starting[id], s)
 	}
 	s.stop = stop
 	if s.cancelled {
@@ -189,7 +203,9 @@ func registerBridge(execID string, entry *bridgeEntry, s *jobStart) (cancelReaso
 func cancelJob(jobID, reason string, gen runGeneration, now time.Time) (execs []string, stale bool) {
 	bridgeMu.Lock()
 	defer bridgeMu.Unlock()
-	known := false
+	// known: the cancel stops something here. here: that includes the run it
+	// names.
+	known, here := false, false
 	for execID, entry := range bridge {
 		if entry == nil || entry.jobID != jobID {
 			continue
@@ -199,28 +215,30 @@ func cancelJob(jobID, reason string, gen runGeneration, now time.Time) (execs []
 			continue
 		}
 		known = true
+		here = here || gen.targets(entry.gen)
 		if !entry.cancelling {
 			entry.cancelling = true
 			execs = append(execs, execID)
 		}
 	}
-	if s, ok := starting[jobID]; ok {
+	for _, s := range starting[jobID] {
 		if gen.stops(s.gen) {
 			known = true
+			here = here || gen.targets(s.gen)
 			s.cancel(reason)
 		} else {
 			stale = true
 		}
 	}
-	if !known {
-		// Kept even when stale: the claim of the run it targets may still be
-		// on its way, and a later run's claim ignores it.
+	if !here {
+		// The claim of the run it names may still be on its way, also while an
+		// older or later run is here; a later run's claim ignores it.
 		rememberEarlyCancel(jobID, reason, gen, now)
 	}
 	return execs, stale && !known
 }
 
-// rememberEarlyCancel keeps a cancel for a job not seen yet. Expired entries
+// rememberEarlyCancel keeps a cancel for a run not seen yet. Expired entries
 // go first; at the cap the oldest one makes room. A late cancel of an earlier
 // run never replaces one of a later run: the later one still stops its claim,
 // and the earlier one stops nothing a later claim would run. The kept entry

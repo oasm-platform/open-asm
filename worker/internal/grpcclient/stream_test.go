@@ -261,3 +261,36 @@ func TestRunWorkerStream_IgnoresCancelWithoutJobID(t *testing.T) {
 	default:
 	}
 }
+
+// Core replays the cancels of superseded runs only to a worker that registers
+// with run_generation.
+func TestRunWorkerStream_RegistersRunGenerationSupport(t *testing.T) {
+	registered := make(chan *workers.RegisterRequest, 1)
+	client, _ := newStreamTestClient(t, func(
+		srv grpc.BidiStreamingServer[workers.WorkerToCore, workers.CoreToWorker],
+	) error {
+		frame, err := srv.Recv()
+		if err != nil {
+			return err
+		}
+		select {
+		case registered <- frame.GetRegister():
+		default:
+		}
+		<-srv.Context().Done()
+		return srv.Context().Err()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() { _ = client.RunWorkerStream(ctx, nil) }()
+
+	select {
+	case req := <-registered:
+		if !req.GetRunGeneration() {
+			t.Fatalf("register run_generation = %v, want true", req.RunGeneration)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no register frame")
+	}
+}

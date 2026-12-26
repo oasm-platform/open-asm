@@ -843,11 +843,13 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	for k, v := range spec.Labels {
 		labels[k] = v
 	}
+	createID := randHex4() + randHex4()
 	for k, v := range map[string]string{
 		"trace_id":     opts.TraceID,
 		"tool":         spec.Tool,
 		"exec_id":      execID,
 		"oasm-managed": "true",
+		createIDLabel:  createID,
 	} {
 		labels[k] = v
 	}
@@ -940,6 +942,9 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 			resp, err = d.cli.ContainerCreate(ctx, config, hostConfig, nil, nil, name)
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				d.removeCancelledCreate(ctx, name, createID)
+			}
 			return Handle{}, fmt.Errorf("container create: %w", err)
 		}
 	}
@@ -980,6 +985,49 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		handle.Labels["oasm.worker_id"] = spec.WorkerID
 	}
 	return handle, nil
+}
+
+// createIDLabel marks the container of one Create call, so the cleanup of a
+// cancelled create cannot remove another container holding the same name.
+const createIDLabel = "oasm.create_id"
+
+const (
+	cancelledCreateTimeout    = 10 * time.Second
+	cancelledCreateChecks     = 3
+	cancelledCreateRetryDelay = 500 * time.Millisecond
+)
+
+// removeCancelledCreate removes the container a cancelled ContainerCreate may
+// have left: the daemon can finish a create whose request was dropped, and
+// possibly only after it, so a missing container is looked for again. It runs
+// detached from the cancelled ctx.
+func (d *DockerRuntime) removeCancelledCreate(ctx context.Context, name, createID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelledCreateTimeout)
+	defer cancel()
+	for attempt := 0; attempt < cancelledCreateChecks; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(cancelledCreateRetryDelay):
+			}
+		}
+		info, err := d.cli.ContainerInspect(ctx, name)
+		if errdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			d.logWarning("docker: check of cancelled create %s failed: %v", name, err)
+			continue
+		}
+		if info.Config == nil || info.Config.Labels[createIDLabel] != createID {
+			return
+		}
+		if err := d.cli.ContainerRemove(ctx, info.ID, container.RemoveOptions{Force: true}); err != nil {
+			d.logWarning("docker: removal of cancelled create %s failed: %v", name, err)
+		}
+		return
+	}
 }
 
 // Start starts the container unless it is already running. Create already

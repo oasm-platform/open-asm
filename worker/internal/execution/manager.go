@@ -532,13 +532,10 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				p.ReleaseReplica(id)
 			}
 		}
-		// Bind BEFORE Start: the connector can dial back as soon as the
-		// container boots. Routing the execution to its container first
-		// guarantees RegisterConnector never falls into the adhoc key — an
-		// unbound registration keys the stream under adhoc-<exec>, so the
-		// container is never mapped under its real ID and pool reuse later
-		// can never adopt it (silent Evict + orphan container: the
-		// "reuse-miss" bug).
+		// Bind before Start. DockerRuntime.Create has already started the
+		// container, so its connector may have registered by now; BindExec
+		// then moves that stream under the container ID, which warm-pool
+		// reuse adopts it by.
 		if binder != nil {
 			binder.BindExec(id, h.ID)
 		}
@@ -756,16 +753,26 @@ const killCheckTimeout = 10 * time.Second
 
 // confirmRemoved checks that a forced removal took. Cleanup only logs a
 // failure, and the execution is no longer tracked: a container still running
-// would scan on unseen. Only a missing or stopped container counts as gone; a
-// failed check retries the removal once. Each step gets its own deadline, as
-// the first removal may have used up ctx's. A stopped container whose removal
-// failed sends no traffic; it stays until the startup reconcile removes it.
+// would scan on unseen. Only a missing or stopped container counts as gone.
+// Otherwise (still running, or the check failed) the removal is retried once,
+// then tried again after a graceful stop, which can work where the kill did
+// not. Each step gets its own deadline, as the first removal may have used up
+// ctx's. A stopped container whose removal failed sends no traffic; it stays
+// until the startup reconcile removes it.
 func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
 	fresh := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.WithoutCancel(ctx), killCheckTimeout)
 	}
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt == 2 {
+			// Longer than killCheckTimeout: the stop waits out its grace period.
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ConnectorCleanupTimeout)
+			if err := m.rt.Cancel(sctx, h); err != nil {
+				m.logError("container stop failed", err)
+			}
+			cancel()
+		}
 		if attempt > 0 {
 			rctx, cancel := fresh()
 			if err := m.rt.Cleanup(rctx, h); err != nil {

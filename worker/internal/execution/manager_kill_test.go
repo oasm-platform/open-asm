@@ -94,8 +94,40 @@ func TestKillReportsAContainerItCouldNotStop(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "fake-1") {
 		t.Fatalf("Kill = %v, want an error naming the container", err)
 	}
-	if n := rt.CleanupCallCount(); n != 2 {
-		t.Fatalf("forced removals = %d, want 2", n)
+	if n := rt.CleanupCallCount(); n != 3 {
+		t.Fatalf("forced removals = %d, want 3 (the last after the graceful stop)", n)
+	}
+	if n := rt.CancelCallCount(); n != 1 {
+		t.Fatalf("graceful stop fallbacks = %d, want 1", n)
+	}
+}
+
+// A forced removal the engine refuses can leave the scan running while a
+// plain stop still works.
+func TestKillFallsBackToAGracefulStop(t *testing.T) {
+	for name, checkFails := range map[string]bool{"still running": false, "state unknown": true} {
+		t.Run(name, func(t *testing.T) {
+			rt, m, id := submitForKill(t)
+			if checkFails {
+				rt.SetInspectErr(func() error {
+					if rt.CancelCallCount() == 0 {
+						return context.DeadlineExceeded
+					}
+					return nil
+				})
+			} else {
+				rt.SetInspectFn(func() runtime.InspectResult {
+					return runtime.InspectResult{Running: rt.CancelCallCount() == 0}
+				})
+			}
+
+			if err := m.Kill(context.Background(), id); err != nil {
+				t.Fatalf("Kill: %v", err)
+			}
+			if n := rt.CancelCallCount(); n != 1 {
+				t.Fatalf("graceful stops = %d, want 1", n)
+			}
+		})
 	}
 }
 
