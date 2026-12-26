@@ -1,4 +1,5 @@
 import type { Severity } from '@/common/enums/enum';
+import type { ListedFinding } from '../../shared/finding-row';
 import type { TargetType } from '@/modules/targets/entities/target.entity';
 
 type RiskLevel = Exclude<Severity, Severity.INFO>;
@@ -59,16 +60,6 @@ interface NewDiscoveries {
   technologies: DiscoveryTechnology[];
 }
 
-interface NewFinding {
-  title: string;
-  severity: Severity;
-  cvss: number;
-  /** Raised from the detected version only. */
-  isPotential: boolean;
-  asset: string;
-  discovered: string;
-}
-
 interface RiskDistribution {
   level: RiskLevel;
   count: number;
@@ -103,7 +94,10 @@ export interface ReportData {
   weekly: WeeklyStats;
   vulnerabilityTrends: VulnerabilityTrends;
   newDiscoveries: NewDiscoveries;
-  newFindings: NewFinding[];
+  /** Confirmed findings only. */
+  newFindings: ListedFinding[];
+  /** Open findings raised from the detected version only. */
+  potentialCount: number;
   riskDistribution: RiskDistribution[];
   vulnerabilityByTarget: VulnerabilityByTarget[];
 }

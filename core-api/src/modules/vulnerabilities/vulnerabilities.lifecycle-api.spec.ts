@@ -44,6 +44,8 @@ function queryBuilder(result: { many?: unknown[]; total?: number; one?: unknown 
     'addSelect',
     'where',
     'andWhere',
+    'update',
+    'set',
     'skip',
     'take',
     'orderBy',
@@ -52,6 +54,7 @@ function queryBuilder(result: { many?: unknown[]; total?: number; one?: unknown 
     qb[name] = jest.fn(() => qb);
   }
   qb.getManyAndCount = jest.fn().mockResolvedValue([result.many ?? [], result.total ?? 0]);
+  qb.execute = jest.fn().mockResolvedValue({ affected: 1 });
   qb.getOne = jest.fn().mockResolvedValue(result.one);
   return qb;
 }
@@ -75,20 +78,22 @@ function setup() {
     query: jest.fn().mockResolvedValue([]),
     transaction: jest.fn((cb: (m: typeof manager) => unknown) => Promise.resolve(cb(manager))),
   };
+  const queue = { add: jest.fn() };
+  const analyze = jest.fn().mockResolvedValue('# Analysis');
   const service = new VulnerabilitiesService(
     vulnRepo as unknown as Repository<Vulnerability>,
     dismissRepo as unknown as Repository<VulnerabilityDismissal>,
-    {} as Queue,
+    queue as unknown as Queue,
     {} as JobsRegistryService,
     {} as ToolsService,
     {} as WorkflowsService,
-    {} as VulnerabilityAnalyzerRegistry,
+    { get: () => ({ analyze }) } as unknown as VulnerabilityAnalyzerRegistry,
     {} as NotificationsService,
     {} as Repository<Target>,
     {} as WorkflowRunnerService,
     dataSource as unknown as DataSource,
   );
-  return { service, vulnRepo, dismissRepo, manager, dataSource };
+  return { service, vulnRepo, dismissRepo, manager, dataSource, queue, analyze };
 }
 
 const eventsOf = (manager: { insert: jest.Mock }) =>
@@ -622,6 +627,21 @@ describe('VulnerabilitiesService lifecycle API', () => {
     it('404s outside the workspace', async () => {
       const { service } = setup();
       await expect(service.claimFix(['v-1'], WS, user)).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe('AI analysis', () => {
+    it('tells the model that a finding is potential', async () => {
+      const { service, vulnRepo, dataSource, queue, analyze } = setup();
+      vulnRepo.createQueryBuilder.mockReturnValue(queryBuilder({ one: { id: 'v-1' } }));
+      vulnRepo.findOne.mockResolvedValue({ id: 'v-1' });
+      dataSource.query.mockResolvedValue([{ id: 'v-1', isPotential: true }]);
+
+      await service.analyzeVulnerability('v-1', WS, user.id);
+      expect(queue.add).toHaveBeenCalledWith('v-1', expect.objectContaining({ isPotential: true }));
+
+      await service.processVulnerabilityAnalysis('v-1', WS, user.id);
+      expect(JSON.parse((analyze.mock.calls[0] as [string])[0])).toMatchObject({ id: 'v-1', isPotential: true });
     });
   });
 

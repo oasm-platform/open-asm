@@ -488,7 +488,7 @@
   "prop.afterNoSla": "El hallazgo entra en la lista como Nuevo y se anuncia como cualquier detección, así que se aplican las reglas de incidencias y las notificaciones.",
   "cve.title": "Detalles del CVE",
   "cve.rejected": "Rechazado",
-  "cve.kevBadge": "Explotado activamente",
+  "cve.kevBadge": "Explotada conocida",
   "cve.kevTitle": "Incluido en el catálogo CISA Known Exploited Vulnerabilities",
   "cve.kevAdded": "Añadido el {date}",
   "cve.kevDue": "corrección antes del {date}",

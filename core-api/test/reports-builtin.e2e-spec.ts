@@ -288,12 +288,12 @@ describe('Builtin report templates (e2e)', () => {
 
       // Open, not info, newest first; a null CVSS renders as 0.
       expect(data.newFindings).toEqual([
-        { title: 'Crit RCE', severity: 'critical', cvss: 9, isPotential: false, asset: A.h1Value, discovered: formatDay(THIS) },
-        { title: 'High SQLi', severity: 'high', cvss: 8, isPotential: false, asset: A.h1Value, discovered: formatDay(THIS_EARLIER) },
-        { title: 'Med XSS', severity: 'medium', cvss: 5, isPotential: false, asset: A.h2Value, discovered: formatDay(LAST_WEEK) },
-        { title: 'Low Banner', severity: 'low', cvss: 2, isPotential: false, asset: A.h3Value, discovered: formatDay(LAST_WEEK_EARLIER) },
-        { title: 'Expired Dismissal', severity: 'critical', cvss: 10, isPotential: false, asset: A.h3Value, discovered: formatDay(OLD) },
-        { title: 'Med NoCvss', severity: 'medium', cvss: 0, isPotential: false, asset: A.h3Value, discovered: formatDay(OLD_EARLIER) },
+        { title: 'Crit RCE', severity: 'critical', cvss: 9, asset: A.h1Value, discovered: formatDay(THIS) },
+        { title: 'High SQLi', severity: 'high', cvss: 8, asset: A.h1Value, discovered: formatDay(THIS_EARLIER) },
+        { title: 'Med XSS', severity: 'medium', cvss: 5, asset: A.h2Value, discovered: formatDay(LAST_WEEK) },
+        { title: 'Low Banner', severity: 'low', cvss: 2, asset: A.h3Value, discovered: formatDay(LAST_WEEK_EARLIER) },
+        { title: 'Expired Dismissal', severity: 'critical', cvss: 10, asset: A.h3Value, discovered: formatDay(OLD) },
+        { title: 'Med NoCvss', severity: 'medium', cvss: 0, asset: A.h3Value, discovered: formatDay(OLD_EARLIER) },
       ]);
 
       expect(data.newDiscoveries).toEqual({
@@ -436,6 +436,39 @@ describe('Builtin report templates (e2e)', () => {
       await expect(
         runner.run(BUILTIN_TEMPLATES.vulnerability, scopeOf(A.workspaceId), { targetIds: tooMany }),
       ).rejects.toMatchObject({ code: 'INVALID_QUERY', status: 400 });
+    });
+  });
+
+  describe('potential findings', () => {
+    it('leave the lists to the confirmed ones, with a short list and a total of their own', async () => {
+      const owner = await createUserWithWorkspace(app.server, 'rep-potential');
+      workspaceIds.push(owner.workspace.id);
+      userIds.push(owner.user.userId);
+      const scope = scopeOf(owner.workspace.id);
+      const target = await seedTarget(owner.workspace.id, `repp-${randomUUID()}.example.com`, 'DOMAIN', LAST_WEEK);
+      const host = await seedHost(target, `h.repp-${randomUUID()}.example.com`, LAST_WEEK);
+      await seedVuln('repP', { key: 'real', name: 'Real', severity: 'low', host, createdAt: OLD, cvss: 2 });
+      await seedVuln('repP', { key: 'info', name: 'Real info', severity: 'info', host, createdAt: OLD, cvss: 0 });
+      // Newer and scored higher than the confirmed ones
+      for (let i = 0; i < 60; i++) {
+        const id = await seedVuln('repP', { key: `p${i}`, name: `Potential ${i}`, severity: 'critical', host, createdAt: THIS, cvss: 9 });
+        await dataSource.query(
+          `INSERT INTO vulnerability_version_matches ("vulnerabilityId", "workspaceId", "cveId") VALUES ($1, $2, 'CVE-2024-0001')`,
+          [id, owner.workspace.id],
+        );
+      }
+
+      const report = await runner.run(BUILTIN_TEMPLATES.vulnerability, scope, {});
+      expect(report.allVulnerabilities.map((v) => v.name)).toEqual(['Real']);
+      expect(report.potential.total).toBe(60);
+      expect(report.potential.findings).toHaveLength(50);
+      expect(report.potential.findings[0]).toMatchObject({ severity: 'critical', cvss: 9 });
+      // 60 potential + 1 detailed + 1 informational
+      expect(report.summary.totalVulnerabilities).toBe(62);
+
+      const summary = await runner.run(BUILTIN_TEMPLATES.summary, scope, {});
+      expect(summary.newFindings.map((f) => f.title)).toEqual(['Real']);
+      expect(summary.potentialCount).toBe(60);
     });
   });
 

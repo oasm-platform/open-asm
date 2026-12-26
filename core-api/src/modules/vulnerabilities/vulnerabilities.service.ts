@@ -603,7 +603,9 @@ export class VulnerabilitiesService {
 
   /**
    * Timeline events of every finding in the workspace, newest first, a page
-   * at a time, each with the finding, its asset and who caused it.
+   * at a time, each with the finding, its asset and who caused it. Potential
+   * findings are left out: most of them close without a fix. One that a person
+   * confirms brings its whole history with it.
    */
   async getActivity(
     query: GetVulnerabilityActivityQueryDto,
@@ -621,7 +623,8 @@ export class VulnerabilitiesService {
          JOIN "vulnerabilities" v ON v.id = e."vulnerabilityId"
          JOIN "assets" a ON a.id = v."assetId"
          JOIN "targets" t ON t.id = a."targetId"`;
-    const where = `WHERE e."workspaceId" = $1 AND t."workspaceId" = $1${typeFilter}`;
+    const where = `WHERE e."workspaceId" = $1 AND t."workspaceId" = $1
+         AND NOT ${potentialVulnerabilityCondition('v')}${typeFilter}`;
     // Both go into the SQL text, so they are clamped to safe integers whatever the caller passed.
     const { limit, offset } = pageWindow(query);
 
@@ -1228,6 +1231,7 @@ export class VulnerabilitiesService {
       }
     }
 
+    const payload = await this.toAnalysisPayload(vulnerability);
     await this.vulnerabilitiesRepository.update(
       { id },
       { analyzeStatus: VulnerabilityAnalyzeStatus.RUNNING },
@@ -1235,7 +1239,7 @@ export class VulnerabilitiesService {
     this.logger.log(`Starting analysis for vulnerability ${id}`);
 
     await this.vulnerabilityAnalysisQueue.add(id, {
-      ...this.toAnalysisPayload(vulnerability),
+      ...payload,
       workspaceId,
       userId,
     });
@@ -1259,12 +1263,11 @@ export class VulnerabilitiesService {
       return;
     }
 
+    let wasPotential = false;
     try {
-      const vulnerabilityJson = JSON.stringify(
-        this.toAnalysisPayload(vulnerability),
-        null,
-        2,
-      );
+      const payload = await this.toAnalysisPayload(vulnerability);
+      wasPotential = payload.isPotential;
+      const vulnerabilityJson = JSON.stringify(payload, null, 2);
       const analyzeResult = await this.analyzers.get().analyze(
         vulnerabilityJson,
         workspaceId,
@@ -1281,23 +1284,21 @@ export class VulnerabilitiesService {
           `AI returned non-markdown content for vulnerability ${jobId}, wrapping as error`,
         );
         const errorContent = `# Analysis Error\n\nAI returned invalid content:\n\n${analyzeResult}`;
-        await this.vulnerabilitiesRepository.update(
-          { id: jobId },
-          {
-            analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
-            analyzeResult: errorContent,
-          },
-        );
+        await this.saveAnalysis(jobId, wasPotential, {
+          analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
+          analyzeResult: errorContent,
+        });
         return;
       }
 
-      await this.vulnerabilitiesRepository.update(
-        { id: jobId },
-        {
-          analyzeStatus: VulnerabilityAnalyzeStatus.DONE,
-          analyzeResult,
-        },
-      );
+      const saved = await this.saveAnalysis(jobId, wasPotential, {
+        analyzeStatus: VulnerabilityAnalyzeStatus.DONE,
+        analyzeResult,
+      });
+      if (!saved) {
+        this.logger.log(`Dropped the analysis of vulnerability ${jobId}: it was confirmed or reset meanwhile`);
+        return;
+      }
 
       this.logger.log(`Analysis completed for vulnerability ${jobId}`);
 
@@ -1309,21 +1310,43 @@ export class VulnerabilitiesService {
         `Analysis failed for vulnerability ${jobId}: ${errorMessage}`,
       );
 
-      await this.vulnerabilitiesRepository.update(
-        { id: jobId },
-        {
-          analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
-          analyzeResult: `# Analysis Error\n\n**Error details:** ${errorMessage}`,
-        },
-      );
+      await this.saveAnalysis(jobId, wasPotential, {
+        analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
+        analyzeResult: `# Analysis Error\n\n**Error details:** ${errorMessage}`,
+      });
     }
   }
 
-  private toAnalysisPayload(
+  /**
+   * False when the analysis is out of date: it was written for a potential
+   * finding that a person has confirmed since, which cleared the analysis.
+   */
+  private async saveAnalysis(
+    id: string,
+    wasPotential: boolean,
+    changes: Pick<Vulnerability, 'analyzeStatus' | 'analyzeResult'>,
+  ): Promise<boolean> {
+    const update = this.vulnerabilitiesRepository
+      .createQueryBuilder()
+      .update()
+      .set(changes)
+      .where('id = :id', { id });
+    if (wasPotential) {
+      // The status as well: an update that waited for the confirmation still sees the old match row
+      update.andWhere(
+        `"analyzeStatus" <> '${VulnerabilityAnalyzeStatus.NOT_ANALYZED}' AND ${potentialVulnerabilityCondition('vulnerabilities')}`,
+      );
+    }
+    return (await update.execute()).affected !== 0;
+  }
+
+  private async toAnalysisPayload(
     vulnerability: Vulnerability,
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown> & { isPotential: boolean }> {
+    const flags = await this.cveFlags([vulnerability.id]);
     return {
       id: vulnerability.id,
+      isPotential: flags.get(vulnerability.id)?.isPotential ?? false,
       name: vulnerability.name,
       description: vulnerability.description,
       synopsis: vulnerability.synopsis,

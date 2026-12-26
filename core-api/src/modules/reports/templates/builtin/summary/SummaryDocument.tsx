@@ -11,7 +11,8 @@ import { ReportInfo } from '../../shared/components/ReportInfo';
 import { SectionHeader } from '../../shared/components/SectionHeader';
 import { MetricCard } from '../../shared/components/MetricCard';
 import { SeverityDistribution } from '../../shared/components/SeverityDistribution';
-import { SeverityBadge, RiskBadge } from '../../shared/components/Badge';
+import { RiskBadge } from '../../shared/components/Badge';
+import { FindingsTable } from '../../shared/components/FindingsTable';
 import { BarChart } from '../../shared/components/BarChart';
 
 // Ensure fonts are registered
@@ -114,6 +115,13 @@ const styles = StyleSheet.create({
     color: slate[400],
     textAlign: 'center',
     paddingVertical: 16,
+    fontFamily: 'Inter',
+  },
+
+  note: {
+    fontSize: 8,
+    color: slate[600],
+    marginTop: 8,
     fontFamily: 'Inter',
   },
 
@@ -516,81 +524,15 @@ const NewDiscoveries: React.FC<{ data: ReportData }> = ({ data }) => {
 const NewFindings: React.FC<{ data: ReportData }> = ({ data }) => (
   <View style={styles.section}>
     <SectionHeader number="05" title="New Vulnerabilities Discovered" />
-    {data.newFindings.length === 0 ? (
-      <Text style={styles.noData}>No new vulnerabilities in this period</Text>
+    {data.newFindings.length > 0 ? (
+      <FindingsTable findings={data.newFindings} />
     ) : (
-      <View>
-        <View style={styles.tableHeader}>
-          <Text style={[styles.th, { width: '28%' }]}>Vulnerability</Text>
-          <Text
-            style={[
-              styles.th,
-              { width: '18%', textAlign: 'center' as const },
-            ]}
-          >
-            Severity
-          </Text>
-          <Text
-            style={[
-              styles.th,
-              { width: '8%', textAlign: 'center' as const },
-            ]}
-          >
-            CVSS
-          </Text>
-          <Text style={[styles.th, { width: '30%' }]}>Affected Asset</Text>
-          <Text style={[styles.th, { width: '16%' }]}>Discovered</Text>
-        </View>
-        {data.newFindings.map((f, i) => (
-          <View
-            key={i}
-            style={[styles.tableRow, ...(i % 2 === 1 ? [styles.tableRowAlt] : [])]}
-          >
-            <Text style={[styles.td, { width: '28%' }]}>
-              {f.title}
-              {f.isPotential && ' (potential, not confirmed)'}
-            </Text>
-            <View
-              style={[
-                styles.td,
-                styles.badgeCell,
-                { width: '18%' },
-              ]}
-            >
-              <SeverityBadge severity={f.severity} />
-            </View>
-            <View
-              style={[
-                styles.td,
-                styles.tdMono,
-                styles.badgeCell,
-                { width: '8%' },
-              ]}
-            >
-              <Text style={{ textAlign: 'center' }}>{f.cvss}</Text>
-            </View>
-            <View
-              style={[
-                styles.td,
-                styles.tdMono,
-                styles.badgeCell,
-                { width: '30%' },
-              ]}
-            >
-              <Text>{f.asset}</Text>
-            </View>
-            <View
-              style={[
-                styles.td,
-                styles.badgeCell,
-                { width: '16%' },
-              ]}
-            >
-              <Text style={{ fontSize: 7, color: slate[500] }}>{f.discovered}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
+      <Text style={styles.noData}>No new confirmed vulnerabilities in this period</Text>
+    )}
+    {data.potentialCount > 0 && (
+      <Text style={styles.note}>
+        {`Not listed: ${data.potentialCount} potential vulnerabilities, based on the detected version, not confirmed. The totals of this report include them.`}
+      </Text>
     )}
   </View>
 );
@@ -710,9 +652,10 @@ function buildSections(data: ReportData): SectionEntry[] {
     // 05 – New Vulnerabilities Discovered
     {
       estimatedHeight:
-        data.newFindings.length === 0
+        (data.newFindings.length === 0
           ? 35
-          : 20 + 12 + data.newFindings.length * 15,
+          : 20 + 12 + data.newFindings.length * 15) +
+        (data.potentialCount > 0 ? 22 : 0),
       render: () => <NewFindings data={data} />,
     },
     // 06 – Vulnerability by Target

@@ -479,7 +479,7 @@
   "prop.afterNoSla": "Phát hiện được thêm vào danh sách với trạng thái Mới và được thông báo như mọi phát hiện khác, nên quy tắc issue và thông báo sẽ được áp dụng.",
   "cve.title": "Chi tiết CVE",
   "cve.rejected": "Bị từ chối",
-  "cve.kevBadge": "Đang bị khai thác",
+  "cve.kevBadge": "Đã bị khai thác",
   "cve.kevTitle": "Có trong danh mục CISA Known Exploited Vulnerabilities",
   "cve.kevAdded": "Thêm vào ngày {date}",
   "cve.kevDue": "hạn xử lý {date}",

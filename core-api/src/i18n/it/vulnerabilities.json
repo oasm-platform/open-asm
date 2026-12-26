@@ -488,7 +488,7 @@
   "prop.afterNoSla": "Il rilevamento entra nell'elenco come Nuovo e viene notificato come ogni rilevamento, quindi si applicano le regole delle issue e le notifiche.",
   "cve.title": "Dettagli CVE",
   "cve.rejected": "Respinto",
-  "cve.kevBadge": "Sfruttato attivamente",
+  "cve.kevBadge": "Sfruttata nota",
   "cve.kevTitle": "Presente nel catalogo CISA Known Exploited Vulnerabilities",
   "cve.kevAdded": "Aggiunto il {date}",
   "cve.kevDue": "correzione entro il {date}",

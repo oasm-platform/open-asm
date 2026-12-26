@@ -1,5 +1,5 @@
 import type { QueryBatchInput } from '@/modules/attack-surface-query/domain/query.schema';
-import { findingFilters, inPeriod, open, type ReportOptions } from '../../shared/asq-filters';
+import { confirmed, findingFilters, inPeriod, open, potential, type ReportOptions } from '../../shared/asq-filters';
 import { severityMatrix } from '../../shared/severity-matrix';
 import { weekStart } from '../../shared/report-header';
 
@@ -66,10 +66,16 @@ export function summaryQueries(o: ReportOptions, now: Date): QueryBatchInput[] {
     },
     newFindings: {
       from: 'vulnerabilities',
-      select: ['name', 'severity', 'cvssScore', 'isPotential', 'host.value', 'firstSeen'],
-      where: and([open, { field: 'severity', op: 'neq', value: 'info' }, ...datesAndTargets]),
+      select: ['name', 'severity', 'cvssScore', 'host.value', 'firstSeen'],
+      where: and([open, { field: 'severity', op: 'neq', value: 'info' }, confirmed, ...datesAndTargets]),
       orderBy: [{ field: 'firstSeen', dir: 'desc' }],
       limit: LIST_LIMIT,
+    },
+    // Counted, not listed: one CVE sweep would fill the whole list.
+    potentialCount: {
+      from: 'vulnerabilities',
+      aggregate: { n: { fn: 'count' } },
+      where: and([open, potential, ...datesAndTargets]),
     },
   };
 

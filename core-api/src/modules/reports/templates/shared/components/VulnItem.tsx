@@ -46,13 +46,6 @@ const styles = StyleSheet.create({
     color: slate[500],
     fontFamily: 'Inter',
   },
-  potential: {
-    marginTop: 4,
-    fontSize: 8,
-    fontWeight: '600',
-    color: slate[700],
-    fontFamily: 'Inter',
-  },
   scoreSep: {
     color: slate[300],
   },
@@ -215,7 +208,6 @@ interface VulnItemProps {
   cvssMetric?: string;
   epssScore?: number | null;
   vprScore?: number | null;
-  isPotential?: boolean;
   asset: string;
   tool: string;
   ipAddress?: string;
@@ -242,7 +234,6 @@ export const VulnItem: React.FC<VulnItemProps> = ({
   cvssMetric,
   epssScore,
   vprScore,
-  isPotential,
   asset,
   tool,
   ipAddress,
@@ -289,9 +280,6 @@ export const VulnItem: React.FC<VulnItemProps> = ({
               </>
             )}
           </View>
-          {isPotential && (
-            <Text style={styles.potential}>Potential: based on the detected version, not confirmed</Text>
-          )}
         </View>
       </View>
 

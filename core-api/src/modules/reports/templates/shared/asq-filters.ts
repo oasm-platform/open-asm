@@ -11,6 +11,9 @@ const SEVERITY_ORDER = ['info', 'low', 'medium', 'high', 'critical'];
 
 export const open = { field: 'isOpen', op: 'eq', value: 'true' } as const;
 
+export const potential = { field: 'isPotential', op: 'eq', value: 'true' } as const;
+export const confirmed = { ...potential, value: 'false' } as const;
+
 export const inPeriod = (field: string, from: Date, to: Date): unknown[] => [
   { field, op: 'gte', value: from.toISOString() },
   { field, op: 'lte', value: to.toISOString() },

@@ -237,11 +237,13 @@ export class TargetOverviewService {
            FROM generate_series(date_trunc('week', now()) - interval '7 weeks', date_trunc('week', now()), interval '1 week') AS w(week)
            LEFT JOIN vulnerabilities v
              ON v."assetId" IN (${TARGET_ASSETS}) AND ${approvedVulnerabilityCondition('v')}
+            AND NOT ${potentialVulnerabilityCondition('v')}
             AND date_trunc('week', v."createdAt") = w.week
           GROUP BY w.week ORDER BY w.week`,
       ),
       q<TargetTopVulnerabilityDto[]>(
-        `SELECT v.id, v.name, v.severity, a.value AS "assetValue", v."cveId", v."createdAt"
+        `SELECT v.id, v.name, v.severity, a.value AS "assetValue", v."cveId", v."createdAt",
+                ${potentialVulnerabilityCondition('v')} AS "isPotential"
            FROM vulnerabilities v JOIN assets a ON a.id = v."assetId"
           WHERE a."targetId" = $1::uuid AND ${openVulnerabilityCondition('v')}
           ORDER BY ${SEVERITY_RANK_SQL} DESC, v."createdAt" DESC LIMIT 5`,
@@ -360,7 +362,8 @@ export class TargetOverviewService {
                   AND cj.status = '${JobStatus.IN_PROGRESS}'
                 ORDER BY cj."pickJobAt" DESC NULLS LAST LIMIT 1) AS "currentTool",
               (SELECT COUNT(*)::int FROM vulnerabilities v
-                WHERE v."jobHistoryId" = jh.id AND v."assetId" IN (${TARGET_ASSETS})) AS "newVulnerabilities"
+                WHERE v."jobHistoryId" = jh.id AND v."assetId" IN (${TARGET_ASSETS})
+                  AND NOT ${potentialVulnerabilityCondition('v')}) AS "newVulnerabilities"
          FROM job_histories jh
          LEFT JOIN workflows w ON w.id = jh."workflowId"
          LEFT JOIN projects p ON p.id = jh."projectId"
@@ -399,7 +402,8 @@ export class TargetOverviewService {
   /**
    * What appeared on the target, newest first, a page at a time: assets,
    * services and vulnerabilities found, and vulnerabilities a scan confirmed
-   * fixed. Rows that share a time are ordered by kind then id, so pages never
+   * fixed. Potential findings are left out both ways: most of them close
+   * without a fix. Rows that share a time are ordered by kind then id, so pages never
    * overlap or skip a row.
    */
   async changes(id: string, workspaceId: string, query: GetTargetChangesQueryDto) {
@@ -425,7 +429,7 @@ export class TargetOverviewService {
         select: `'vulnerability' AS kind, v."createdAt" AS at, v.id, v.name AS label,
                  a.value AS "assetValue", v.severity`,
         from: `vulnerabilities v JOIN assets a ON a.id = v."assetId"
-               WHERE a."targetId" = $1::uuid AND ${approvedVulnerabilityCondition('v')}`,
+               WHERE a."targetId" = $1::uuid AND ${approvedVulnerabilityCondition('v')} AND NOT ${potentialVulnerabilityCondition('v')}`,
         at: 'v."createdAt"',
       },
       [TargetChangeKind.FIXED]: {
