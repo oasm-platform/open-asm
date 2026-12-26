@@ -568,6 +568,10 @@ describe('SystemConfigsController', () => {
       await controller.updateSettings(dto, request);
 
       expect(updateSettings).toHaveBeenCalledWith(dto, '203.0.113.7');
+
+      // Switching it on here would start no sync
+      await expect(controller.updateSettings({ cveIntelligence: { enabled: true } }, request)).rejects.toThrow('/admin/cve-intelligence');
+      expect(updateSettings).toHaveBeenCalledTimes(1);
     });
   });
 

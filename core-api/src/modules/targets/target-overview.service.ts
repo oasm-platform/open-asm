@@ -12,6 +12,7 @@ import {
   approvedVulnerabilityCondition,
   fixedVulnerabilityCondition,
   openVulnerabilityCondition,
+  potentialVulnerabilityCondition,
 } from '@/modules/vulnerabilities/open-vulnerability';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -62,6 +63,12 @@ const TARGET_RUNS = `
   UNION
   SELECT jh.id FROM job_histories jh
    WHERE jh.scope -> 'targetIds' @> jsonb_build_array($1::uuid::text)`;
+
+/**
+ * When a vulnerability `v` became one. Not `createdAt`: the row of a potential
+ * finding is older than the scan that confirmed it.
+ */
+const DETECTED_AT = `COALESCE(v."firstDetectedDate"::timestamp, v."createdAt")`;
 
 /** A run still to finish, among those of the last week. */
 const ACTIVE_RUN_SQL = `(NOT jh."isCompleted"
@@ -221,12 +228,12 @@ export class TargetOverviewService {
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v
           WHERE v."assetId" IN (${TARGET_ASSETS}) AND ${openVulnerabilityCondition('v')}
-            AND v."createdAt" > LOCALTIMESTAMP - interval '7 days'`,
+            AND ${DETECTED_AT} > LOCALTIMESTAMP - interval '7 days'`,
       ),
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v
           WHERE v."assetId" IN (${TARGET_ASSETS}) AND ${fixedVulnerabilityCondition('v')}
-            AND v."fixedAt" > now() - interval '7 days'`,
+            AND NOT ${potentialVulnerabilityCondition('v')} AND v."fixedAt" > now() - interval '7 days'`,
       ),
       q<WeeklyNewVulnerabilitiesDto[]>(
         `SELECT to_char(w.week, 'YYYY-MM-DD') AS week,
@@ -236,11 +243,13 @@ export class TargetOverviewService {
            FROM generate_series(date_trunc('week', now()) - interval '7 weeks', date_trunc('week', now()), interval '1 week') AS w(week)
            LEFT JOIN vulnerabilities v
              ON v."assetId" IN (${TARGET_ASSETS}) AND ${approvedVulnerabilityCondition('v')}
-            AND date_trunc('week', v."createdAt") = w.week
+            AND NOT ${potentialVulnerabilityCondition('v')}
+            AND date_trunc('week', ${DETECTED_AT}) = w.week
           GROUP BY w.week ORDER BY w.week`,
       ),
       q<TargetTopVulnerabilityDto[]>(
-        `SELECT v.id, v.name, v.severity, a.value AS "assetValue", v."cveId", v."createdAt"
+        `SELECT v.id, v.name, v.severity, a.value AS "assetValue", v."cveId", v."createdAt",
+                ${potentialVulnerabilityCondition('v')} AS "isPotential"
            FROM vulnerabilities v JOIN assets a ON a.id = v."assetId"
           WHERE a."targetId" = $1::uuid AND ${openVulnerabilityCondition('v')}
           ORDER BY ${SEVERITY_RANK_SQL} DESC, v."createdAt" DESC LIMIT 5`,
@@ -359,7 +368,8 @@ export class TargetOverviewService {
                   AND cj.status = '${JobStatus.IN_PROGRESS}'
                 ORDER BY cj."pickJobAt" DESC NULLS LAST LIMIT 1) AS "currentTool",
               (SELECT COUNT(*)::int FROM vulnerabilities v
-                WHERE v."jobHistoryId" = jh.id AND v."assetId" IN (${TARGET_ASSETS})) AS "newVulnerabilities"
+                WHERE v."jobHistoryId" = jh.id AND v."assetId" IN (${TARGET_ASSETS})
+                  AND NOT ${potentialVulnerabilityCondition('v')}) AS "newVulnerabilities"
          FROM job_histories jh
          LEFT JOIN workflows w ON w.id = jh."workflowId"
          LEFT JOIN projects p ON p.id = jh."projectId"
@@ -398,7 +408,8 @@ export class TargetOverviewService {
   /**
    * What appeared on the target, newest first, a page at a time: assets,
    * services and vulnerabilities found, and vulnerabilities a scan confirmed
-   * fixed. Rows that share a time are ordered by kind then id, so pages never
+   * fixed. Potential findings are left out both ways: most of them close
+   * without a fix. Rows that share a time are ordered by kind then id, so pages never
    * overlap or skip a row.
    */
   async changes(id: string, workspaceId: string, query: GetTargetChangesQueryDto) {
@@ -421,17 +432,17 @@ export class TargetOverviewService {
         at: 's."createdAt"',
       },
       [TargetChangeKind.VULNERABILITY]: {
-        select: `'vulnerability' AS kind, v."createdAt" AS at, v.id, v.name AS label,
+        select: `'vulnerability' AS kind, ${DETECTED_AT} AS at, v.id, v.name AS label,
                  a.value AS "assetValue", v.severity`,
         from: `vulnerabilities v JOIN assets a ON a.id = v."assetId"
-               WHERE a."targetId" = $1::uuid AND ${approvedVulnerabilityCondition('v')}`,
-        at: 'v."createdAt"',
+               WHERE a."targetId" = $1::uuid AND ${approvedVulnerabilityCondition('v')} AND NOT ${potentialVulnerabilityCondition('v')}`,
+        at: DETECTED_AT,
       },
       [TargetChangeKind.FIXED]: {
         select: `'fixed' AS kind, v."fixedAt"::timestamp AS at, v.id, v.name AS label,
                  a.value AS "assetValue", v.severity`,
         from: `vulnerabilities v JOIN assets a ON a.id = v."assetId"
-               WHERE a."targetId" = $1::uuid AND ${fixedVulnerabilityCondition('v')}
+               WHERE a."targetId" = $1::uuid AND ${fixedVulnerabilityCondition('v')} AND NOT ${potentialVulnerabilityCondition('v')}
                  AND v."fixedAt" IS NOT NULL`,
         at: 'v."fixedAt"',
       },

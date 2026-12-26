@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { FileText, LoaderCircle, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { uploadToPresignedPost } from '@/services/storage';
 import { apiErrorMessage, useInvalidateProjects } from '../project-utils';
 
 export const INSTRUCTION_MAX = 2000;
@@ -35,18 +36,6 @@ const formatSize = (bytes: number) =>
     : bytes < 1024 * 1024
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-
-/** POSTs the file to the presigned form: its fields first, the file last. */
-async function postToForm(
-  upload: { url: string; fields: Record<string, string> },
-  file: File,
-) {
-  const form = new FormData();
-  for (const [key, value] of Object.entries(upload.fields)) form.append(key, value);
-  form.append('file', file);
-  const res = await fetch(upload.url, { method: 'POST', body: form });
-  if (!res.ok) throw new Error(`Upload failed: ${res.status} ${res.statusText}`);
-}
 
 /**
  * What an AI Studio chat about the project reads: the members' instruction
@@ -98,7 +87,7 @@ export function AgentContextCard({ project }: { project: Project }) {
         fileName: file.name,
         sizeBytes: file.size,
       });
-      await postToForm(upload, file);
+      await uploadToPresignedPost(upload, file);
       await projectsControllerCompleteFile(project.id, artifact.id);
       toast.success(t('projects.agent.fileAdded', { name: file.name }));
     } catch (error) {

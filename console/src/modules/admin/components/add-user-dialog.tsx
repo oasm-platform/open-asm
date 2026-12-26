@@ -37,12 +37,14 @@ import { type TFunction, useT } from '@/lib/i18n-dictionary';
 
 const createFormSchema = (t: TFunction) =>
   z.object({
-  name: z.string().min(1, t('admin.addUser.nameRequired')),
-  email: z.string().min(1, t('admin.addUser.emailRequired'))
+    name: z.string().min(1, t('admin.addUser.nameRequired')),
+    email: z
+      .string()
+      .min(1, t('admin.addUser.emailRequired'))
       .email(t('admin.addUser.invalidEmail')),
-  password: z.string().min(8, t('admin.addUser.passwordMin')),
-  role: z.enum(['user', 'admin']),
-});
+    password: z.string().min(8, t('admin.addUser.passwordMin')),
+    role: z.enum(['user', 'admin']),
+  });
 
 type FormValues = z.infer<ReturnType<typeof createFormSchema>>;
 
@@ -181,7 +183,9 @@ export function AddUserDialog() {
                   >
                     <FormControl>
                       <SelectTrigger>
-                        <SelectValue placeholder={t('admin.addUser.rolePlaceholder')} />
+                        <SelectValue
+                          placeholder={t('admin.addUser.rolePlaceholder')}
+                        />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>

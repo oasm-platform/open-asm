@@ -5,6 +5,9 @@ import type { NotificationType } from '@/services/apis/gen/queries';
 const TYPE_NAMES: Record<NotificationType, (t: TFunction) => string> = {
   ASSET_NEW_DETECT: (t) => t('settings.notifications.types.assetNewDetect'),
   NEW_VULNERABILITY_FOUND: (t) => t('settings.notifications.types.newVulnerabilityFound'),
+  POTENTIAL_VULNERABILITY_FOUND: (t) =>
+    t('settings.notifications.types.potentialVulnerabilityFound'),
+  KEV_VULNERABILITY_ADDED: (t) => t('settings.notifications.types.kevVulnerabilityAdded'),
   NEW_URL_FOUND: (t) => t('settings.notifications.types.newUrlFound'),
   SCAN_INCOMPLETE: (t) => t('settings.notifications.types.scanIncomplete'),
   VULNERABILITY_ANALYSIS_COMPLETED: (t) =>

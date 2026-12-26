@@ -78,7 +78,7 @@ describe('event catalog', () => {
     // The tree is the authored source; EVENT_DEFINITIONS is derived. If the
     // walk ever stops matching the shape, these fail rather than the bridge
     // publishing half a catalog.
-    it('exposes 128 leaves', () => {
+    it('exposes 131 leaves', () => {
       // 96 = the 85 left once `worker.alive` was removed (a heartbeat is read
       // from `workers.lastSeenAt`, not streamed, and on the shared stream it
       // would be the entry MAXLEN evicts first), plus `asset.url.discovered`,
@@ -96,9 +96,10 @@ describe('event catalog', () => {
       // `agent.exploration.updated` and `agent.operator.question`, plus the
       // API key lifecycle: `api_key.revoked` is gone, `api_key.disabled`,
       // `.enabled`, `.updated` and `.deleted` are new (net +3).
-      // Asserting the
+      // Version matching added `vulnerability.potential.detected` and
+      // `vulnerability.kev.added` (net +2). Asserting the
       // count means the removal cannot be half-reverted without failing here.
-      expect(EVENT_DEFINITIONS).toHaveLength(129);
+      expect(EVENT_DEFINITIONS).toHaveLength(131);
     });
 
     it('has no worker.alive leaf, so nothing can publish a heartbeat', () => {

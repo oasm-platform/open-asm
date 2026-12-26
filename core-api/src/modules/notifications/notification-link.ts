@@ -16,6 +16,8 @@ const STATIC_URLS: Record<
   ASSET_NEW_DETECT: '/targets/{targetId}/inventory?isNew=true',
   SCAN_INCOMPLETE: '/targets/{targetId}/activity',
   NEW_VULNERABILITY_FOUND: '/targets/{targetId}/vulnerabilities',
+  POTENTIAL_VULNERABILITY_FOUND: '/vulnerabilities?q=status%3Aopen%20is%3Apotential',
+  KEV_VULNERABILITY_ADDED: '/vulnerabilities?q=status%3Aopen%20is%3Akev',
   NEW_URL_FOUND: '/targets/{targetId}/inventory?tab=urls&isNew=true',
   REPORT_GENERATED: '/reports',
   REPORT_FAILED: '/reports',

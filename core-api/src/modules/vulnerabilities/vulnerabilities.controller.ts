@@ -67,6 +67,7 @@ import {
 } from './dto/create-vulnerability.dto';
 import { ScanDto } from './dto/scan.dto';
 import { VulnerabilityDismissal } from './entities/vulnerability-dismissal.entity';
+import { CveEnrichmentResponseDto } from '../cve-intelligence/dto/cve-details.dto';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
 import { PublishEvent } from '../event-bridge/publishing/publish-event.decorator';
 import { VulnerabilitiesService } from './vulnerabilities.service';
@@ -359,6 +360,27 @@ export class VulnerabilitiesController {
     @WorkspaceId() workspaceId: string,
   ) {
     return this.vulnerabilitiesService.getVulnerability(id, workspaceId);
+  }
+
+  @Doc({
+    summary: 'Get CVE details of a vulnerability',
+    description:
+      'What the CVE database knows about the CVEs of the finding: description, CVSS, CWE, affected and fixed versions, CISA KEV, EPSS and references. Read from the database only; an unknown CVE is queued for lookup and returned as pending.',
+    response: {
+      serialization: CveEnrichmentResponseDto,
+    },
+    request: {
+      getWorkspaceId: true,
+    },
+  })
+  @ApiKeyAccess()
+  @WorkspaceAccess('vulnerability.read')
+  @Get(':id/cve-details')
+  getVulnerabilityCveDetails(
+    @Param('id', ParseUUIDPipe) id: string,
+    @WorkspaceId() workspaceId: string,
+  ): Promise<CveEnrichmentResponseDto> {
+    return this.vulnerabilitiesService.getCveDetails(id, workspaceId);
   }
 
   @Doc({

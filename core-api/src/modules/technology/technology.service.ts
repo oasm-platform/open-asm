@@ -21,6 +21,7 @@ export class TechnologyService implements OnModuleInit {
     'webappanalyzer',
   );
   private technologies = new Map<string, TechnologyDetailDTO>();
+  private cpes: { technology: string; cpe: string }[] = [];
 
   async onModuleInit(): Promise<void> {
     try {
@@ -49,6 +50,11 @@ export class TechnologyService implements OnModuleInit {
     );
   }
 
+  /** The CPE names the catalogue gives; empty when it could not be read. */
+  cpeNames(): { technology: string; cpe: string }[] {
+    return this.cpes;
+  }
+
   private async readJson<T>(file: string): Promise<T> {
     return JSON.parse(
       await readFile(path.join(this.catalogueDirectory, file), 'utf-8'),
@@ -66,17 +72,19 @@ export class TechnologyService implements OnModuleInit {
     );
 
     const technologies = new Map<string, TechnologyDetailDTO>();
+    const cpes: { technology: string; cpe: string }[] = [];
     const files = await readdir(
       path.join(this.catalogueDirectory, 'technologies'),
     );
     for (const file of files.sort()) {
-      const entries = await this.readJson<Record<string, TechnologyDetailDTO>>(
+      const entries = await this.readJson<Record<string, TechnologyDetailDTO & { cpe?: string }>>(
         path.join('technologies', file),
       );
       for (const [name, data] of Object.entries(entries)) {
         const found = (data.cats ?? []).flatMap(
           (id) => categories.get(String(id)) ?? [],
         );
+        if (data.cpe) cpes.push({ technology: name, cpe: data.cpe });
         // Only what is displayed: the detection patterns stay on disk.
         technologies.set(name, {
           name,
@@ -96,6 +104,7 @@ export class TechnologyService implements OnModuleInit {
         });
       }
     }
+    this.cpes = cpes;
     return technologies;
   }
 }

@@ -449,6 +449,8 @@ export type TargetTopVulnerabilityDto = {
   assetValue: string;
   /** @nullable */
   cveId?: string[] | null;
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential: boolean;
   createdAt: string;
 };
 
@@ -1047,6 +1049,8 @@ export const NotificationType = {
   ASSET_NEW_DETECT: 'ASSET_NEW_DETECT',
   SCAN_INCOMPLETE: 'SCAN_INCOMPLETE',
   NEW_VULNERABILITY_FOUND: 'NEW_VULNERABILITY_FOUND',
+  POTENTIAL_VULNERABILITY_FOUND: 'POTENTIAL_VULNERABILITY_FOUND',
+  KEV_VULNERABILITY_ADDED: 'KEV_VULNERABILITY_ADDED',
   WORKSPACE_INVITATION: 'WORKSPACE_INVITATION',
   NEW_URL_FOUND: 'NEW_URL_FOUND',
   REPORT_GENERATED: 'REPORT_GENERATED',
@@ -3184,10 +3188,16 @@ export type MailServerSettingsDto = {
   fromName?: string;
 };
 
+export type CveIntelligenceSettingsDto = {
+  /** Sync the CVE sources and show their data on findings. While off, no request goes out. */
+  enabled?: boolean;
+};
+
 export type SystemSettingsDto = {
   auth?: AuthSettingsDto;
   adminAccess?: AdminAccessSettingsDto;
   mailServer?: MailServerSettingsDto;
+  cveIntelligence?: CveIntelligenceSettingsDto;
 };
 
 export type SendTestMailDto = {
@@ -3295,11 +3305,148 @@ export type UpdateSsoProviderDto = {
   config: UpdateSsoProviderDtoConfig;
 };
 
+export type SearchVulnerabilityDtoSeverity =
+  (typeof SearchVulnerabilityDtoSeverity)[keyof typeof SearchVulnerabilityDtoSeverity];
+
+export const SearchVulnerabilityDtoSeverity = {
+  info: 'info',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+} as const;
+
+export type SearchVulnerabilityDtoDetectionStatus =
+  (typeof SearchVulnerabilityDtoDetectionStatus)[keyof typeof SearchVulnerabilityDtoDetectionStatus];
+
+export const SearchVulnerabilityDtoDetectionStatus = {
+  new: 'new',
+  active: 'active',
+  fixed: 'fixed',
+  resurfaced: 'resurfaced',
+} as const;
+
+export type SearchVulnerabilityDtoReviewStatus =
+  (typeof SearchVulnerabilityDtoReviewStatus)[keyof typeof SearchVulnerabilityDtoReviewStatus];
+
+export const SearchVulnerabilityDtoReviewStatus = {
+  pending_review: 'pending_review',
+  approved: 'approved',
+  rejected: 'rejected',
+} as const;
+
+export type SearchVulnerabilityDtoDiscoveredBy =
+  (typeof SearchVulnerabilityDtoDiscoveredBy)[keyof typeof SearchVulnerabilityDtoDiscoveredBy];
+
+export const SearchVulnerabilityDtoDiscoveredBy = {
+  tool: 'tool',
+  ai: 'ai',
+  ai_tool: 'ai_tool',
+  manual: 'manual',
+} as const;
+
+export type SearchVulnerabilityDtoAnalyzeStatus =
+  (typeof SearchVulnerabilityDtoAnalyzeStatus)[keyof typeof SearchVulnerabilityDtoAnalyzeStatus];
+
+export const SearchVulnerabilityDtoAnalyzeStatus = {
+  not_analyzed: 'not_analyzed',
+  running: 'running',
+  done: 'done',
+  failed: 'failed',
+} as const;
+
+export type SearchVulnerabilityDto = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  name: string;
+  description: string;
+  synopsis: string;
+  severity: SearchVulnerabilityDtoSeverity;
+  tags: string[];
+  references: string[];
+  authors: string[];
+  affectedUrl: string;
+  ipAddress: string;
+  host: string;
+  ports: string[];
+  cvssMetric: string;
+  cvssScore: number;
+  epssScore: number;
+  vprScore: number;
+  cveId: string[];
+  bidId: string[];
+  cweId: string[];
+  ceaId: string[];
+  iava: string[];
+  cveUrl: string;
+  cweUrl: string;
+  solution: string;
+  extractorName: string;
+  extractedResults: string[];
+  publicationDate: string;
+  modificationDate: string;
+  firstDetectedDate: string;
+  lastSeenDate: string;
+  tool: Tool;
+  asset: Asset;
+  /** Code findings: file path relative to the repository root */
+  filePath?: string;
+  /** @nullable */
+  lineStart?: number | null;
+  /** @nullable */
+  lineEnd?: number | null;
+  /**
+   * Commit the finding was observed in
+   * @nullable
+   */
+  commit?: string | null;
+  /**
+   * Vulnerable dependency (SCA)
+   * @nullable
+   */
+  packageName?: string | null;
+  /** @nullable */
+  installedVersion?: string | null;
+  /** @nullable */
+  fixedVersion?: string | null;
+  detectionStatus: SearchVulnerabilityDtoDetectionStatus;
+  /** Distinct scan runs that reported the finding */
+  timesDetected: number;
+  resurfacedCount: number;
+  /** @nullable */
+  lastSeenJobHistoryId?: string | null;
+  /** @nullable */
+  fixedAt?: string | null;
+  /** @nullable */
+  fixedByJobHistoryId?: string | null;
+  /** @nullable */
+  fixClaimedAt?: string | null;
+  /** @nullable */
+  fixClaimedById?: string | null;
+  /** @nullable */
+  dueAt?: string | null;
+  reviewStatus: SearchVulnerabilityDtoReviewStatus;
+  /** @nullable */
+  reviewedById?: string | null;
+  /** @nullable */
+  reviewedAt?: string | null;
+  /** @nullable */
+  reviewNote?: string | null;
+  discoveredBy: SearchVulnerabilityDtoDiscoveredBy;
+  sources?: VulnerabilitySource[];
+  vulnerabilityDismissal: VulnerabilityDismissal;
+  analyzeStatus: SearchVulnerabilityDtoAnalyzeStatus;
+  analyzeResult: string;
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential: boolean;
+};
+
 export type SearchData = {
   assets: Asset[];
   targets: Target[];
   /** Top matching findings, newest first */
-  vulnerabilities: Vulnerability[];
+  vulnerabilities: SearchVulnerabilityDto[];
 };
 
 export type SearchResponseDto = {
@@ -3644,6 +3791,12 @@ export type VulnerabilityListItemDto = {
   analyzeStatus: VulnerabilityListItemDtoAnalyzeStatus;
   analyzeResult: string;
   sources: VulnerabilitySourceSummaryDto[];
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential: boolean;
+  /** One of its CVEs is in the CISA KEV catalogue */
+  isKnownExploited: boolean;
+  /** One of its CVEs has a public exploit */
+  hasPublicExploit: boolean;
   /** @nullable */
   dismissal: VulnerabilityDismissalInfoDto | null;
   /** @nullable */
@@ -3826,6 +3979,8 @@ export type VulnerabilitySettingsDto = {
   autoCloseEnabled: boolean;
   autoCloseMissedScans: number;
   riskAcceptMaxDays: number;
+  potentialFindingsEnabled: boolean;
+  kevAlertsEnabled: boolean;
 };
 
 export type VulnerabilitySlaDaysDto = {
@@ -3884,6 +4039,10 @@ export type UpdateVulnerabilitySettingsDto = {
    * @maximum 3650
    */
   riskAcceptMaxDays?: number;
+  /** Raise potential findings when a detected version is affected by a known CVE. Turning it off closes them */
+  potentialFindingsEnabled?: boolean;
+  /** Notify when a CVE of an open finding is added to CISA KEV */
+  kevAlertsEnabled?: boolean;
 };
 
 export type ClaimFixResponseDto = {
@@ -4083,6 +4242,12 @@ export type VulnerabilityDetailDto = {
   analyzeStatus: VulnerabilityDetailDtoAnalyzeStatus;
   analyzeResult: string;
   sources: VulnerabilitySourceDetailDto[];
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential: boolean;
+  /** One of its CVEs is in the CISA KEV catalogue */
+  isKnownExploited: boolean;
+  /** One of its CVEs has a public exploit */
+  hasPublicExploit: boolean;
   /** @nullable */
   dismissal: VulnerabilityDismissalInfoDto | null;
   /** @nullable */
@@ -4091,6 +4256,234 @@ export type VulnerabilityDetailDto = {
   reviewedByUser: VulnerabilityUserRefDto | null;
   /** @nullable */
   fixClaimedByUser: VulnerabilityUserRefDto | null;
+};
+
+export type CveKevDto = {
+  dateAdded: string;
+  /** @nullable */
+  dueDate: string | null;
+  /** @nullable */
+  requiredAction: string | null;
+  /**
+   * Known use in ransomware campaigns
+   * @nullable
+   */
+  ransomwareUse: string | null;
+};
+
+export type CveEpssDto = {
+  /** Probability of exploitation in the next 30 days, 0 to 1 */
+  score: number;
+  /** Share of CVEs with the same or a lower score, 0 to 1 */
+  percentile: number;
+  scoreDate: string;
+};
+
+export type CveSsvcDto = {
+  /** @nullable */
+  exploitation: string | null;
+  /** @nullable */
+  automatable: string | null;
+  /** @nullable */
+  technicalImpact: string | null;
+};
+
+/**
+ * @nullable
+ */
+export type CveCvssDtoSeverity =
+  (typeof CveCvssDtoSeverity)[keyof typeof CveCvssDtoSeverity] | null;
+
+export const CveCvssDtoSeverity = {
+  info: 'info',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+} as const;
+
+export type CveCvssDto = {
+  version: string;
+  /** @nullable */
+  score: number | null;
+  /** @nullable */
+  vector: string | null;
+  /** @nullable */
+  severity: CveCvssDtoSeverity;
+  /**
+   * Who gave the score: NVD, CISA-ADP, the CNA
+   * @nullable
+   */
+  scoredBy: string | null;
+  /** The source's own score, not one it passes on */
+  primary: boolean;
+};
+
+export type CveAffectedRangeDto = {
+  versions: string;
+  /** @nullable */
+  fixedIn: string | null;
+};
+
+export type CveAffectedDto = {
+  /** @nullable */
+  vendor: string | null;
+  product: string;
+  /**
+   * Package ecosystem, for entries of advisory sources
+   * @nullable
+   */
+  ecosystem: string | null;
+  ranges: CveAffectedRangeDto[];
+};
+
+export type CveProviderId = (typeof CveProviderId)[keyof typeof CveProviderId];
+
+export const CveProviderId = {
+  nvd: 'nvd',
+  cisa_kev: 'cisa_kev',
+  first_epss: 'first_epss',
+  cve_org: 'cve_org',
+  circl: 'circl',
+  github_advisory: 'github_advisory',
+  osv: 'osv',
+  exploit_db: 'exploit_db',
+  metasploit: 'metasploit',
+  nuclei: 'nuclei',
+} as const;
+
+export type CveExploitDto = {
+  provider: CveProviderId;
+  /** Name of the source */
+  source: string;
+  /** @nullable */
+  title: string | null;
+  url: string;
+  /** @nullable */
+  publishedAt: string | null;
+};
+
+export type CveAvailability =
+  (typeof CveAvailability)[keyof typeof CveAvailability];
+
+export const CveAvailability = {
+  available: 'available',
+  pending: 'pending',
+  not_found: 'not_found',
+  not_stored: 'not_stored',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CveSourceDtoSeverity =
+  (typeof CveSourceDtoSeverity)[keyof typeof CveSourceDtoSeverity] | null;
+
+export const CveSourceDtoSeverity = {
+  info: 'info',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+} as const;
+
+export type CveSourceDto = {
+  /** The id was withdrawn */
+  rejected: boolean;
+  /** @nullable */
+  title: string | null;
+  /** @nullable */
+  description: string | null;
+  /** @nullable */
+  severity: CveSourceDtoSeverity;
+  /** @nullable */
+  cvssScore: number | null;
+  /** @nullable */
+  publishedAt: string | null;
+  /** @nullable */
+  modifiedAt: string | null;
+  /**
+   * Set when the CVE is in the CISA KEV catalogue
+   * @nullable
+   */
+  kev: CveKevDto | null;
+  /** @nullable */
+  epss: CveEpssDto | null;
+  /** @nullable */
+  ssvc: CveSsvcDto | null;
+  cvss: CveCvssDto[];
+  cwe: string[];
+  references: string[];
+  aliases: string[];
+  affected: CveAffectedDto[];
+  /** Public exploits, and Nuclei templates that check for the CVE */
+  exploits: CveExploitDto[];
+  /** Id of a built-in source, or `custom_…` */
+  provider: string;
+  name: string;
+  url: string;
+  /**
+   * When the stored data last changed; null for all but NVD and CVE.org
+   * @nullable
+   */
+  fetchedAt: string | null;
+};
+
+/**
+ * @nullable
+ */
+export type CveDetailsDtoSeverity =
+  (typeof CveDetailsDtoSeverity)[keyof typeof CveDetailsDtoSeverity] | null;
+
+export const CveDetailsDtoSeverity = {
+  info: 'info',
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+  critical: 'critical',
+} as const;
+
+export type CveDetailsDto = {
+  /** The id was withdrawn */
+  rejected: boolean;
+  /** @nullable */
+  title: string | null;
+  /** @nullable */
+  description: string | null;
+  /** @nullable */
+  severity: CveDetailsDtoSeverity;
+  /** @nullable */
+  cvssScore: number | null;
+  /** @nullable */
+  publishedAt: string | null;
+  /** @nullable */
+  modifiedAt: string | null;
+  /**
+   * Set when the CVE is in the CISA KEV catalogue
+   * @nullable
+   */
+  kev: CveKevDto | null;
+  /** @nullable */
+  epss: CveEpssDto | null;
+  /** @nullable */
+  ssvc: CveSsvcDto | null;
+  cvss: CveCvssDto[];
+  cwe: string[];
+  references: string[];
+  aliases: string[];
+  affected: CveAffectedDto[];
+  /** Public exploits, and Nuclei templates that check for the CVE */
+  exploits: CveExploitDto[];
+  cveId: string;
+  availability: CveAvailability;
+  /** What each source says on its own, in the order of the settings; the fields above merge them */
+  sources: CveSourceDto[];
+};
+
+export type CveEnrichmentResponseDto = {
+  /** Whether an admin turned the CVE database on */
+  enabled: boolean;
+  data: CveDetailsDto[];
 };
 
 /**
@@ -5706,6 +6099,8 @@ export type IssueLinkResourceSummaryDto = {
   dueAt?: string | null;
   /** Dismissal in effect */
   dismissed?: boolean;
+  /** Raised because a detected version is affected by the CVE; not confirmed by a scanner */
+  isPotential?: boolean;
   /** Run status: running | completed */
   status?: string;
   createdAt?: string;
@@ -6124,6 +6519,258 @@ export type UpdateStorageQuotaDto = {
    * @nullable
    */
   quotaBytes: number | null;
+};
+
+export type CveCustomSourceDtoFormat =
+  (typeof CveCustomSourceDtoFormat)[keyof typeof CveCustomSourceDtoFormat];
+
+export const CveCustomSourceDtoFormat = {
+  cve5: 'cve5',
+  osv: 'osv',
+} as const;
+
+export type CveCustomSourceDto = {
+  urlTemplate: string;
+  format: CveCustomSourceDtoFormat;
+};
+
+/**
+ * bulk: the whole data set is synced or imported. lookup: asked for one CVE at a time
+ */
+export type CveProviderDtoKind =
+  (typeof CveProviderDtoKind)[keyof typeof CveProviderDtoKind];
+
+export const CveProviderDtoKind = {
+  bulk: 'bulk',
+  lookup: 'lookup',
+} as const;
+
+export type CveProviderDto = {
+  /** Id of a built-in source, or `custom_…` */
+  id: string;
+  name: string;
+  homepage: string;
+  /** bulk: the whole data set is synced or imported. lookup: asked for one CVE at a time */
+  kind: CveProviderDtoKind;
+  enabled: boolean;
+  /** The lowest number wins when sources disagree */
+  priority: number;
+  hasCredential: boolean;
+  /**
+   * Where to get a credential; null when it takes none
+   * @nullable
+   */
+  credentialHelpUrl: string | null;
+  /**
+   * Set for a source an admin added; it takes a token
+   * @nullable
+   */
+  custom: CveCustomSourceDto | null;
+  /**
+   * Bulk only: last time all its data was up to date
+   * @nullable
+   */
+  lastSuccessAt: string | null;
+  /**
+   * Bulk only: age of the stored data, as the source dates it
+   * @nullable
+   */
+  dataAsOf: string | null;
+  /** Bulk only: files read so far */
+  unitsDone: number;
+  /** Bulk only: files still to be read for the first time or again */
+  unitsPending: number;
+  /**
+   * Fixed error code of the last failure
+   * @nullable
+   */
+  lastError: string | null;
+};
+
+export type CveStatisticsDto = {
+  /** Stored CVEs (an estimate) */
+  cves: number;
+  kev: number;
+  /** CVEs with an EPSS score (an estimate) */
+  epss: number;
+  /** CVEs with a public exploit */
+  exploits: number;
+  /** Single lookups that wait for an answer */
+  lookupsPending: number;
+  /** CVE ids of findings that no source knows */
+  lookupsNotFound: number;
+};
+
+export type CveOverviewDto = {
+  enabled: boolean;
+  providers: CveProviderDto[];
+  statistics: CveStatisticsDto;
+};
+
+export type UpdateCveSettingsDto = {
+  enabled: boolean;
+};
+
+export type UpdateCveProviderDto = {
+  enabled?: boolean;
+  /**
+   * @minimum 1
+   * @maximum 1000
+   */
+  priority?: number;
+  /**
+   * Write-only, stored encrypted. Left out keeps the saved one, null removes it
+   * @nullable
+   */
+  credential?: string | null;
+};
+
+/**
+ * cve5: a CVE JSON 5 record. osv: an OSV record
+ */
+export type CreateCveSourceDtoFormat =
+  (typeof CreateCveSourceDtoFormat)[keyof typeof CreateCveSourceDtoFormat];
+
+export const CreateCveSourceDtoFormat = {
+  cve5: 'cve5',
+  osv: 'osv',
+} as const;
+
+export type CreateCveSourceDto = {
+  /** @maxLength 60 */
+  name: string;
+  /**
+   * Public https URL with {cveId} once
+   * @maxLength 500
+   */
+  urlTemplate: string;
+  /** cve5: a CVE JSON 5 record. osv: an OSV record */
+  format: CreateCveSourceDtoFormat;
+  /** Sent as a bearer token; write-only, stored encrypted */
+  credential?: string;
+  /** The source is added only when it answers for this CVE */
+  testCveId: string;
+};
+
+export type StartCveSyncResponseDto = {
+  /** Runs queued; empty when all of them are running already */
+  runIds: string[];
+};
+
+export type StartCveSyncDto = {
+  /** Left out: every enabled bulk source */
+  provider?: CveProviderId;
+};
+
+export type CveSyncTriggerKind =
+  (typeof CveSyncTriggerKind)[keyof typeof CveSyncTriggerKind];
+
+export const CveSyncTriggerKind = {
+  schedule: 'schedule',
+  manual: 'manual',
+  import: 'import',
+} as const;
+
+export type CveSyncStatus = (typeof CveSyncStatus)[keyof typeof CveSyncStatus];
+
+export const CveSyncStatus = {
+  queued: 'queued',
+  running: 'running',
+  succeeded: 'succeeded',
+  failed: 'failed',
+} as const;
+
+export type CveSyncCountsDto = {
+  units?: number;
+  unitsUnchanged?: number;
+  unitsFailed?: number;
+  read?: number;
+  /** Rows really written */
+  changed?: number;
+  /** KEV: new entries */
+  added?: number;
+  fileName?: string;
+};
+
+export type CveSyncRunDto = {
+  id: string;
+  provider: CveProviderId | null;
+  trigger: CveSyncTriggerKind;
+  status: CveSyncStatus;
+  counts: CveSyncCountsDto;
+  /** @nullable */
+  errorCode: string | null;
+  createdAt: string;
+  /** @nullable */
+  startedAt: string | null;
+  /** @nullable */
+  finishedAt: string | null;
+};
+
+export type PresignCveImportResponseDtoFields = { [key: string]: string };
+
+export type PresignCveImportResponseDto = {
+  key: string;
+  /** POST the file here as multipart/form-data, after the fields */
+  url: string;
+  fields: PresignCveImportResponseDtoFields;
+};
+
+export type PresignCveImportDto = {
+  /**
+   * @minimum 1
+   * @maximum 2147483648
+   */
+  sizeBytes: number;
+};
+
+export type StartCveImportResponseDto = {
+  runId: string;
+};
+
+export type StartCveImportDto = {
+  /** Key returned by the presign endpoint */
+  key: string;
+  fileName: string;
+};
+
+export type TechnologyCpeMappingOrigin =
+  (typeof TechnologyCpeMappingOrigin)[keyof typeof TechnologyCpeMappingOrigin];
+
+export const TechnologyCpeMappingOrigin = {
+  builtin: 'builtin',
+  admin: 'admin',
+} as const;
+
+export type TechnologyCpeMappingDto = {
+  id: string;
+  /** Name of the detected technology, in lower case */
+  technologyKey: string;
+  vendor: string;
+  product: string;
+  /** Platform the CPE product is limited to; * for any */
+  targetSw: string;
+  origin: TechnologyCpeMappingOrigin;
+  enabled: boolean;
+};
+
+export type GetManyTechnologyCpeMappingDtoDto = {
+  data: TechnologyCpeMappingDto[];
+  total: number;
+  page: number;
+  limit: number;
+  hasNextPage: boolean;
+  pageCount: number;
+};
+
+export type CreateTechnologyCpeMappingDto = {
+  /** Technology name as assets show it */
+  technology: string;
+  cpe: string;
+};
+
+export type UpdateTechnologyCpeMappingDto = {
+  enabled: boolean;
 };
 
 export type GetManyInternalNetworksResponseDtoDataItem = {
@@ -9719,7 +10366,7 @@ export type VulnerabilitiesControllerGetVulnerabilitiesParams = {
    */
   discoveredBy?: VulnerabilityDiscoveredBy[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"severity","op":"in","value":["high","critical"]},{"logic":"or","conditions":[{"field":"cve","op":"contains","value":"2024"},{"field":"cvssScore","op":"gte","value":"7"}]}]}. Fields: name, severity, tag, host, ip, port, cve, cwe, target, tool, affectedUrl, cvssScore, epssScore, status (open|new|active|resurfaced|fixed|dismissed|pending_review|rejected), discoveredBy (tool|ai|ai_tool|manual), overdue (true|false), created (first detection date). Ops: eq, neq, contains, notContains, in, notIn, gt, gte, lt, lte (created takes ISO-8601 dates or datetimes), exists, missing (no value; tag, cve, cwe, port, ip, affectedUrl, tool). A "status" condition replaces the legacy status param.
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"severity","op":"in","value":["high","critical"]},{"logic":"or","conditions":[{"field":"cve","op":"contains","value":"2024"},{"field":"cvssScore","op":"gte","value":"7"}]}]}. Fields: name, severity, tag, host, ip, port, cve, cwe, target, tool, affectedUrl, cvssScore, epssScore, status (open|new|active|resurfaced|fixed|dismissed|pending_review|rejected), discoveredBy (tool|ai|ai_tool|manual), overdue (true|false), created (first detection date), potential (true|false: found by comparing versions, not confirmed), kev (true|false: known to be exploited), exploit (true|false: a public exploit exists), channel. Ops: eq, neq, contains, notContains, in, notIn, gt, gte, lt, lte (created takes ISO-8601 dates or datetimes), exists, missing (no value; tag, cve, cwe, port, ip, affectedUrl, tool). A "status" condition replaces the legacy status param.
    */
   filter?: string;
   /**
@@ -10022,6 +10669,14 @@ export type AdminWorkspacesControllerGetWorkspacesParams = {
    * true = banned only, false = not banned only, omit = both
    */
   isBanned?: boolean;
+};
+
+export type AdminTechnologyMappingsControllerListParams = {
+  search?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  sortOrder?: string;
 };
 
 export type InternalNetworksControllerGetManyInternalNetworksParams = {
@@ -39207,6 +39862,232 @@ export function useVulnerabilitiesControllerGetVulnerabilityById<
 }
 
 /**
+ * What the CVE database knows about the CVEs of the finding: description, CVSS, CWE, affected and fixed versions, CISA KEV, EPSS and references. Read from the database only; an unknown CVE is queued for lookup and returned as pending.
+ * @summary Get CVE details of a vulnerability
+ */
+export const vulnerabilitiesControllerGetVulnerabilityCveDetails = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveEnrichmentResponseDto>(
+    { url: `/api/vulnerabilities/${id}/cve-details`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getVulnerabilitiesControllerGetVulnerabilityCveDetailsQueryKey = (
+  id: string,
+) => {
+  return [`/api/vulnerabilities/${id}/cve-details`] as const;
+};
+
+export const getVulnerabilitiesControllerGetVulnerabilityCveDetailsQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+    >,
+    TError = unknown,
+  >(
+    id: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveDetails
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+      request?: SecondParameter<typeof orvalClient>;
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getVulnerabilitiesControllerGetVulnerabilityCveDetailsQueryKey(id);
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+      >
+    > = ({ signal }) =>
+      vulnerabilitiesControllerGetVulnerabilityCveDetails(
+        id,
+        requestOptions,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: id !== null && id !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type VulnerabilitiesControllerGetVulnerabilityCveDetailsQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+    >
+  >;
+export type VulnerabilitiesControllerGetVulnerabilityCveDetailsQueryError =
+  unknown;
+
+export function useVulnerabilitiesControllerGetVulnerabilityCveDetails<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveDetails
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveDetails
+            >
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useVulnerabilitiesControllerGetVulnerabilityCveDetails<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveDetails
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof vulnerabilitiesControllerGetVulnerabilityCveDetails
+            >
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useVulnerabilitiesControllerGetVulnerabilityCveDetails<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get CVE details of a vulnerability
+ */
+
+export function useVulnerabilitiesControllerGetVulnerabilityCveDetails<
+  TData = Awaited<
+    ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof vulnerabilitiesControllerGetVulnerabilityCveDetails>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getVulnerabilitiesControllerGetVulnerabilityCveDetailsQueryOptions(
+      id,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
  * What happened to the finding, newest first: detection, status changes, dismissals, fix claims, review decisions.
  * @summary Get vulnerability timeline
  */
@@ -55614,6 +56495,1640 @@ export const useAdminWorkspacesControllerUpdateStorageQuota = <
 > => {
   return useMutation(
     getAdminWorkspacesControllerUpdateStorageQuotaMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Whether it is on, every source with its settings and how current its data is, and totals. Credentials are never returned; `hasCredential` tells whether one is stored
+ * @summary Get the state of the CVE database
+ */
+export const adminCveIntelligenceControllerOverview = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    { url: `/api/admin/cve-intelligence`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerOverviewQueryKey = () => {
+  return [`/api/admin/cve-intelligence`] as const;
+};
+
+export const getAdminCveIntelligenceControllerOverviewQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminCveIntelligenceControllerOverviewQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>
+  > = ({ signal }) =>
+    adminCveIntelligenceControllerOverview(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminCveIntelligenceControllerOverviewQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>
+>;
+export type AdminCveIntelligenceControllerOverviewQueryError = unknown;
+
+export function useAdminCveIntelligenceControllerOverview<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+          TError,
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminCveIntelligenceControllerOverview<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+          TError,
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminCveIntelligenceControllerOverview<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get the state of the CVE database
+ */
+
+export function useAdminCveIntelligenceControllerOverview<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerOverview>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAdminCveIntelligenceControllerOverviewQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Turning it on starts the first sync. While it is off, no request goes out and findings show no CVE details; stored data stays, and so do the flags and potential findings made from it
+ * @summary Turn the CVE database on or off
+ */
+export const adminCveIntelligenceControllerUpdateSettings = (
+  updateCveSettingsDto: UpdateCveSettingsDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    {
+      url: `/api/admin/cve-intelligence/settings`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateCveSettingsDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerUpdateSettingsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateSettings>>,
+    TError,
+    { data: UpdateCveSettingsDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateSettings>>,
+  TError,
+  { data: UpdateCveSettingsDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerUpdateSettings'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateSettings>>,
+    { data: UpdateCveSettingsDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCveIntelligenceControllerUpdateSettings(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerUpdateSettingsMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateSettings>>
+  >;
+export type AdminCveIntelligenceControllerUpdateSettingsMutationBody =
+  UpdateCveSettingsDto;
+export type AdminCveIntelligenceControllerUpdateSettingsMutationError = unknown;
+
+/**
+ * @summary Turn the CVE database on or off
+ */
+export const useAdminCveIntelligenceControllerUpdateSettings = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateSettings>>,
+      TError,
+      { data: UpdateCveSettingsDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateSettings>>,
+  TError,
+  { data: UpdateCveSettingsDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerUpdateSettingsMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Turns a source on or off, changes its priority or its credential. Fields left out keep their value; a null credential removes the stored one
+ * @summary Update a CVE source
+ */
+export const adminCveIntelligenceControllerUpdateProvider = (
+  provider: string,
+  updateCveProviderDto: UpdateCveProviderDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    {
+      url: `/api/admin/cve-intelligence/providers/${provider}`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateCveProviderDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerUpdateProviderMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
+    TError,
+    { provider: string; data: UpdateCveProviderDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
+  TError,
+  { provider: string; data: UpdateCveProviderDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerUpdateProvider'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
+    { provider: string; data: UpdateCveProviderDto }
+  > = (props) => {
+    const { provider, data } = props ?? {};
+
+    return adminCveIntelligenceControllerUpdateProvider(
+      provider,
+      data,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerUpdateProviderMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>
+  >;
+export type AdminCveIntelligenceControllerUpdateProviderMutationBody =
+  UpdateCveProviderDto;
+export type AdminCveIntelligenceControllerUpdateProviderMutationError = unknown;
+
+/**
+ * @summary Update a CVE source
+ */
+export const useAdminCveIntelligenceControllerUpdateProvider = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
+      TError,
+      { provider: string; data: UpdateCveProviderDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerUpdateProvider>>,
+  TError,
+  { provider: string; data: UpdateCveProviderDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerUpdateProviderMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * With all the data it gave. Built-in sources can only be turned off
+ * @summary Delete a CVE source an admin added
+ */
+export const adminCveIntelligenceControllerRemoveSource = (
+  provider: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    {
+      url: `/api/admin/cve-intelligence/providers/${provider}`,
+      method: 'DELETE',
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerRemoveSourceMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+    TError,
+    { provider: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+  TError,
+  { provider: string },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerRemoveSource'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+    { provider: string }
+  > = (props) => {
+    const { provider } = props ?? {};
+
+    return adminCveIntelligenceControllerRemoveSource(provider, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerRemoveSourceMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>
+  >;
+
+export type AdminCveIntelligenceControllerRemoveSourceMutationError = unknown;
+
+/**
+ * @summary Delete a CVE source an admin added
+ */
+export const useAdminCveIntelligenceControllerRemoveSource = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+      TError,
+      { provider: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerRemoveSource>>,
+  TError,
+  { provider: string },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerRemoveSourceMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * A source that is asked for one CVE at a time and answers with a CVE JSON 5 or OSV record. It is asked for the test CVE first, and added below all others only when it answers
+ * @summary Add a CVE source
+ */
+export const adminCveIntelligenceControllerAddSource = (
+  createCveSourceDto: CreateCveSourceDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveOverviewDto>(
+    {
+      url: `/api/admin/cve-intelligence/providers`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createCveSourceDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerAddSourceMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+    TError,
+    { data: CreateCveSourceDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+  TError,
+  { data: CreateCveSourceDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerAddSource'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+    { data: CreateCveSourceDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCveIntelligenceControllerAddSource(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerAddSourceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>
+>;
+export type AdminCveIntelligenceControllerAddSourceMutationBody =
+  CreateCveSourceDto;
+export type AdminCveIntelligenceControllerAddSourceMutationError = unknown;
+
+/**
+ * @summary Add a CVE source
+ */
+export const useAdminCveIntelligenceControllerAddSource = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+      TError,
+      { data: CreateCveSourceDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerAddSource>>,
+  TError,
+  { data: CreateCveSourceDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerAddSourceMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Queues a sync of every enabled bulk source, or of one. A source that is being synced is left alone
+ * @summary Update the CVE data now
+ */
+export const adminCveIntelligenceControllerStartSync = (
+  startCveSyncDto: StartCveSyncDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<StartCveSyncResponseDto>(
+    {
+      url: `/api/admin/cve-intelligence/sync`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: startCveSyncDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerStartSyncMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerStartSync>>,
+    TError,
+    { data: StartCveSyncDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerStartSync>>,
+  TError,
+  { data: StartCveSyncDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerStartSync'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerStartSync>>,
+    { data: StartCveSyncDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCveIntelligenceControllerStartSync(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerStartSyncMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerStartSync>>
+>;
+export type AdminCveIntelligenceControllerStartSyncMutationBody =
+  StartCveSyncDto;
+export type AdminCveIntelligenceControllerStartSyncMutationError = unknown;
+
+/**
+ * @summary Update the CVE data now
+ */
+export const useAdminCveIntelligenceControllerStartSync = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerStartSync>>,
+      TError,
+      { data: StartCveSyncDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerStartSync>>,
+  TError,
+  { data: StartCveSyncDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerStartSyncMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * The last 100 runs and every one that is not over, newest first
+ * @summary List the latest syncs and imports
+ */
+export const adminCveIntelligenceControllerListRuns = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CveSyncRunDto[]>(
+    { url: `/api/admin/cve-intelligence/runs`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerListRunsQueryKey = () => {
+  return [`/api/admin/cve-intelligence/runs`] as const;
+};
+
+export const getAdminCveIntelligenceControllerListRunsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminCveIntelligenceControllerListRunsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>
+  > = ({ signal }) =>
+    adminCveIntelligenceControllerListRuns(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminCveIntelligenceControllerListRunsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>
+>;
+export type AdminCveIntelligenceControllerListRunsQueryError = unknown;
+
+export function useAdminCveIntelligenceControllerListRuns<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+          TError,
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminCveIntelligenceControllerListRuns<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+          TError,
+          Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminCveIntelligenceControllerListRuns<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the latest syncs and imports
+ */
+
+export function useAdminCveIntelligenceControllerListRuns<
+  TData = Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCveIntelligenceControllerListRuns>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAdminCveIntelligenceControllerListRunsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Direct-to-storage upload of one NVD, KEV or EPSS file, for servers without internet access. Start the import once it is uploaded
+ * @summary Create an upload for a CVE file
+ */
+export const adminCveIntelligenceControllerPresignImport = (
+  presignCveImportDto: PresignCveImportDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<PresignCveImportResponseDto>(
+    {
+      url: `/api/admin/cve-intelligence/imports/presign`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: presignCveImportDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerPresignImportMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerPresignImport>>,
+    TError,
+    { data: PresignCveImportDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerPresignImport>>,
+  TError,
+  { data: PresignCveImportDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerPresignImport'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerPresignImport>>,
+    { data: PresignCveImportDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCveIntelligenceControllerPresignImport(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerPresignImportMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerPresignImport>>
+  >;
+export type AdminCveIntelligenceControllerPresignImportMutationBody =
+  PresignCveImportDto;
+export type AdminCveIntelligenceControllerPresignImportMutationError = unknown;
+
+/**
+ * @summary Create an upload for a CVE file
+ */
+export const useAdminCveIntelligenceControllerPresignImport = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerPresignImport>>,
+      TError,
+      { data: PresignCveImportDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerPresignImport>>,
+  TError,
+  { data: PresignCveImportDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerPresignImportMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Queues the import; its progress is in the runs. The kind of file is told from its content. Works while the CVE database is off
+ * @summary Import an uploaded CVE file
+ */
+export const adminCveIntelligenceControllerStartImport = (
+  startCveImportDto: StartCveImportDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<StartCveImportResponseDto>(
+    {
+      url: `/api/admin/cve-intelligence/imports`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: startCveImportDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminCveIntelligenceControllerStartImportMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerStartImport>>,
+    TError,
+    { data: StartCveImportDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerStartImport>>,
+  TError,
+  { data: StartCveImportDto },
+  TContext
+> => {
+  const mutationKey = ['adminCveIntelligenceControllerStartImport'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerStartImport>>,
+    { data: StartCveImportDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminCveIntelligenceControllerStartImport(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminCveIntelligenceControllerStartImportMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminCveIntelligenceControllerStartImport>>
+  >;
+export type AdminCveIntelligenceControllerStartImportMutationBody =
+  StartCveImportDto;
+export type AdminCveIntelligenceControllerStartImportMutationError = unknown;
+
+/**
+ * @summary Import an uploaded CVE file
+ */
+export const useAdminCveIntelligenceControllerStartImport = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCveIntelligenceControllerStartImport>>,
+      TError,
+      { data: StartCveImportDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCveIntelligenceControllerStartImport>>,
+  TError,
+  { data: StartCveImportDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminCveIntelligenceControllerStartImportMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Mappings added by admins first, then the builtin ones; filtered by `search`
+ * @summary List the technology to CPE mappings
+ */
+export const adminTechnologyMappingsControllerList = (
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GetManyTechnologyCpeMappingDtoDto>(
+    { url: `/api/admin/technology-mappings`, method: 'GET', params, signal },
+    options,
+  );
+};
+
+export const getAdminTechnologyMappingsControllerListInfiniteQueryKey = (
+  params?: AdminTechnologyMappingsControllerListParams,
+) => {
+  return [
+    'infinite',
+    `/api/admin/technology-mappings`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminTechnologyMappingsControllerListQueryKey = (
+  params?: AdminTechnologyMappingsControllerListParams,
+) => {
+  return [
+    `/api/admin/technology-mappings`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminTechnologyMappingsControllerListInfiniteQueryOptions = <
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    AdminTechnologyMappingsControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminTechnologyMappingsControllerListParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminTechnologyMappingsControllerListInfiniteQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    QueryKey,
+    AdminTechnologyMappingsControllerListParams['page']
+  > = ({ signal, pageParam }) =>
+    adminTechnologyMappingsControllerList(
+      { ...params, page: pageParam ?? params?.['page'] },
+      requestOptions,
+      signal,
+    );
+
+  return { queryKey, queryFn, ...queryOptions } as UseInfiniteQueryOptions<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    TError,
+    TData,
+    QueryKey,
+    AdminTechnologyMappingsControllerListParams['page']
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminTechnologyMappingsControllerListInfiniteQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>
+  >;
+export type AdminTechnologyMappingsControllerListInfiniteQueryError = unknown;
+
+export function useAdminTechnologyMappingsControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    AdminTechnologyMappingsControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params: undefined | AdminTechnologyMappingsControllerListParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminTechnologyMappingsControllerListParams['page']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminTechnologyMappingsControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    AdminTechnologyMappingsControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminTechnologyMappingsControllerListParams['page']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminTechnologyMappingsControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    AdminTechnologyMappingsControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminTechnologyMappingsControllerListParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the technology to CPE mappings
+ */
+
+export function useAdminTechnologyMappingsControllerListInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    AdminTechnologyMappingsControllerListParams['page']
+  >,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData,
+        QueryKey,
+        AdminTechnologyMappingsControllerListParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAdminTechnologyMappingsControllerListInfiniteQueryOptions(
+      params,
+      options,
+    );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminTechnologyMappingsControllerListQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminTechnologyMappingsControllerListQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>
+  > = ({ signal }) =>
+    adminTechnologyMappingsControllerList(params, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminTechnologyMappingsControllerListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>
+>;
+export type AdminTechnologyMappingsControllerListQueryError = unknown;
+
+export function useAdminTechnologyMappingsControllerList<
+  TData = Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+  TError = unknown,
+>(
+  params: undefined | AdminTechnologyMappingsControllerListParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminTechnologyMappingsControllerList<
+  TData = Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+          TError,
+          Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminTechnologyMappingsControllerList<
+  TData = Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the technology to CPE mappings
+ */
+
+export function useAdminTechnologyMappingsControllerList<
+  TData = Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+  TError = unknown,
+>(
+  params?: AdminTechnologyMappingsControllerListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminTechnologyMappingsControllerList>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminTechnologyMappingsControllerListQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Detected versions of the technology are then compared with the CVEs of the product. The version in the CPE is ignored
+ * @summary Map a technology to a CPE product
+ */
+export const adminTechnologyMappingsControllerCreate = (
+  createTechnologyCpeMappingDto: CreateTechnologyCpeMappingDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<TechnologyCpeMappingDto>(
+    {
+      url: `/api/admin/technology-mappings`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createTechnologyCpeMappingDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminTechnologyMappingsControllerCreateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerCreate>>,
+    TError,
+    { data: CreateTechnologyCpeMappingDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerCreate>>,
+  TError,
+  { data: CreateTechnologyCpeMappingDto },
+  TContext
+> => {
+  const mutationKey = ['adminTechnologyMappingsControllerCreate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerCreate>>,
+    { data: CreateTechnologyCpeMappingDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return adminTechnologyMappingsControllerCreate(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminTechnologyMappingsControllerCreateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerCreate>>
+>;
+export type AdminTechnologyMappingsControllerCreateMutationBody =
+  CreateTechnologyCpeMappingDto;
+export type AdminTechnologyMappingsControllerCreateMutationError = unknown;
+
+/**
+ * @summary Map a technology to a CPE product
+ */
+export const useAdminTechnologyMappingsControllerCreate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminTechnologyMappingsControllerCreate>>,
+      TError,
+      { data: CreateTechnologyCpeMappingDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerCreate>>,
+  TError,
+  { data: CreateTechnologyCpeMappingDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminTechnologyMappingsControllerCreateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Turning it off closes the potential findings it led to
+ * @summary Turn a mapping on or off
+ */
+export const adminTechnologyMappingsControllerUpdate = (
+  id: string,
+  updateTechnologyCpeMappingDto: UpdateTechnologyCpeMappingDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<TechnologyCpeMappingDto>(
+    {
+      url: `/api/admin/technology-mappings/${id}`,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      data: updateTechnologyCpeMappingDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminTechnologyMappingsControllerUpdateMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerUpdate>>,
+    TError,
+    { id: string; data: UpdateTechnologyCpeMappingDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateTechnologyCpeMappingDto },
+  TContext
+> => {
+  const mutationKey = ['adminTechnologyMappingsControllerUpdate'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerUpdate>>,
+    { id: string; data: UpdateTechnologyCpeMappingDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return adminTechnologyMappingsControllerUpdate(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminTechnologyMappingsControllerUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerUpdate>>
+>;
+export type AdminTechnologyMappingsControllerUpdateMutationBody =
+  UpdateTechnologyCpeMappingDto;
+export type AdminTechnologyMappingsControllerUpdateMutationError = unknown;
+
+/**
+ * @summary Turn a mapping on or off
+ */
+export const useAdminTechnologyMappingsControllerUpdate = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminTechnologyMappingsControllerUpdate>>,
+      TError,
+      { id: string; data: UpdateTechnologyCpeMappingDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerUpdate>>,
+  TError,
+  { id: string; data: UpdateTechnologyCpeMappingDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminTechnologyMappingsControllerUpdateMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Builtin mappings can only be turned off
+ * @summary Delete a mapping an admin added
+ */
+export const adminTechnologyMappingsControllerDelete = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    { url: `/api/admin/technology-mappings/${id}`, method: 'DELETE', signal },
+    options,
+  );
+};
+
+export const getAdminTechnologyMappingsControllerDeleteMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerDelete>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerDelete>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ['adminTechnologyMappingsControllerDelete'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminTechnologyMappingsControllerDelete>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return adminTechnologyMappingsControllerDelete(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminTechnologyMappingsControllerDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerDelete>>
+>;
+
+export type AdminTechnologyMappingsControllerDeleteMutationError = unknown;
+
+/**
+ * @summary Delete a mapping an admin added
+ */
+export const useAdminTechnologyMappingsControllerDelete = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminTechnologyMappingsControllerDelete>>,
+      TError,
+      { id: string },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminTechnologyMappingsControllerDelete>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(
+    getAdminTechnologyMappingsControllerDeleteMutationOptions(options),
     queryClient,
   );
 };

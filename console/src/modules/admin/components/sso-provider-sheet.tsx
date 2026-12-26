@@ -137,7 +137,10 @@ function FieldRow({
     return (
       <div id={`sso-field-${fieldKey}`} className="space-y-1">
         <div className="flex items-center justify-between gap-4">
-          <Label htmlFor={fieldKey} className="flex cursor-pointer flex-col items-start gap-1">
+          <Label
+            htmlFor={fieldKey}
+            className="flex cursor-pointer flex-col items-start gap-1"
+          >
             <span className="font-medium">{prop.title}</span>
             {prop.description && (
               <span className="text-xs font-normal text-muted-foreground">
@@ -206,8 +209,12 @@ function SsoProviderForm({ types, provider, onClose }: SsoProviderFormProps) {
   };
   const onError = (error: unknown) =>
     toast.error(apiErrorMessage(error, t('admin.sso.saveFailed')));
-  const create = useSsoProvidersControllerCreate({ mutation: { onSuccess, onError } });
-  const update = useSsoProvidersControllerUpdate({ mutation: { onSuccess, onError } });
+  const create = useSsoProvidersControllerCreate({
+    mutation: { onSuccess, onError },
+  });
+  const update = useSsoProvidersControllerUpdate({
+    mutation: { onSuccess, onError },
+  });
   const isPending = create.isPending || update.isPending;
 
   const changeField = (key: string, value: unknown) => {
@@ -233,7 +240,9 @@ function SsoProviderForm({ types, provider, onClose }: SsoProviderFormProps) {
     setErrors(found);
     const first = fieldKeys.find((key) => key in found);
     if (first) {
-      document.getElementById(`sso-field-${first}`)?.scrollIntoView({ block: 'center' });
+      document
+        .getElementById(`sso-field-${first}`)
+        ?.scrollIntoView({ block: 'center' });
       return;
     }
     if (provider) {
@@ -251,7 +260,8 @@ function SsoProviderForm({ types, provider, onClose }: SsoProviderFormProps) {
   for (const key of fieldKeys) {
     const isSwitch = schema.properties[key].type === 'boolean';
     const last = groups[groups.length - 1];
-    if (isSwitch && last && schema.properties[last[0]].type === 'boolean') last.push(key);
+    if (isSwitch && last && schema.properties[last[0]].type === 'boolean')
+      last.push(key);
     else groups.push([key]);
   }
 
@@ -274,7 +284,10 @@ function SsoProviderForm({ types, provider, onClose }: SsoProviderFormProps) {
 
   return (
     <SsoSavedLogoContext.Provider
-      value={{ path: provider?.logoPath ?? null, url: provider?.logoUrl ?? null }}
+      value={{
+        path: provider?.logoPath ?? null,
+        url: provider?.logoUrl ?? null,
+      }}
     >
       <SheetBrandHeader
         logo={
@@ -306,7 +319,9 @@ function SsoProviderForm({ types, provider, onClose }: SsoProviderFormProps) {
               </SelectContent>
             </Select>
             {localized.description && (
-              <p className="text-sm text-muted-foreground">{localized.description}</p>
+              <p className="text-sm text-muted-foreground">
+                {localized.description}
+              </p>
             )}
           </div>
 
@@ -327,7 +342,10 @@ function SsoProviderForm({ types, provider, onClose }: SsoProviderFormProps) {
 
           {groups.map((group) =>
             schema.properties[group[0]].type === 'boolean' ? (
-              <div key={group.join()} className="space-y-4 rounded-lg border p-4">
+              <div
+                key={group.join()}
+                className="space-y-4 rounded-lg border p-4"
+              >
                 {group.map(row)}
               </div>
             ) : (
@@ -379,7 +397,9 @@ export function SsoProviderSheet({
           <>
             <SheetBrandHeader
               logo={<KeyRound aria-hidden className="size-6" />}
-              title={provider ? t('admin.sso.editTitle') : t('admin.sso.addTitle')}
+              title={
+                provider ? t('admin.sso.editTitle') : t('admin.sso.addTitle')
+              }
               description={t('admin.sso.dialogDescription')}
             />
             <div className="flex-1 space-y-4 px-4 py-2">
@@ -390,7 +410,9 @@ export function SsoProviderSheet({
                   <Skeleton className="h-9 w-full" />
                 </>
               ) : (
-                <p className="text-sm text-destructive">{t('admin.sso.schemasFailed')}</p>
+                <p className="text-sm text-destructive">
+                  {t('admin.sso.schemasFailed')}
+                </p>
               )}
             </div>
           </>

@@ -6,7 +6,7 @@ Scan roots of a workspace: a domain, IP, CIDR or Git organization. A target owns
 
 - `targets.controller.ts`: HTTP routes on `targets`.
 - `targets.service.ts`: `TargetsService`: validation, bulk create (with assets), update, delete, `reScan`, scan schedule, CSV export, GIT_ORG repositories.
-- `target-overview.service.ts`: `TargetOverviewService`: overview, runs, changes, summary (raw SQL over assets, jobs, vulnerabilities, issues, projects). Exports `STALE_DAYS = 30`.
+- `target-overview.service.ts`: `TargetOverviewService`: overview, runs, changes, summary (raw SQL over assets, jobs, vulnerabilities, issues, projects). The changes feed (raised and closed), the weekly chart and `newVulnerabilities` of a run leave potential findings out: most of them close without a fix. Exports `STALE_DAYS = 30`.
 - `entities/target.entity.ts`: `Target`, `TargetSource`, `GitOrgTargetSettings`. `TargetType` lives in `common/enums/enum.ts` and is re-exported here.
 - `cidr.ts` (parse/format/overlap), `target-logo.ts` (`resolveTargetLogo`), `target-source.dto.ts` (source enrichment).
 - `dto/targets.dto.ts`, `dto/target-overview.dto.ts`.

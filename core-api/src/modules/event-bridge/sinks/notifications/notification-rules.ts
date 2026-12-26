@@ -103,6 +103,37 @@ export const NOTIFICATION_RULES: Partial<Record<EventName, NotificationRule[]>> 
         },
       },
     ],
+    // Findings from detected versions: one note per check, whatever the number of assets.
+    'vulnerability.potential.detected': [
+      {
+        type: NotificationType.POTENTIAL_VULNERABILITY_FOUND,
+        scope: NotificationScope.GROUP,
+        audience: 'workspace-members',
+        metadata: (event) => {
+          const p = readPayload('vulnerability.potential.detected', event);
+          return {
+            count: String(p.count ?? 0),
+            assetCount: String(p.assetCount ?? 0),
+            assetValue: p.assetValue ?? '',
+          };
+        },
+      },
+    ],
+    'vulnerability.kev.added': [
+      {
+        type: NotificationType.KEV_VULNERABILITY_ADDED,
+        scope: NotificationScope.GROUP,
+        audience: 'workspace-members',
+        metadata: (event) => {
+          const p = readPayload('vulnerability.kev.added', event);
+          return {
+            count: String(p.count ?? 0),
+            cveCount: String(p.cveIds?.length ?? 0),
+            cveId: p.cveIds?.[0] ?? '',
+          };
+        },
+      },
+    ],
     // New URLs stored by a URL discovery run: one note per target, never one
     // per URL. The producer only publishes when there is at least one.
     'asset.url.discovered': [

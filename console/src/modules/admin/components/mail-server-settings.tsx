@@ -61,7 +61,10 @@ interface Preset {
 
 /** SMTP settings of common mail services; all of them send over SMTP */
 const PRESETS: Record<MailProvider, Preset> = {
-  smtp: { label: 'Custom SMTP', passwordLabel: 'admin.mailServer.label.password' },
+  smtp: {
+    label: 'Custom SMTP',
+    passwordLabel: 'admin.mailServer.label.password',
+  },
   resend: {
     label: 'Resend',
     host: 'smtp.resend.com',
@@ -125,38 +128,43 @@ const PRESETS: Record<MailProvider, Preset> = {
 
 const createMailServerSchema = (t: TFunction) =>
   z
-  .object({
-    enabled: z.boolean(),
-    provider: z.nativeEnum(MailProvider),
-    host: z.string().trim().max(255),
-    port: z
-      .string()
-      .trim()
-      .regex(/^\d+$/, t('admin.mailServer.error.portNumber'))
-      .refine((port) => +port >= 1 && +port <= 65535, t('admin.mailServer.error.portRange')),
-    secure: z.boolean(),
-    username: z.string().trim().max(255),
-    password: z.string().max(1024),
-    fromEmail: z.union([
-      z.literal(''),
-      z.string().trim().email(t('admin.mailServer.error.invalidEmail')),
-    ]),
-    fromName: z.string().trim().max(100),
-  })
-  .superRefine((values, ctx) => {
-    if (!values.enabled) return;
-    const message = t('admin.mailServer.error.requiredWhenOn');
-    if (!values.host) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['host'], message });
-    }
-    if (!values.fromEmail) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['fromEmail'], message });
-    }
-  });
+    .object({
+      enabled: z.boolean(),
+      provider: z.nativeEnum(MailProvider),
+      host: z.string().trim().max(255),
+      port: z
+        .string()
+        .trim()
+        .regex(/^\d+$/, t('admin.mailServer.error.portNumber'))
+        .refine(
+          (port) => +port >= 1 && +port <= 65535,
+          t('admin.mailServer.error.portRange'),
+        ),
+      secure: z.boolean(),
+      username: z.string().trim().max(255),
+      password: z.string().max(1024),
+      fromEmail: z.union([
+        z.literal(''),
+        z.string().trim().email(t('admin.mailServer.error.invalidEmail')),
+      ]),
+      fromName: z.string().trim().max(100),
+    })
+    .superRefine((values, ctx) => {
+      if (!values.enabled) return;
+      const message = t('admin.mailServer.error.requiredWhenOn');
+      if (!values.host) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['host'], message });
+      }
+      if (!values.fromEmail) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['fromEmail'],
+          message,
+        });
+      }
+    });
 
-type MailServerFormValues = z.infer<
-  ReturnType<typeof createMailServerSchema>
->;
+type MailServerFormValues = z.infer<ReturnType<typeof createMailServerSchema>>;
 
 const toFormValues = (
   server?: MailServerSettingsDto,
@@ -444,7 +452,9 @@ export default function MailServerSettings() {
                       <FormLabel>{t('admin.mailServer.senderName')}</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder={t('admin.mailServer.senderNamePlaceholder')}
+                          placeholder={t(
+                            'admin.mailServer.senderNamePlaceholder',
+                          )}
                           disabled={isPending}
                           {...field}
                         />
@@ -489,7 +499,8 @@ function TestMailCard({ ready }: { ready: boolean }) {
     mutate(
       { data: { to: recipient } },
       {
-        onSuccess: () => toast.success(t('admin.mailServer.testSent', { recipient })),
+        onSuccess: () =>
+          toast.success(t('admin.mailServer.testSent', { recipient })),
         onError: (error) => {
           toast.error(errorMessage(error, t('admin.mailServer.testFailed')));
         },

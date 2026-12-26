@@ -44,6 +44,8 @@ function queryBuilder(result: { many?: unknown[]; total?: number; one?: unknown 
     'addSelect',
     'where',
     'andWhere',
+    'update',
+    'set',
     'skip',
     'take',
     'orderBy',
@@ -52,6 +54,7 @@ function queryBuilder(result: { many?: unknown[]; total?: number; one?: unknown 
     qb[name] = jest.fn(() => qb);
   }
   qb.getManyAndCount = jest.fn().mockResolvedValue([result.many ?? [], result.total ?? 0]);
+  qb.execute = jest.fn().mockResolvedValue({ affected: 1 });
   qb.getOne = jest.fn().mockResolvedValue(result.one);
   return qb;
 }
@@ -75,20 +78,22 @@ function setup() {
     query: jest.fn().mockResolvedValue([]),
     transaction: jest.fn((cb: (m: typeof manager) => unknown) => Promise.resolve(cb(manager))),
   };
+  const queue = { add: jest.fn() };
+  const analyze = jest.fn().mockResolvedValue('# Analysis');
   const service = new VulnerabilitiesService(
     vulnRepo as unknown as Repository<Vulnerability>,
     dismissRepo as unknown as Repository<VulnerabilityDismissal>,
-    {} as Queue,
+    queue as unknown as Queue,
     {} as JobsRegistryService,
     {} as ToolsService,
     {} as WorkflowsService,
-    {} as VulnerabilityAnalyzerRegistry,
+    { get: () => ({ analyze }) } as unknown as VulnerabilityAnalyzerRegistry,
     {} as NotificationsService,
     {} as Repository<Target>,
     {} as WorkflowRunnerService,
     dataSource as unknown as DataSource,
   );
-  return { service, vulnRepo, dismissRepo, manager, dataSource };
+  return { service, vulnRepo, dismissRepo, manager, dataSource, queue, analyze };
 }
 
 const eventsOf = (manager: { insert: jest.Mock }) =>
@@ -153,7 +158,8 @@ describe('VulnerabilitiesService lifecycle API', () => {
           { vulnerabilityId: 'v-1', kind: 'tool', toolName: 'nuclei', agentName: null },
           { vulnerabilityId: 'v-1', kind: 'ai_agent', toolName: null, agentName: 'pentest' },
         ])
-        .mockResolvedValueOnce([{ resourceId: 'v-1', id: 'i-1', no: 7, status: 'in_progress' }]);
+        .mockResolvedValueOnce([{ resourceId: 'v-1', id: 'i-1', no: 7, status: 'in_progress' }])
+        .mockResolvedValueOnce([{ id: 'v-1', isPotential: false, isKnownExploited: true, hasPublicExploit: true }]);
 
       const result = await service.getVulnerabilities(listQuery(), WS);
 
@@ -162,6 +168,9 @@ describe('VulnerabilitiesService lifecycle API', () => {
       expect(result.total).toBe(1);
       expect(result.data[0]).toMatchObject({
         id: 'v-1',
+        isPotential: false,
+        isKnownExploited: true,
+        hasPublicExploit: true,
         sources: [
           { kind: 'tool', toolName: 'nuclei', agentName: null },
           { kind: 'ai_agent', toolName: null, agentName: 'pentest' },
@@ -389,6 +398,8 @@ describe('VulnerabilitiesService lifecycle API', () => {
       });
       expect(stats.mttr).toContainEqual({ severity: Severity.HIGH, days: 3.5, count: 2 });
       expect(stats.mttr).toContainEqual({ severity: Severity.CRITICAL, days: null, count: 0 });
+      // Potential findings close and resurface without a fix that failed
+      expect(dataSource.query.mock.calls[2][0]).toContain('NOT EXISTS');
       // Every query is workspace + target scoped
       for (const [sql, params] of dataSource.query.mock.calls as Array<[string, unknown[]]>) {
         expect(sql).toContain('t."workspaceId" = $1');
@@ -596,6 +607,14 @@ describe('VulnerabilitiesService lifecycle API', () => {
       ]);
     });
 
+    it('says that the next check verifies the claim on a potential finding', async () => {
+      const { service, vulnRepo, manager, dataSource } = setup();
+      vulnRepo.find.mockResolvedValue([{ id: 'v-1', reviewStatus: 'approved', detectionStatus: 'new', scanScopeKey: null }]);
+      dataSource.query.mockResolvedValue([{ id: 'v-1' }]);
+      await service.claimFix(['v-1'], WS, user);
+      expect(eventsOf(manager)[0].data).toEqual({ note: null, verification: 'next_covering_scan' });
+    });
+
     it('refuses fixed findings and proposals', async () => {
       const { service, vulnRepo } = setup();
       vulnRepo.find.mockResolvedValue([
@@ -608,6 +627,21 @@ describe('VulnerabilitiesService lifecycle API', () => {
     it('404s outside the workspace', async () => {
       const { service } = setup();
       await expect(service.claimFix(['v-1'], WS, user)).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe('AI analysis', () => {
+    it('tells the model that a finding is potential', async () => {
+      const { service, vulnRepo, dataSource, queue, analyze } = setup();
+      vulnRepo.createQueryBuilder.mockReturnValue(queryBuilder({ one: { id: 'v-1' } }));
+      vulnRepo.findOne.mockResolvedValue({ id: 'v-1' });
+      dataSource.query.mockResolvedValue([{ id: 'v-1', isPotential: true }]);
+
+      await service.analyzeVulnerability('v-1', WS, user.id);
+      expect(queue.add).toHaveBeenCalledWith('v-1', expect.objectContaining({ isPotential: true }));
+
+      await service.processVulnerabilityAnalysis('v-1', WS, user.id);
+      expect(JSON.parse((analyze.mock.calls[0] as [string])[0])).toMatchObject({ id: 'v-1', isPotential: true });
     });
   });
 

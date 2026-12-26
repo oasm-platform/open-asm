@@ -58,6 +58,20 @@ const TONES = {
   muted: 'bg-muted text-muted-foreground',
 };
 
+/** Why version matching changed a potential finding (core-api CloseReason, the match itself, and a merged proposal). */
+const POTENTIAL_REASONS = new Set([
+  'version_match',
+  'version_changed',
+  'cve_data_changed',
+  'mapping_removed',
+  'not_detected',
+  'confirmed_by_scanner',
+  'confirmed_by_review',
+  'distribution_package',
+  'service_removed',
+  'potential_findings_disabled',
+]);
+
 /** Icon, colour and wording of one timeline event. */
 export function describeEvent(e: VulnerabilityTimelineEventDto): EventView {
   const data = (e.data ?? {}) as Record<string, unknown>;
@@ -70,7 +84,9 @@ export function describeEvent(e: VulnerabilityTimelineEventDto): EventView {
       const to = e.toStatus ?? '';
       const title = `${statusLabel(e.fromStatus)} → ${statusLabel(to)}`;
       const reason =
-        data.reason === 'not_detected_by_covering_scan'
+        POTENTIAL_REASONS.has(String(data.reason))
+          ? t(`vulnerabilities.tl.potential.${String(data.reason)}`)
+          : data.reason === 'not_detected_by_covering_scan'
           ? `${t('vulnerabilities.tl.noLongerReported')}${data.fixClaimVerified ? t('vulnerabilities.tl.fixClaimVerified') : ''}`
           : data.reason === 'detected_by_scan'
             ? t('vulnerabilities.tl.reportedAgain')

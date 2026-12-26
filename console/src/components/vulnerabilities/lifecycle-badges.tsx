@@ -48,6 +48,39 @@ export function DetectionStatusBadge({
   );
 }
 
+/** Says that a finding is only derived from a detected version, or that its CVE is exploited or easy to exploit. */
+export function CveFlagBadges({
+  isPotential,
+  isKnownExploited,
+  hasPublicExploit,
+}: {
+  isPotential: boolean;
+  isKnownExploited?: boolean;
+  hasPublicExploit?: boolean;
+}) {
+  const t = useT();
+  return (
+    <>
+      {isKnownExploited && (
+        <Badge tone="danger" className="shrink-0" title={t('vulnerabilities.cve.kevTitle')}>
+          {t('vulnerabilities.flag.kev')}
+        </Badge>
+      )}
+      {/* Known exploitation says more */}
+      {hasPublicExploit && !isKnownExploited && (
+        <Badge tone="warning" className="shrink-0" title={t('vulnerabilities.flag.exploitHint')}>
+          {t('vulnerabilities.flag.exploit')}
+        </Badge>
+      )}
+      {isPotential && (
+        <Badge tone="neutral" appearance="outline" className="shrink-0" title={t('vulnerabilities.flag.potentialHint')}>
+          {t('vulnerabilities.flag.potential')}
+        </Badge>
+      )}
+    </>
+  );
+}
+
 /** Review chip of an AI proposal: pending review, approved, rejected. */
 export function ReviewStatusBadge({
   status,

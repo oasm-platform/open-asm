@@ -236,6 +236,18 @@ export const EVENT_CATALOG = {
       name: 'vulnerability.fixed',
       summary: 'Vulnerability no longer detected by a covering scan',
     },
+    potential: {
+      detected: {
+        name: 'vulnerability.potential.detected',
+        summary: 'Detected version is affected by a known CVE',
+      },
+    },
+    kev: {
+      added: {
+        name: 'vulnerability.kev.added',
+        summary: 'CVE of an open finding added to CISA KEV',
+      },
+    },
     proposed: {
       name: 'vulnerability.proposed',
       summary: 'AI agent proposed a vulnerability for review',

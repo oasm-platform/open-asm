@@ -18,6 +18,7 @@ const emptyResults = () => [
     trend: rows([]),
     byTarget: rows([]),
     newFindings: rows([]),
+    potentialCount: rows([]),
   }),
   batch({
     newDomains: rows([]),
@@ -52,6 +53,7 @@ describe('summaryToData', () => {
     expect(d.vulnerabilityTrends.last7Days).toEqual(new Array(8).fill(0));
     expect(d.newDiscoveries).toEqual({ domains: [], ipAddresses: [], ports: [], technologies: [] });
     expect(d.newFindings).toEqual([]);
+    expect(d.potentialCount).toBe(0);
     expect(d.vulnerabilityByTarget).toEqual([]);
   });
 
@@ -83,6 +85,7 @@ describe('summaryToData', () => {
           { name: 'XSS', severity: 'high', cvssScore: '7.5', host: { value: 'x.a.com' }, firstSeen: '2026-11-24T12:00:00.000Z' },
           { name: 'Odd', severity: 'low', cvssScore: null, host: null, firstSeen: '2026-11-24T12:00:00.000Z' },
         ]),
+        potentialCount: rows([{ n: '250' }]),
       }),
       batch({
         ...b.data,
@@ -101,6 +104,7 @@ describe('summaryToData', () => {
       }),
     ];
     const d = summaryToData(results, ctx);
+    expect(d.potentialCount).toBe(250);
     const score = StatisticService.calculateSecurityScore({ critical: 1, high: 3, medium: 0, low: 6, info: 10 });
     const lastScore = StatisticService.calculateSecurityScore({ critical: 0, high: 2, medium: 0, low: 1, info: 0 });
 

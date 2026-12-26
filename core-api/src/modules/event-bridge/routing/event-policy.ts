@@ -114,6 +114,8 @@ export const EVENT_POLICY: Record<EventName, EventPolicy> = {
   'vulnerability.reopened': { persist: false, severity: 'normal' },
   'vulnerability.detected': { persist: false, severity: 'important' },
   'vulnerability.resurfaced': { persist: false, severity: 'important' },
+  'vulnerability.potential.detected': { persist: false, severity: 'normal' },
+  'vulnerability.kev.added': { persist: false, severity: 'important' },
   'vulnerability.fixed': { persist: false, severity: 'normal' },
   'vulnerability.proposed': { persist: false, severity: 'normal' },
   'vulnerability.created': { persist: true, severity: 'normal' },

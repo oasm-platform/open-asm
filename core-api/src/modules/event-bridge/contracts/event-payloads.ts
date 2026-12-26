@@ -58,6 +58,31 @@ export interface VulnerabilityFixedPayload {
   targetId?: string;
 }
 
+/**
+ * `vulnerability.potential.detected` — findings raised because a detected
+ * version is in an affected range, not because a scanner confirmed them. One
+ * event per check and workspace; rules for confirmed findings ignore it.
+ */
+export interface VulnerabilityPotentialDetectedPayload {
+  count: number;
+  assetCount: number;
+  /** Only when all of them are on one asset. */
+  assetId?: string;
+  assetValue?: string;
+  targetId?: string;
+  /** At most 500; `count` is the real number. */
+  vulnerabilityIds: string[];
+}
+
+/** `vulnerability.kev.added` — CVEs of the workspace's open findings that joined CISA KEV. */
+export interface VulnerabilityKevAddedPayload {
+  cveIds: string[];
+  /** Open findings with one of them. */
+  count: number;
+  /** At most 500; `count` is the real number. */
+  vulnerabilityIds: string[];
+}
+
 /** `vulnerability.proposed` — AI proposals waiting for review. */
 export interface VulnerabilityProposedPayload {
   vulnerabilityIds: string[];
@@ -185,6 +210,8 @@ export interface EventPayloadMap {
   /** Same shape as detected: the findings a job saw again after their fix. */
   'vulnerability.resurfaced': VulnerabilityDetectedPayload;
   'vulnerability.fixed': VulnerabilityFixedPayload;
+  'vulnerability.potential.detected': VulnerabilityPotentialDetectedPayload;
+  'vulnerability.kev.added': VulnerabilityKevAddedPayload;
   'vulnerability.proposed': VulnerabilityProposedPayload;
   'vulnerability.created': VulnerabilityCreatedPayload;
   'workflow.run.completed': WorkflowRunCompletedPayload;

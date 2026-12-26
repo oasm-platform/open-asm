@@ -267,6 +267,25 @@ describe('NotificationsSink', () => {
     });
   });
 
+  it.each([
+    [
+      'vulnerability.potential.detected',
+      { count: 3, assetCount: 1, assetValue: 'a.example', vulnerabilityIds: ['v-1'] },
+      NotificationType.POTENTIAL_VULNERABILITY_FOUND,
+      { count: '3', assetCount: '1', assetValue: 'a.example' },
+    ],
+    [
+      'vulnerability.kev.added',
+      { count: 2, cveIds: ['CVE-2024-1'], vulnerabilityIds: ['v-1', 'v-2'] },
+      NotificationType.KEV_VULNERABILITY_ADDED,
+      { count: '2', cveCount: '1', cveId: 'CVE-2024-1' },
+    ],
+  ])('%s becomes one note with its totals', async (name, payload, type, metadata) => {
+    xreadgroup.mockResolvedValue([entry(name, payload)]);
+    await service.runOnce();
+    expect(notificationSave).toHaveBeenCalledWith(expect.objectContaining({ type, metadata }));
+  });
+
   describe('asset.url.discovered', () => {
     it('notifies the workspace once per target with the new URL count', async () => {
       xreadgroup.mockResolvedValue([

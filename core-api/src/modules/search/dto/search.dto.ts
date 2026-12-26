@@ -52,6 +52,13 @@ export class SearchAssetsTargetsDto extends GetManyBaseQueryParams {
   )
   severity?: Severity[];
 }
+export class SearchVulnerabilityDto extends Vulnerability {
+  @ApiProperty({
+    description: 'Raised because a detected version is affected by the CVE; not confirmed by a scanner',
+  })
+  isPotential: boolean;
+}
+
 export class SearchData {
   @ApiProperty({ type: [Asset] })
   assets: Asset[];
@@ -60,10 +67,10 @@ export class SearchData {
   targets: Target[];
 
   @ApiProperty({
-    type: [Vulnerability],
+    type: [SearchVulnerabilityDto],
     description: 'Top matching findings, newest first',
   })
-  vulnerabilities: Vulnerability[];
+  vulnerabilities: SearchVulnerabilityDto[];
 }
 
 export class SearchResponseDto {

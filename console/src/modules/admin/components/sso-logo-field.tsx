@@ -35,25 +35,38 @@ export const SsoSavedLogoContext = createContext<{
  * puts the confirmed path in the field. The upload is only attached to the
  * provider when the form is saved.
  */
-export function SsoLogoField({ fieldKey, prop, value, onChange }: SchemaFieldWidgetProps) {
+export function SsoLogoField({
+  fieldKey,
+  prop,
+  value,
+  onChange,
+}: SchemaFieldWidgetProps) {
   const t = useT();
   const saved = useContext(SsoSavedLogoContext);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [uploaded, setUploaded] = useState<{ path: string; url: string } | null>(null);
+  const [uploaded, setUploaded] = useState<{
+    path: string;
+    url: string;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const presign = useSsoProvidersControllerPresignLogo();
   const confirm = useSsoProvidersControllerConfirmLogo();
 
   const path = typeof value === 'string' ? value : '';
   const previewUrl = resolveClientUrl(
-    path && uploaded?.path === path ? uploaded.url : path && saved.path === path ? saved.url : null,
+    path && uploaded?.path === path
+      ? uploaded.url
+      : path && saved.path === path
+        ? saved.url
+        : null,
   );
 
   const pick = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const contentType = LOGO_TYPES[file.name.split('.').pop()?.toLowerCase() ?? ''];
+    const contentType =
+      LOGO_TYPES[file.name.split('.').pop()?.toLowerCase() ?? ''];
     if (!contentType || (file.type && file.type !== contentType)) {
       toast.error(t('admin.sso.logo.unsupportedType'));
       return;
@@ -112,7 +125,9 @@ export function SsoLogoField({ fieldKey, prop, value, onChange }: SchemaFieldWid
           onClick={() => fileInput.current?.click()}
         >
           {uploading ? <Loader2 className="animate-spin" /> : <Upload />}
-          {path ? t('admin.brandSettings.change') : t('admin.brandSettings.upload')}
+          {path
+            ? t('admin.brandSettings.change')
+            : t('admin.brandSettings.upload')}
         </Button>
         {path && (
           <Button

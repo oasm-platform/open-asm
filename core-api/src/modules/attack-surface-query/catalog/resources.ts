@@ -3,6 +3,7 @@ import { freshRunInCteSql } from '@/modules/assets/fresh-runs';
 import {
   approvedVulnerabilityCondition,
   openVulnerabilityCondition,
+  potentialVulnerabilityCondition,
 } from '@/modules/vulnerabilities/open-vulnerability';
 
 import type { FieldDef, ResourceDef } from './catalog.types';
@@ -531,9 +532,14 @@ export const vulnerabilitiesResource: ResourceDef = {
       type: 'bool',
       description: 'Approved, still detected and not dismissed (the "open" count of every screen)',
     },
+    isPotential: {
+      sql: potentialVulnerabilityCondition('{a}'),
+      type: 'bool',
+      description: 'Raised from a detected version alone; no scanner or person confirmed it',
+    },
     firstSeen: firstSeen('When the finding was first recorded'),
     lastSeen: { sql: '{a}."lastSeenDate"', type: 'timestamp', description: 'When a scan last reported it', nullable: true, sortable: 'bounded' },
-    fixedAt: { sql: '{a}."fixedAt"', type: 'timestamp', description: 'When a covering scan closed it', nullable: true },
+    fixedAt: { sql: '{a}."fixedAt"', type: 'timestamp', description: 'When it was closed: by a covering scan, or for a potential finding when its version no longer matched', nullable: true },
     description: { sql: '{a}.description', type: 'text', description: 'Finding description', nullable: true, heavy: true },
     solution: { sql: '{a}.solution', type: 'text', description: 'Remediation advice', nullable: true, heavy: true },
     cvssMetric: { sql: '{a}."cvssMetric"', type: 'text', description: 'CVSS vector', nullable: true },

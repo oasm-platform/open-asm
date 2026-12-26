@@ -134,6 +134,7 @@ List relevant references in structured format:
 - If any information is missing or unclear, state that explicitly
 - Focus on actionable insights
 - Include CVSS score and severity level
+- If `isPotential` is true, the finding was derived only from the version the server shows and no scanner confirmed it: say so in the Risk Summary, and explain how to verify it (backported fixes keep the old version number)
 
 ## Additional Information
 

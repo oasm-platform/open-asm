@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import {
+  CveFlagBadges,
   DetectionStatusBadge,
   IssueRefLink,
   ReviewStatusBadge,
@@ -105,8 +106,11 @@ export const vulnerabilityColumns = (): ColumnDef<
       const v = row.original;
       return (
         <div className="flex min-h-[52px] w-full min-w-0 flex-col justify-center gap-0.5 py-2">
-          <div className="font-medium truncate" title={v.name}>
-            {v.name}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="font-medium truncate" title={v.name}>
+              {v.name}
+            </span>
+            <CveFlagBadges {...v} />
           </div>
           <div
             className="text-xs text-muted-foreground truncate"

@@ -1,22 +1,23 @@
 # admin module
 
-Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), single sign-on providers, read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
+Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creation, system configs and settings (logo, sign-up, mail server), single sign-on providers, the CVE database, read/manage access to all users and workspaces, and global (cloud) workers with their join keys.
 
 ## Layout
 
-- `admin.module.ts`: imports the five submodules. No exports.
+- `admin.module.ts`: imports the submodules. No exports.
 - `admin.controller.ts` / `admin.service.ts`: `POST /admin/init`, `POST /admin/tools`.
 - `admin.decorator.ts` / `admin.guard.ts`: `@Admin()` = `@Roles(Role.ADMIN)` + `@UseGuards(AdminGuard)`. `AdminGuard` holds admin-only checks beyond the role; today only the admin IP allow-list.
 - `system-configs/`: `SystemConfigsModule` (exports `SystemConfigsService`), `SystemConfigsController`, `MailService`, `SignUpHook`, entity `SystemConfig`.
 - `sso/`: `SsoProvidersModule` (exports `SsoProvidersService`), `SsoProvidersController`, `SsoProvidersHook`, entity `SsoProvider`. The runtime side (what better-auth signs in with) is `modules/auth/sso/sso-registry.ts`.
 - `sso/schemas/`: one JSON Schema per provider type (`entra|google|okta|keycloak|oidc.schema.ts`, built by `defineSsoSchema` from the shared fields in `sso-fields.ts`), joined in `sso-provider.schema.ts` (`ssoProviderSchema` `oneOf` on `type`, `ssoSchemaFor`, `validateSsoConfig`). The console renders its form from it and the service validates against it. Type logos: `public/images/sso/<type>.svg`.
+- `cve-intelligence/`: `AdminCveIntelligenceModule`: `AdminCveIntelligenceController` with `AdminCveIntelligenceService` (switch, sources, sync, imports) and `AdminTechnologyMappingsController` (calls `TechnologyMappingService`). The work is in `modules/cve-intelligence` and `modules/cve-matching`.
 - `users/`: `AdminUsersModule`, `AdminUsersController`, `AdminUsersService` (`toAdminUserDto`), `PendingApprovalHook`.
 - `workspaces/`: `AdminWorkspacesModule`, `AdminWorkspacesController`, `AdminWorkspacesService`.
 - `workers/`: `AdminWorkersModule`, `AdminWorkersController` (no service: it calls `WorkersService` and `WorkerJoinKeyService`), `dto/admin-workers.dto.ts` (`GetManyAdminWorkersDto`).
 
 ## Public surface
 
-Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the five it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership. Sensitive mutations carry `@RequirePasswordConfirmation()` (issue #1001), which runs after `AdminGuard`; browser sessions without a valid confirmation cookie get 403 `code: PASSWORD_CONFIRMATION_REQUIRED`, API-key and SSO-only requests skip, impersonated sessions get a plain 403. The protected Nest routes are `POST /admin/tools`, `PUT /admin/system-configs`, `PATCH /admin/system-configs/settings`, `POST/PATCH/DELETE /admin/sso-providers`, `PATCH /admin/workspaces/{:id,:id/archived,:id/banned,:id/storage-quota}`, the three admin worker join-key routes and `DELETE /admin/workers/:id`. `POST /admin/init`, logo presign/confirm/delete, SSO logo presign/confirm and the mail-server test are exempt.
+Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `admin.guard.spec.ts` asserts it for the seven it lists; `SsoProvidersController` has it too). The global `AuthGuard` runs first (session + role), then `AdminGuard` refuses with 403 when the client IP (`requestClientIp`, honours `TRUSTED_PROXIES`) is not in `settings.adminAccess.allowedIps`. An empty list allows every IP. `AdminGuard` also runs on the `@Public()` `POST /admin/init`. Workspace permissions do not apply here: admins bypass membership. Sensitive mutations carry `@RequirePasswordConfirmation()` (issue #1001), which runs after `AdminGuard`; browser sessions without a valid confirmation cookie get 403 `code: PASSWORD_CONFIRMATION_REQUIRED`, API-key and SSO-only requests skip, impersonated sessions get a plain 403. The protected Nest routes are `POST /admin/tools`, `PUT /admin/system-configs`, `PATCH /admin/system-configs/settings`, `POST/PATCH/DELETE /admin/sso-providers`, `PATCH /admin/cve-intelligence/{settings,providers/:provider}`, `POST /admin/cve-intelligence/providers`, `DELETE /admin/cve-intelligence/providers/:provider`, `POST /admin/cve-intelligence/imports[/presign]`, `POST/PATCH/DELETE /admin/technology-mappings`, `PATCH /admin/workspaces/{:id,:id/archived,:id/banned,:id/storage-quota}`, the three admin worker join-key routes and `DELETE /admin/workers/:id`. `POST /admin/init`, logo presign/confirm/delete, SSO logo presign/confirm and the mail-server test are exempt.
 
 | Route | Notes |
 |---|---|
@@ -29,6 +30,11 @@ Every controller has class-level `@Admin()` (not bare `@Roles(Role.ADMIN)`; `adm
 | `GET /admin/sso-providers/schemas` | the JSON Schema union of all provider types (`{ schema }`), what the console builds the provider form from |
 | `GET/POST /admin/sso-providers`, `PATCH/DELETE :id` | single sign-on (OpenID Connect) providers. Body is `{ type, config }` (PATCH: `{ type?, config }`); `config` holds the schema's fields flat (`providerId`, `name`, `clientId`, `clientSecret`, `tenantId`/`issuerUrl`, flags, role fields, optional `logoPath`). `clientSecret` is write-only (`hasClientSecret` in responses); an empty one in a PATCH keeps the stored one. PATCH merges `config` over the stored provider and validates the result; `null` clears only `logoPath`, `adminRoleValues` and `allowedRoleValues` (`''` also clears `logoPath`), anywhere else it is refused, since a cleared field would fall back to a column default (`enabled: null` would switch the provider on); unknown keys are refused. `providerId` cannot change (it is in the callback URL and on `accounts.providerId`). Every write reloads the providers into better-auth on this instance |
 | `POST /admin/sso-providers/logo/presign`, `POST logo/confirm` | direct-to-storage logo upload into bucket `system`, key `sso-logo-<uuid>.<ext>`, png/jpg/gif/webp only (no svg: the bucket is public and an svg opened on the console origin runs script), 5 MB. The upload is signed with the content type of the extension, a different `contentType` is refused. `confirm` returns the `logoPath` (`system/<key>`) for the config; nothing is attached until the provider is saved, and saving a new `logoPath` re-checks the stored object (type, size) and refuses a path another provider uses. A replaced or deleted provider's logo is deleted best-effort, never while another row still points at it |
+| `GET /admin/cve-intelligence`, `PATCH settings`, `PATCH providers/:provider` | state of the CVE database, its switch, and each source's switch, priority and credential (write-only: `hasCredential`). No workspace, so changes are logged with the admin's id, not audited |
+| `POST /admin/cve-intelligence/providers`, `DELETE providers/:provider` | add a custom CVE source (asked for `testCveId` first, saved only when that answers) or delete one with what it stored. Built-in sources cannot be deleted |
+| `POST /admin/cve-intelligence/sync`, `GET runs` | queue a sync (202), the last 30 runs |
+| `POST /admin/cve-intelligence/imports/presign`, `POST imports` | direct-to-storage upload into bucket `cve-imports`, then a queued import (202). Works while the database is off |
+| `GET/POST /admin/technology-mappings`, `PATCH/DELETE :id` | technology to CPE product, for all workspaces. Builtin rows can only be turned off. Every write queues a sweep |
 | `GET /admin/users[/:id]` | replaces better-auth's disabled `/admin/list-users` and `/admin/get-user`. The list excludes `Role.BOT` and accepts a `workspaceId` filter |
 | `GET /admin/workspaces[/:id]`, `PATCH :id`, `PATCH :id/archived` | all workspaces, including archived. The list takes `isArchived` and `isBanned` filters |
 | `PATCH /admin/workspaces/:id/banned` | `{ isBanned, banReason?, banExpiresIn? }`: same fields and units (seconds, at most ten years) as better-auth's ban-user, but a ban needs a reason (`InvalidInputError`). Re-banning a banned workspace is a no-op; unban clears the three columns. See the `workspaces` module for what a ban stops |
@@ -52,7 +58,7 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 ## Data model
 
 - `system_configs`: a single row. `findOrCreateConfig()` creates it lazily. Columns: `name`, `logoPath` (`<bucket>/<key>`), `settings` jsonb keyed by section.
-- `SystemConfigsService.DEFAULT_SETTINGS` fills in missing sections on read. Defaults: `auth.allowSignUp = false`, `adminAccess.allowedIps = []`, mail server off.
+- `SystemConfigsService.DEFAULT_SETTINGS` fills in missing sections on read. Defaults: `auth.allowSignUp = false`, `adminAccess.allowedIps = []`, mail server off, `cveIntelligence.enabled = false`.
 - `settings.adminAccess.allowedIps`: IPs or CIDR ranges (validated by `isIpOrCidr`, max 100). `updateSettings` trims and de-duplicates them, and refuses (400) a non-empty list that does not cover the saving admin's own IP, so they can't lock themselves out. Recovery if locked out anyway: clear the list in the `system_configs.settings` row.
 - `updateSettings` merges per section with one SQL `jsonb` statement, so concurrent saves of different fields don't overwrite each other. Don't replace it with load-modify-save.
 - `settings.mailServer.password` is encrypted with the global `encrypt()` (system KEK, not a workspace DEK). An empty password in a PATCH keeps the stored one. It is listed in `SECRET_COLUMNS` (`encryption-upgrade.service.ts`), so a new secret in `settings` must be added there too.
@@ -73,7 +79,7 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 
 - `AdminGuard` injects `SystemConfigsService`, so every module with an `@Admin()` controller imports `SystemConfigsModule` (including `AdminWorkspacesModule`). Controller specs that compile a `TestingModule` must provide it.
 - The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers. Password confirmation does cover those routes through `PasswordConfirmationHook`.
-- `SystemConfigsModule` is imported by `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
+- `SystemConfigsModule` is imported by `CveIntelligenceModule`, `AdminCveIntelligenceModule`, `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
 - `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.
 - `AdminModule` imports `ToolsModule` (`POST /admin/tools`), and `SystemConfigsModule` imports `StorageModule` (logo upload). Module order in `combine.module.ts` does not matter (the old tools ↔ workers ↔ jobs-registry cycle is gone).
 - `AdminWorkspacesService` writes the `workspaces` table directly and does not go through `WorkspacesService`. `AdminUsersService` reads `workspace_members` with raw SQL and presence through `UserPresenceService`.
@@ -89,4 +95,4 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 
 ## Testing
 
-Specs exist for every service, controller and hook here except `admin-users.controller.ts`.
+Specs exist for every service, controller and hook here except `admin-users.controller.ts` and the two controllers of `cve-intelligence/` (the work behind them is covered by `test/cve-*.e2e-spec.ts`).

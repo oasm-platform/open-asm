@@ -2,6 +2,7 @@ import type { QueryBatchResult } from '@/modules/attack-surface-query/domain/que
 import { Severity, type TargetType } from '@/common/enums/enum';
 import { StatisticService } from '@/modules/statistic/statistic.service';
 import { at, firstError, num, type Row, rowsOf, str, strArray } from '../../shared/batch-result';
+import { toFindingRow } from '../../shared/finding-row';
 import { formatDay, reportHeader, riskLevel, trendStats } from '../../shared/report-header';
 import type { ReportOptions } from '../../shared/asq-filters';
 import { matrixOf, trendSeries } from '../../shared/severity-matrix';
@@ -102,13 +103,8 @@ export function summaryToData(results: QueryBatchResult[], ctx: TemplateContext<
         category: TECH_CATEGORY,
       })),
     },
-    newFindings: rowsOf(results, 'newFindings').map((v) => ({
-      title: String(v.name),
-      severity: v.severity as Severity,
-      cvss: num(v.cvssScore),
-      asset: str(at(v, 'host', 'value')) || 'Unknown',
-      discovered: formatDay(v.firstSeen),
-    })),
+    newFindings: rowsOf(results, 'newFindings').map(toFindingRow),
+    potentialCount: num(rowsOf(results, 'potentialCount')[0]?.n),
     riskDistribution: RISK_COLORS.map(([level, color]) => ({
       level,
       count: current[level],

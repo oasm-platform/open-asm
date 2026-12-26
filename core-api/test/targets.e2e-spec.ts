@@ -17,6 +17,8 @@ import { createUserWithWorkspace, cleanupE2eData } from './helpers/workspace';
  *     tests; here we assert the endpoint is reachable).
  *  4. The list envelope counts only the caller's workspace.
  *  5. `DELETE /api/targets/:id` removes the target row.
+ *  6. Potential findings are marked in the overview, in search and in issue
+ *     links, and stay out of the changes feed whether open or closed.
  */
 describe('Targets bulk create and lifecycle', () => {
   jest.setTimeout(60_000);
@@ -97,6 +99,106 @@ describe('Targets bulk create and lifecycle', () => {
     const values = res.body.data.map((t: { value: string }) => t.value);
     expect(values).toContain(domain);
     expect(values).toContain(domain2);
+  });
+
+  it('tells potential findings from confirmed ones', async () => {
+    const get = (path: string) =>
+      request(server).get(path).set('Cookie', cookie).set('X-Workspace-Id', workspaceId);
+    const [{ id: assetId, targetId }]: { id: string; targetId: string }[] = await dataSource.query(
+      'SELECT id, "targetId" FROM assets WHERE value = $1',
+      [domain],
+    );
+    const add = async (name: string, severity: string, status: string, isPotential: boolean) => {
+      const [{ id }]: { id: string }[] = await dataSource.query(
+        `INSERT INTO vulnerabilities (name, severity, "assetId", "detectionStatus", "fixedAt")
+         VALUES ($1, $2, $3, $4::varchar, CASE WHEN $4::varchar = 'fixed' THEN now() END) RETURNING id`,
+        [name, severity, assetId, status],
+      );
+      if (isPotential) {
+        await dataSource.query(
+          `INSERT INTO vulnerability_version_matches ("vulnerabilityId", "workspaceId", "cveId") VALUES ($1, $2, 'CVE-2024-0001')`,
+          [id, workspaceId],
+        );
+      }
+      return id;
+    };
+    const open = await add('Flagfind open potential', 'critical', 'new', true);
+    await add('Flagfind closed potential', 'high', 'fixed', true);
+    const confirmed = await add('Flagfind confirmed', 'high', 'new', false);
+    const flags = (rows: { id: string; isPotential: boolean }[]) => rows.map((row) => [row.id, row.isPotential]);
+
+    const overview = await get(`/api/targets/${targetId}/overview`).expect(200);
+    expect(flags(overview.body.topVulnerabilities)).toEqual([[open, true], [confirmed, false]]);
+
+    const search = await get('/api/search').query({ value: 'Flagfind', page: 1, limit: 10 }).expect(200);
+    expect(flags(search.body.data.vulnerabilities)).toEqual(
+      expect.arrayContaining([[open, true], [confirmed, false]]),
+    );
+
+    const changes = async (kind: string): Promise<[number, string[]]> => {
+      const res = await get(`/api/targets/${targetId}/changes`).query({ kind, page: 1, limit: 10 }).expect(200);
+      const body = res.body as { total: number; data: { label: string }[] };
+      return [body.total, body.data.map((change) => change.label)];
+    };
+    expect(await changes('vulnerability')).toEqual([1, ['Flagfind confirmed']]);
+    expect(await changes('fixed')).toEqual([0, []]);
+
+    // Its row is older than the scan that confirmed it
+    await dataSource.query(
+      `UPDATE vulnerabilities SET "createdAt" = now() - interval '60 days', "firstDetectedDate" = now() WHERE id = $1`,
+      [confirmed],
+    );
+    const later = await get(`/api/targets/${targetId}/overview`).expect(200);
+    expect((later.body.weekly as Record<string, unknown>[]).at(-1)).toMatchObject({ high: 1 });
+    expect(later.body.newVulnerabilities).toBe(overview.body.newVulnerabilities);
+    const feed = await get(`/api/targets/${targetId}/changes`).query({ kind: 'vulnerability', page: 1, limit: 10 }).expect(200);
+    expect(Math.abs(Date.now() - Date.parse((feed.body.data as { at: string }[])[0].at))).toBeLessThan(86_400_000);
+
+    const week = (overview.body.weekly as Record<string, unknown>[]).at(-1);
+    expect(week).toMatchObject({ critical: 0, high: 1 });
+
+    const [{ run }]: { run: string }[] = await dataSource.query(
+      `WITH run AS (INSERT INTO job_histories ("jobHistoryName") VALUES ('Flagfind run') RETURNING id),
+            job AS (INSERT INTO jobs ("assetId", "jobHistoryId", category, status) SELECT $1, id, 'vulnerabilities', 'completed' FROM run)
+       SELECT id AS run FROM run`,
+      [assetId],
+    );
+    await dataSource.query(`UPDATE vulnerabilities SET "jobHistoryId" = $1 WHERE "assetId" = $2`, [run, assetId]);
+    const runs = await get(`/api/targets/${targetId}/runs`).query({ page: 1, limit: 50 }).expect(200);
+    expect(runs.body.data.find((r: { id: string }) => r.id === run)).toMatchObject({ newVulnerabilities: 1 });
+
+    // The workspace feed: a page of one shows that total and paging leave them out as well
+    await dataSource.query(
+      `INSERT INTO vulnerability_events ("vulnerabilityId", "workspaceId", type, "fromStatus", "toStatus", "occurredAt")
+       SELECT v.id, $2, e.type, e."from", e."to", now() - e.ago
+         FROM vulnerabilities v
+         JOIN (VALUES ('detected', NULL, 'new', interval '3 hours'), ('status_changed', 'new', 'fixed', interval '1 hour')) AS e(type, "from", "to", ago)
+           ON e.type = 'detected' OR v."detectionStatus" = 'fixed'
+        WHERE v."assetId" = $1`,
+      [assetId, workspaceId],
+    );
+    const activity = async (types?: string): Promise<[number, boolean, string[]]> => {
+      const res = await get('/api/vulnerabilities/activity').query({ page: 1, limit: 1, types }).expect(200);
+      const body = res.body as { total: number; hasNextPage: boolean; data: { vulnerability: { name: string } }[] };
+      return [body.total, body.hasNextPage, body.data.map((event) => event.vulnerability.name)];
+    };
+    expect(await activity()).toEqual([1, false, ['Flagfind confirmed']]);
+    expect(await activity('status_changed')).toEqual([0, false, []]);
+
+    const issue = await request(server)
+      .post('/api/issues')
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ title: 'Patch', links: [open, confirmed].map((id) => ({ resourceType: 'vulnerability', resourceId: id })) })
+      .expect(201);
+    const links = await get(`/api/issues/${issue.body.id}`).expect(200);
+    expect(
+      Object.fromEntries(
+        links.body.links.map((link: { resourceId: string; resource: { isPotential: boolean } }) => [
+          link.resourceId, link.resource.isPotential,
+        ]),
+      ),
+    ).toEqual({ [open]: true, [confirmed]: false });
   });
 
   it('deletes a target and its assets', async () => {
