@@ -96,9 +96,12 @@ export class JobResultProcessor extends WorkerHost {
       jobId: string;
       resultRef: string;
       category?: string;
+      /** Run the report names; absent (or null) from an older worker. */
+      runGeneration?: number | null;
     }>,
   ): Promise<void> {
-    const { workerId, jobId, resultRef, category } = bullJob.data;
+    const { workerId, jobId, resultRef, category, runGeneration } =
+      bullJob.data;
 
     // resultRef is in format "bucket/filename"
     const [bucket, ...rest] = resultRef.split('/');
@@ -108,13 +111,23 @@ export class JobResultProcessor extends WorkerHost {
       workerId,
       jobId,
     );
-    if (!job) {
+    // A re-run keeps the job id, and its worker may be the same one: only the
+    // run number tells a late report of the old execution from the new one.
+    const stale =
+      !!job &&
+      runGeneration !== undefined &&
+      runGeneration !== null &&
+      runGeneration !== job.retryCount;
+
+    if (!job || stale) {
       // The job is no longer ours: deleted, or (the common case) cancelled or
       // re-run while the worker was still executing it — the lookup only
       // matches IN_PROGRESS. Nothing can be processed — delete the staged
       // result file so it does not accumulate in storage as an orphan.
       this.logger.warn(
-        `Job ${jobId} is no longer in progress for worker ${workerId} (cancelled, re-run or deleted); discarding result`,
+        stale
+          ? `Result of run ${runGeneration} of job ${jobId} arrived during run ${job.retryCount}; discarding result`
+          : `Job ${jobId} is no longer in progress for worker ${workerId} (cancelled, re-run or deleted); discarding result`,
       );
       try {
         await this.storageService.deleteFile(fileName, bucket);
@@ -282,10 +295,11 @@ export class JobResultProcessor extends WorkerHost {
       const completedAt = new Date();
       // Conditional write: the run may have been cancelled (or the job
       // re-run) while this result was being processed. Only the transition
-      // IN_PROGRESS → COMPLETED is ours to make — an unconditional save would
-      // overwrite the CANCELLED status and let the workflow keep spawning.
+      // IN_PROGRESS → COMPLETED of the run read above is ours to make — an
+      // unconditional save would overwrite the CANCELLED status and let the
+      // workflow keep spawning.
       const completion = await this.jobRepo.update(
-        { id: job.id, status: JobStatus.IN_PROGRESS },
+        { id: job.id, status: JobStatus.IN_PROGRESS, retryCount: job.retryCount },
         { status: JobStatus.COMPLETED, completedAt },
       );
 

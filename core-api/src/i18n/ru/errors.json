@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "История заданий не найдена в рабочем пространстве",
   "jobNotFoundInRun": "Задание не найдено в запуске",
   "jobNotFoundWorkspace": "Задание не найдено в рабочем пространстве",
+  "jobStillActive": "Задание всё ещё в очереди или выполняется",
   "keyOwnerNotMemberThisWorkspace": "Владелец ключа не является участником этого рабочего пространства",
   "leastOnePermissionGroupRequired": "Требуется хотя бы одна группа прав",
   "linkIdNotFound": "Ссылка с ID {linkId} не найдена",

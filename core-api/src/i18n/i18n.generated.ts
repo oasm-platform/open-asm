@@ -2347,6 +2347,7 @@ export type I18nTranslations = {
         "jobHistoryNotFoundWorkspace": string;
         "jobNotFoundInRun": string;
         "jobNotFoundWorkspace": string;
+        "jobStillActive": string;
         "keyOwnerNotMemberThisWorkspace": string;
         "leastOnePermissionGroupRequired": string;
         "linkIdNotFound": string;

@@ -98,7 +98,7 @@ func TestSubmitSubdomainsResult(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: true}, nil
 	}
 
-	err := srv.client.SubmitSubdomainsResult(context.Background(), "job-1", true, "", nil)
+	err := srv.client.SubmitSubdomainsResult(context.Background(), JobRef{ID: "job-1"}, true, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestSubmitSubdomainsResult_WithRawAndAssets(t *testing.T) {
 	}
 
 	assets := []*jobsRegistry.Asset{{Value: "sub.example.com"}}
-	err := srv.client.SubmitSubdomainsResult(context.Background(), "job-1", false, "subdomains.json", assets)
+	err := srv.client.SubmitSubdomainsResult(context.Background(), JobRef{ID: "job-1"}, false, "subdomains.json", assets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestSubmitHttpProbeResult(t *testing.T) {
 	}
 
 	resp := &jobsRegistry.HttpResponse{Url: "https://example.com"}
-	err := srv.client.SubmitHttpProbeResult(context.Background(), "job-1", false, "httpx.json", resp)
+	err := srv.client.SubmitHttpProbeResult(context.Background(), JobRef{ID: "job-1"}, false, "httpx.json", resp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestSubmitPortsResult(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: true}, nil
 	}
 
-	err := srv.client.SubmitPortsResult(context.Background(), "job-1", true, "", []int32{80, 443})
+	err := srv.client.SubmitPortsResult(context.Background(), JobRef{ID: "job-1"}, true, "", []int32{80, 443})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestSubmitVulnerabilitiesResult(t *testing.T) {
 	}
 
 	vulns := []*jobsRegistry.Vulnerability{{Name: "CVE-2024-0001"}}
-	err := srv.client.SubmitVulnerabilitiesResult(context.Background(), "job-1", false, "nuclei.json", vulns)
+	err := srv.client.SubmitVulnerabilitiesResult(context.Background(), JobRef{ID: "job-1"}, false, "nuclei.json", vulns)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestSubmitUrlDiscoveryResult(t *testing.T) {
 		{Url: "https://example.com/a"},
 		{Url: "https://example.com/b"},
 	}
-	err := srv.client.SubmitUrlDiscoveryResult(context.Background(), "job-1", false, "gau.txt", urls)
+	err := srv.client.SubmitUrlDiscoveryResult(context.Background(), JobRef{ID: "job-1"}, false, "gau.txt", urls)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestSubmitUrlDiscoveryResult_EmptyRawOmitsField(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: true}, nil
 	}
 
-	if err := srv.client.SubmitUrlDiscoveryResult(context.Background(), "job-1", false, "", nil); err != nil {
+	if err := srv.client.SubmitUrlDiscoveryResult(context.Background(), JobRef{ID: "job-1"}, false, "", nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -264,7 +264,7 @@ func TestSubmitUrlDiscoveryResult_ServerRejects(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: false}, nil
 	}
 
-	err := srv.client.SubmitUrlDiscoveryResult(context.Background(), "job-1", false, "", nil)
+	err := srv.client.SubmitUrlDiscoveryResult(context.Background(), JobRef{ID: "job-1"}, false, "", nil)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -291,7 +291,7 @@ func TestSubmitScreenshotResult(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: true}, nil
 	}
 
-	err := srv.client.SubmitScreenshotResult(context.Background(), "job-1", true, "")
+	err := srv.client.SubmitScreenshotResult(context.Background(), JobRef{ID: "job-1"}, true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestSubmitResult(t *testing.T) {
 	}
 
 	payload := &jobsRegistry.DataPayloadResult{Error: true}
-	err := srv.client.SubmitResult(context.Background(), "job-1", payload)
+	err := srv.client.SubmitResult(context.Background(), JobRef{ID: "job-1"}, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestSubmitResult_ServerRejects(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: false}, nil
 	}
 
-	err := srv.client.SubmitResult(context.Background(), "job-1", &jobsRegistry.DataPayloadResult{Error: true})
+	err := srv.client.SubmitResult(context.Background(), JobRef{ID: "job-1"}, &jobsRegistry.DataPayloadResult{Error: true})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -340,7 +340,7 @@ func TestSubmitPortsResult_ServerRejects(t *testing.T) {
 		return &jobsRegistry.JobResponse{Success: false}, nil
 	}
 
-	err := srv.client.SubmitPortsResult(context.Background(), "job-1", false, "", []int32{80})
+	err := srv.client.SubmitPortsResult(context.Background(), JobRef{ID: "job-1"}, false, "", []int32{80})
 	if err == nil {
 		t.Fatal("expected error")
 	}

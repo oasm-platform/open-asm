@@ -390,6 +390,8 @@ export class JobDispatchService {
       command: job.command,
       asset: job.asset,
       jobHistoryId: job.jobHistory?.id,
+      // Read under the claim's row lock, so a cancel of this run names it.
+      runGeneration: job.retryCount,
     };
 
     // Connector support: include tool metadata for non-built-in workers

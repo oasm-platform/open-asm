@@ -1,3 +1,5 @@
+import { runStoppedBeforeDispatchSql } from '@/common/utils/run-status.util';
+
 /**
  * Vulnerability provenance inside a project, computed at read time:
  *
@@ -73,11 +75,13 @@ export function classifyProvenance(row: {
 
 /**
  * Status of a project run, derived from its jobs (alias `jh`). Same rollup as
- * the jobs registry's run list, so both pages agree.
+ * the jobs registry's run list, so both pages agree: a run cancelled between
+ * two steps has no cancelled job, its steps say so.
  */
 export const RUN_STATUS_SQL = `(
   SELECT CASE
-    WHEN COUNT(*) FILTER (WHERE status = 'cancelled') > 0
+    WHEN (COUNT(*) FILTER (WHERE status = 'cancelled') > 0
+          OR ${runStoppedBeforeDispatchSql('jh.steps')})
          AND COUNT(*) FILTER (WHERE status IN ('pending', 'in_progress')) = 0 THEN 'cancelled'
     WHEN COUNT(*) FILTER (WHERE status = 'failed') > 0 THEN 'failed'
     WHEN COUNT(*) FILTER (WHERE status = 'in_progress') > 0 THEN 'in_progress'

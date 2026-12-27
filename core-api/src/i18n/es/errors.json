@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "Historial de jobs no encontrado en el workspace",
   "jobNotFoundInRun": "Job no encontrado en la ejecución",
   "jobNotFoundWorkspace": "Job no encontrado en el workspace",
+  "jobStillActive": "El job aún está en cola o en ejecución",
   "keyOwnerNotMemberThisWorkspace": "El propietario de la clave no es miembro de este espacio de trabajo",
   "leastOnePermissionGroupRequired": "Se requiere al menos un grupo de permisos",
   "linkIdNotFound": "No se encontró el vínculo con ID {linkId}",

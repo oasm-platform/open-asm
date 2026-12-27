@@ -147,6 +147,7 @@
   "jobHistoryNotFoundWorkspace": "Job history not found in workspace",
   "jobNotFoundInRun": "Job not found in run",
   "jobNotFoundWorkspace": "Job not found in workspace",
+  "jobStillActive": "Job is still queued or running",
   "keyOwnerNotMemberThisWorkspace": "The key owner is not a member of this workspace",
   "leastOnePermissionGroupRequired": "At least one permission group is required",
   "linkIdNotFound": "Link with ID {linkId} not found",

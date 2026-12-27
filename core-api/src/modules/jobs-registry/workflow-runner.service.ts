@@ -312,9 +312,11 @@ export class WorkflowRunnerService {
     if (!bannedWorkspaceId) return result;
 
     try {
+      // Closed even with nothing left to stop: a banned run is never advanced.
       await this.jobsRegistryService.cancelJobHistory(
         bannedWorkspaceId,
         jobHistoryId,
+        { closeRun: true },
       );
     } catch (error) {
       this.logger.warn(

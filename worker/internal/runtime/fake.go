@@ -17,6 +17,12 @@ type FakeRuntime struct {
 	// InspectFn overrides Inspect results (nil = default {Running:false}).
 	InspectFn    func() InspectResult
 	inspectCount int
+	// InspectErr, when it returns an error, fails Inspect with it.
+	InspectErr   func() error
+	cleanupCount int
+	// OnCreate runs at the start of every Create, before CreateDelay. Set it
+	// before the first Create.
+	OnCreate func()
 	// LogLines is replayed by Logs before the stream holds for ctx cancel.
 	LogLines [][]byte
 	// CreateErr, when set, fails every Create (nothing is recorded).
@@ -38,6 +44,12 @@ func (f *FakeRuntime) SetInspectFn(fn func() InspectResult) {
 	f.InspectFn = fn
 }
 
+func (f *FakeRuntime) SetInspectErr(fn func() error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.InspectErr = fn
+}
+
 func (f *FakeRuntime) SetLogLines(lines [][]byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -51,6 +63,9 @@ func (f *FakeRuntime) InspectCallCount() int {
 }
 
 func (f *FakeRuntime) Create(ctx context.Context, spec JobSpec, _ RuntimeOpts) (Handle, error) {
+	if f.OnCreate != nil {
+		f.OnCreate()
+	}
 	if f.CreateDelay > 0 {
 		select {
 		case <-time.After(f.CreateDelay):
@@ -95,8 +110,13 @@ func (f *FakeRuntime) Cancel(_ context.Context, h Handle) error {
 func (f *FakeRuntime) Inspect(_ context.Context, _ Handle) (InspectResult, error) {
 	f.mu.Lock()
 	f.inspectCount++
-	fn := f.InspectFn
+	fn, errFn := f.InspectFn, f.InspectErr
 	f.mu.Unlock()
+	if errFn != nil {
+		if err := errFn(); err != nil {
+			return InspectResult{}, err
+		}
+	}
 	if fn != nil {
 		return fn(), nil
 	}
@@ -127,8 +147,15 @@ func (f *FakeRuntime) Logs(ctx context.Context, _ Handle) (<-chan []byte, error)
 func (f *FakeRuntime) Cleanup(_ context.Context, h Handle) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.cleanupCount++
 	delete(f.handles, h.ID)
 	return nil
+}
+
+func (f *FakeRuntime) CleanupCallCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cleanupCount
 }
 
 func (f *FakeRuntime) CancelCallCount() int {
