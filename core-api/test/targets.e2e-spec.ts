@@ -19,7 +19,8 @@ import { createUserWithWorkspace, cleanupE2eData } from './helpers/workspace';
  *  5. Potential findings are marked in the overview, in search and in issue
  *     links, and stay out of the changes feed whether open or closed.
  *  6. `GET /api/targets/export` applies the list filters and field choice, and
- *     only returns the caller's workspace.
+ *     only returns the caller's workspace. Its counts and scan status match
+ *     the list, disabled assets left out of `totalAssets`.
  *  7. `DELETE /api/targets/:id` removes the target row.
  */
 describe('Targets bulk create and lifecycle', () => {
@@ -236,6 +237,58 @@ describe('Targets bulk create and lifecycle', () => {
       .expect(200)
       .expect((res) => expect(res.body).toEqual([]));
     await exportTargets({ fields: 'value,password' }).expect(400);
+  });
+
+  it('exports the counts and scan status the list shows', async () => {
+    const get = (path: string, query: Record<string, unknown>) =>
+      request(server).get(path).query(query).set('Cookie', cookie).set('X-Workspace-Id', workspaceId);
+    const [asset]: { id: string; targetId: string }[] = await dataSource.query(
+      'SELECT id, "targetId" FROM assets WHERE value = $1',
+      [domain2],
+    );
+    const [disabled]: { id: string }[] = await dataSource.query(
+      `INSERT INTO assets (id, value, "targetId", "workspaceId", "isEnabled")
+       VALUES (gen_random_uuid(), $1, $2, $3, false) RETURNING id`,
+      [`off.${domain2}`, asset.targetId, workspaceId],
+    );
+    // Two services on the enabled asset and one on the disabled one, and more
+    // than one job, so a join of services with jobs would multiply the counts.
+    for (const [assetId, port] of [[asset.id, 80], [asset.id, 443], [disabled.id, 8080]]) {
+      await dataSource.query(
+        `INSERT INTO asset_services (id, value, port, "assetId", "workspaceId", "targetId")
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)`,
+        [`${domain2}:${port}`, port, assetId, workspaceId, asset.targetId],
+      );
+    }
+    await dataSource.query(
+      'DELETE FROM jobs WHERE "assetId" IN (SELECT id FROM assets WHERE "workspaceId" = $1)',
+      [workspaceId],
+    );
+    await dataSource.query(
+      `INSERT INTO jobs (id, "assetId", category, status)
+       SELECT gen_random_uuid(), $1, 'http_probe', s FROM unnest(ARRAY['completed', 'in_progress']) AS s`,
+      [asset.id],
+    );
+
+    const exported = async (filter: Record<string, unknown> = {}) => {
+      const res = await get('/api/targets/export', {
+        format: 'json',
+        fields: 'value,status,totalAssets,totalAssetServices',
+        ...filter,
+      }).expect(200);
+      return res.body as unknown[];
+    };
+    const idle = { value: domain, status: 'completed', totalAssets: 1, totalAssetServices: 0 };
+    const busy = { value: domain2, status: 'in_progress', totalAssets: 1, totalAssetServices: 3 };
+
+    expect(await exported()).toEqual([idle, busy]);
+    expect(await exported({ status: 'in_progress' })).toEqual([busy]);
+    expect(await exported({ status: 'completed' })).toEqual([idle]);
+
+    const list = await get('/api/targets', { page: 1, limit: 10 }).expect(200);
+    expect(list.body.data).toEqual(
+      expect.arrayContaining([expect.objectContaining(idle), expect.objectContaining(busy)]),
+    );
   });
 
   it('deletes a target and its assets', async () => {

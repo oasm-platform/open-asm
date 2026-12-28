@@ -10,8 +10,8 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useT } from '@/lib/i18n-dictionary';
 import {
   TargetExportField,
@@ -120,19 +120,22 @@ export function ExportTargetsDialog({
         </DialogHeader>
 
         <div className="space-y-2">
-          <Label>{t('targets.export.format')}</Label>
-          <Tabs
+          <Label id="export-format">{t('targets.export.format')}</Label>
+          <RadioGroup
+            aria-labelledby="export-format"
+            className="flex flex-wrap gap-4"
             value={format}
             onValueChange={(value) => setFormat(value as TargetExportFormat)}
           >
-            <TabsList>
-              <TabsTrigger value={TargetExportFormat.csv}>CSV</TabsTrigger>
-              <TabsTrigger value={TargetExportFormat.json}>JSON</TabsTrigger>
-              <TabsTrigger value={TargetExportFormat.txt}>
-                {t('targets.export.formatTxt')}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+            {Object.values(TargetExportFormat).map((value) => (
+              <Label key={value} className="font-normal">
+                <RadioGroupItem value={value} />
+                {value === TargetExportFormat.txt
+                  ? t('targets.export.formatTxt')
+                  : value.toUpperCase()}
+              </Label>
+            ))}
+          </RadioGroup>
         </div>
 
         {isList ? (

@@ -20,7 +20,7 @@ const submit = () => {
   return waitFor(() => expect(exportTargets).toHaveBeenCalledTimes(1));
 };
 const pickFormat = (name: string) =>
-  fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 });
+  fireEvent.click(screen.getByRole('radio', { name }));
 
 describe('ExportTargetsDialog', () => {
   beforeEach(() => {
@@ -43,6 +43,14 @@ describe('ExportTargetsDialog', () => {
       },
       { responseType: 'blob' },
     );
+  });
+
+  it('offers the formats as one labelled choice', () => {
+    openDialog();
+
+    expect(screen.getByRole('radiogroup', { name: 'Format' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'CSV' })).toBeChecked();
+    expect(screen.queryByRole('tab')).toBeNull();
   });
 
   it('leaves the filters out once they are switched off', async () => {
