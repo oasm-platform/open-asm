@@ -33,8 +33,9 @@ import { Asset } from './entities/assets.entity';
 import { AssetTag } from './entities/asset-tags.entity';
 import { HttpResponseTechnology } from './entities/http-response-technology.entity';
 import {
+  ASSET_IP_SOURCES,
+  ASSET_IP_SOURCES_SQL,
   IpObservation,
-  type IpObservationSource,
 } from './entities/ip-observation.entity';
 import { TlsCertificate } from './entities/tls-certificate.entity';
 import { isIP } from 'net';
@@ -55,9 +56,6 @@ const IP_LITERAL = /^[0-9a-fA-F:.]+$/;
 
 /** Longest the asset detail waits for geo data before showing plain IPs. */
 const GEO_LOOKUP_TIMEOUT_MS = 3000;
-
-/** IP sources that belong to an asset (its DNS A/AAAA records). */
-const DNS_IP_SOURCES: IpObservationSource[] = ['dns_a', 'dns_aaaa'];
 
 /** One IP-tab row: the grouped IP plus its `ip_geolocations` columns (all null without a row). */
 interface IpAssetRow {
@@ -165,7 +163,7 @@ export class AssetQueryService {
 
   /**
    * Batch-loads the facets the asset list renders, one query per facet:
-   * asset IPs (DNS A/AAAA, same source as the IP tab and the IP filter),
+   * asset IPs (ASSET_IP_SOURCES, same sources as the IP tab and IP filter),
    * tech strings and TLS of the given http responses.
    */
   private async loadFacets(
@@ -180,7 +178,7 @@ export class AssetQueryService {
       assetIds.length
         ? this.ipObservationRepo.find({
             select: ['assetId', 'ip'],
-            where: { assetId: In(assetIds), source: In(DNS_IP_SOURCES) },
+            where: { assetId: In(assetIds), source: In([...ASSET_IP_SOURCES]) },
             order: { ip: 'ASC' },
           })
         : [],
@@ -570,9 +568,10 @@ export class AssetQueryService {
   ): Promise<GetManyBaseResponseDto<GetIpAssetsDTO>> {
     const offset = (query.page - 1) * query.limit;
 
-    // Asset IPs are the DNS A/AAAA records of the asset (as in the legacy
-    // ip_assets_view); assetCount = distinct filtered services on those
-    // assets. httpx/resolver observations are excluded on purpose.
+    // Asset IPs are the asset's address observations: DNS A/AAAA, the
+    // target's own IP (target_ip) and an HTTP-observed host_ip (as in the
+    // legacy ip_assets_view). assetCount = distinct filtered services on
+    // those assets. httpx_a/resolver observations are excluded on purpose.
     const filteredServicesQuery = this.buildBaseQuery(query, workspaceId)
       .select('asset_service.id', 'serviceId')
       .addSelect('asset_service."assetId"', 'assetId');
@@ -599,7 +598,7 @@ export class AssetQueryService {
       SELECT host(io."ip") AS ip, COUNT(DISTINCT fs."serviceId") AS "assetCount"
       FROM (${filteredServicesQuery.getQuery()}) fs
       INNER JOIN ip_observations io
-        ON io."assetId" = fs."assetId" AND io.source IN ('dns_a', 'dns_aaaa')${
+        ON io."assetId" = fs."assetId" AND io.source IN ${ASSET_IP_SOURCES_SQL}${
           query.value ? ' AND host(io."ip") ILIKE :ipValue' : ''
         }${
           countryJoin

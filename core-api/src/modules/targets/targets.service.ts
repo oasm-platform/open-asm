@@ -9,6 +9,7 @@ import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   Injectable,
+  Logger,
   OnModuleInit,
 } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
@@ -21,6 +22,8 @@ import { hasCapability } from '../integrations/capabilities';
 import { Integration } from '../integrations/entities/integration.entity';
 import { sourceCodeHost } from '../integrations/repository-sync.plan';
 import { Asset } from '../assets/entities/assets.entity';
+import { IpObservation } from '../assets/entities/ip-observation.entity';
+import { IpGeolocationService } from '../ip-geolocation/ip-geolocation.service';
 import type { AuditContext } from '../audit/audit.service';
 import { AuditService } from '../audit/audit.service';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
@@ -84,6 +87,8 @@ function trimTrailingSlashes(value: string): string {
 
 @Injectable()
 export class TargetsService implements OnModuleInit {
+  private readonly logger = new Logger(TargetsService.name);
+
   constructor(
     @InjectRepository(Target)
     private readonly repo: Repository<Target>,
@@ -96,10 +101,55 @@ export class TargetsService implements OnModuleInit {
     private scanScheduleQueue: Queue<Target>,
     private readonly auditService: AuditService,
     private readonly eventBridge: EventBridgeService,
+    private readonly ipGeolocation: IpGeolocationService,
   ) {}
 
   async onModuleInit() {
     await this.handleUpdateScanSchedule();
+    await this.backfillTargetIpObservations();
+  }
+
+  /**
+   * One-time idempotent data backfill: IP/CIDR targets created before
+   * target_ip observations existed get theirs now. No schema change; the
+   * geolocation lookup is best-effort and the sweep also discovers the new
+   * observations.
+   */
+  private async backfillTargetIpObservations(): Promise<void> {
+    try {
+      const inserted = await this.repo.manager.query<
+        Array<{ ip: string }>
+      >(`
+        INSERT INTO "ip_observations" ("workspaceId", "assetId", "ip", "source")
+        SELECT a."workspaceId", a.id,
+               CASE WHEN pg_input_is_valid(a.value, 'inet') THEN a.value::inet END,
+               'target_ip'
+          FROM "assets" a
+          JOIN "targets" t ON t.id = a."targetId"
+         WHERE t.type IN ('IP', 'CIDR')
+           AND a."workspaceId" IS NOT NULL
+           AND pg_input_is_valid(a.value, 'inet')
+        ON CONFLICT DO NOTHING
+        RETURNING host("ip") AS ip
+      `);
+      if (inserted.length > 0) {
+        void this.ipGeolocation
+          .requestLookup(inserted.map((row) => row.ip))
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `IP geolocation request failed for ${inserted.length} backfilled target addresses: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          });
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Target IP observation backfill failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /**
@@ -549,6 +599,7 @@ export class TargetsService implements OnModuleInit {
     // Assets created with the targets (primary asset, a CIDR's addresses),
     // announced once the transaction commits.
     let createdAssets: Array<{ id: string; target: { id: string } }> = [];
+    const targetIps: string[] = [];
 
     // Use transaction to ensure atomicity
     const result = await this.repo.manager.transaction(
@@ -662,6 +713,12 @@ export class TargetsService implements OnModuleInit {
           value: string;
           isPrimary: boolean;
         }> = [];
+        const targetIpRows: Array<{
+          workspaceId: string;
+          assetId: string;
+          ip: string;
+          source: 'target_ip';
+        }> = [];
 
         for (const target of createdTargetEntities) {
           // A Git organization has no host to probe: its assets are the
@@ -672,21 +729,37 @@ export class TargetsService implements OnModuleInit {
             // Expand the CIDR range to one asset per IP.
             const ips = this.expandCIDRToIPs(target.value);
             ips.forEach((ip, index) => {
+              const id = randomUUID();
               assetValues.push({
-                id: randomUUID(),
+                id,
                 target: { id: target.id },
                 value: ip,
                 isPrimary: index === 0, // First IP is primary
               });
+              targetIpRows.push({
+                workspaceId,
+                assetId: id,
+                ip,
+                source: 'target_ip',
+              });
+              targetIps.push(ip);
             });
           } else if (target.type === TargetType.IP) {
             // For IP, create single asset record (similar to CIDR but only 1)
+            const id = randomUUID();
             assetValues.push({
-              id: randomUUID(),
+              id,
               target: { id: target.id },
               value: target.value,
               isPrimary: true,
             });
+            targetIpRows.push({
+              workspaceId,
+              assetId: id,
+              ip: target.value,
+              source: 'target_ip',
+            });
+            targetIps.push(target.value);
           } else {
             // For DOMAIN, create single asset
             assetValues.push({
@@ -712,6 +785,17 @@ export class TargetsService implements OnModuleInit {
             .orIgnore()
             .execute();
         }
+        // IP/CIDR targets name their addresses directly, not through DNS.
+        // Record them as IP observations so the asset's IP/geo facets work.
+        for (let i = 0; i < targetIpRows.length; i += ASSET_INSERT_CHUNK) {
+          await transactionalEntityManager
+            .createQueryBuilder()
+            .insert()
+            .into(IpObservation)
+            .values(targetIpRows.slice(i, i + ASSET_INSERT_CHUNK))
+            .orIgnore()
+            .execute();
+        }
         createdAssets = assetValues;
 
         return {
@@ -723,6 +807,20 @@ export class TargetsService implements OnModuleInit {
         };
       },
     );
+
+    // Best effort, after commit: geolocation enrichment must not fail target
+    // creation. The sweep also discovers these observations if this fails.
+    if (targetIps.length > 0) {
+      void this.ipGeolocation
+        .requestLookup(targetIps)
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `IP geolocation request failed for ${targetIps.length} target addresses: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
+    }
 
     // Emit events and update scan schedules for all created targets (outside transaction)
     for (const target of result.created) {

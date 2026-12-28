@@ -445,7 +445,7 @@ describe('AssetQueryService', () => {
       const clause = (mockAssetServiceRepository.andWhere as jest.Mock).mock.calls
         .map((call) => String(call[0]))
         .find((c) => c.includes('ip_observations'));
-      expect(clause).toContain(`io.source IN ('dns_a', 'dns_aaaa')`);
+      expect(clause).toContain(`io.source IN ('dns_a', 'dns_aaaa', 'target_ip', 'host_ip')`);
       expect(clause).toContain('io."ip" = ANY(CAST(:lf0 AS inet[]))');
       expect(clause).not.toContain('host(');
     });

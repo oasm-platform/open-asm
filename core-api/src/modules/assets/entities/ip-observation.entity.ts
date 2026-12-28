@@ -17,7 +17,23 @@ export type IpObservationSource =
   | 'httpx_a'
   | 'resolver'
   | 'dns_a'
-  | 'dns_aaaa';
+  | 'dns_aaaa'
+  | 'target_ip'
+  | 'host_ip';
+
+/**
+ * Sources that are addresses of the asset itself (not a resolver). Used for
+ * asset IP facets, the IP tab, country filter and ASQ's `ips` resource.
+ */
+export const ASSET_IP_SOURCES = [
+  'dns_a',
+  'dns_aaaa',
+  'target_ip',
+  'host_ip',
+] as const satisfies readonly IpObservationSource[];
+
+/** SQL list literal for `source IN (...)` in raw queries. */
+export const ASSET_IP_SOURCES_SQL = `(${ASSET_IP_SOURCES.map((source) => `'${source}'`).join(', ')})`;
 
 @Entity('ip_observations')
 @Index('UQ_ip_observations_http', ['httpResponseId', 'ip', 'source'], {
@@ -77,7 +93,9 @@ export class IpObservation extends BaseEntity {
   @Column({ type: 'inet' })
   ip: string;
 
-  @ApiProperty({ enum: ['httpx_a', 'resolver', 'dns_a', 'dns_aaaa'] })
+  @ApiProperty({
+    enum: ['httpx_a', 'resolver', 'dns_a', 'dns_aaaa', 'target_ip', 'host_ip'],
+  })
   @Column({ type: 'varchar' })
   source: IpObservationSource;
 
