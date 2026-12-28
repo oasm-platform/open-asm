@@ -1031,7 +1031,18 @@ export class TargetsService implements OnModuleInit {
         queryBuilder.orderBy(sortColumn, sortOrder);
       }
 
-      total = await queryBuilder.getCount();
+      // Not getCount(): it drops the GROUP BY but keeps the HAVING, so the status
+      // would be tested once over all targets instead of per target.
+      const [countSql, countParams] = queryBuilder
+        .clone()
+        .select('targets.id')
+        .orderBy()
+        .getQueryAndParameters();
+      const [{ count }] = await this.repo.query<[{ count: number }]>(
+        `SELECT COUNT(*)::int AS count FROM (${countSql}) matched`,
+        countParams,
+      );
+      total = count;
       targets = await queryBuilder.limit(limit).offset(offset).getRawMany();
     } else {
       // Page first on the targets table alone, then aggregate only that page:

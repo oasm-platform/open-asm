@@ -261,7 +261,7 @@ export function ListTargets() {
   // Quick view picked on the summary strip.
   const view: TargetView = isView(search.view) ? search.view : 'all';
 
-  /** Sync search params to the URL */
+  /** Sync search params to the URL. A filter change also clears `page`: the old one may not exist in the new results. */
   const setSearch = (patch: Record<string, unknown>) =>
     navigate({
       search: ((prev: Record<string, unknown>) => ({
@@ -274,7 +274,7 @@ export function ListTargets() {
   /** Sync type filter to URL search params */
   const handleTypeFilterChange = (newType: TargetType | undefined) => {
     setTypeFilter(newType);
-    setSearch({ type: newType || undefined });
+    setSearch({ type: newType || undefined, page: undefined });
   };
 
   /** Sync status filter to URL search params */
@@ -282,6 +282,7 @@ export function ListTargets() {
     setStatusFilter(newStatus);
     setSearch({
       status: newStatus || undefined,
+      page: undefined,
       // "Scanning" is the in-progress status; another status leaves it.
       ...(view === 'scanning' ? { view: undefined } : {}),
     });
@@ -290,7 +291,7 @@ export function ListTargets() {
   /** Sync scope filter to URL search params */
   const handleScopeFilterChange = (newValue: TargetScopeType | undefined) => {
     setScopeFilter(newValue);
-    setSearch({ scope: newValue || undefined });
+    setSearch({ scope: newValue || undefined, page: undefined });
   };
 
   const handleViewChange = (next: TargetView) => {
