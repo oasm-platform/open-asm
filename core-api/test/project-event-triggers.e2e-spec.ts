@@ -99,10 +99,18 @@ describe('Project event triggers (e2e)', () => {
 
   /** Finishes every job of a run, as the job-result processor would. */
   async function finishRun(runId: string): Promise<void> {
-    const jobs: Array<{ id: string }> = await dataSource.query(
-      `SELECT id FROM jobs WHERE "jobHistoryId" = $1`,
-      [runId],
-    );
+    // A run is committed before its jobs are: one just seen may have none yet.
+    let jobs: Array<{ id: string }> = [];
+    const deadline = Date.now() + 10_000;
+    while (jobs.length === 0 && Date.now() < deadline) {
+      jobs = await dataSource.query(
+        `SELECT id FROM jobs WHERE "jobHistoryId" = $1`,
+        [runId],
+      );
+      if (jobs.length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
     expect(jobs.length).toBeGreaterThan(0);
     await dataSource.query(
       `UPDATE jobs SET status = $2, "completedAt" = now() WHERE "jobHistoryId" = $1`,
