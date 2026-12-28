@@ -54,7 +54,7 @@ import {
 } from './cidr';
 import { resolveTargetLogo } from './target-logo';
 import { STALE_DAYS } from './target-overview.service';
-import type { TargetExportRow } from './targets-export';
+import { EXPORT_CHUNK, type TargetExportRow } from './targets-export';
 import { TargetSourceDto, toTargetSourceDto } from './target-source.dto';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
@@ -1360,8 +1360,8 @@ export class TargetsService implements OnModuleInit {
 
   /**
    * Every target that matches the list filters, oldest first, for an export.
-   * The asset counts and scan status join assets, services and jobs of the
-   * whole workspace, so they are read only when asked for or filtered on.
+   * The asset counts and scan status are read only when asked for or filtered
+   * on, see `aggregatesByTarget`.
    *
    * @param withAggregates - Also read `status`, `totalAssets` and `totalAssetServices`.
    */
@@ -1370,15 +1370,8 @@ export class TargetsService implements OnModuleInit {
     workspaceId: string,
     withAggregates: boolean,
   ): Promise<TargetExportRow[]> {
-    let qb: SelectQueryBuilder<Target>;
-    if (withAggregates || filters.status) {
-      qb = this.aggregatedTargets(filters, workspaceId).addSelect(
-        'targets.createdAt',
-        'createdAt',
-      );
-      if (filters.status) this.havingStatus(qb, filters.status);
-    } else {
-      qb = this.filteredTargets(filters, workspaceId).select([
+    const targets = await this.filteredTargets(filters, workspaceId)
+      .select([
         'targets.id as id',
         'targets.value as value',
         'targets.type as type',
@@ -1389,11 +1382,66 @@ export class TargetsService implements OnModuleInit {
         'targets.internalNetworkId as "internalNetworkId"',
         'targets.integrationId as "integrationId"',
         'targets.createdAt as "createdAt"',
-      ]);
-    }
-    return qb
+      ])
       .orderBy('targets.createdAt', 'ASC')
       .addOrderBy('targets.id', 'ASC')
       .getRawMany<TargetExportRow>();
+    if (!withAggregates && !filters.status) return targets;
+
+    const rows: TargetExportRow[] = [];
+    for (let i = 0; i < targets.length; i += EXPORT_CHUNK) {
+      const chunk = targets.slice(i, i + EXPORT_CHUNK);
+      const aggregates = await this.aggregatesByTarget(
+        chunk.map((target) => target.id),
+        workspaceId,
+      );
+      for (const target of chunk) {
+        const row = { ...target, ...aggregates.get(target.id) };
+        if (!filters.status || row.status === filters.status) rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * The counts and scan status of `aggregatedTargets` for these targets.
+   * Services and jobs are read by separate queries: joined together they give
+   * a row per service and job of every asset.
+   */
+  private async aggregatesByTarget(
+    ids: string[],
+    workspaceId: string,
+  ): Promise<Map<string, Partial<TargetExportRow>>> {
+    const byAsset = () =>
+      this.repo
+        .createQueryBuilder('targets')
+        .leftJoin('targets.assets', 'asset')
+        .where('targets.workspaceId = :workspaceId', { workspaceId })
+        .andWhere('targets.id IN (:...ids)', { ids })
+        .groupBy('targets.id');
+
+    const jobs = await byAsset()
+      .leftJoin('asset.jobs', 'job')
+      .select([
+        'targets.id as id',
+        `CAST(COUNT(DISTINCT asset.id) FILTER (WHERE asset."isEnabled") AS INTEGER) AS "totalAssets"`,
+        `${TARGET_STATUS_CASE} AS status`,
+      ])
+      .getRawMany<{ id: string; totalAssets: number; status: string }>();
+    const services = await byAsset()
+      .leftJoin('asset.assetServices', 'assetService')
+      .select([
+        'targets.id as id',
+        `CAST(COUNT("assetService"."id") AS INTEGER) AS "totalAssetServices"`,
+      ])
+      .getRawMany<{ id: string; totalAssetServices: number }>();
+
+    const aggregates = new Map<string, Partial<TargetExportRow>>(
+      jobs.map(({ id, ...counts }) => [id, counts]),
+    );
+    for (const { id, totalAssetServices } of services) {
+      aggregates.set(id, { ...aggregates.get(id), totalAssetServices });
+    }
+    return aggregates;
   }
 }

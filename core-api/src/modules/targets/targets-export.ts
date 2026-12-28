@@ -61,8 +61,8 @@ export const DETAIL_EXPORT_FIELDS: ReadonlySet<TargetExportField> = new Set([
   TargetExportField.NEXT_SCAN_AT,
 ]);
 
-/** Targets per `withListDetails` call, which loads the details of all its rows at once. */
-export const EXPORT_DETAIL_CHUNK = 500;
+/** Targets per query for the counts, status and details of an export. */
+export const EXPORT_CHUNK = 500;
 
 export interface TargetExportRow {
   id: string;

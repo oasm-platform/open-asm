@@ -49,7 +49,7 @@ import {
   AGGREGATE_EXPORT_FIELDS,
   DEFAULT_EXPORT_FIELDS,
   DETAIL_EXPORT_FIELDS,
-  EXPORT_DETAIL_CHUNK,
+  EXPORT_CHUNK,
   TargetExportField,
   TargetExportFormat,
   type TargetExportRow,
@@ -166,10 +166,10 @@ export class TargetsController {
     );
     if (columns.some((field) => DETAIL_EXPORT_FIELDS.has(field))) {
       const detailed: TargetExportRow[] = [];
-      for (let i = 0; i < targets.length; i += EXPORT_DETAIL_CHUNK) {
+      for (let i = 0; i < targets.length; i += EXPORT_CHUNK) {
         detailed.push(
           ...(await this.overviewService.withListDetails(
-            targets.slice(i, i + EXPORT_DETAIL_CHUNK),
+            targets.slice(i, i + EXPORT_CHUNK),
           )),
         );
       }
