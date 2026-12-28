@@ -27,6 +27,8 @@ interface SecretColumn {
   jsonb: boolean;
   /** System-wide tables have no workspace, so their secrets use the KEK */
   systemWide?: boolean;
+  /** Primary key column, when it is not `id` */
+  key?: string;
   /** For a table without a workspaceId column: SELECT id, "workspaceId", value */
   rows?: string;
   map: (value: unknown, reencrypt: Reencrypt) => unknown;
@@ -122,6 +124,16 @@ export const SECRET_COLUMNS: SecretColumn[] = [
     // An SSO provider's OAuth client secret (admin/sso)
     table: 'sso_providers',
     column: 'clientSecret',
+    jsonb: false,
+    systemWide: true,
+    map: (value, reencrypt) =>
+      typeof value === 'string' ? reencrypt(value) : value,
+  },
+  {
+    // The API token of a CVE source (cve-intelligence)
+    table: 'cve_provider_settings',
+    column: 'credentialEncrypted',
+    key: 'providerId',
     jsonb: false,
     systemWide: true,
     map: (value, reencrypt) =>
@@ -242,14 +254,14 @@ export class EncryptionUpgradeService implements OnApplicationBootstrap {
   }
 
   private async reencryptColumn(
-    { table, column, jsonb, systemWide, rows: rowsQuery, map }: SecretColumn,
+    { table, column, key = 'id', jsonb, systemWide, rows: rowsQuery, map }: SecretColumn,
     counts: UpgradeCounts,
   ): Promise<void> {
     const workspace = systemWide ? 'NULL' : '"workspaceId"';
     const rows: { id: string; workspaceId: string | null; value: unknown }[] =
       await this.dataSource.query(
         rowsQuery ??
-          `SELECT id, ${workspace} AS "workspaceId", "${column}" AS value FROM "${table}" WHERE "${column}" IS NOT NULL`,
+          `SELECT "${key}" AS id, ${workspace} AS "workspaceId", "${column}" AS value FROM "${table}" WHERE "${column}" IS NOT NULL`,
       );
 
     for (const { id, workspaceId, value } of rows) {
@@ -274,7 +286,7 @@ export class EncryptionUpgradeService implements OnApplicationBootstrap {
       const serialize = (v: unknown) => (jsonb ? JSON.stringify(v) : v);
       // Skipped when the row changed meanwhile
       const result: unknown = await this.dataSource.query(
-        `UPDATE "${table}" SET "${column}" = $1${cast} WHERE id = $2 AND "${column}" = $3${cast}`,
+        `UPDATE "${table}" SET "${column}" = $1${cast} WHERE "${key}" = $2 AND "${column}" = $3${cast}`,
         [serialize(next), id, serialize(value)],
       );
       if (affectedRows(result)) counts.reencrypted += changed;

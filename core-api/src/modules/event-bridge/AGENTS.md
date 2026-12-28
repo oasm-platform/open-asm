@@ -39,8 +39,9 @@ The event bus. Domain events are written as CloudEvents to one Redis Stream (`EV
 - A group is created from `0` at boot and recreated from `0` on `NOGROUP` (stream evicted or expired), so a new lane replays the whole retained stream.
 - Only `audit` is exclusive. Every other lane runs on every replica.
 - `notifications` must never subscribe to the `notification` domain (it would consume its own output).
+- `vulnerability.potential.detected` and `vulnerability.kev.added` (from `cve-matching`) become one notification per event with totals. Potential findings never publish `vulnerability.detected`, so issue rules ignore them.
 - In-app opt-outs are applied in `NotificationsSink.deliver`, before anything is written, so they cover the lane and the direct path alike. A recipient whose type is off gets no `notification_recipients` row and no push; with nobody left (or only unknown ids) no `notifications` row is saved either. Only an explicit `false` in `users.settings.notifications.<type>.inApp` disables: anything missing, null or malformed means enabled. Read it through `NotificationConfigService`, never from the column.
-- No lane subscribes to the `agent` domain: `agent.http_requests.recorded`, `agent.exploration.updated` and `agent.operator.question` (none persisted) exist only for `/events/stream`, which sends them to the conversation owner alone (`OWNER_ONLY_EVENTS` in the events module). The catalog has 124 leaves.
+- No lane subscribes to the `agent` domain: `agent.http_requests.recorded`, `agent.exploration.updated` and `agent.operator.question` (none persisted) exist only for `/events/stream`, which sends them to the conversation owner alone (`OWNER_ONLY_EVENTS` in the events module). The catalog has 131 leaves.
 
 ## Coupling
 

@@ -882,6 +882,31 @@ describe('JobHistoryQueryService', () => {
       );
     });
 
+    it('should report a run with unfinished jobs as active even when a job failed', async () => {
+      const { paged } = stubHistoryQueryBuilder();
+      const { qb, selectArgs } = paged;
+      qb.getRawMany.mockResolvedValue([]);
+
+      await service.getManyJobHistories(mockWorkspaceId, {
+        page: 1,
+        limit: 10,
+        sortBy: 'createdAt',
+        sortOrder: 'DESC',
+      } as any);
+
+      const statusExpr = selectArgs[0].find(
+        (s) => typeof s === 'string' && s.includes('FILTER'),
+      ) as string;
+      const inProgress = statusExpr.indexOf(`THEN '${JobStatus.IN_PROGRESS}'`);
+      const pending = statusExpr.indexOf(
+        `job.status = '${JobStatus.PENDING}') > 0 THEN '${JobStatus.PENDING}'`,
+      );
+      const failed = statusExpr.indexOf(`THEN '${JobStatus.FAILED}'`);
+      expect(inProgress).toBeGreaterThan(-1);
+      expect(pending).toBeGreaterThan(inProgress);
+      expect(failed).toBeGreaterThan(pending);
+    });
+
     it('should aggregate terminal skipped status when all jobs are skipped', async () => {
       const { paged } = stubHistoryQueryBuilder();
       const { qb, selectArgs } = paged;

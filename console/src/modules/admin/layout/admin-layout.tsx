@@ -1,6 +1,7 @@
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import {
   Briefcase,
+  DatabaseZap,
   Info,
   KeyRound,
   Mail,
@@ -60,6 +61,11 @@ const adminMenu = (t: TFunction): NavGroup[] => [
         title: t('admin.nav.mailServer'),
         icon: <Mail />,
         url: '/admin/mail-server',
+      },
+      {
+        title: t('admin.nav.cve'),
+        icon: <DatabaseZap />,
+        url: '/admin/cve-database',
       },
       {
         title: t('admin.nav.about'),

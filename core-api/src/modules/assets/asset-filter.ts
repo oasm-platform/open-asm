@@ -15,6 +15,7 @@ import {
 } from '@/common/utils/filter-tree';
 
 import { freshRunSql } from './fresh-runs';
+import { ASSET_IP_SOURCES_SQL } from './entities/ip-observation.entity';
 
 export { parseFilterParam } from '@/common/utils/filter-tree';
 
@@ -122,15 +123,15 @@ const FIELD_SQL: Record<Exclude<AssetFilterField, 'isNew' | 'created'>, Pick<Fil
   },
   port: { any: (p) => `asset_service.port = ANY(${p})` },
   ip: {
-    // Asset IPs = its DNS A/AAAA records (same source as the IP tab).
-    any: (p) => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND io."ip" = ANY(CAST(${p} AS inet[])))`,
-    subnet: (p) => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND io."ip" <<= ANY(CAST(${p} AS inet[])))`,
-    present: () => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa'))`,
+    // Asset IPs = its address observations (same sources as the IP tab).
+    any: (p) => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ${ASSET_IP_SOURCES_SQL} AND io."ip" = ANY(CAST(${p} AS inet[])))`,
+    subnet: (p) => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ${ASSET_IP_SOURCES_SQL} AND io."ip" <<= ANY(CAST(${p} AS inet[])))`,
+    present: () => `EXISTS (SELECT 1 FROM ip_observations io WHERE io."assetId" = asset.id AND io.source IN ${ASSET_IP_SOURCES_SQL})`,
   },
   country: {
-    // Assets with at least one DNS IP geolocated in one of the countries (ISO 3166-1 alpha-2).
-    any: (p) => `EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND g.status = 'RESOLVED' AND g."countryCode" = ANY(CAST(${p} AS text[])))`,
-    present: () => `EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa') AND g.status = 'RESOLVED')`,
+    // Assets with at least one asset IP geolocated in one of the countries (ISO 3166-1 alpha-2).
+    any: (p) => `EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ${ASSET_IP_SOURCES_SQL} AND g.status = 'RESOLVED' AND g."countryCode" = ANY(CAST(${p} AS text[])))`,
+    present: () => `EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ${ASSET_IP_SOURCES_SQL} AND g.status = 'RESOLVED')`,
   },
   tech: {
     // Match the full "name:version" string when the value carries a version, else the bare name.

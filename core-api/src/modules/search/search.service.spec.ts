@@ -62,12 +62,14 @@ describe('SearchService', () => {
   };
   let historyQb: ReturnType<typeof queryBuilder>;
   let vulnQb: ReturnType<typeof queryBuilder>;
+  let vulnQuery: jest.Mock;
   let assetService: { getManyAsssetServices: jest.Mock };
   let targetService: { getTargetsInWorkspace: jest.Mock };
 
   beforeEach(async () => {
     historyQb = queryBuilder();
     vulnQb = queryBuilder();
+    vulnQuery = jest.fn().mockResolvedValue([]);
     historyRepo = {
       findOne: jest.fn().mockResolvedValue(null),
       update: jest.fn(),
@@ -89,7 +91,7 @@ describe('SearchService', () => {
         { provide: getRepositoryToken(SearchHistory), useValue: historyRepo },
         {
           provide: getRepositoryToken(Vulnerability),
-          useValue: { createQueryBuilder: jest.fn().mockReturnValue(vulnQb) },
+          useValue: { createQueryBuilder: jest.fn().mockReturnValue(vulnQb), query: vulnQuery },
         },
         { provide: AssetsService, useValue: assetService },
         { provide: TargetsService, useValue: targetService },
@@ -136,6 +138,19 @@ describe('SearchService', () => {
       expect(res.total).toBe(1);
       expect(res.data.vulnerabilities).toHaveLength(1);
       expect(assetService.getManyAsssetServices).not.toHaveBeenCalled();
+    });
+
+    it('says which findings are only potential', async () => {
+      vulnQb.getMany.mockResolvedValue([{ id: 'v-1' }, { id: 'v-2' }]);
+      vulnQuery.mockResolvedValue([{ id: 'v-2' }]);
+
+      const res = await service.searchAssetsTargets(user, dto({}), WS);
+
+      expect(vulnQuery).toHaveBeenCalledWith(expect.stringContaining('vulnerability_version_matches'), [['v-1', 'v-2']]);
+      expect(res.data.vulnerabilities).toEqual([
+        { id: 'v-1', isPotential: false },
+        { id: 'v-2', isPotential: true },
+      ]);
     });
 
     it('reports total 0 when nothing matches', async () => {

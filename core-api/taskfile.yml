@@ -105,6 +105,16 @@ tasks:
         msg: 'Migration name is required: task migration:generate name=AddUserType'
     cmds:
       - pnpm exec ts-node --project tsconfig.json --files -r tsconfig-paths/register -- node_modules/typeorm/cli.js migration:generate -d src/database/database-config.ts src/database/migrations/{{.MIGRATION_PATH}}
+  # Create an empty migration for a data-only backfill (no entity diff to generate).
+  # Usage: task migration:create name=BackfillFoo
+  migration:create:
+    vars:
+      MIGRATION_PATH: '{{.name}}{{.MIGRATION_NAME}}'
+    preconditions:
+      - sh: test -n "{{.MIGRATION_PATH}}"
+        msg: 'Migration name is required: task migration:create name=BackfillFoo'
+    cmds:
+      - pnpm exec ts-node --project tsconfig.json --files -r tsconfig-paths/register -- node_modules/typeorm/cli.js migration:create src/database/migrations/{{.MIGRATION_PATH}}
   # Run all pending migrations
   # Executes all pending database migrations
   migration:run:
@@ -143,6 +153,15 @@ tasks:
   geoip:sync:test:
     cmds:
       - node --test scripts/sync-geoip.test.mjs
+  # CVE files for a server without internet access, see
+  # scripts/download-cve-feeds.mjs. Usage: task cve:download -- --dir <directory>
+  cve:download:
+    dir: '{{.USER_WORKING_DIR}}'
+    cmds:
+      - node {{.TASKFILE_DIR}}/scripts/download-cve-feeds.mjs {{.CLI_ARGS}}
+  cve:download:test:
+    cmds:
+      - node --test scripts/download-cve-feeds.test.mjs
   # Refresh the bundled models.dev snapshot (resources/models-dev/catalog.json)
   # Fallback for context-window limits when models.dev is unreachable at runtime.
   models:snapshot:

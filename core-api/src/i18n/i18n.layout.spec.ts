@@ -77,6 +77,15 @@ describe('i18n layout (EN-first)', () => {
     },
   );
 
+  // The console replaces `{name}` only, and picks plurals by key
+  it.each(LANGS)('%s uses ICU formats only in texts the server renders', (lang) => {
+    const rendered = new Set(['errors', 'notification', 'validation']);
+    const icu = Object.entries(readNamespaces(lang)).flatMap(([ns, texts]) =>
+      rendered.has(ns) ? [] : Object.keys(texts).filter((key) => /\{\w+\s*,/.test(texts[key])).map((key) => `${ns}.${key}`),
+    );
+    expect(icu).toEqual([]);
+  });
+
   it('interpolates dotted args such as validation {constraints.0}', () => {
     expect(
       icuFormatter('{property} min {constraints.0}', {

@@ -1,8 +1,13 @@
 import { Severity, TargetType, VulnerabilityAnalyzeStatus, VulnerabilityDetectionStatus } from '@/common/enums/enum';
 import { freshRunInCteSql } from '@/modules/assets/fresh-runs';
 import {
+  ASSET_IP_SOURCES,
+  ASSET_IP_SOURCES_SQL,
+} from '@/modules/assets/entities/ip-observation.entity';
+import {
   approvedVulnerabilityCondition,
   openVulnerabilityCondition,
+  potentialVulnerabilityCondition,
 } from '@/modules/vulnerabilities/open-vulnerability';
 
 import type { FieldDef, ResourceDef } from './catalog.types';
@@ -137,7 +142,7 @@ export const hostsResource: ResourceDef = {
     },
     ips: {
       resource: 'ips',
-      description: 'IP addresses the host resolves to (DNS A/AAAA)',
+      description: 'IP addresses observed for the host (DNS A/AAAA or the target itself)',
       childKey: '"assetId"',
       parentKey: '{a}.id',
       indexedOrder: [],
@@ -434,10 +439,10 @@ export const tagsResource: ResourceDef = {
 export const ipsResource: ResourceDef = {
   name: 'ips',
   table: 'ip_observations',
-  description: 'IP addresses of hosts, from their DNS A/AAAA records.',
+  description: 'IP addresses of hosts, from DNS records and other address observations.',
   permission: 'asset.read',
   root: true,
-  basePredicate: `{a}."assetId" IS NOT NULL AND {a}.source IN ('dns_a', 'dns_aaaa')`,
+  basePredicate: `{a}."assetId" IS NOT NULL AND {a}.source IN ${ASSET_IP_SOURCES_SQL}`,
   projectScope: projectByAsset('"assetId"'),
   fields: {
     id,
@@ -445,8 +450,8 @@ export const ipsResource: ResourceDef = {
     source: {
       sql: '{a}.source',
       type: 'enum',
-      description: 'dns_a or dns_aaaa',
-      enumValues: ['dns_a', 'dns_aaaa'],
+      description: 'Where the address was observed',
+      enumValues: [...ASSET_IP_SOURCES],
       groupable: true,
     },
     firstSeen: firstSeen('When the record was first seen'),
@@ -531,9 +536,14 @@ export const vulnerabilitiesResource: ResourceDef = {
       type: 'bool',
       description: 'Approved, still detected and not dismissed (the "open" count of every screen)',
     },
+    isPotential: {
+      sql: potentialVulnerabilityCondition('{a}'),
+      type: 'bool',
+      description: 'Raised from a detected version alone; no scanner or person confirmed it',
+    },
     firstSeen: firstSeen('When the finding was first recorded'),
     lastSeen: { sql: '{a}."lastSeenDate"', type: 'timestamp', description: 'When a scan last reported it', nullable: true, sortable: 'bounded' },
-    fixedAt: { sql: '{a}."fixedAt"', type: 'timestamp', description: 'When a covering scan closed it', nullable: true },
+    fixedAt: { sql: '{a}."fixedAt"', type: 'timestamp', description: 'When it was closed: by a covering scan, or for a potential finding when its version no longer matched', nullable: true },
     description: { sql: '{a}.description', type: 'text', description: 'Finding description', nullable: true, heavy: true },
     solution: { sql: '{a}.solution', type: 'text', description: 'Remediation advice', nullable: true, heavy: true },
     cvssMetric: { sql: '{a}."cvssMetric"', type: 'text', description: 'CVSS vector', nullable: true },

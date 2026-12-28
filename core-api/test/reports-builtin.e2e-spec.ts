@@ -439,6 +439,39 @@ describe('Builtin report templates (e2e)', () => {
     });
   });
 
+  describe('potential findings', () => {
+    it('leave the lists to the confirmed ones, with a short list and a total of their own', async () => {
+      const owner = await createUserWithWorkspace(app.server, 'rep-potential');
+      workspaceIds.push(owner.workspace.id);
+      userIds.push(owner.user.userId);
+      const scope = scopeOf(owner.workspace.id);
+      const target = await seedTarget(owner.workspace.id, `repp-${randomUUID()}.example.com`, 'DOMAIN', LAST_WEEK);
+      const host = await seedHost(target, `h.repp-${randomUUID()}.example.com`, LAST_WEEK);
+      await seedVuln('repP', { key: 'real', name: 'Real', severity: 'low', host, createdAt: OLD, cvss: 2 });
+      await seedVuln('repP', { key: 'info', name: 'Real info', severity: 'info', host, createdAt: OLD, cvss: 0 });
+      // Newer and scored higher than the confirmed ones
+      for (let i = 0; i < 60; i++) {
+        const id = await seedVuln('repP', { key: `p${i}`, name: `Potential ${i}`, severity: 'critical', host, createdAt: THIS, cvss: 9 });
+        await dataSource.query(
+          `INSERT INTO vulnerability_version_matches ("vulnerabilityId", "workspaceId", "cveId") VALUES ($1, $2, 'CVE-2024-0001')`,
+          [id, owner.workspace.id],
+        );
+      }
+
+      const report = await runner.run(BUILTIN_TEMPLATES.vulnerability, scope, {});
+      expect(report.allVulnerabilities.map((v) => v.name)).toEqual(['Real']);
+      expect(report.potential.total).toBe(60);
+      expect(report.potential.findings).toHaveLength(50);
+      expect(report.potential.findings[0]).toMatchObject({ severity: 'critical', cvss: 9 });
+      // 60 potential + 1 detailed + 1 informational
+      expect(report.summary.totalVulnerabilities).toBe(62);
+
+      const summary = await runner.run(BUILTIN_TEMPLATES.summary, scope, {});
+      expect(summary.newFindings.map((f) => f.title)).toEqual(['Real']);
+      expect(summary.potentialCount).toBe(60);
+    });
+  });
+
   describe('permissions and failures over HTTP', () => {
     const countReports = async (workspaceId: string): Promise<number> =>
       Number((await dataSource.query<Array<{ n: string }>>(`SELECT count(*) AS n FROM reports WHERE "workspaceId" = $1`, [workspaceId]))[0].n);

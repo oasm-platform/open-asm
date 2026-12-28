@@ -199,6 +199,7 @@ describe('SystemConfigsService', () => {
       await expect(service.getSettings()).resolves.toEqual({
         auth: { allowSignUp: false },
         adminAccess: { allowedIps: [] },
+        cveIntelligence: { enabled: false },
         mailServer: {
           enabled: false,
           provider: 'smtp',

@@ -50,6 +50,7 @@ export class SystemConfigsService {
       fromEmail: '',
       fromName: '',
     },
+    cveIntelligence: { enabled: false },
   };
 
   constructor(

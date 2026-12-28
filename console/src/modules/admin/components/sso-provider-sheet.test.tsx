@@ -11,7 +11,8 @@ const schemas = vi.hoisted(() => ({ loading: false, failed: false }));
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/apis/gen/queries')>()),
   useSsoProvidersControllerGetSchemas: () => ({
-    data: schemas.loading || schemas.failed ? undefined : { schema: schemaUnion },
+    data:
+      schemas.loading || schemas.failed ? undefined : { schema: schemaUnion },
     isLoading: schemas.loading,
   }),
   useSsoProvidersControllerCreate: () => ({ mutate: create, isPending: false }),
@@ -74,7 +75,9 @@ describe('SsoProviderSheet', () => {
     setup();
     const form = await dialog();
 
-    const labels = (await form.findAllByText(/./, { selector: 'label' })).map((l) => l.textContent);
+    const labels = (await form.findAllByText(/./, { selector: 'label' })).map(
+      (l) => l.textContent,
+    );
     const at = (text: string) => labels.findIndex((l) => l?.includes(text));
     expect(at('Provider ID')).toBeGreaterThan(-1);
     expect(at('Provider ID')).toBeLessThan(at('Button label'));
@@ -84,7 +87,9 @@ describe('SsoProviderSheet', () => {
     expect(form.queryByLabelText(/^Issuer URL/)).not.toBeInTheDocument();
     expect(form.getByLabelText(/^Button label/)).toHaveValue('Microsoft');
     expect(form.getByLabelText(/^Provider ID/)).toHaveValue('entra');
-    expect(form.getByRole('switch', { name: /Create accounts automatically/ })).toBeChecked();
+    expect(
+      form.getByRole('switch', { name: /Create accounts automatically/ }),
+    ).toBeChecked();
     // Entra's help is the one explicit exception
     expect(form.getByText(/App registrations/)).toBeInTheDocument();
   });
@@ -108,7 +113,9 @@ describe('SsoProviderSheet', () => {
     await user.type(form.getByLabelText(/^Client secret/), 'secret');
     await user.click(form.getByRole('button', { name: 'Save' }));
 
-    expect(await form.findByText(/Use your own tenant ID or domain/)).toBeInTheDocument();
+    expect(
+      await form.findByText(/Use your own tenant ID or domain/),
+    ).toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -116,7 +123,10 @@ describe('SsoProviderSheet', () => {
     const { user } = setup();
     const form = await dialog();
 
-    await user.type(form.getByLabelText(/^Directory \(tenant\) ID/), 'contoso.onmicrosoft.com');
+    await user.type(
+      form.getByLabelText(/^Directory \(tenant\) ID/),
+      'contoso.onmicrosoft.com',
+    );
     await user.type(form.getByLabelText(/^Client ID/), 'client-id');
     await user.type(form.getByLabelText(/^Client secret/), 'secret');
     await user.click(form.getByRole('button', { name: 'Save' }));
@@ -149,11 +159,15 @@ describe('SsoProviderSheet', () => {
     await user.click(await screen.findByRole('option', { name: /Google/ }));
 
     expect(form.getByLabelText(/^Issuer URL/)).toBeInTheDocument();
-    expect(form.queryByLabelText(/^Directory \(tenant\) ID/)).not.toBeInTheDocument();
+    expect(
+      form.queryByLabelText(/^Directory \(tenant\) ID/),
+    ).not.toBeInTheDocument();
     expect(form.getByLabelText(/^Button label/)).toHaveValue('Google');
     expect(form.getByLabelText(/^Provider ID/)).toHaveValue('google');
     expect(form.getByLabelText(/^Client ID/)).toHaveValue('client-id');
-    expect(form.getByRole('switch', { name: /Create accounts automatically/ })).not.toBeChecked();
+    expect(
+      form.getByRole('switch', { name: /Create accounts automatically/ }),
+    ).not.toBeChecked();
   });
 
   it('keeps a name the admin typed when the type changes', async () => {
@@ -176,7 +190,10 @@ describe('SsoProviderSheet', () => {
 
     expect(form.getByLabelText(/^Provider ID/)).toBeDisabled();
     expect(form.getByLabelText(/^Client secret/)).toHaveValue('');
-    expect(form.getByLabelText(/^Client secret/)).toHaveAttribute('placeholder', expect.stringContaining('Saved'));
+    expect(form.getByLabelText(/^Client secret/)).toHaveAttribute(
+      'placeholder',
+      expect.stringContaining('Saved'),
+    );
 
     const name = form.getByLabelText(/^Button label/);
     await user.clear(name);
@@ -190,7 +207,10 @@ describe('SsoProviderSheet', () => {
     };
     expect(call.id).toBe('id-1');
     expect(call.data.type).toBe('entra');
-    expect(call.data.config).toMatchObject({ providerId: 'entra', name: 'Contoso' });
+    expect(call.data.config).toMatchObject({
+      providerId: 'entra',
+      name: 'Contoso',
+    });
     expect(call.data.config).not.toHaveProperty('clientSecret');
     expect(call.data.config).not.toHaveProperty('id');
   });
@@ -208,6 +228,8 @@ describe('SsoProviderSheet', () => {
     setup();
     const form = await dialog();
 
-    expect(await form.findByText(/Could not load the provider form/)).toBeInTheDocument();
+    expect(
+      await form.findByText(/Could not load the provider form/),
+    ).toBeInTheDocument();
   });
 });

@@ -109,6 +109,7 @@ describe('integration delivery policy', () => {
   it('lists exactly the types an integration can receive', () => {
     const events: [Parameters<typeof notificationTypeFor>[0], ConsumedEvent][] = [
       ['vulnerability.detected', base],
+      ['vulnerability.kev.added', base],
       ['workflow.run.completed', base],
       ['workflow.run.completed', { ...base, outcome: AuditOutcome.Failure }],
       ['asset.url.discovered', base],

@@ -1,4 +1,4 @@
-import { canonicalIp, isGeolocatableIp, normalizeIp } from './ip-classification';
+import { canonicalIp, isGeolocatableIp, normalizeIp } from './ip-classification.util';
 
 describe('isGeolocatableIp', () => {
   it.each([

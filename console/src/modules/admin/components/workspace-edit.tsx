@@ -96,9 +96,8 @@ function useUpdateWorkspace(workspaceId: string) {
           onSuccess?.();
           return Promise.all([
             queryClient.invalidateQueries({
-              queryKey: getAdminWorkspacesControllerGetWorkspaceQueryKey(
-                workspaceId,
-              ),
+              queryKey:
+                getAdminWorkspacesControllerGetWorkspaceQueryKey(workspaceId),
             }),
             queryClient.invalidateQueries({
               queryKey: getAdminWorkspacesControllerGetWorkspacesQueryKey(),
@@ -106,7 +105,9 @@ function useUpdateWorkspace(workspaceId: string) {
           ]);
         },
         onError: (error) => {
-          toast.error(errorMessage(error, t('admin.workspaceEdit.updateFailed')));
+          toast.error(
+            errorMessage(error, t('admin.workspaceEdit.updateFailed')),
+          );
         },
       },
     );
@@ -264,7 +265,9 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
     mutation: {
       onSuccess: () => {
         toast.success(
-          isArchived ? t('admin.workspaceEdit.archive.restored') : t('admin.workspaceEdit.archive.archived'),
+          isArchived
+            ? t('admin.workspaceEdit.archive.restored')
+            : t('admin.workspaceEdit.archive.archived'),
         );
         return Promise.all([
           queryClient.invalidateQueries({
@@ -278,7 +281,9 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
         ]);
       },
       onError: (error) => {
-        toast.error(errorMessage(error, t('admin.workspaceEdit.archive.failed')));
+        toast.error(
+          errorMessage(error, t('admin.workspaceEdit.archive.failed')),
+        );
       },
     },
   });
@@ -286,7 +291,9 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
   return (
     <Card className="gap-4 border-destructive/40">
       <CardHeader>
-        <CardTitle className="text-destructive">{t('admin.workspaceEdit.archive.dangerZone')}</CardTitle>
+        <CardTitle className="text-destructive">
+          {t('admin.workspaceEdit.archive.dangerZone')}
+        </CardTitle>
         <CardDescription>
           {isArchived
             ? t('admin.workspaceEdit.archive.archivedDescription')
@@ -307,18 +314,28 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
           </p>
         </div>
         <ConfirmDialog
-          title={isArchived
+          title={
+            isArchived
               ? t('admin.workspaceEdit.archive.restoreWorkspace')
-              : t('admin.workspaceEdit.archive.archiveWorkspace')}
+              : t('admin.workspaceEdit.archive.archiveWorkspace')
+          }
           description={
             isArchived
-              ? t('admin.workspaceEdit.archive.confirmRestore', { name: workspace.name })
-              : t('admin.workspaceEdit.archive.confirmArchive', { name: workspace.name })
+              ? t('admin.workspaceEdit.archive.confirmRestore', {
+                  name: workspace.name,
+                })
+              : t('admin.workspaceEdit.archive.confirmArchive', {
+                  name: workspace.name,
+                })
           }
           onConfirm={() =>
             mutate({ id: workspace.id, data: { isArchived: !isArchived } })
           }
-          confirmText={isArchived ? t('admin.workspaceEdit.archive.restore') : t('admin.workspaceEdit.archive.archive')}
+          confirmText={
+            isArchived
+              ? t('admin.workspaceEdit.archive.restore')
+              : t('admin.workspaceEdit.archive.archive')
+          }
           trigger={
             <Button
               variant={isArchived ? 'outline' : 'destructive'}
@@ -334,8 +351,8 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
                 <Archive className="h-3.5 w-3.5" />
               )}
               {isArchived
-              ? t('admin.workspaceEdit.archive.restoreWorkspace')
-              : t('admin.workspaceEdit.archive.archiveWorkspace')}
+                ? t('admin.workspaceEdit.archive.restoreWorkspace')
+                : t('admin.workspaceEdit.archive.archiveWorkspace')}
             </Button>
           }
         />
@@ -346,10 +363,18 @@ function ArchiveSection({ workspace }: { workspace: AdminWorkspaceDto }) {
 
 /** Same durations as banning a user; no duration is a permanent ban. */
 const BAN_DURATIONS = [
-  { value: 'permanent', labelKey: 'admin.userEdit.ban.permanent', seconds: undefined },
+  {
+    value: 'permanent',
+    labelKey: 'admin.userEdit.ban.permanent',
+    seconds: undefined,
+  },
   { value: '1d', labelKey: 'admin.userEdit.ban.1d', seconds: 60 * 60 * 24 },
   { value: '7d', labelKey: 'admin.userEdit.ban.7d', seconds: 60 * 60 * 24 * 7 },
-  { value: '30d', labelKey: 'admin.userEdit.ban.30d', seconds: 60 * 60 * 24 * 30 },
+  {
+    value: '30d',
+    labelKey: 'admin.userEdit.ban.30d',
+    seconds: 60 * 60 * 24 * 30,
+  },
 ] as const;
 
 /**
@@ -369,7 +394,9 @@ function BanSection({ workspace }: { workspace: AdminWorkspaceDto }) {
     mutation: {
       onSuccess: () => {
         toast.success(
-          isBanned ? t('admin.workspaceEdit.ban.unbanned') : t('admin.workspaceEdit.ban.banned'),
+          isBanned
+            ? t('admin.workspaceEdit.ban.unbanned')
+            : t('admin.workspaceEdit.ban.banned'),
         );
         setOpen(false);
         setReason('');
@@ -412,7 +439,9 @@ function BanSection({ workspace }: { workspace: AdminWorkspaceDto }) {
   return (
     <Card className="gap-4 border-destructive/40">
       <CardHeader>
-        <CardTitle className="text-destructive">{t('admin.workspaceEdit.ban.title')}</CardTitle>
+        <CardTitle className="text-destructive">
+          {t('admin.workspaceEdit.ban.title')}
+        </CardTitle>
         <CardDescription>
           {isBanned
             ? t('admin.workspaceEdit.ban.bannedDescription')
@@ -448,8 +477,12 @@ function BanSection({ workspace }: { workspace: AdminWorkspaceDto }) {
               <DialogTitle>{label}</DialogTitle>
               <DialogDescription>
                 {isBanned
-                  ? t('admin.workspaceEdit.ban.confirmUnban', { name: workspace.name })
-                  : t('admin.workspaceEdit.ban.confirmBan', { name: workspace.name })}
+                  ? t('admin.workspaceEdit.ban.confirmUnban', {
+                      name: workspace.name,
+                    })
+                  : t('admin.workspaceEdit.ban.confirmBan', {
+                      name: workspace.name,
+                    })}
               </DialogDescription>
             </DialogHeader>
             {!isBanned && (
@@ -480,9 +513,14 @@ function BanSection({ workspace }: { workspace: AdminWorkspaceDto }) {
                   </Label>
                   <Select
                     value={duration}
-                    onValueChange={(value) => setDuration(value as typeof duration)}
+                    onValueChange={(value) =>
+                      setDuration(value as typeof duration)
+                    }
                   >
-                    <SelectTrigger id="workspace-ban-duration" className="w-full">
+                    <SelectTrigger
+                      id="workspace-ban-duration"
+                      className="w-full"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
