@@ -141,7 +141,7 @@ export const hostsResource: ResourceDef = {
     },
     ips: {
       resource: 'ips',
-      description: 'IP addresses observed for the host (DNS, target and HTTP)',
+      description: 'IP addresses observed for the host (DNS A/AAAA or the target itself)',
       childKey: '"assetId"',
       parentKey: '{a}.id',
       indexedOrder: [],

@@ -4,10 +4,12 @@ export class BackfillTargetIpObservations1798450566668 implements MigrationInter
     public async up(queryRunner: QueryRunner): Promise<void> {
         // Data-only backfill: IP/CIDR targets created before target_ip
         // observations existed get theirs. The geolocation sweep discovers the
-        // new observations by itself; no schema change.
+        // new observations by itself; no schema change. createdAt is the
+        // asset's: ASQ reads it as firstSeen, so now() would make every old
+        // address look newly found.
         await queryRunner.query(`
-            INSERT INTO "ip_observations" ("workspaceId", "assetId", "ip", "source")
-            SELECT a."workspaceId", a.id,
+            INSERT INTO "ip_observations" ("createdAt", "workspaceId", "assetId", "ip", "source")
+            SELECT a."createdAt", a."workspaceId", a.id,
                    CASE WHEN pg_input_is_valid(a.value, 'inet') THEN a.value::inet END,
                    'target_ip'
               FROM "assets" a
