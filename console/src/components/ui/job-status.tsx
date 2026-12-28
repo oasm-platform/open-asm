@@ -1,11 +1,11 @@
 import { useT } from '@/lib/i18n-dictionary';
 import { JobStatus } from '@/services/apis/gen/queries';
 import {
-  BadgeCheckIcon,
-  CircleAlert,
-  ClockIcon,
+  CheckIcon,
+  HourglassIcon,
+  MinusIcon,
   Loader2Icon,
-  XCircleIcon,
+  XIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge } from './badge';
@@ -19,7 +19,7 @@ interface StatusConfig {
 
 const statusConfigs: Record<JobStatus, StatusConfig> = {
   [JobStatus.pending]: {
-    icon: <ClockIcon />,
+    icon: <HourglassIcon />,
     tone: 'warning',
     labelKey: 'components.jobStatus.pending',
   },
@@ -29,22 +29,22 @@ const statusConfigs: Record<JobStatus, StatusConfig> = {
     labelKey: 'components.jobStatus.inProgress',
   },
   [JobStatus.completed]: {
-    icon: <BadgeCheckIcon />,
+    icon: <CheckIcon />,
     tone: 'success',
     labelKey: 'components.jobStatus.completed',
   },
   [JobStatus.failed]: {
-    icon: <XCircleIcon />,
+    icon: <XIcon />,
     tone: 'danger',
     labelKey: 'components.jobStatus.failed',
   },
   [JobStatus.cancelled]: {
-    icon: <XCircleIcon />,
+    icon: <MinusIcon />,
     tone: 'neutral',
     labelKey: 'components.jobStatus.cancelled',
   },
   [JobStatus.skipped]: {
-    icon: <CircleAlert />,
+    icon: <MinusIcon />,
     tone: 'neutral',
     labelKey: 'components.jobStatus.skipped',
   },
@@ -91,6 +91,12 @@ const JobStatusBadge = ({
       className={cn(
         'select-none',
         onlyIcon && 'size-5 p-0 [&>svg]:size-3 [&>svg]:stroke-[3]',
+        // One dark glyph on every disc. The neutral disc is itself near-black
+        // in the light theme, so its glyph stays light there.
+        onlyIcon &&
+          (config.tone === 'neutral'
+            ? 'text-white dark:text-black'
+            : 'text-black'),
         onClick ? 'cursor-pointer' : 'cursor-default',
         className,
       )}
