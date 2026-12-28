@@ -262,5 +262,15 @@
   "run.cancelDescription": "I job non completati vengono annullati e il workflow non avvia altri passaggi.",
   "run.jobsFinished": "{percent}% dei job completati",
   "run.jobs": "{done}/{total} job",
-  "run.failed": "· {count} non riusciti"
+  "run.failed": "· {count} non riusciti",
+  "export.title": "Esporta target",
+  "export.description": "Scarica i target in un file da usare in un altro strumento.",
+  "export.format": "Formato",
+  "export.formatTxt": "Elenco",
+  "export.txtHint": "Solo i valori dei target, uno per riga.",
+  "export.fields": "Campi",
+  "export.selectAll": "Seleziona tutto",
+  "export.selectNone": "Deseleziona tutto",
+  "export.useFilters": "Usa i filtri dell'elenco",
+  "export.useFiltersHint": "Corrispondenze: {targets}. Disattiva per esportare tutti i target del workspace."
 }

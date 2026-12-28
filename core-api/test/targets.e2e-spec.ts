@@ -16,7 +16,9 @@ import { createUserWithWorkspace, cleanupE2eData } from './helpers/workspace';
  *     the target itself (status stays `PENDING` semantics are covered in unit
  *     tests; here we assert the endpoint is reachable).
  *  4. The list envelope counts only the caller's workspace.
- *  5. `DELETE /api/targets/:id` removes the target row.
+ *  5. `GET /api/targets/export` applies the list filters and field choice, and
+ *     only returns the caller's workspace.
+ *  6. `DELETE /api/targets/:id` removes the target row.
  */
 describe('Targets bulk create and lifecycle', () => {
   jest.setTimeout(60_000);
@@ -97,6 +99,40 @@ describe('Targets bulk create and lifecycle', () => {
     const values = res.body.data.map((t: { value: string }) => t.value);
     expect(values).toContain(domain);
     expect(values).toContain(domain2);
+  });
+
+  it('exports the filtered targets with the chosen fields', async () => {
+    const exportTargets = (query: Record<string, unknown>) =>
+      request(server)
+        .get('/api/targets/export')
+        .query(query)
+        .set('Cookie', cookie)
+        .set('X-Workspace-Id', workspaceId);
+    const fields = 'value,status,totalAssets,criticalVulnerabilities,projects,createdAt';
+
+    const json = await exportTargets({ format: 'json', value: domain2, fields }).expect(200);
+    expect(json.body).toEqual([
+      {
+        value: domain2,
+        status: expect.any(String),
+        totalAssets: 1,
+        criticalVulnerabilities: 0,
+        projects: [],
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      },
+    ]);
+
+    // Oldest first, and nothing of another workspace.
+    const txt = await exportTargets({ format: 'txt', type: 'DOMAIN' }).expect(200);
+    expect(txt.text).toBe(`${domain}\n${domain2}\n`);
+
+    const csv = await exportTargets({}).expect(200);
+    expect(csv.text.split('\n')[0]).toBe('value,type,lastDiscoveredAt,createdAt');
+
+    await exportTargets({ type: 'CIDR', format: 'json' })
+      .expect(200)
+      .expect((res) => expect(res.body).toEqual([]));
+    await exportTargets({ fields: 'value,password' }).expect(400);
   });
 
   it('deletes a target and its assets', async () => {

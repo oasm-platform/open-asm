@@ -262,5 +262,15 @@
   "run.cancelDescription": "Jobs that have not finished are cancelled and the workflow starts no further steps.",
   "run.jobsFinished": "{percent}% of jobs finished",
   "run.jobs": "{done}/{total} jobs",
-  "run.failed": "· {count} failed"
+  "run.failed": "· {count} failed",
+  "export.title": "Export targets",
+  "export.description": "Download the targets as a file you can use in another tool.",
+  "export.format": "Format",
+  "export.formatTxt": "List",
+  "export.txtHint": "Only the target values, one per line.",
+  "export.fields": "Fields",
+  "export.selectAll": "Select all",
+  "export.selectNone": "Select none",
+  "export.useFilters": "Use the filters of the list",
+  "export.useFiltersHint": "{targets} match. Turn off to export every target in the workspace."
 }

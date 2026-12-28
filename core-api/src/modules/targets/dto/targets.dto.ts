@@ -1,7 +1,7 @@
 import { GetManyBaseQueryParams } from '@/common/dtos/get-many-base.dto';
 import { CronSchedule, JobStatus } from '@/common/enums/enum';
 import { ScanStatus, TargetScopeType } from '@/modules/targets/enums/target.enums';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { Target, TargetType } from '../entities/target.entity';
 import { TargetSourceDto } from '../target-source.dto';
+import { TargetExportField, TargetExportFormat } from '../targets-export';
 import { SeverityCountsDto } from '@/modules/projects/dto/project-assets.dto';
 import { ScanProgressDto, TargetProjectRefDto } from './target-overview.dto';
 
@@ -206,6 +207,26 @@ export class GetManyTargetResponseDto {
 const toOptionalBoolean = ({ value }: { value: unknown }) =>
   value === undefined ? undefined : value === true || value === 'true';
 
+/**
+ * `?fields=a,b&fields=c` as [a, b, c], without repeats; empty means not given.
+ * The query parser turns a parameter repeated more than 20 times into an
+ * object with index keys, and there are more fields than that.
+ */
+const toFieldList = ({ value }: { value: unknown }): unknown => {
+  if (value === undefined) return undefined;
+  const values: unknown[] =
+    typeof value === 'object' && value !== null
+      ? Object.values(value)
+      : [value];
+  const parts = values.flatMap(
+    (part: unknown) =>
+      typeof part === 'string'
+        ? part.split(',').map((field) => field.trim()).filter(Boolean)
+        : [part],
+  );
+  return parts.length > 0 ? [...new Set(parts)] : undefined;
+};
+
 export class GetManyWorkspaceQueryParamsDto extends GetManyBaseQueryParams {
   @ApiProperty({
     required: false,
@@ -260,6 +281,40 @@ export class GetManyWorkspaceQueryParamsDto extends GetManyBaseQueryParams {
   @IsEnum(TargetScopeType)
   @IsOptional()
   scope?: TargetScopeType;
+}
+
+/** The filters of the target list, without its paging and sorting. */
+export class TargetFiltersQueryDto extends PickType(
+  GetManyWorkspaceQueryParamsDto,
+  ['value', 'type', 'status', 'scope', 'hasCritical', 'stale'] as const,
+) {}
+
+export class ExportTargetsQueryDto extends TargetFiltersQueryDto {
+  @ApiProperty({
+    required: false,
+    enum: TargetExportFormat,
+    enumName: 'TargetExportFormat',
+    default: TargetExportFormat.CSV,
+    description:
+      'csv, json, or txt (target values only, one per line; ignores `fields`)',
+  })
+  @IsOptional()
+  @IsEnum(TargetExportFormat)
+  format?: TargetExportFormat;
+
+  @ApiProperty({
+    required: false,
+    enum: TargetExportField,
+    enumName: 'TargetExportField',
+    isArray: true,
+    description:
+      'Fields to export, in this order. Repeat the parameter or separate them with commas. Default: value, type, lastDiscoveredAt, createdAt.',
+  })
+  @IsOptional()
+  @Transform(toFieldList)
+  @IsArray()
+  @IsEnum(TargetExportField, { each: true })
+  fields?: TargetExportField[];
 }
 
 export class UpdateTargetDto {

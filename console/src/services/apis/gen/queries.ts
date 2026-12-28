@@ -350,6 +350,42 @@ export const TargetScopeType = {
   EXTERNAL: 'EXTERNAL',
 } as const;
 
+export type TargetExportFormat =
+  (typeof TargetExportFormat)[keyof typeof TargetExportFormat];
+
+export const TargetExportFormat = {
+  csv: 'csv',
+  json: 'json',
+  txt: 'txt',
+} as const;
+
+export type TargetExportField =
+  (typeof TargetExportField)[keyof typeof TargetExportField];
+
+export const TargetExportField = {
+  value: 'value',
+  type: 'type',
+  scope: 'scope',
+  source: 'source',
+  status: 'status',
+  totalAssets: 'totalAssets',
+  totalAssetServices: 'totalAssetServices',
+  criticalVulnerabilities: 'criticalVulnerabilities',
+  highVulnerabilities: 'highVulnerabilities',
+  mediumVulnerabilities: 'mediumVulnerabilities',
+  lowVulnerabilities: 'lowVulnerabilities',
+  infoVulnerabilities: 'infoVulnerabilities',
+  projects: 'projects',
+  scanSchedule: 'scanSchedule',
+  nextScanAt: 'nextScanAt',
+  lastDiscoveredAt: 'lastDiscoveredAt',
+  reScanCount: 'reScanCount',
+  createdAt: 'createdAt',
+  id: 'id',
+  internalNetworkId: 'internalNetworkId',
+  integrationId: 'integrationId',
+} as const;
+
 export type TargetRepositoryDto = {
   /** Asset id */
   id: string;
@@ -1845,6 +1881,8 @@ export type DataPayloadResult = {
 export type UpdateResultDto = {
   jobId: string;
   data: DataPayloadResult;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
 };
 
 /**
@@ -1859,6 +1897,8 @@ export type SubdomainResultDto = {
   error: boolean;
   /** Raw output string */
   raw: SubdomainResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Discovered subdomains */
   payload: Asset[];
 };
@@ -1917,6 +1957,8 @@ export type HttpProbeResultDto = {
   error: boolean;
   /** Raw output string */
   raw: HttpProbeResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** HTTP probe response */
   payload: HttpResponse;
 };
@@ -1933,6 +1975,8 @@ export type PortsResultDto = {
   error: boolean;
   /** Raw output string */
   raw: PortsResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Open port numbers */
   payload: number[];
 };
@@ -2222,6 +2266,8 @@ export type VulnerabilitiesResultDto = {
   error: boolean;
   /** Raw output string */
   raw: VulnerabilitiesResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Found vulnerabilities */
   payload: Vulnerability[];
 };
@@ -2243,6 +2289,8 @@ export type ScreenshotResultDto = {
   error: boolean;
   /** Raw output string */
   raw: ScreenshotResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Screenshot result data */
   payload: ScreenshotResultDtoPayload;
 };
@@ -2266,6 +2314,8 @@ export type UrlDiscoveryResultDto = {
   error: boolean;
   /** Raw output string */
   raw: UrlDiscoveryResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Discovered URLs */
   payload: DiscoveredUrl[];
 };
@@ -9050,6 +9100,38 @@ export type TargetsControllerGetTargetsInWorkspaceParams = {
   scope?: TargetScopeType;
 };
 
+export type TargetsControllerExportTargetsToCSVParams = {
+  /**
+   * Only targets with an open critical vulnerability
+   */
+  hasCritical?: boolean;
+  /**
+   * Only targets not discovered in the last 30 days
+   */
+  stale?: boolean;
+  value?: string;
+  /**
+   * Filter by target type (DOMAIN, CIDR, or IP)
+   */
+  type?: TargetType;
+  /**
+   * Filter by scan status (pending, in_progress, completed, failed, cancelled)
+   */
+  status?: JobStatus;
+  /**
+   * Filter by target scope (INTERNAL or EXTERNAL)
+   */
+  scope?: TargetScopeType;
+  /**
+   * csv, json, or txt (target values only, one per line; ignores `fields`)
+   */
+  format?: TargetExportFormat;
+  /**
+   * Fields to export, in this order. Repeat the parameter or separate them with commas. Default: value, type, lastDiscoveredAt, createdAt.
+   */
+  fields?: TargetExportField[];
+};
+
 export type TargetsControllerGetTargetRepositoriesParams = {
   search?: string;
   page?: number;
@@ -13381,45 +13463,52 @@ export function useTargetsControllerGetTargetsInWorkspace<
 }
 
 /**
- * Exports all targets in a workspace to a CSV file containing value, type (DOMAIN or CIDR), last discovered date, and creation date for reporting and analysis purposes.
- * @summary Export targets to CSV
+ * Exports the targets of a workspace as CSV, JSON or a plain list of values. Takes the filters of the target list and the fields to include. Dates are ISO 8601; without `format` and `fields` the file is a CSV with value, type, last discovered date and creation date (DD-MM-YYYY).
+ * @summary Export targets
  */
 export const targetsControllerExportTargetsToCSV = (
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: SecondParameter<typeof orvalClient>,
   signal?: AbortSignal,
 ) => {
   return orvalClient<AppResponseSerialization>(
-    { url: `/api/targets/export`, method: 'GET', signal },
+    { url: `/api/targets/export`, method: 'GET', params, signal },
     options,
   );
 };
 
-export const getTargetsControllerExportTargetsToCSVQueryKey = () => {
-  return [`/api/targets/export`] as const;
+export const getTargetsControllerExportTargetsToCSVQueryKey = (
+  params?: TargetsControllerExportTargetsToCSVParams,
+) => {
+  return [`/api/targets/export`, ...(params ? [params] : [])] as const;
 };
 
 export const getTargetsControllerExportTargetsToCSVQueryOptions = <
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<
-      Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
-      TError,
-      TData
-    >
-  >;
-  request?: SecondParameter<typeof orvalClient>;
-}) => {
+>(
+  params?: TargetsControllerExportTargetsToCSVParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ?? getTargetsControllerExportTargetsToCSVQueryKey();
+    queryOptions?.queryKey ??
+    getTargetsControllerExportTargetsToCSVQueryKey(params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>
   > = ({ signal }) =>
-    targetsControllerExportTargetsToCSV(requestOptions, signal);
+    targetsControllerExportTargetsToCSV(params, requestOptions, signal);
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
@@ -13437,6 +13526,7 @@ export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params: undefined | TargetsControllerExportTargetsToCSVParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -13463,6 +13553,7 @@ export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -13489,6 +13580,7 @@ export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -13504,13 +13596,14 @@ export function useTargetsControllerExportTargetsToCSV<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * @summary Export targets to CSV
+ * @summary Export targets
  */
 
 export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -13525,8 +13618,10 @@ export function useTargetsControllerExportTargetsToCSV<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
-  const queryOptions =
-    getTargetsControllerExportTargetsToCSVQueryOptions(options);
+  const queryOptions = getTargetsControllerExportTargetsToCSVQueryOptions(
+    params,
+    options,
+  );
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
@@ -29676,7 +29771,7 @@ export function useJobsRegistryControllerGetRunJob<
 }
 
 /**
- * Reset job status to pending, clear workerId, and increment retry count
+ * Queue a finished job again (status pending, retry count + 1). A job that is still queued or running is left as is and answered with 409 Conflict.
  * @summary Re-run a job
  */
 export const jobsRegistryControllerReRunJob = (
@@ -29852,7 +29947,7 @@ export const useJobsRegistryControllerCancelJob = <
 };
 
 /**
- * Cancels every job of a run that has not reached a terminal state and stops the workflow from spawning further steps
+ * Cancels every job of a run that is still queued, running or due to be retried (finished jobs keep their result) and stops the workflow from spawning further steps
  * @summary Cancel a job history
  */
 export const jobsRegistryControllerCancelJobHistory = (

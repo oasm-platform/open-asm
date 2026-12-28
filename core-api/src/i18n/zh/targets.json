@@ -253,5 +253,15 @@
   "run.cancelDescription": "未完成的任务将被取消，工作流不会再启动后续步骤。",
   "run.jobsFinished": "{percent}% 的任务已完成",
   "run.jobs": "{done}/{total} 个任务",
-  "run.failed": "· {count} 个失败"
+  "run.failed": "· {count} 个失败",
+  "export.title": "导出目标",
+  "export.description": "将目标下载为可在其他工具中使用的文件。",
+  "export.format": "格式",
+  "export.formatTxt": "列表",
+  "export.txtHint": "仅包含目标值，每行一个。",
+  "export.fields": "字段",
+  "export.selectAll": "全选",
+  "export.selectNone": "取消全选",
+  "export.useFilters": "使用列表的筛选条件",
+  "export.useFiltersHint": "{targets}符合条件。关闭后将导出工作区中的所有目标。"
 }

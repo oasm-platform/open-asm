@@ -25,6 +25,7 @@ import type { GetManyTargetResponseDto } from '@/services/apis/gen/queries';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { SeverityBar, SeverityCounts } from '../projects/components/severity-bar';
 import { totalOf } from '../projects/project-utils';
+import { ExportTargetsDialog } from './components/export-targets-dialog';
 import { ScanStatusFilter } from './components/scan-status-filter';
 import { ScopeFilter } from './components/scope-filter';
 import { StartDiscoveryButton } from './components/start-discovery-button';
@@ -316,6 +317,15 @@ export function ListTargets() {
   const hasCritical = view === 'critical' || undefined;
   const stale = view === 'stale' || undefined;
 
+  const filters = {
+    value: filter,
+    type: typeFilter,
+    status: statusFilter,
+    scope: scopeFilter,
+    hasCritical,
+    stale,
+  };
+
   const { data, isLoading, refetch } =
     useTargetsControllerGetTargetsInWorkspace(
       {
@@ -323,12 +333,7 @@ export function ListTargets() {
         page,
         sortBy,
         sortOrder,
-        value: filter,
-        type: typeFilter,
-        status: statusFilter,
-        scope: scopeFilter,
-        hasCritical,
-        stale,
+        ...filters,
       },
       {
         query: {
@@ -419,7 +424,10 @@ export function ListTargets() {
             onValueChange={handleScopeFilterChange}
           />,
         ]}
-        toolbarComponents={[<StartDiscoveryButton key="start-discovery" />]}
+        toolbarComponents={[
+          <ExportTargetsDialog key="export" filters={filters} total={total} />,
+          <StartDiscoveryButton key="start-discovery" />,
+        ]}
         totalItems={total}
         onRowClick={handleRowClick}
         rowClassName="cursor-pointer hover:bg-muted/50 transition-colors"

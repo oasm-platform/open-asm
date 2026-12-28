@@ -253,5 +253,15 @@
   "run.cancelDescription": "Các job chưa hoàn tất sẽ bị hủy và workflow sẽ không bắt đầu thêm bước nào.",
   "run.jobsFinished": "{percent}% job đã hoàn tất",
   "run.jobs": "{done}/{total} job",
-  "run.failed": "· {count} thất bại"
+  "run.failed": "· {count} thất bại",
+  "export.title": "Xuất mục tiêu",
+  "export.description": "Tải các mục tiêu xuống dưới dạng tệp để dùng trong công cụ khác.",
+  "export.format": "Định dạng",
+  "export.formatTxt": "Danh sách",
+  "export.txtHint": "Chỉ gồm giá trị mục tiêu, mỗi dòng một giá trị.",
+  "export.fields": "Trường",
+  "export.selectAll": "Chọn tất cả",
+  "export.selectNone": "Bỏ chọn tất cả",
+  "export.useFilters": "Dùng bộ lọc của danh sách",
+  "export.useFiltersHint": "{targets} khớp. Tắt để xuất mọi mục tiêu trong không gian làm việc."
 }
