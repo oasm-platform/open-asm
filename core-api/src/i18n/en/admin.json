@@ -450,6 +450,8 @@
   "cve.key.optional": "Token (optional)",
   "cve.key.saved": "Saved (type to replace)",
   "cve.key.remove": "Remove",
+  "cve.key.removeTitle": "Remove this token?",
+  "cve.key.removeHint": "It cannot be shown again; to use the source with it, you have to enter it again.",
   "cve.provider.custom": "Asked for the CVEs of findings, one at a time.",
   "cve.custom.badge": "Custom",
   "cve.custom.add": "Add source",

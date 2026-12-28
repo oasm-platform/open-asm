@@ -448,6 +448,8 @@
   "cve.key.optional": "令牌（可选）",
   "cve.key.saved": "已保存（输入以替换）",
   "cve.key.remove": "移除",
+  "cve.key.removeTitle": "移除此令牌？",
+  "cve.key.removeHint": "令牌无法再次显示；如需继续使用，必须重新输入。",
   "cve.provider.custom": "针对发现中的 CVE 逐个查询。",
   "cve.custom.badge": "自定义",
   "cve.custom.add": "添加来源",

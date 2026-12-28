@@ -448,6 +448,8 @@
   "cve.key.optional": "トークン (任意)",
   "cve.key.saved": "保存済み (入力すると置き換え)",
   "cve.key.remove": "削除",
+  "cve.key.removeTitle": "このトークンを削除しますか？",
+  "cve.key.removeHint": "トークンは再表示できません。再び使うには入力し直す必要があります。",
   "cve.provider.custom": "検出結果の CVE について 1 件ずつ問い合わせます。",
   "cve.custom.badge": "カスタム",
   "cve.custom.add": "ソースを追加",

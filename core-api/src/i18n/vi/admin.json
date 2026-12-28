@@ -448,6 +448,8 @@
   "cve.key.optional": "Token (không bắt buộc)",
   "cve.key.saved": "Đã lưu (nhập để thay)",
   "cve.key.remove": "Xóa",
+  "cve.key.removeTitle": "Xóa token này?",
+  "cve.key.removeHint": "Token không thể xem lại; muốn dùng tiếp, bạn phải nhập lại.",
   "cve.provider.custom": "Được hỏi lần lượt cho từng CVE của finding.",
   "cve.custom.badge": "Tùy chỉnh",
   "cve.custom.add": "Thêm nguồn",

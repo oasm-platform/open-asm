@@ -228,7 +228,7 @@ export class TargetOverviewService {
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v
           WHERE v."assetId" IN (${TARGET_ASSETS}) AND ${openVulnerabilityCondition('v')}
-            AND ${DETECTED_AT} > LOCALTIMESTAMP - interval '7 days'`,
+            AND NOT ${potentialVulnerabilityCondition('v')} AND ${DETECTED_AT} > LOCALTIMESTAMP - interval '7 days'`,
       ),
       q<Array<{ count: number }>>(
         `SELECT COUNT(*)::int AS count FROM vulnerabilities v

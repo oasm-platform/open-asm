@@ -457,6 +457,8 @@ export type I18nTranslations = {
         "cve.key.optional": string;
         "cve.key.saved": string;
         "cve.key.remove": string;
+        "cve.key.removeTitle": string;
+        "cve.key.removeHint": string;
         "cve.provider.custom": string;
         "cve.custom.badge": string;
         "cve.custom.add": string;

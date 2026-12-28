@@ -450,6 +450,8 @@
   "cve.key.optional": "Token (facoltativo)",
   "cve.key.saved": "Salvato (scrivi per sostituire)",
   "cve.key.remove": "Rimuovi",
+  "cve.key.removeTitle": "Rimuovere questo token?",
+  "cve.key.removeHint": "Non può essere mostrato di nuovo; per usarlo ancora bisogna reinserirlo.",
   "cve.provider.custom": "Interrogata per i CVE dei risultati, uno alla volta.",
   "cve.custom.badge": "Personalizzata",
   "cve.custom.add": "Aggiungi fonte",

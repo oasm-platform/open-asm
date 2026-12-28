@@ -448,6 +448,8 @@
   "cve.key.optional": "토큰(선택)",
   "cve.key.saved": "저장됨(입력하면 교체)",
   "cve.key.remove": "제거",
+  "cve.key.removeTitle": "이 토큰을 제거할까요?",
+  "cve.key.removeHint": "토큰은 다시 볼 수 없으며, 계속 사용하려면 다시 입력해야 합니다.",
   "cve.provider.custom": "발견 항목의 CVE를 하나씩 조회합니다.",
   "cve.custom.badge": "사용자 지정",
   "cve.custom.add": "소스 추가",
