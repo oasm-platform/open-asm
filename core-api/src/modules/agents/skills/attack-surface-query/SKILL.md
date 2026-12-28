@@ -45,7 +45,7 @@ description: How to read the workspace's attack surface with query_attack_surfac
 | `technologies` | a technology in a service's latest HTTP response | `name`, `version`, `firstSeen` | `service` | – |
 | `tls` | the certificate of a service's latest HTTP response | `host`, `port`, `tlsVersion`, `cipher`, `subjectCn`, `issuerCn`, `notBefore`, `notAfter`, `daysToExpiry`, `wildcard`, `fingerprintSha256`, `firstSeen` | `service` | – |
 | `urls` | a URL discovered on a service | `url`, `firstSeen`, `isNew` | `service` | – |
-| `ips` | an IP a host resolves to | `ip`, `source` (dns_a, dns_aaaa), `firstSeen` | `host` | – |
+| `ips` | an IP observed for a host | `ip`, `source` (dns_a, dns_aaaa, target_ip), `firstSeen` | `host` | – |
 | `dnsRecords` | a DNS record of a host | `recordType`, `value`, `firstSeen` | `host` | – |
 | `vulnerabilities` | an approved finding | `name`, `severity` (info, low, medium, high, critical), `cvssScore`, `epssScore`, `cve`, `cwe`, `tags`, `ports`, `affectedUrl`, `detectionStatus` (new, active, resurfaced, fixed), `isOpen`, `firstSeen`, `lastSeen`, `fixedAt`, `cvssMetric`, `vprScore`, `bid`, `references`, `ipAddress`, `hostName`, `publishedAt`, `firstDetected`, `analyzeStatus`, `isDismissed` | `host`, `tool` | – |
 | `tags` | a tag of a service | `tag`, `firstSeen` | `service` | – |

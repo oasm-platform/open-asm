@@ -13,6 +13,7 @@ import type { Asset } from '../assets/entities/assets.entity';
 import type { AuditContext } from '../audit/audit.service';
 import { AuditService } from '../audit/audit.service';
 import { EventBridgeService } from '../event-bridge/publishing/event-bridge.service';
+import { IpGeolocationService } from '../ip-geolocation/ip-geolocation.service';
 import { Integration } from '../integrations/entities/integration.entity';
 import { WORKSPACE_DELETING_EVENT } from '../workspaces/workspace.events';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -33,6 +34,7 @@ describe('TargetsService', () => {
   let mockQueue: Partial<Queue>;
   let mockAuditService: { auditSafely: jest.Mock };
   let mockIntegrationRepository: { find: jest.Mock };
+  const mockIpGeolocation = { requestLookup: jest.fn() };
 
   beforeEach(async () => {
     mockTargetRepository = {
@@ -84,6 +86,8 @@ describe('TargetsService', () => {
     };
 
     mockIntegrationRepository = { find: jest.fn().mockResolvedValue([]) };
+    mockIpGeolocation.requestLookup.mockReset();
+    mockIpGeolocation.requestLookup.mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -117,6 +121,7 @@ describe('TargetsService', () => {
           useValue: mockAuditService,
         },
         { provide: EventBridgeService, useValue: mockEventBridge },
+        { provide: IpGeolocationService, useValue: mockIpGeolocation },
       ],
     }).compile();
 
@@ -471,6 +476,60 @@ describe('TargetsService', () => {
         mockWorkspacesService.getWorkspaceByIdAndOwner,
       ).toHaveBeenCalledWith(workspaceId, userContext);
       expect(mockEventEmitter.emit).toHaveBeenCalledTimes(3);
+    });
+
+    it('records target_ip observations and requests geolocation for an IP target', async () => {
+      const createdTargets = [
+        {
+          id: randomUUID(),
+          value: '203.0.113.10',
+          type: TargetType.IP,
+          scanSchedule: 'DISABLED',
+        },
+      ] as unknown as Target[];
+      const mockManager = createMockEntityManager({
+        existingTargets: [],
+        createdTargets,
+      });
+      (mockTargetRepository.manager as EntityManager).transaction = jest
+        .fn()
+        .mockImplementation(
+          (callback: (manager: EntityManager) => Promise<unknown>) =>
+            callback(mockManager),
+        );
+
+      await service.createMultipleTargets(
+        { targets: [{ value: '203.0.113.10', type: TargetType.IP }] },
+        workspaceId,
+        userContext,
+      );
+
+      const valueCalls = (mockManager as any).createQueryBuilder().values.mock
+        .calls
+        .map((call: unknown[]) => call[0] as Array<Record<string, unknown>>);
+      const assetRows = valueCalls
+        .filter((rows) => rows.length > 0 && 'isPrimary' in rows[0])
+        .flat();
+      expect(assetRows).toHaveLength(1);
+      expect(assetRows[0]).toMatchObject({
+        value: '203.0.113.10',
+        isPrimary: true,
+      });
+
+      const observationRows = valueCalls
+        .filter((rows) => rows.length > 0 && 'assetId' in rows[0])
+        .flat();
+      expect(observationRows).toEqual([
+        {
+          workspaceId,
+          assetId: assetRows[0].id,
+          ip: '203.0.113.10',
+          source: 'target_ip',
+        },
+      ]);
+      expect(mockIpGeolocation.requestLookup).toHaveBeenCalledWith([
+        '203.0.113.10',
+      ]);
     });
 
     it('should default source to MANUAL on inserted rows when no source param is passed', async () => {
@@ -1036,11 +1095,14 @@ describe('TargetsService', () => {
       });
 
       // Assert: 65536 assets flushed in chunks (first value() call is the target insert)
-      const assetValueCalls = (
+      const valueCalls = (
         mockManager as any
       ).createQueryBuilder().values.mock.calls
         .slice(1)
         .map((call: unknown[]) => call[0] as Array<Record<string, unknown>>);
+      const assetValueCalls = valueCalls.filter(
+        (rows) => rows.length > 0 && 'isPrimary' in rows[0],
+      );
       const assetRows = assetValueCalls.flat();
       expect(assetRows).toHaveLength(65536);
       expect(assetValueCalls.length).toBe(66); // ceil(65536 / 1000)
@@ -1052,6 +1114,12 @@ describe('TargetsService', () => {
         value: '10.0.0.1',
         isPrimary: false,
       });
+      const targetIpRows = valueCalls
+        .filter((rows) => rows.length > 0 && rows[0].source === 'target_ip')
+        .flat();
+      expect(targetIpRows).toHaveLength(65536);
+      expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
+      expect(mockIpGeolocation.requestLookup.mock.calls[0][0]).toHaveLength(65536);
     });
 
     it('should still reject a private non-/24 CIDR when the source is NOT AWS', async () => {
@@ -1146,11 +1214,22 @@ describe('TargetsService', () => {
         );
 
         expect(result.totalCreated).toBe(3);
-        const assetRows = manager
+        const valueCalls = manager
           .createQueryBuilder()
           .values.mock.calls.slice(1)
           .flatMap((call: unknown[]) => call[0] as unknown[]);
+        // The same call shape is used for asset inserts and their target_ip
+        // observation inserts; distinguish by the row fields.
+        const assetRows = valueCalls.filter(
+          (row: unknown) => 'isPrimary' in (row as object),
+        );
         expect(assetRows).toHaveLength(64 + 16 + 1);
+        expect(
+          valueCalls.filter(
+            (row: unknown) => (row as { source?: string }).source === 'target_ip',
+          ),
+        ).toHaveLength(64 + 16 + 1);
+        expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
       });
 
       it('stores a manual CIDR by its network address', async () => {

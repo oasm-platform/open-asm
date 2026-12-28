@@ -374,6 +374,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/targets -> modules/event-bridge',
   'modules/targets -> modules/integrations',
   'modules/targets -> modules/internal-networks',
+  'modules/targets -> modules/ip-geolocation',
   'modules/targets -> modules/jobs-registry',
   'modules/targets -> modules/projects',
   'modules/targets -> modules/vulnerabilities',

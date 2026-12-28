@@ -1,6 +1,10 @@
 import { Severity, TargetType, VulnerabilityAnalyzeStatus, VulnerabilityDetectionStatus } from '@/common/enums/enum';
 import { freshRunInCteSql } from '@/modules/assets/fresh-runs';
 import {
+  ASSET_IP_SOURCES,
+  ASSET_IP_SOURCES_SQL,
+} from '@/modules/assets/entities/ip-observation.entity';
+import {
   approvedVulnerabilityCondition,
   openVulnerabilityCondition,
 } from '@/modules/vulnerabilities/open-vulnerability';
@@ -137,7 +141,7 @@ export const hostsResource: ResourceDef = {
     },
     ips: {
       resource: 'ips',
-      description: 'IP addresses the host resolves to (DNS A/AAAA)',
+      description: 'IP addresses observed for the host (DNS A/AAAA or the target itself)',
       childKey: '"assetId"',
       parentKey: '{a}.id',
       indexedOrder: [],
@@ -434,10 +438,10 @@ export const tagsResource: ResourceDef = {
 export const ipsResource: ResourceDef = {
   name: 'ips',
   table: 'ip_observations',
-  description: 'IP addresses of hosts, from their DNS A/AAAA records.',
+  description: 'IP addresses of hosts, from DNS records and other address observations.',
   permission: 'asset.read',
   root: true,
-  basePredicate: `{a}."assetId" IS NOT NULL AND {a}.source IN ('dns_a', 'dns_aaaa')`,
+  basePredicate: `{a}."assetId" IS NOT NULL AND {a}.source IN ${ASSET_IP_SOURCES_SQL}`,
   projectScope: projectByAsset('"assetId"'),
   fields: {
     id,
@@ -445,8 +449,8 @@ export const ipsResource: ResourceDef = {
     source: {
       sql: '{a}.source',
       type: 'enum',
-      description: 'dns_a or dns_aaaa',
-      enumValues: ['dns_a', 'dns_aaaa'],
+      description: 'Where the address was observed',
+      enumValues: [...ASSET_IP_SOURCES],
       groupable: true,
     },
     firstSeen: firstSeen('When the record was first seen'),
