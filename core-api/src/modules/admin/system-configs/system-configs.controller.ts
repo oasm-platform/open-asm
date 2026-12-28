@@ -1,3 +1,4 @@
+import { InvalidInputError } from '@/common/errors/domain.errors';
 import { requestClientIp } from '@/common/config/trusted-proxies';
 import { Doc } from '@/common/doc/doc.decorator';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
@@ -129,6 +130,8 @@ export class SystemConfigsController {
     @Body() dto: SystemSettingsDto,
     @Req() request: IncomingMessage,
   ): Promise<DefaultMessageResponseDto> {
+    // That route also starts the first sync and the matching
+    if (dto.cveIntelligence) throw new InvalidInputError('Use /admin/cve-intelligence/settings for the CVE database');
     return this.systemConfigsService.updateSettings(
       dto,
       requestClientIp(request),

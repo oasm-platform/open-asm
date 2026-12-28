@@ -46,6 +46,23 @@ export async function uploadToPresignedUrl(
 }
 
 /**
+ * Upload a file with a presigned POST form: its fields first, the file last.
+ *
+ * @param upload URL and fields from the presign endpoint.
+ * @param signal Stops the upload; the promise then rejects.
+ */
+export async function uploadToPresignedPost(
+  upload: { url: string; fields: Record<string, string> },
+  file: File,
+  signal?: AbortSignal,
+): Promise<void> {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(upload.fields)) form.append(key, value);
+  form.append('file', file);
+  await throwIfNotOk(await fetch(upload.url, { method: 'POST', body: form, signal }), 'Upload');
+}
+
+/**
  * Download an object with a presigned GET URL as UTF-8 text.
  *
  * @param url Absolute presigned GET URL.

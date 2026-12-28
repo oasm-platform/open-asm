@@ -6,6 +6,7 @@ import { StatCard } from '@/components/common/stat-card';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SeverityBadge } from '@/components/ui/severity-badge';
+import { CveFlagBadges } from '@/components/vulnerabilities/lifecycle-badges';
 import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import { cn } from '@/lib/utils';
 import {
@@ -471,6 +472,7 @@ export function TargetOverviewTab({ target }: { target: Target }) {
                       {vuln.cveId?.length ? ` · ${vuln.cveId[0].toUpperCase()}` : ''}
                     </p>
                   </div>
+                  <CveFlagBadges isPotential={vuln.isPotential} />
                 </Link>
               ))
             )}

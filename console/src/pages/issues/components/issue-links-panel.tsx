@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
+  CveFlagBadges,
   DetectionStatusBadge,
   SeverityBadge,
   SlaDue,
@@ -99,6 +100,7 @@ function LinkMeta({ link }: { link: IssueLinkDto }): ReactNode {
       <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         {resource.severity && <SeverityBadge severity={resource.severity} />}
         <DetectionStatusBadge status={resource.detectionStatus} />
+        <CveFlagBadges isPotential={resource.isPotential ?? false} />
         {resource.assetValue && <span>{resource.assetValue}</span>}
       </span>
     );
@@ -262,6 +264,7 @@ export function RemediationSection({
                     <td className="py-2.5 pr-3 align-middle">
                       <span className="flex flex-wrap items-center gap-1">
                         <DetectionStatusBadge status={r.detectionStatus} />
+                        <CveFlagBadges isPotential={r.isPotential ?? false} />
                         {r.dismissed && (
                           <Badge
                             variant="outline"

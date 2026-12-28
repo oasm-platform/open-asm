@@ -16,7 +16,9 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
 vi.mock('@/services/storage', () => ({
   uploadToPresignedUrl: (...args: unknown[]) => upload(...args),
 }));
-vi.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => toastError(...args) } }));
+vi.mock('sonner', () => ({
+  toast: { error: (...args: unknown[]) => toastError(...args) },
+}));
 
 const PATH = 'system/sso-logo-0b0c5f6e-1d0e-4a54-8f4e-9a3a6a9d2f10.png';
 
@@ -48,9 +50,15 @@ describe('SsoLogoField', () => {
   });
 
   it('uploads: presign without a content type, PUT the bytes, confirm, then set the path', async () => {
-    presign.mockResolvedValue({ uploadUrl: 'https://s3.example/put', key: 'sso-logo-1.png' });
+    presign.mockResolvedValue({
+      uploadUrl: 'https://s3.example/put',
+      key: 'sso-logo-1.png',
+    });
     upload.mockResolvedValue(undefined);
-    confirm.mockResolvedValue({ path: PATH, url: 'https://cdn.example/logo.png' });
+    confirm.mockResolvedValue({
+      path: PATH,
+      url: 'https://cdn.example/logo.png',
+    });
     const onChange = vi.fn();
     const { user } = setup(onChange);
     await screen.findByLabelText('Logo');
@@ -60,7 +68,11 @@ describe('SsoLogoField', () => {
 
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(PATH));
     expect(presign).toHaveBeenCalledWith({ data: { fileName: 'logo.PNG' } });
-    expect(upload).toHaveBeenCalledWith('https://s3.example/put', file, 'image/png');
+    expect(upload).toHaveBeenCalledWith(
+      'https://s3.example/put',
+      file,
+      'image/png',
+    );
     expect(confirm).toHaveBeenCalledWith({ data: { key: 'sso-logo-1.png' } });
   });
 
@@ -71,7 +83,9 @@ describe('SsoLogoField', () => {
 
     // fireEvent: user.upload would drop a file the accept list excludes
     fireEvent.change(fileInput(), {
-      target: { files: [new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })] },
+      target: {
+        files: [new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })],
+      },
     });
 
     await waitFor(() =>
@@ -88,7 +102,9 @@ describe('SsoLogoField', () => {
     await screen.findByLabelText('Logo');
 
     fireEvent.change(fileInput(), {
-      target: { files: [new File(['x'], 'logo.png', { type: 'image/svg+xml' })] },
+      target: {
+        files: [new File(['x'], 'logo.png', { type: 'image/svg+xml' })],
+      },
     });
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());

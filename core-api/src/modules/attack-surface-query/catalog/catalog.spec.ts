@@ -112,6 +112,7 @@ describe('report fields', () => {
     ['firstDetected', 'timestamp'],
     ['analyzeStatus', 'enum'],
     ['isDismissed', 'bool'],
+    ['isPotential', 'bool'],
   ])('vulnerabilities.%s is a %s', (name, type) => {
     expect(vuln[name]?.type).toBe(type);
   });

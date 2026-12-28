@@ -114,7 +114,9 @@ export function DetailNotFound({ entity }: { entity: string }) {
   const t = useT();
   return (
     <div className="text-center py-12">
-      <h2 className="text-xl font-semibold">{t('admin.detail.notFound.title', { entity })}</h2>
+      <h2 className="text-xl font-semibold">
+        {t('admin.detail.notFound.title', { entity })}
+      </h2>
       <p className="text-muted-foreground mt-2">
         {t('admin.detail.notFound.description', {
           entity: entity.toLowerCase(),

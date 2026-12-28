@@ -233,7 +233,7 @@ describe('Attack surface query (e2e)', () => {
     });
 
     it('never lists AI proposals under review', async () => {
-      const rows = rowsOf(await asq.run(scopeOf(A), { queries: { v: { from: 'vulnerabilities', select: ['name', 'isOpen'] } } }), 'v');
+      const rows = rowsOf(await asq.run(scopeOf(A), { queries: { v: { from: 'vulnerabilities', select: ['name', 'isOpen', 'isPotential'] } } }), 'v');
       expect(rows.map((r) => r.name)).toEqual(['Exposed admin asqa']);
     });
 
@@ -488,6 +488,24 @@ describe('Attack surface query (e2e)', () => {
           }),
       );
       expect(rows).toHaveLength(1);
+    });
+
+    it('limits the RLS role to the potential findings of the bound workspace', async () => {
+      await dataSource.query(
+        `INSERT INTO vulnerability_version_matches ("vulnerabilityId", "workspaceId", "cveId")
+         SELECT id, "workspaceId", 'CVE-2024-0001' FROM vulnerabilities WHERE "workspaceId" = ANY($1::uuid[]) AND "reviewStatus" = 'pending_review'`,
+        [[A.workspaceId, B.workspaceId]],
+      );
+      const options = { statementTimeoutMs: 2000, isolation: 'READ COMMITTED' as const, rls: true, workspaceId: A.workspaceId };
+      const seen = await withReadOnlyUnit(dataSource, options, (run) =>
+        run({ sql: `SELECT DISTINCT "workspaceId" FROM vulnerability_version_matches`, params: {} }),
+      );
+      expect(seen).toEqual([{ workspaceId: A.workspaceId }]);
+      const [{ all }] = await dataSource.query<{ all: number }[]>(
+        `SELECT count(DISTINCT "workspaceId")::int AS all FROM vulnerability_version_matches WHERE "workspaceId" = ANY($1::uuid[])`,
+        [[A.workspaceId, B.workspaceId]],
+      );
+      expect(all).toBe(2);
     });
 
     it('limits the RLS role to the bound workspace', async () => {

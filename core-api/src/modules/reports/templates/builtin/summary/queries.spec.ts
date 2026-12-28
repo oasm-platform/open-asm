@@ -40,13 +40,13 @@ const fields = (spec: any): string[] => (spec.where?.items ?? []).map((i: any) =
 const aggWhere = (spec: any, name: string) => spec.aggregate[name].where?.items;
 
 describe('summaryQueries', () => {
-  it('two consistent batches with the thirteen uniquely named queries', () => {
+  it('two consistent batches with the fourteen uniquely named queries', () => {
     const [a, b, ...rest] = summaryQueries({}, now);
     expect(rest).toHaveLength(0);
     expect(a.options).toEqual({ consistent: true });
     expect(b.options).toEqual({ consistent: true });
     expect(Object.keys(a.queries).sort()).toEqual(
-      ['targets', 'hosts', 'services', 'severity', 'trend', 'byTarget', 'newFindings'].sort(),
+      ['targets', 'hosts', 'services', 'severity', 'trend', 'byTarget', 'newFindings', 'potentialCount'].sort(),
     );
     expect(Object.keys(b.queries).sort()).toEqual(
       ['newDomains', 'newIps', 'newPorts', 'newTech', 'discoveryRisk', 'portRisk'].sort(),
@@ -113,7 +113,9 @@ describe('summaryQueries', () => {
     expect(q.trend).toMatchObject({ window: { since: 'now-30d' }, fill: true });
     expect(fields(q.byTarget)).toEqual(['isOpen', 'firstSeen', 'firstSeen', 'host.target.id']);
     expect(q.byTarget.groupBy).toEqual(['host.target.value', 'host.target.type']);
-    expect(fields(q.newFindings)).toEqual(['isOpen', 'severity', 'firstSeen', 'firstSeen', 'host.target.id']);
+    expect(fields(q.newFindings)).toEqual(['isOpen', 'severity', 'isPotential', 'firstSeen', 'firstSeen', 'host.target.id']);
+    expect(q.newFindings.where.items).toContainEqual({ field: 'isPotential', op: 'eq', value: 'false' });
+    expect(fields(q.potentialCount)).toEqual(['isOpen', 'isPotential', 'firstSeen', 'firstSeen', 'host.target.id']);
     expect(q.newFindings.limit).toBe(10);
     expect(q.newFindings.orderBy).toEqual([{ field: 'firstSeen', dir: 'desc' }]);
   });

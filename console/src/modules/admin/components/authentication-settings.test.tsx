@@ -14,9 +14,8 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
 }));
 
 async function setup(allowSignUp: boolean, mailServerOn = true) {
-  const { useSystemConfigsControllerGetSettings } = await import(
-    '@/services/apis/gen/queries'
-  );
+  const { useSystemConfigsControllerGetSettings } =
+    await import('@/services/apis/gen/queries');
   vi.mocked(useSystemConfigsControllerGetSettings).mockReturnValue({
     data: {
       auth: { allowSignUp },

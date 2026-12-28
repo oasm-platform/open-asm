@@ -44,34 +44,42 @@ import { type TFunction, t as translate, useT } from '@/lib/i18n-dictionary';
 type EditableRole = 'admin' | 'user';
 
 const BAN_DURATIONS = [
-  { value: 'permanent', labelKey: 'admin.userEdit.ban.permanent', seconds: undefined },
+  {
+    value: 'permanent',
+    labelKey: 'admin.userEdit.ban.permanent',
+    seconds: undefined,
+  },
   { value: '1d', labelKey: 'admin.userEdit.ban.1d', seconds: 60 * 60 * 24 },
   { value: '7d', labelKey: 'admin.userEdit.ban.7d', seconds: 60 * 60 * 24 * 7 },
-  { value: '30d', labelKey: 'admin.userEdit.ban.30d', seconds: 60 * 60 * 24 * 30 },
+  {
+    value: '30d',
+    labelKey: 'admin.userEdit.ban.30d',
+    seconds: 60 * 60 * 24 * 30,
+  },
 ] as const;
 
 const createProfileSchema = (t: TFunction) =>
   z.object({
-  name: z.string().trim().min(1, t('admin.userEdit.nameRequired')),
-  email: z
-    .string()
-    .trim()
-    .min(1, t('admin.userEdit.emailRequired'))
-    .email(t('admin.userEdit.invalidEmail')),
-});
+    name: z.string().trim().min(1, t('admin.userEdit.nameRequired')),
+    email: z
+      .string()
+      .trim()
+      .min(1, t('admin.userEdit.emailRequired'))
+      .email(t('admin.userEdit.invalidEmail')),
+  });
 
 type ProfileValues = z.infer<ReturnType<typeof createProfileSchema>>;
 
 const createPasswordSchema = (t: TFunction) =>
   z
-  .object({
-    newPassword: z.string().min(8, t('admin.userEdit.passwordMin')),
-    confirmPassword: z.string().min(1, t('admin.userEdit.confirmRequired')),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: t('admin.userEdit.passwordMismatch'),
-    path: ['confirmPassword'],
-  });
+    .object({
+      newPassword: z.string().min(8, t('admin.userEdit.passwordMin')),
+      confirmPassword: z.string().min(1, t('admin.userEdit.confirmRequired')),
+    })
+    .refine((data) => data.newPassword === data.confirmPassword, {
+      message: t('admin.userEdit.passwordMismatch'),
+      path: ['confirmPassword'],
+    });
 
 type PasswordValues = z.infer<ReturnType<typeof createPasswordSchema>>;
 
@@ -81,7 +89,8 @@ type PasswordValues = z.infer<ReturnType<typeof createPasswordSchema>>;
  */
 async function unwrap(call: Promise<{ error: { message?: string } | null }>) {
   const { error } = await call;
-  if (error) throw new Error(error.message || translate('admin.userEdit.requestFailed'));
+  if (error)
+    throw new Error(error.message || translate('admin.userEdit.requestFailed'));
 }
 
 /** Refresh this user's page and the users table (role / status badges). */
@@ -255,7 +264,9 @@ function RoleForm({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
           className="flex flex-wrap items-end justify-between gap-4"
         >
           <div className="grid gap-2">
-            <Label htmlFor="user-role">{t('admin.userEdit.role.platformRole')}</Label>
+            <Label htmlFor="user-role">
+              {t('admin.userEdit.role.platformRole')}
+            </Label>
             <Select
               value={role}
               onValueChange={(value) => setRole(value as EditableRole)}
@@ -265,8 +276,12 @@ function RoleForm({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="user">{t('admin.userEdit.role.user')}</SelectItem>
-                <SelectItem value="admin">{t('admin.userEdit.role.admin')}</SelectItem>
+                <SelectItem value="user">
+                  {t('admin.userEdit.role.user')}
+                </SelectItem>
+                <SelectItem value="admin">
+                  {t('admin.userEdit.role.admin')}
+                </SelectItem>
               </SelectContent>
             </Select>
             {isSelf && (
@@ -348,7 +363,9 @@ function PasswordForm({ user }: { user: AdminUserDto }) {
                 name="confirmPassword"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('admin.userEdit.password.confirm')}</FormLabel>
+                    <FormLabel>
+                      {t('admin.userEdit.password.confirm')}
+                    </FormLabel>
                     <FormControl>
                       <Input
                         type="password"
@@ -401,7 +418,11 @@ function BanSection({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
       );
     },
     onSuccess: () => {
-      toast.success(user.banned ? t('admin.userEdit.ban.unbanned') : t('admin.userEdit.ban.banned'));
+      toast.success(
+        user.banned
+          ? t('admin.userEdit.ban.unbanned')
+          : t('admin.userEdit.ban.banned'),
+      );
       setReason('');
       setDuration('permanent');
       return refreshUser();
@@ -414,7 +435,9 @@ function BanSection({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
   return (
     <Card className="gap-4 border-destructive/40">
       <CardHeader>
-        <CardTitle className="text-destructive">{t('admin.userEdit.ban.dangerZone')}</CardTitle>
+        <CardTitle className="text-destructive">
+          {t('admin.userEdit.ban.dangerZone')}
+        </CardTitle>
         <CardDescription>
           {user.banned
             ? t('admin.userEdit.ban.bannedDescription')
@@ -424,7 +447,9 @@ function BanSection({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
       <CardContent className="flex flex-wrap items-center justify-between gap-4">
         <div className="text-sm">
           <p className="font-medium">
-            {user.banned ? t('admin.userEdit.ban.unbanUser') : t('admin.userEdit.ban.banUser')}
+            {user.banned
+              ? t('admin.userEdit.ban.unbanUser')
+              : t('admin.userEdit.ban.banUser')}
           </p>
           <p className="text-xs text-muted-foreground">
             {isSelf
@@ -435,14 +460,22 @@ function BanSection({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
           </p>
         </div>
         <ConfirmDialog
-          title={user.banned ? t('admin.userEdit.ban.unbanUser') : t('admin.userEdit.ban.banUser')}
+          title={
+            user.banned
+              ? t('admin.userEdit.ban.unbanUser')
+              : t('admin.userEdit.ban.banUser')
+          }
           description={
             user.banned
               ? t('admin.userEdit.ban.confirmUnban', { name: user.name })
               : t('admin.userEdit.ban.confirmBan', { name: user.name })
           }
           onConfirm={() => mutate()}
-          confirmText={user.banned ? t('admin.userEdit.ban.unban') : t('admin.userEdit.ban.ban')}
+          confirmText={
+            user.banned
+              ? t('admin.userEdit.ban.unban')
+              : t('admin.userEdit.ban.ban')
+          }
           trigger={
             <Button
               variant={user.banned ? 'outline' : 'destructive'}
@@ -455,14 +488,18 @@ function BanSection({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
               ) : (
                 <Ban className="h-3.5 w-3.5" />
               )}
-              {user.banned ? t('admin.userEdit.ban.unbanUser') : t('admin.userEdit.ban.banUser')}
+              {user.banned
+                ? t('admin.userEdit.ban.unbanUser')
+                : t('admin.userEdit.ban.banUser')}
             </Button>
           }
         >
           {!user.banned && (
             <div className="grid gap-4 py-2">
               <div className="grid gap-2">
-                <Label htmlFor="ban-reason">{t('admin.userEdit.ban.reason')}</Label>
+                <Label htmlFor="ban-reason">
+                  {t('admin.userEdit.ban.reason')}
+                </Label>
                 <Input
                   id="ban-reason"
                   value={reason}
@@ -471,7 +508,9 @@ function BanSection({ user, isSelf }: { user: AdminUserDto; isSelf: boolean }) {
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="ban-duration">{t('admin.userEdit.ban.duration')}</Label>
+                <Label htmlFor="ban-duration">
+                  {t('admin.userEdit.ban.duration')}
+                </Label>
                 <Select
                   value={duration}
                   onValueChange={(value) =>
@@ -530,7 +569,9 @@ function ApprovalSection({ user }: { user: AdminUserDto }) {
       </CardHeader>
       <CardContent className="flex flex-wrap items-center justify-between gap-4">
         <div className="text-sm">
-          <p className="font-medium">{t('admin.userEdit.approval.approveAccount')}</p>
+          <p className="font-medium">
+            {t('admin.userEdit.approval.approveAccount')}
+          </p>
           <p className="text-xs text-muted-foreground">
             {awaitingEmail
               ? t('admin.userEdit.approval.awaitingEmail')

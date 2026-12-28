@@ -138,6 +138,7 @@
   "schema.group.Event": "Events",
   "schema.field.SCAN_INCOMPLETE.title": "Scan incomplete",
   "schema.field.NEW_VULNERABILITY_FOUND.title": "New vulnerability found",
+  "schema.field.KEV_VULNERABILITY_ADDED.title": "Vulnerability added to CISA KEV",
   "schema.field.WORKSPACE_INVITATION.title": "Workspace invitation",
   "schema.field.NEW_URL_FOUND.title": "New URL found",
   "schema.field.critical.title": "Critical",

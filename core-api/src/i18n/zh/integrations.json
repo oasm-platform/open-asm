@@ -138,6 +138,7 @@
   "schema.group.Event": "事件",
   "schema.field.SCAN_INCOMPLETE.title": "扫描未完成",
   "schema.field.NEW_VULNERABILITY_FOUND.title": "发现新漏洞",
+  "schema.field.KEV_VULNERABILITY_ADDED.title": "漏洞已加入 CISA KEV",
   "schema.field.WORKSPACE_INVITATION.title": "工作区邀请",
   "schema.field.NEW_URL_FOUND.title": "发现新 URL",
   "schema.field.critical.title": "严重",

@@ -16,6 +16,7 @@ import {
   useSearchControllerSearchAssetsTargets,
   type SearchData,
 } from '@/services/apis/gen/queries';
+import { CveFlagBadges } from '@/components/vulnerabilities/lifecycle-badges';
 import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
@@ -299,6 +300,7 @@ export default function Search() {
                           t('search.noAsset')}
                       </span>
                     </span>
+                    <CveFlagBadges isPotential={vulnerability.isPotential} />
                     <ExternalLink className="size-4 shrink-0" aria-hidden />
                   </button>
                 ))}

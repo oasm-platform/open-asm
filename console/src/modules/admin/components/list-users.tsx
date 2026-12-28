@@ -52,13 +52,9 @@ const buildUserColumns = (
           {t('admin.detail.status.pendingApproval')}
         </Badge>
       ) : row.original.banned ? (
-        <Badge variant="destructive">
-          {t('admin.detail.status.banned')}
-        </Badge>
+        <Badge variant="destructive">{t('admin.detail.status.banned')}</Badge>
       ) : (
-        <Badge variant="secondary">
-          {t('admin.detail.status.active')}
-        </Badge>
+        <Badge variant="secondary">{t('admin.detail.status.active')}</Badge>
       ),
   },
   {
@@ -111,10 +107,10 @@ export function ListUsers({ workspaceId, ownerId }: ListUsersProps) {
       onSortChange={(col, order) => {
         setParams({ sortBy: col, sortOrder: order });
       }}
-      toolbarComponents={
-        workspaceId ? [] : [<AddUserDialog key="add-user" />]
+      toolbarComponents={workspaceId ? [] : [<AddUserDialog key="add-user" />]}
+      emptyMessage={
+        workspaceId ? t('admin.users.emptyMembers') : t('admin.users.empty')
       }
-      emptyMessage={workspaceId ? t('admin.users.emptyMembers') : t('admin.users.empty')}
       filterColumnKey="value"
       filterValue={filter}
       onFilterChange={setFilter}

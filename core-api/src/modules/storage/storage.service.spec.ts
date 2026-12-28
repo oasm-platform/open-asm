@@ -1143,6 +1143,7 @@ describe('StorageService', () => {
         [
           'artifacts',
           'cached-static',
+          'cve-imports',
           'default',
           'job-results',
           'reports',

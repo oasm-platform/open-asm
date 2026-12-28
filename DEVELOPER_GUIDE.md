@@ -706,9 +706,11 @@ least one owning workspace. Templates no longer use a bucket of their own (they 
 - **No server-side max size on a presigned `PUT`.** A signed `PUT` is accepted
   by the storage backend for whatever body the client sends. The only cap in the
   self-hosted deployment is `client_max_body_size 100m` in
-  `console/nginx.conf`. Enforce a real limit at the storage layer.
-- **Deliberately absent:** presigned POST, CloudFront signing, multipart and
-  resumable uploads. They do not exist.
+  `console/nginx.conf`. Enforce a real limit at the storage layer. The
+  `cve-imports` bucket has its own location with a higher cap: its uploads are
+  presigned `POST`s, whose size the storage backend checks.
+- **Deliberately absent:** CloudFront signing, multipart and resumable uploads.
+  They do not exist.
 
 ## Using Docker Compose
 

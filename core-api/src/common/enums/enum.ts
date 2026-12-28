@@ -169,6 +169,12 @@ export enum BullMQName {
   REPORT_SCHEDULE = 'report-schedule',
   /** Drains the due rows of `ip_geolocations` (ip-geolocation module). */
   IP_GEOLOCATION = 'ip-geolocation',
+  /** Bulk CVE feeds and file imports (cve-intelligence module). */
+  CVE_SYNC = 'cve-sync',
+  /** Single CVE lookups for ids the feeds do not have (cve-intelligence module). */
+  CVE_LOOKUP = 'cve-lookup',
+  /** Detected product versions against affected ranges (cve-matching module). */
+  CVE_MATCHING = 'cve-matching',
 }
 
 export enum NotificationStatus {
@@ -190,6 +196,10 @@ export enum NotificationType {
    * that needed it was skipped). */
   SCAN_INCOMPLETE = 'SCAN_INCOMPLETE',
   NEW_VULNERABILITY_FOUND = 'NEW_VULNERABILITY_FOUND',
+  /** A detected version is in the affected range of a known CVE. */
+  POTENTIAL_VULNERABILITY_FOUND = 'POTENTIAL_VULNERABILITY_FOUND',
+  /** A CVE of an open finding was added to CISA KEV. */
+  KEV_VULNERABILITY_ADDED = 'KEV_VULNERABILITY_ADDED',
   WORKSPACE_INVITATION = 'WORKSPACE_INVITATION',
   /** A URL discovery run stored URLs no earlier run had. */
   NEW_URL_FOUND = 'NEW_URL_FOUND',

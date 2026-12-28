@@ -2,6 +2,7 @@ import { IssueLinkResourceType } from '@/common/enums/enum';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { potentialVulnerabilityCondition } from '../vulnerabilities/open-vulnerability';
 import type {
   IssueLinkInputDto,
   IssueLinkResourceSummaryDto,
@@ -26,7 +27,8 @@ const RESOURCE_QUERIES: Record<
                    SELECT 1 FROM "vulnerability_dismissals" d
                     WHERE d."vulnerabilityId" = v."id"
                       AND (d."expiresAt" IS NULL OR d."expiresAt" > now())
-                 ) AS "dismissed"
+                 ) AS "dismissed",
+                 ${potentialVulnerabilityCondition('v')} AS "isPotential"
             FROM "vulnerabilities" v
             JOIN "assets" a ON a."id" = v."assetId"
             JOIN "targets" t ON t."id" = a."targetId"
@@ -41,6 +43,7 @@ const RESOURCE_QUERIES: Record<
       assetValue: row.assetValue as string,
       dueAt: (row.dueAt as Date | null) ?? null,
       dismissed: Boolean(row.dismissed),
+      isPotential: Boolean(row.isPotential),
     }),
   },
   [IssueLinkResourceType.ASSET]: {

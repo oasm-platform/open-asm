@@ -7,6 +7,7 @@ import {
   CommandList,
   CommandShortcut,
 } from '@/components/ui/command';
+import { CveFlagBadges } from '@/components/vulnerabilities/lifecycle-badges';
 import { menu } from '@/components/common/layout/menu-bar';
 import { useAskAi } from '@/components/common/ask-ai-button';
 import {
@@ -315,6 +316,7 @@ export function CommandPalette() {
                   <span className="min-w-0 flex-1 truncate">
                     {vulnerability.name}
                   </span>
+                  <CveFlagBadges isPotential={vulnerability.isPotential} />
                   <span className="text-xs capitalize text-muted-foreground">
                     {vulnerability.severity}
                   </span>

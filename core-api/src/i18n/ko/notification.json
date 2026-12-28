@@ -3,6 +3,8 @@
   "ASSET_NEW_DETECT": "{targetValue}에서 새 자산 발견: {hosts, plural, =0 {} other {호스트 #개}}{ports, plural, =0 {} other { 포트 #개}}{services, plural, =0 {} other { 서비스 #개}}{tech, plural, =0 {} other { 기술 #개}}",
   "SCAN_INCOMPLETE": "{targetValue} 스캔이 완료되지 않았습니다. {details}",
   "NEW_VULNERABILITY_FOUND": "{assetValue}에서 새 취약점 {count}개 발견",
+  "POTENTIAL_VULNERABILITY_FOUND": "탐지된 버전을 기준으로 {assetCount, plural, =1 {{assetValue}} other {자산 #개}}에서 잠재적 취약점 {count}개 발견",
+  "KEV_VULNERABILITY_ADDED": "{cveCount, plural, =1 {{cveId}} other {CVE #개}}의 악용이 확인되었습니다(CISA KEV). 영향을 받는 미해결 취약점: {count}개",
   "WORKSPACE_INVITATION": "{action, select, created {워크스페이스 {workspaceName}에 초대되었습니다} accepted {{userName}님이 워크스페이스 {workspaceName} 초대를 수락했습니다} declined {{userName}님이 워크스페이스 {workspaceName} 초대를 거절했습니다} other {워크스페이스 초대}}",
   "NEW_URL_FOUND": "{targetValue}에서 새 URL {count}개 발견",
   "REPORT_GENERATED": "보고서 {fileName}이(가) 준비되었습니다",

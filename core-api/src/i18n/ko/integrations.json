@@ -138,6 +138,7 @@
   "schema.group.Event": "이벤트",
   "schema.field.SCAN_INCOMPLETE.title": "스캔 미완료",
   "schema.field.NEW_VULNERABILITY_FOUND.title": "새 취약점 발견",
+  "schema.field.KEV_VULNERABILITY_ADDED.title": "CISA KEV에 취약점 추가됨",
   "schema.field.WORKSPACE_INVITATION.title": "워크스페이스 초대",
   "schema.field.NEW_URL_FOUND.title": "새 URL 발견",
   "schema.field.critical.title": "심각",

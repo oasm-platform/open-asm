@@ -12,9 +12,13 @@ import {
   GetManySearchHistoryDto,
   SearchAssetsTargetsDto,
   SearchResponseDto,
+  type SearchVulnerabilityDto,
 } from './dto/search.dto';
 import { SearchHistory } from './entities/search-history.entity';
-import { approvedVulnerabilityCondition } from '../vulnerabilities/open-vulnerability';
+import {
+  approvedVulnerabilityCondition,
+  potentialVulnerabilityCondition,
+} from '../vulnerabilities/open-vulnerability';
 import { NotFoundError } from '@/common/errors/domain.errors';
 
 const VULNERABILITY_SEARCH_LIMIT = 5;
@@ -162,7 +166,7 @@ export class SearchService {
     value: string,
     query: SearchAssetsTargetsDto,
     workspaceId: string,
-  ): Promise<Vulnerability[]> {
+  ): Promise<SearchVulnerabilityDto[]> {
     const hasSeverity = Array.isArray(query.severity) && query.severity.length > 0;
     if (!value && !hasSeverity) return [];
 
@@ -192,7 +196,17 @@ export class SearchService {
       });
     }
 
-    return qb.getMany();
+    const found = await qb.getMany();
+    if (found.length === 0) return [];
+    const potential = await this.vulnerabilityRepo.query<{ id: string }[]>(
+      `SELECT v.id FROM unnest($1::uuid[]) AS v(id) WHERE ${potentialVulnerabilityCondition('v')}`,
+      [found.map(({ id }) => id)],
+    );
+    const potentialIds = new Set(potential.map(({ id }) => id));
+    return found.map((vulnerability) => ({
+      ...vulnerability,
+      isPotential: potentialIds.has(vulnerability.id),
+    }));
   }
 
   /**
