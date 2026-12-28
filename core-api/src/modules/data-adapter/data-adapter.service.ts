@@ -868,7 +868,7 @@ export class DataAdapterService {
 
       const ipRows: Array<{
         ip: string;
-        source: 'httpx_a' | 'resolver' | 'host_ip';
+        source: 'httpx_a' | 'resolver';
         httpResponseId: string;
         assetServiceId?: string;
         jobHistoryId: string;
@@ -885,25 +885,6 @@ export class DataAdapterService {
             ...scope,
           });
         }
-      }
-      // httpx -ip writes host_ip even when `a` is empty (e.g. an IP target or
-      // an answer the resolver did not return). Keep it as a host_ip
-      // observation so asset IP/geo facets can see it too.
-      const hostIpRaw = (data as unknown as { host_ip?: unknown }).host_ip;
-      const hostIp = typeof hostIpRaw === 'string' ? hostIpRaw.trim() : '';
-      if (
-        hostIp !== '' &&
-        isIP(hostIp) !== 0 &&
-        !ipRows.some((row) => row.source === 'host_ip' && row.ip === hostIp)
-      ) {
-        ipRows.push({
-          ip: hostIp,
-          source: 'host_ip',
-          httpResponseId,
-          assetServiceId,
-          jobHistoryId,
-          ...scope,
-        });
       }
       for (const ip of Array.isArray(data.resolvers) ? data.resolvers : []) {
         if (typeof ip === 'string' && ip !== '' && isIP(ip) !== 0) {

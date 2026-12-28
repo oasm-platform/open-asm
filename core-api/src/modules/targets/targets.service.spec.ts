@@ -2087,39 +2087,6 @@ describe('TargetsService', () => {
     });
   });
 
-  describe('target IP observation backfill', () => {
-    it('inserts missing target_ip observations and requests their geolocation', async () => {
-      const query = jest.fn().mockResolvedValue([{ ip: '203.0.113.10' }]);
-      (mockTargetRepository.manager as unknown as { query: jest.Mock }).query =
-        query;
-
-      await (service as unknown as {
-        backfillTargetIpObservations: () => Promise<void>;
-      }).backfillTargetIpObservations();
-
-      expect(query).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO "ip_observations"'),
-      );
-      expect(query.mock.calls[0][0]).toContain("t.type IN ('IP', 'CIDR')");
-      expect(query.mock.calls[0][0]).toContain('pg_input_is_valid');
-      expect(mockIpGeolocation.requestLookup).toHaveBeenCalledWith([
-        '203.0.113.10',
-      ]);
-    });
-
-    it('does not fail startup when the backfill query errors', async () => {
-      (mockTargetRepository.manager as unknown as { query: jest.Mock }).query =
-        jest.fn().mockRejectedValue(new Error('database unavailable'));
-
-      await expect(
-        (service as unknown as {
-          backfillTargetIpObservations: () => Promise<void>;
-        }).backfillTargetIpObservations(),
-      ).resolves.toBeUndefined();
-      expect(mockIpGeolocation.requestLookup).not.toHaveBeenCalled();
-    });
-  });
-
   describe('deleteTarget', () => {
     const workspaceId = randomUUID();
     const id = randomUUID();

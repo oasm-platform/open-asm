@@ -106,50 +106,6 @@ export class TargetsService implements OnModuleInit {
 
   async onModuleInit() {
     await this.handleUpdateScanSchedule();
-    await this.backfillTargetIpObservations();
-  }
-
-  /**
-   * One-time idempotent data backfill: IP/CIDR targets created before
-   * target_ip observations existed get theirs now. No schema change; the
-   * geolocation lookup is best-effort and the sweep also discovers the new
-   * observations.
-   */
-  private async backfillTargetIpObservations(): Promise<void> {
-    try {
-      const inserted = await this.repo.manager.query<
-        Array<{ ip: string }>
-      >(`
-        INSERT INTO "ip_observations" ("workspaceId", "assetId", "ip", "source")
-        SELECT a."workspaceId", a.id,
-               CASE WHEN pg_input_is_valid(a.value, 'inet') THEN a.value::inet END,
-               'target_ip'
-          FROM "assets" a
-          JOIN "targets" t ON t.id = a."targetId"
-         WHERE t.type IN ('IP', 'CIDR')
-           AND a."workspaceId" IS NOT NULL
-           AND pg_input_is_valid(a.value, 'inet')
-        ON CONFLICT DO NOTHING
-        RETURNING host("ip") AS ip
-      `);
-      if (inserted.length > 0) {
-        void this.ipGeolocation
-          .requestLookup(inserted.map((row) => row.ip))
-          .catch((error: unknown) => {
-            this.logger.warn(
-              `IP geolocation request failed for ${inserted.length} backfilled target addresses: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            );
-          });
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Target IP observation backfill failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
   }
 
   /**

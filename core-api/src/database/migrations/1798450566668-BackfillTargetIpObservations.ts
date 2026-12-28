@@ -1,0 +1,27 @@
+import { MigrationInterface, QueryRunner } from 'typeorm';
+
+export class BackfillTargetIpObservations1798450566668 implements MigrationInterface {
+    public async up(queryRunner: QueryRunner): Promise<void> {
+        // Data-only backfill: IP/CIDR targets created before target_ip
+        // observations existed get theirs. The geolocation sweep discovers the
+        // new observations by itself; no schema change.
+        await queryRunner.query(`
+            INSERT INTO "ip_observations" ("workspaceId", "assetId", "ip", "source")
+            SELECT a."workspaceId", a.id,
+                   CASE WHEN pg_input_is_valid(a.value, 'inet') THEN a.value::inet END,
+                   'target_ip'
+              FROM "assets" a
+              JOIN "targets" t ON t.id = a."targetId"
+             WHERE t.type IN ('IP', 'CIDR')
+               AND a."workspaceId" IS NOT NULL
+               AND pg_input_is_valid(a.value, 'inet')
+            ON CONFLICT DO NOTHING
+        `);
+    }
+
+    public async down(queryRunner: QueryRunner): Promise<void> {
+        await queryRunner.query(
+            `DELETE FROM "ip_observations" WHERE source = 'target_ip'`,
+        );
+    }
+}

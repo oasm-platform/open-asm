@@ -3,13 +3,12 @@ import type { DataSource } from 'typeorm';
 import * as request from 'supertest';
 import { AssetQueryService } from '../src/modules/assets/asset-query.service';
 import { StatisticService } from '../src/modules/statistic/statistic.service';
-import { TargetsService } from '../src/modules/targets/targets.service';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 
 /**
  * IP/CIDR targets get real `target_ip` observations (and therefore geo
- * facets), and the boot backfill restores them for an asset that lacks one.
+ * facets); the migration backfills existing target assets.
  */
 describe('IP and CIDR target geo facets (e2e)', () => {
   jest.setTimeout(60_000);
@@ -19,7 +18,6 @@ describe('IP and CIDR target geo facets (e2e)', () => {
   let dataSource: DataSource;
   let assets: AssetQueryService;
   let statistics: StatisticService;
-  let targetsService: TargetsService;
   let cookie: string;
   let workspaceId: string;
   let userId: string;
@@ -49,7 +47,6 @@ describe('IP and CIDR target geo facets (e2e)', () => {
     dataSource = app.dataSource;
     assets = app.app.get(AssetQueryService);
     statistics = app.app.get(StatisticService);
-    targetsService = app.app.get(TargetsService);
 
     const ctx = await createUserWithWorkspace(server, 'target-ip-geo');
     cookie = ctx.user.cookie;
@@ -158,38 +155,4 @@ describe('IP and CIDR target geo facets (e2e)', () => {
     );
   });
 
-  it('backfills a missing target_ip observation and keeps its geo facets', async () => {
-    const [assetRow]: Array<{ id: string }> = await dataSource.query(
-      `SELECT a.id FROM assets a JOIN targets t ON t.id = a."targetId"
-        WHERE t."workspaceId" = $1 AND a.value = $2`,
-      [workspaceId, IP_TARGET],
-    );
-    await dataSource.query(
-      `DELETE FROM ip_observations WHERE "assetId" = $1 AND source = 'target_ip'`,
-      [assetRow.id],
-    );
-
-    await (
-      targetsService as unknown as {
-        backfillTargetIpObservations: () => Promise<void>;
-      }
-    ).backfillTargetIpObservations();
-
-    const restored: Array<{ ip: string; source: string }> =
-      await dataSource.query(
-        `SELECT host(ip) AS ip, source FROM ip_observations
-          WHERE "assetId" = $1 AND source = 'target_ip'`,
-        [assetRow.id],
-      );
-    expect(restored).toEqual([{ ip: IP_TARGET, source: 'target_ip' }]);
-
-    const us = await assets.getIpAssets(
-      listQuery({ filter: country('US') }),
-      workspaceId,
-    );
-    expect(us.data.map((row) => row.ip)).toContain(IP_TARGET);
-    expect(us.data.find((row) => row.ip === IP_TARGET)?.geoIp?.countryCode).toBe(
-      'US',
-    );
-  });
 });

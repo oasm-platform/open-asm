@@ -168,7 +168,7 @@ describe('compileAssetFilter', () => {
   it('country matches assets with an asset IP located in the country, through a bound parameter', () => {
     const r = compile(cond('country', 'in', ['VN', 'US']));
     expect(r?.sql).toBe(
-      `((EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa', 'target_ip', 'host_ip') AND g.status = 'RESOLVED' AND g."countryCode" = ANY(CAST(:af0 AS text[])))))`,
+      `((EXISTS (SELECT 1 FROM ip_observations io JOIN ip_geolocations g ON g.ip = io.ip WHERE io."assetId" = asset.id AND io.source IN ('dns_a', 'dns_aaaa', 'target_ip') AND g.status = 'RESOLVED' AND g."countryCode" = ANY(CAST(:af0 AS text[])))))`,
     );
     expect(r?.params).toEqual({ af0: ['VN', 'US'] });
   });
@@ -361,7 +361,7 @@ describe('exists / missing', () => {
     ['tech', 'FROM http_response_technologies hrt WHERE hrt."httpResponseId" = latest_http_response.id'],
     ['url', 'FROM discovered_urls du WHERE du."assetServiceId" = asset_service.id'],
     ['tlsHost', 'FROM tls_certificates tc WHERE tc."httpResponseId" = latest_http_response.id'],
-    ['ip', "FROM ip_observations io WHERE io.\"assetId\" = asset.id AND io.source IN ('dns_a', 'dns_aaaa', 'target_ip', 'host_ip')"],
+    ['ip', "FROM ip_observations io WHERE io.\"assetId\" = asset.id AND io.source IN ('dns_a', 'dns_aaaa', 'target_ip')"],
     ['project', 'FROM project_assets pa WHERE pa."assetId" = asset.id'],
     ['country', 'JOIN ip_geolocations g ON g.ip = io.ip'],
   ])('%s presence uses an EXISTS on its source table, without params', (field, fragment) => {
@@ -374,7 +374,7 @@ describe('exists / missing', () => {
   });
 
   it('presence of the IP counts the same asset IP observations as the IP filter', () => {
-    expect(compile(cond('ip', 'exists'))?.sql).toContain("io.source IN ('dns_a', 'dns_aaaa', 'target_ip', 'host_ip')");
+    expect(compile(cond('ip', 'exists'))?.sql).toContain("io.source IN ('dns_a', 'dns_aaaa', 'target_ip')");
   });
 
   it('country presence requires a RESOLVED geolocation, like the country filter', () => {

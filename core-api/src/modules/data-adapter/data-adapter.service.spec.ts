@@ -1370,29 +1370,6 @@ describe('DataAdapterService', () => {
         );
       });
 
-      it('records httpx host_ip as a host_ip observation when a is empty', async () => {
-        await service.httpResponses({
-          data: response({ a: [], resolvers: [], host_ip: '2001:db8::9' }),
-          job,
-        });
-
-        expect(requested()).toEqual(['2001:db8::9']);
-        const intoCalls = (mockQueryRunner.manager.into.mock.calls as unknown[][]).map(
-          (call) => call[0],
-        );
-        const valuesFor = (entity: unknown): unknown =>
-          mockQueryRunner.manager.values.mock.calls[intoCalls.indexOf(entity)][0];
-        expect(valuesFor(IpObservation)).toEqual([
-          {
-            ip: '2001:db8::9',
-            source: 'host_ip',
-            httpResponseId: 'hr-1',
-            assetServiceId: 'service-id',
-            jobHistoryId: 'history-id',
-          },
-        ]);
-      });
-
       it('does not ask when the response carries no address', async () => {
         await service.httpResponses({ data: response({ a: [], resolvers: [] }), job });
 

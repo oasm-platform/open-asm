@@ -568,10 +568,10 @@ export class AssetQueryService {
   ): Promise<GetManyBaseResponseDto<GetIpAssetsDTO>> {
     const offset = (query.page - 1) * query.limit;
 
-    // Asset IPs are the asset's address observations: DNS A/AAAA, the
-    // target's own IP (target_ip) and an HTTP-observed host_ip (as in the
-    // legacy ip_assets_view). assetCount = distinct filtered services on
-    // those assets. httpx_a/resolver observations are excluded on purpose.
+    // Asset IPs are the asset's address observations: DNS A/AAAA and the
+    // target's own IP (target_ip), as in the legacy ip_assets_view.
+    // assetCount = distinct filtered services on those assets.
+    // httpx_a/resolver observations are excluded on purpose.
     const filteredServicesQuery = this.buildBaseQuery(query, workspaceId)
       .select('asset_service.id', 'serviceId')
       .addSelect('asset_service."assetId"', 'assetId');
