@@ -10,6 +10,7 @@ import { RedisService } from '@/services/redis/redis.service';
 import { AssetService } from '../assets/entities/asset-services.entity';
 import { AssetTag } from '../assets/entities/asset-tags.entity';
 import { Asset } from '../assets/entities/assets.entity';
+import { ASSET_IP_SOURCES_SQL } from '../assets/entities/ip-observation.entity';
 import { Target } from '../targets/entities/target.entity';
 import { AssetLocationDto } from './dto/asset-location.dto';
 import { WorkspaceAttentionResponseDto } from './dto/attention.dto';
@@ -359,8 +360,8 @@ export class StatisticService {
    * IPs per country for a workspace, most IPs first (ties by country code).
    * One grouped query over the stored geolocations (`ip_geolocations`, filled
    * by the ip-geolocation module): IPs not resolved yet are not counted.
-   * The population is the IP tab's: DNS A/AAAA IPs of assets with at least one
-   * service, each IP counted once.
+   * The population is the IP tab's: asset IP observations for assets with at
+   * least one service, each IP counted once.
    */
   async getAssetLocations(workspaceId: string): Promise<AssetLocationDto[]> {
     return this.cached(
@@ -375,7 +376,7 @@ export class StatisticService {
              FROM "ip_observations" io
              JOIN "ip_geolocations" g ON g.ip = io.ip
              WHERE io."workspaceId" = $1
-               AND io.source IN ('dns_a', 'dns_aaaa')
+               AND io.source IN ${ASSET_IP_SOURCES_SQL}
                AND g.status = 'RESOLVED'
                AND g."countryCode" IS NOT NULL
                AND EXISTS (SELECT 1 FROM "asset_services" s WHERE s."assetId" = io."assetId")

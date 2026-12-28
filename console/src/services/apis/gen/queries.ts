@@ -1849,6 +1849,8 @@ export type DataPayloadResult = {
 export type UpdateResultDto = {
   jobId: string;
   data: DataPayloadResult;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
 };
 
 /**
@@ -1863,6 +1865,8 @@ export type SubdomainResultDto = {
   error: boolean;
   /** Raw output string */
   raw: SubdomainResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Discovered subdomains */
   payload: Asset[];
 };
@@ -1921,6 +1925,8 @@ export type HttpProbeResultDto = {
   error: boolean;
   /** Raw output string */
   raw: HttpProbeResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** HTTP probe response */
   payload: HttpResponse;
 };
@@ -1937,6 +1943,8 @@ export type PortsResultDto = {
   error: boolean;
   /** Raw output string */
   raw: PortsResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Open port numbers */
   payload: number[];
 };
@@ -2226,6 +2234,8 @@ export type VulnerabilitiesResultDto = {
   error: boolean;
   /** Raw output string */
   raw: VulnerabilitiesResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Found vulnerabilities */
   payload: Vulnerability[];
 };
@@ -2247,6 +2257,8 @@ export type ScreenshotResultDto = {
   error: boolean;
   /** Raw output string */
   raw: ScreenshotResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Screenshot result data */
   payload: ScreenshotResultDtoPayload;
 };
@@ -2270,6 +2282,8 @@ export type UrlDiscoveryResultDto = {
   error: boolean;
   /** Raw output string */
   raw: UrlDiscoveryResultDtoRaw;
+  /** Run of the job this report belongs to (Job.run_generation at the claim); a report of an earlier run is discarded */
+  runGeneration?: number;
   /** Discovered URLs */
   payload: DiscoveredUrl[];
 };
@@ -9822,7 +9836,7 @@ export type AssetsControllerGetAssetsInWorkspaceParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -9855,7 +9869,7 @@ export type AssetsControllerGetIpAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -9888,7 +9902,7 @@ export type AssetsControllerGetHostAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -9921,7 +9935,7 @@ export type AssetsControllerGetPortAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -9954,7 +9968,7 @@ export type AssetsControllerGetUrlAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -9987,7 +10001,7 @@ export type AssetsControllerGetTechnologyAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -10020,7 +10034,7 @@ export type AssetsControllerGetStatusCodeAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -10075,7 +10089,7 @@ export type AssetsControllerGetTagAssetsParams = {
   tlsHosts?: string[];
   urls?: string[];
   /**
-   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of a DNS IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
+   * JSON filter tree, e.g. {"logic":"and","items":[{"field":"host","op":"contains","value":"api"},{"logic":"or","conditions":[{"field":"port","op":"in","value":["80","443"]},{"field":"ip","op":"inSubnet","value":["10.0.0.0/8"]}]}]}. Fields: host, port, ip, country (ISO 3166-1 alpha-2 code of an asset IP; ops eq, neq, in, notIn), tech, url, statusCode, tlsHost, tag, project, isNew, hasServices (eq true|false: the host has at least one service), created (ops gt, gte, lt, lte with an ISO-8601 date or datetime such as 2026-01-31 or 2026-01-31T23:59:59.999Z: the creation time of the row each list is about, an exact instant). Ops: eq, neq, contains, notContains, in, notIn, inSubnet, exists, missing (no value; only for ip, country, tech, url, tlsHost, tag, project: the asset has / has no value).
    */
   filter?: string;
   /**
@@ -30331,7 +30345,7 @@ export function useJobsRegistryControllerGetRunJob<
 }
 
 /**
- * Reset job status to pending, clear workerId, and increment retry count
+ * Queue a finished job again (status pending, retry count + 1). A job that is still queued or running is left as is and answered with 409 Conflict.
  * @summary Re-run a job
  */
 export const jobsRegistryControllerReRunJob = (
@@ -30507,7 +30521,7 @@ export const useJobsRegistryControllerCancelJob = <
 };
 
 /**
- * Cancels every job of a run that has not reached a terminal state and stops the workflow from spawning further steps
+ * Cancels every job of a run that is still queued, running or due to be retried (finished jobs keep their result) and stops the workflow from spawning further steps
  * @summary Cancel a job history
  */
 export const jobsRegistryControllerCancelJobHistory = (
