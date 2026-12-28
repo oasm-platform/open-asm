@@ -83,8 +83,9 @@ export const RUN_STATUS_SQL = `(
     WHEN (COUNT(*) FILTER (WHERE status = 'cancelled') > 0
           OR ${runStoppedBeforeDispatchSql('jh.steps')})
          AND COUNT(*) FILTER (WHERE status IN ('pending', 'in_progress')) = 0 THEN 'cancelled'
-    WHEN COUNT(*) FILTER (WHERE status = 'failed') > 0 THEN 'failed'
     WHEN COUNT(*) FILTER (WHERE status = 'in_progress') > 0 THEN 'in_progress'
+    WHEN COUNT(*) FILTER (WHERE status = 'pending') > 0 THEN 'pending'
+    WHEN COUNT(*) FILTER (WHERE status = 'failed') > 0 THEN 'failed'
     WHEN COUNT(*) FILTER (WHERE status = 'completed') = COUNT(*) AND COUNT(*) > 0 THEN 'completed'
     WHEN COUNT(*) FILTER (WHERE status = 'skipped') = COUNT(*) AND COUNT(*) > 0 THEN 'skipped'
     ELSE 'pending'
