@@ -3,8 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ListTargets } from './list-targets';
 
+type Search = Record<string, unknown>;
 const navigateMock = vi.fn();
-const search = { page: 5, filter: 'acme' };
+const queryMock = vi.fn();
+const initialSearch: Search = { page: 5, filter: 'acme' };
+let search = initialSearch;
 
 vi.mock('@tanstack/react-router', () => ({
   getRouteApi: () => ({ useSearch: () => search }),
@@ -18,11 +21,14 @@ vi.mock('@/hooks/useWorkspaceSelector', () => ({
 
 vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTargetsControllerGetTargetsInWorkspace: () => ({
-    data: { data: [], total: 60 },
-    isLoading: false,
-    refetch: vi.fn(),
-  }),
+  useTargetsControllerGetTargetsInWorkspace: (params: unknown) => {
+    queryMock(params);
+    return {
+      data: { data: [], total: 60 },
+      isLoading: false,
+      refetch: vi.fn(),
+    };
+  },
 }));
 
 vi.mock('./components/targets-summary', () => ({ TargetsSummary: () => null }));
@@ -48,19 +54,50 @@ vi.mock('./components/scope-filter', () => ({
 }));
 
 describe('ListTargets filters', () => {
-  beforeEach(() => navigateMock.mockReset());
+  beforeEach(() => {
+    navigateMock.mockReset();
+    // Stands in for the router: a navigation changes the URL search.
+    navigateMock.mockImplementation(
+      (options: { search: (prev: Search) => Search }) => {
+        search = options.search(search);
+      },
+    );
+    queryMock.mockReset();
+    search = initialSearch;
+  });
 
   it.each([
     ['type', 'DOMAIN'],
     ['status', 'pending'],
     ['scope', 'internal'],
-  ])('goes back to the first page when the %s filter changes', async (name, value) => {
-    render(<ListTargets />);
-    await userEvent.click(screen.getByRole('button', { name }));
+  ])('lists the first page when the %s filter changes', async (name, value) => {
+    const { rerender } = render(<ListTargets />);
+    expect(queryMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 5, value: 'acme' }),
+    );
 
-    expect(navigateMock).toHaveBeenCalledTimes(1);
-    const next = navigateMock.mock.calls[0][0].search(search);
-    expect(next).toMatchObject({ [name]: value, filter: 'acme' });
-    expect(next.page).toBeUndefined();
+    await userEvent.click(screen.getByRole('button', { name }));
+    rerender(<ListTargets />);
+
+    expect(queryMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, value: 'acme', [name]: value }),
+    );
+  });
+
+  it('drops the filters when a link opens the page without them', () => {
+    search = { type: 'DOMAIN', status: 'pending', scope: 'internal' };
+    const { rerender } = render(<ListTargets />);
+    expect(queryMock).toHaveBeenLastCalledWith(expect.objectContaining(search));
+
+    search = {};
+    rerender(<ListTargets />);
+
+    expect(queryMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: undefined,
+        status: undefined,
+        scope: undefined,
+      }),
+    );
   });
 });

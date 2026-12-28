@@ -10,7 +10,7 @@ import {
   TargetType,
   useTargetsControllerGetTargetsInWorkspace,
 } from '@/services/apis/gen/queries';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { Badge } from '@/components/ui/badge';
@@ -240,23 +240,10 @@ export function ListTargets() {
   const navigate = useNavigate({ from: '/targets/' });
   const search = routeApi.useSearch();
 
-  // Initialize type filter from URL params
-  const urlType = search.type as TargetType | undefined;
-  const [typeFilter, setTypeFilter] = useState<TargetType | undefined>(
-    urlType ?? undefined,
-  );
-
-  // Initialize status filter from URL params
-  const urlStatus = search.status as JobStatus | undefined;
-  const [statusFilter, setStatusFilter] = useState<JobStatus | undefined>(
-    urlStatus ?? undefined,
-  );
-
-  // Initialize scope filter from URL params
-  const urlScope = search.scope as TargetScopeType | undefined;
-  const [scopeFilter, setScopeFilter] = useState<TargetScopeType | undefined>(
-    (urlScope as TargetScopeType) ?? undefined,
-  );
+  // The URL is the only state of the filters: a link to this page resets them.
+  const typeFilter = search.type as TargetType | undefined;
+  const statusFilter = search.status as JobStatus | undefined;
+  const scopeFilter = search.scope as TargetScopeType | undefined;
 
   // Quick view picked on the summary strip.
   const view: TargetView = isView(search.view) ? search.view : 'all';
@@ -273,13 +260,11 @@ export function ListTargets() {
 
   /** Sync type filter to URL search params */
   const handleTypeFilterChange = (newType: TargetType | undefined) => {
-    setTypeFilter(newType);
     setSearch({ type: newType || undefined, page: undefined });
   };
 
   /** Sync status filter to URL search params */
   const handleStatusFilterChange = (newStatus: JobStatus | undefined) => {
-    setStatusFilter(newStatus);
     setSearch({
       status: newStatus || undefined,
       page: undefined,
@@ -290,7 +275,6 @@ export function ListTargets() {
 
   /** Sync scope filter to URL search params */
   const handleScopeFilterChange = (newValue: TargetScopeType | undefined) => {
-    setScopeFilter(newValue);
     setSearch({ scope: newValue || undefined, page: undefined });
   };
 
@@ -301,7 +285,6 @@ export function ListTargets() {
         : view === 'scanning'
           ? undefined
           : statusFilter;
-    setStatusFilter(status);
     setSearch({
       view: next === 'all' ? undefined : next,
       status,
