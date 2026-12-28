@@ -1,0 +1,530 @@
+import {
+  IssueStatus,
+  Severity,
+  VulnerabilityDetectionStatus,
+  VulnerabilityEventType,
+} from '@/common/enums/enum';
+import {
+  AssetHistoryCategory as Category,
+  type AssetHistoryChangeDto,
+  type AssetHistoryEventDto,
+  AssetHistoryField as Field,
+  AssetHistoryGoneReason as GoneReason,
+  AssetHistoryKind as Kind,
+} from './dto/asset-history.dto';
+
+/**
+ * Turns what the scans of one host stored into its timeline. Pure: the rows
+ * come from AssetHistoryService. Scans only store what they saw, so what
+ * disappeared is derived here by comparing scans, and only between scans that
+ * could have seen the same thing.
+ */
+
+/** One `ports` row: what one port scan job found. */
+export interface PortScanRow {
+  id: string;
+  at: Date;
+  runId: string | null;
+  ports: number[];
+  /** What was run, e.g. the workflow; null when unknown. */
+  scope: string | null;
+  /** Tools and config of the run's port scan jobs; null once the jobs are pruned. */
+  jobsKey: string | null;
+}
+
+/** One `http_responses` row with its facets. */
+export interface HttpProbeRow {
+  id: string;
+  at: Date;
+  runId: string | null;
+  serviceId: string;
+  port: number;
+  failed: boolean;
+  statusCode: number | null;
+  title: string | null;
+  webserver: string | null;
+  technologies: Array<{ name: string; version: string | null }>;
+  ips: string[];
+  certificate: {
+    fingerprint: string | null;
+    issuer: string | null;
+    commonName: string | null;
+    notAfter: Date | null;
+  } | null;
+}
+
+export interface FindingRow {
+  id: string;
+  name: string;
+  severity: Severity;
+  cveIds: string[] | null;
+  ports: string[] | null;
+  foundAt: Date;
+  fixedAt: Date | null;
+}
+
+export interface FindingEventRow {
+  id: string;
+  vulnerabilityId: string;
+  type: VulnerabilityEventType;
+  toStatus: string | null;
+  at: Date;
+}
+
+export interface IssueRow {
+  id: string;
+  no: number;
+  title: string;
+  createdAt: Date;
+  /** When the issue was first linked to the host or one of its findings. */
+  linkedAt: Date;
+}
+
+export interface IssueCommentRow {
+  id: string;
+  issueId: string;
+  content: string;
+  at: Date;
+}
+
+export interface AssetHistoryInput {
+  asset: { id: string; createdAt: Date };
+  services: Array<{ id: string; port: number; createdAt: Date }>;
+  portScans: PortScanRow[];
+  probes: HttpProbeRow[];
+  /** Probes before this are not loaded (deleted or over the limit); null when all are. */
+  probesSince: Date | null;
+  findings: FindingRow[];
+  findingEvents: FindingEventRow[];
+  issues: IssueRow[];
+  issueComments: IssueCommentRow[];
+}
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** Runs an address must be absent from before it counts as new again: a
+ *  load balancer that rotates its addresses is not a change every scan. */
+const IP_MEMORY_RUNS = 10;
+/** How old an observation may be to say whether the host answered. */
+const ANSWER_WINDOW = 7 * DAY;
+
+const byTime = <T extends { at: Date; id: string }>(rows: T[]): T[] =>
+  [...rows].sort((a, b) => a.at.getTime() - b.at.getTime() || (a.id < b.id ? -1 : 1));
+
+const sortedPorts = (ports: Iterable<number>): number[] => [...ports].sort((a, b) => a - b);
+
+function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(key(row));
+    if (group) group.push(row);
+    else groups.set(key(row), [row]);
+  }
+  return groups;
+}
+
+const event = (
+  kind: Kind,
+  category: Category,
+  key: string,
+  at: Date,
+  rest: Partial<AssetHistoryEventDto> = {},
+): AssetHistoryEventDto => ({
+  id: `${kind}:${key}`,
+  kind,
+  category,
+  at,
+  ports: [],
+  changes: [],
+  vulnerability: null,
+  issue: null,
+  goneReason: null,
+  ...rest,
+});
+
+/** The port scans of one run count as one: together they are what the run saw. */
+interface PortScan {
+  id: string;
+  at: Date;
+  runId: string | null;
+  ports: Set<number>;
+  rows: number;
+  scope: string | null;
+  jobsKey: string | null;
+}
+
+function mergeRunScans(rows: PortScanRow[]): PortScan[] {
+  return [...groupBy(byTime(rows), (row) => row.runId ?? row.id).values()].map((group) => ({
+    id: group[0].id,
+    at: group[group.length - 1].at,
+    runId: group[0].runId,
+    ports: new Set(group.flatMap((row) => row.ports)),
+    rows: group.length,
+    scope: group[0].scope,
+    jobsKey: group[0].jobsKey,
+  }));
+}
+
+/** Whether `next` looked at everything `prev` looked at. */
+const covers = (prev: PortScan, next: PortScan): boolean =>
+  prev.rows === next.rows &&
+  (prev.jobsKey === null || next.jobsKey === null || prev.jobsKey === next.jobsKey);
+
+/**
+ * A port is closed only when a scan of the same scope that reported it before
+ * no longer does while it does find other ports. A scan that finds nothing at
+ * all more likely did not reach the host, so it closes nothing.
+ */
+export function portEvents(
+  rows: PortScanRow[],
+  services: AssetHistoryInput['services'],
+  probes: HttpProbeRow[],
+): AssetHistoryEventDto[] {
+  const events: AssetHistoryEventDto[] = [];
+  const answered = new Set(probes.filter((p) => !p.failed).map((p) => `${p.runId}:${p.port}`));
+  const everSeen = new Set<number>();
+  const open = new Set<number>();
+  const lastOfScope = new Map<string, PortScan>();
+  let silent = false;
+
+  const scans = mergeRunScans(rows).sort((a, b) => a.at.getTime() - b.at.getTime());
+  for (const scan of scans) {
+    const prev = scan.scope === null ? undefined : lastOfScope.get(scan.scope);
+    if (scan.ports.size === 0) {
+      const missing = prev && covers(prev, scan) ? [...prev.ports].filter((p) => open.has(p)) : [];
+      if (!silent && missing.length > 0) {
+        silent = true;
+        events.push(
+          event(Kind.NO_OPEN_PORTS, Category.PORT, scan.id, scan.at, { ports: sortedPorts(missing) }),
+        );
+      }
+      continue;
+    }
+
+    if (silent) {
+      silent = false;
+      const back = [...scan.ports].filter((port) => open.has(port));
+      if (back.length > 0) {
+        events.push(event(Kind.PORTS_BACK, Category.PORT, scan.id, scan.at, { ports: sortedPorts(back) }));
+      }
+    }
+    const opened = [...scan.ports].filter((port) => !open.has(port));
+    if (opened.length > 0) {
+      events.push(event(Kind.PORT_OPENED, Category.PORT, scan.id, scan.at, { ports: sortedPorts(opened) }));
+    }
+    const closed =
+      prev && covers(prev, scan)
+        ? [...prev.ports].filter(
+            (port) =>
+              open.has(port) && !scan.ports.has(port) && !answered.has(`${scan.runId}:${port}`),
+          )
+        : [];
+    if (closed.length > 0) {
+      events.push(event(Kind.PORT_CLOSED, Category.PORT, scan.id, scan.at, { ports: sortedPorts(closed) }));
+    }
+    for (const port of scan.ports) {
+      open.add(port);
+      everSeen.add(port);
+    }
+    for (const port of closed) open.delete(port);
+    if (scan.scope !== null) lastOfScope.set(scan.scope, scan);
+  }
+
+  // Services no port scan reported, e.g. imported from a cloud account.
+  for (const service of services) {
+    if (everSeen.has(service.port)) continue;
+    events.push(
+      event(Kind.PORT_OPENED, Category.PORT, service.id, service.createdAt, { ports: [service.port] }),
+    );
+  }
+  return events;
+}
+
+const change = (field: Field, from: string | null, to: string | null): AssetHistoryChangeDto[] =>
+  from === to ? [] : [{ field, from, to }];
+
+const technologyLabel = (name: string, version: string | null): string =>
+  version ? `${name} ${version}` : name;
+
+/** Technologies added, removed, or seen with another version. */
+export function technologyChanges(
+  before: HttpProbeRow['technologies'],
+  after: HttpProbeRow['technologies'],
+): AssetHistoryChangeDto[] {
+  // The same technology can be reported with and without its version.
+  const versions = (list: HttpProbeRow['technologies']) => {
+    const map = new Map<string, string | null>();
+    for (const { name, version } of list) map.set(name, version ?? map.get(name) ?? null);
+    return map;
+  };
+  const old = versions(before);
+  const current = versions(after);
+  return [...new Set([...old.keys(), ...current.keys()])].sort().flatMap((name) => {
+    const from = old.has(name) ? technologyLabel(name, old.get(name)!) : null;
+    const to = current.has(name) ? technologyLabel(name, current.get(name)!) : null;
+    // A version that is merely not reported this time did not change.
+    if (from && to && (old.get(name) === null || current.get(name) === null)) return [];
+    return change(Field.TECHNOLOGY, from, to);
+  });
+}
+
+const statusLabel = (probe: HttpProbeRow): string | null =>
+  probe.statusCode ? String(probe.statusCode) : null;
+
+const isServerError = (probe: HttpProbeRow): boolean => (probe.statusCode ?? 0) >= 500;
+
+function certificateChanges(
+  before: HttpProbeRow['certificate'],
+  after: NonNullable<HttpProbeRow['certificate']>,
+): AssetHistoryChangeDto[] {
+  const day = (date: Date | null | undefined) => date?.toISOString().slice(0, 10) ?? null;
+  return [
+    ...change(Field.ISSUER, before?.issuer ?? null, after.issuer),
+    ...change(Field.COMMON_NAME, before?.commonName ?? null, after.commonName),
+    ...change(Field.VALID_UNTIL, day(before?.notAfter), day(after.notAfter)),
+    ...change(Field.FINGERPRINT, before?.fingerprint ?? null, after.fingerprint),
+  ];
+}
+
+/** Changes of each website of the host, from one probe to the next. */
+export function websiteEvents(
+  probes: HttpProbeRow[],
+  services: AssetHistoryInput['services'],
+  probesSince: Date | null,
+): AssetHistoryEventDto[] {
+  const events: AssetHistoryEventDto[] = [];
+  const createdAt = new Map(services.map((service) => [service.id, service.createdAt]));
+
+  for (const [serviceId, rows] of groupBy(byTime(probes), (probe) => probe.serviceId)) {
+    // Its first stored probe is not its first one when older ones are gone.
+    const complete = !probesSince || (createdAt.get(serviceId) ?? new Date(0)) >= probesSince;
+    let last: HttpProbeRow | null = null;
+    let technologies: HttpProbeRow['technologies'] = [];
+    let certificate: HttpProbeRow['certificate'] = null;
+    let down = false;
+
+    for (const probe of rows) {
+      const at = probe.at;
+      const ports = [probe.port];
+      if (probe.failed) {
+        if (last && !down) {
+          events.push(event(Kind.WEBSITE_DOWN, Category.WEBSITE, probe.id, at, { ports }));
+          down = true;
+        }
+        continue;
+      }
+      if (down) {
+        events.push(event(Kind.WEBSITE_UP, Category.WEBSITE, probe.id, at, { ports }));
+        down = false;
+      }
+
+      // An error page says nothing about the stack behind it.
+      const seesStack: boolean = probe.technologies.length > 0 && !isServerError(probe);
+      const changes = [
+        ...change(Field.STATUS_CODE, last ? statusLabel(last) : null, statusLabel(probe)),
+        ...change(Field.TITLE, last?.title || null, probe.title || null),
+        ...change(Field.WEB_SERVER, last?.webserver || null, probe.webserver || null),
+        ...(seesStack && (technologies.length > 0 || !last)
+          ? technologyChanges(technologies, probe.technologies)
+          : []),
+      ];
+      if (last && changes.length > 0) {
+        events.push(event(Kind.WEBSITE_CHANGED, Category.WEBSITE, probe.id, at, { ports, changes }));
+      } else if (!last && complete) {
+        events.push(event(Kind.WEBSITE_FOUND, Category.WEBSITE, probe.id, at, { ports, changes }));
+      }
+
+      const seen: HttpProbeRow['certificate'] = probe.certificate?.fingerprint ? probe.certificate : null;
+      if (seen && seen.fingerprint !== certificate?.fingerprint) {
+        if (certificate || last || complete) {
+          events.push(
+            event(Kind.CERTIFICATE_CHANGED, Category.CERTIFICATE, probe.id, at, {
+              ports,
+              changes: certificateChanges(certificate, seen),
+            }),
+          );
+        }
+        certificate = seen;
+      }
+      if (seesStack) technologies = probe.technologies;
+      last = probe;
+    }
+  }
+  return events;
+}
+
+/** Addresses the host's websites were reached on, compared run by run. */
+export function ipEvents(
+  probes: HttpProbeRow[],
+  asset: AssetHistoryInput['asset'],
+  probesSince: Date | null,
+): AssetHistoryEventDto[] {
+  const events: AssetHistoryEventDto[] = [];
+  const recent: string[][] = [];
+  const list = (ips: string[]) => ips.join(', ');
+  const withIps = byTime(probes.filter((probe) => probe.ips.length > 0));
+  for (const run of groupBy(withIps, (probe) => probe.runId ?? probe.id).values()) {
+    const ips = [...new Set(run.flatMap((probe) => probe.ips))].sort();
+    const previous = recent[recent.length - 1];
+    const known = new Set(recent.flat());
+    const complete = !probesSince || asset.createdAt >= probesSince;
+    if (previous ? ips.some((ip) => !known.has(ip)) : complete) {
+      events.push(
+        event(Kind.IP_CHANGED, Category.IP, run[0].id, run[0].at, {
+          changes: change(Field.IP, previous ? list(previous) : null, list(ips)),
+        }),
+      );
+    }
+    recent.push(ips);
+    if (recent.length > IP_MEMORY_RUNS) recent.shift();
+  }
+  return events;
+}
+
+const FOUND_TYPES: string[] = [
+  VulnerabilityEventType.DETECTED,
+  VulnerabilityEventType.CREATED,
+  VulnerabilityEventType.PROPOSED,
+];
+
+const FINDING_KINDS: Partial<Record<VulnerabilityEventType, Kind>> = {
+  [VulnerabilityEventType.FIX_CLAIMED]: Kind.VULNERABILITY_FIX_CLAIMED,
+  [VulnerabilityEventType.DISMISSED]: Kind.VULNERABILITY_DISMISSED,
+  [VulnerabilityEventType.REOPENED]: Kind.VULNERABILITY_REOPENED,
+  [VulnerabilityEventType.RISK_EXPIRED]: Kind.VULNERABILITY_RISK_EXPIRED,
+};
+
+/**
+ * Why a finding may no longer be found at `at`. Its port being closed decides,
+ * then the newest probe of that port, then the newest port scan or probe of the
+ * host; observations older than a week say nothing.
+ */
+function goneReason(
+  at: Date,
+  ports: number[],
+  portHistory: AssetHistoryEventDto[],
+  portScans: PortScanRow[],
+  probes: HttpProbeRow[],
+): GoneReason {
+  const isClosed = (port: number) =>
+    portHistory
+      .filter((e) => e.at <= at && e.ports.includes(port))
+      .filter((e) => e.kind === Kind.PORT_OPENED || e.kind === Kind.PORT_CLOSED)
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.kind === Kind.PORT_CLOSED;
+  if (ports.length > 0 && ports.every(isClosed)) return GoneReason.PORT_CLOSED;
+
+  const inWindow = <T extends { at: Date }>(row: T) =>
+    row.at <= at && at.getTime() - row.at.getTime() <= ANSWER_WINDOW;
+  const newest = (rows: Array<{ at: Date; ok: boolean }>) =>
+    rows.reduce<{ at: Date; ok: boolean } | null>(
+      (best, row) =>
+        !best || row.at > best.at || (row.at.getTime() === best.at.getTime() && row.ok) ? row : best,
+      null,
+    )?.ok ?? null;
+  const web = probes.filter(inWindow).map((p) => ({ at: p.at, port: p.port, ok: !p.failed }));
+  const own = newest(web.filter((row) => ports.includes(row.port)));
+  const answered = own ?? newest([
+    ...web,
+    ...mergeRunScans(portScans.filter(inWindow)).map((s) => ({ at: s.at, ok: s.ports.size > 0 })),
+  ]);
+  if (answered === null) return GoneReason.UNKNOWN;
+  return answered ? GoneReason.HOST_ANSWERED : GoneReason.NO_ANSWER;
+}
+
+export function findingEvents(
+  input: Pick<AssetHistoryInput, 'findings' | 'findingEvents' | 'portScans' | 'probes'>,
+  portHistory: AssetHistoryEventDto[],
+): AssetHistoryEventDto[] {
+  const byFinding = groupBy(byTime(input.findingEvents), (row) => row.vulnerabilityId);
+  return input.findings.flatMap((finding) => {
+    const vulnerability = {
+      id: finding.id,
+      name: finding.name,
+      severity: finding.severity,
+      cveIds: finding.cveIds ?? [],
+    };
+    const ports = [...new Set((finding.ports ?? []).map(Number))].filter((p) => Number.isInteger(p) && p > 0);
+    const make = (kind: Kind, key: string, at: Date, rest: Partial<AssetHistoryEventDto> = {}) =>
+      event(kind, Category.VULNERABILITY, key, at, { vulnerability, ports, ...rest });
+    const gone = (key: string, at: Date) =>
+      make(Kind.VULNERABILITY_GONE, key, at, {
+        goneReason: goneReason(at, ports, portHistory, input.portScans, input.probes),
+      });
+
+    const rows = byFinding.get(finding.id) ?? [];
+    const first = rows.find((row) => FOUND_TYPES.includes(row.type));
+    const events = [make(Kind.VULNERABILITY_FOUND, finding.id, first?.at ?? finding.foundAt)];
+    let hasGone = false;
+    for (const row of rows) {
+      const kind = FINDING_KINDS[row.type];
+      if (kind) {
+        events.push(make(kind, row.id, row.at));
+      } else if (row.type === VulnerabilityEventType.STATUS_CHANGED) {
+        if (row.toStatus === (VulnerabilityDetectionStatus.FIXED as string)) {
+          hasGone = true;
+          events.push(gone(row.id, row.at));
+        } else if (row.toStatus === (VulnerabilityDetectionStatus.RESURFACED as string)) {
+          events.push(make(Kind.VULNERABILITY_RESURFACED, row.id, row.at));
+        }
+      }
+    }
+    if (finding.fixedAt && !hasGone) events.push(gone(finding.id, finding.fixedAt));
+    return events;
+  });
+}
+
+/**
+ * The status change a system comment records. Its text is the only place the
+ * change is stored; the formats are those of `IssuesService.changeStatus` and
+ * `VulnerabilityRemediationHandler`.
+ */
+export function parseIssueStatusComment(
+  content: string,
+): { from: string | null; to: string } | null {
+  const manual = /^Status changed from (\w+) to (\w+)/.exec(content);
+  if (manual) return { from: manual[1], to: manual[2] };
+  if (content.startsWith('Resolved automatically:')) return { from: null, to: IssueStatus.RESOLVED };
+  if (content.startsWith('Reopened:')) return { from: null, to: IssueStatus.OPEN };
+  return null;
+}
+
+export function issueEvents(issues: IssueRow[], comments: IssueCommentRow[]): AssetHistoryEventDto[] {
+  const byIssue = groupBy(byTime(comments), (row) => row.issueId);
+  return issues.flatMap(({ id, no, title, createdAt, linkedAt }) => {
+    const issue = { id, no, title };
+    // Linked while it was created, or an older issue the host was added to.
+    const linkedLater = linkedAt.getTime() - createdAt.getTime() > MINUTE;
+    const start = linkedLater ? linkedAt : createdAt;
+    const events = [
+      event(linkedLater ? Kind.ISSUE_LINKED : Kind.ISSUE_CREATED, Category.ISSUE, id, start, { issue }),
+    ];
+    for (const comment of byIssue.get(id) ?? []) {
+      const status = parseIssueStatusComment(comment.content);
+      if (!status || comment.at < start) continue;
+      events.push(
+        event(Kind.ISSUE_STATUS_CHANGED, Category.ISSUE, comment.id, comment.at, {
+          issue,
+          changes: [{ field: Field.STATUS, ...status }],
+        }),
+      );
+    }
+    return events;
+  });
+}
+
+/** Informational findings without a CVE: mostly detected products, not problems. */
+export const isInfoFinding = ({ vulnerability }: AssetHistoryEventDto): boolean =>
+  vulnerability?.severity === Severity.INFO && vulnerability.cveIds.length === 0;
+
+/** The whole timeline of the host, newest first. */
+export function buildAssetHistory(input: AssetHistoryInput): AssetHistoryEventDto[] {
+  const ports = portEvents(input.portScans, input.services, input.probes);
+  return [
+    event(Kind.HOST_DISCOVERED, Category.HOST, input.asset.id, input.asset.createdAt),
+    ...ports,
+    ...websiteEvents(input.probes, input.services, input.probesSince),
+    ...ipEvents(input.probes, input.asset, input.probesSince),
+    ...findingEvents(input, ports),
+    ...issueEvents(input.issues, input.issueComments),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : 1));
+}

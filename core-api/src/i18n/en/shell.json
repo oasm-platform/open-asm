@@ -78,6 +78,7 @@
   "route.target": "Target",
   "route.startDiscovery": "Start discovery",
   "route.service": "Service",
+  "route.hostHistory": "Host history",
   "route.vulnerability": "Vulnerability",
   "route.issue": "Issue",
   "route.project": "Project",

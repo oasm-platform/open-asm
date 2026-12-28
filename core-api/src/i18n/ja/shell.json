@@ -78,6 +78,7 @@
   "route.target": "ターゲット",
   "route.startDiscovery": "検出を開始",
   "route.service": "サービス",
+  "route.hostHistory": "ホストの履歴",
   "route.vulnerability": "脆弱性",
   "route.issue": "課題",
   "route.project": "プロジェクト",

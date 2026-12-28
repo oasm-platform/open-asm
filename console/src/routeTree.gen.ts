@@ -68,6 +68,7 @@ import { Route as AuthedAgentsIdEditRouteImport } from './routes/_authed/agents/
 import { Route as AuthedAgentsProvidersConnectRouteImport } from './routes/_authed/agents/providers/connect'
 import { Route as AuthedAistudioConversationsIndexRouteImport } from './routes/_authed/aistudio/conversations/index'
 import { Route as AuthedAistudioConversationsConversationIdRouteImport } from './routes/_authed/aistudio/conversations/$conversationId'
+import { Route as AuthedAssetsHostsIdRouteImport } from './routes/_authed/assets/hosts/$id'
 import { Route as AuthedAssetsServicesIdRouteImport } from './routes/_authed/assets/services/$id'
 import { Route as AuthedJobsRunsIdRouteImport } from './routes/_authed/jobs/runs/$id'
 import { Route as AuthedProjectsIdIndexRouteImport } from './routes/_authed/projects/$id/index'
@@ -384,6 +385,11 @@ const AuthedAistudioConversationsConversationIdRoute =
     path: '/aistudio/conversations/$conversationId',
     getParentRoute: () => AuthedRoute,
   } as any)
+const AuthedAssetsHostsIdRoute = AuthedAssetsHostsIdRouteImport.update({
+  id: '/assets/hosts/$id',
+  path: '/assets/hosts/$id',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedAssetsServicesIdRoute = AuthedAssetsServicesIdRouteImport.update({
   id: '/assets/services/$id',
   path: '/assets/services/$id',
@@ -494,6 +500,7 @@ export interface FileRoutesByFullPath {
   '/agents/$id/edit': typeof AuthedAgentsIdEditRoute
   '/agents/providers/connect': typeof AuthedAgentsProvidersConnectRoute
   '/aistudio/conversations/$conversationId': typeof AuthedAistudioConversationsConversationIdRoute
+  '/assets/hosts/$id': typeof AuthedAssetsHostsIdRoute
   '/assets/services/$id': typeof AuthedAssetsServicesIdRoute
   '/jobs/runs/$id': typeof AuthedJobsRunsIdRoute
   '/projects/$id/$tab': typeof AuthedProjectsIdTabRoute
@@ -562,6 +569,7 @@ export interface FileRoutesByTo {
   '/agents/$id/edit': typeof AuthedAgentsIdEditRoute
   '/agents/providers/connect': typeof AuthedAgentsProvidersConnectRoute
   '/aistudio/conversations/$conversationId': typeof AuthedAistudioConversationsConversationIdRoute
+  '/assets/hosts/$id': typeof AuthedAssetsHostsIdRoute
   '/assets/services/$id': typeof AuthedAssetsServicesIdRoute
   '/jobs/runs/$id': typeof AuthedJobsRunsIdRoute
   '/projects/$id/$tab': typeof AuthedProjectsIdTabRoute
@@ -634,6 +642,7 @@ export interface FileRoutesById {
   '/_authed/agents/$id/edit': typeof AuthedAgentsIdEditRoute
   '/_authed/agents/providers/connect': typeof AuthedAgentsProvidersConnectRoute
   '/_authed/aistudio/conversations/$conversationId': typeof AuthedAistudioConversationsConversationIdRoute
+  '/_authed/assets/hosts/$id': typeof AuthedAssetsHostsIdRoute
   '/_authed/assets/services/$id': typeof AuthedAssetsServicesIdRoute
   '/_authed/jobs/runs/$id': typeof AuthedJobsRunsIdRoute
   '/_authed/projects/$id/$tab': typeof AuthedProjectsIdTabRoute
@@ -706,6 +715,7 @@ export interface FileRouteTypes {
     | '/agents/$id/edit'
     | '/agents/providers/connect'
     | '/aistudio/conversations/$conversationId'
+    | '/assets/hosts/$id'
     | '/assets/services/$id'
     | '/jobs/runs/$id'
     | '/projects/$id/$tab'
@@ -774,6 +784,7 @@ export interface FileRouteTypes {
     | '/agents/$id/edit'
     | '/agents/providers/connect'
     | '/aistudio/conversations/$conversationId'
+    | '/assets/hosts/$id'
     | '/assets/services/$id'
     | '/jobs/runs/$id'
     | '/projects/$id/$tab'
@@ -845,6 +856,7 @@ export interface FileRouteTypes {
     | '/_authed/agents/$id/edit'
     | '/_authed/agents/providers/connect'
     | '/_authed/aistudio/conversations/$conversationId'
+    | '/_authed/assets/hosts/$id'
     | '/_authed/assets/services/$id'
     | '/_authed/jobs/runs/$id'
     | '/_authed/projects/$id/$tab'
@@ -1285,6 +1297,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAistudioConversationsConversationIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/assets/hosts/$id': {
+      id: '/_authed/assets/hosts/$id'
+      path: '/assets/hosts/$id'
+      fullPath: '/assets/hosts/$id'
+      preLoaderRoute: typeof AuthedAssetsHostsIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/assets/services/$id': {
       id: '/_authed/assets/services/$id'
       path: '/assets/services/$id'
@@ -1394,6 +1413,7 @@ interface AuthedRouteChildren {
   AuthedAgentsIdEditRoute: typeof AuthedAgentsIdEditRoute
   AuthedAgentsProvidersConnectRoute: typeof AuthedAgentsProvidersConnectRoute
   AuthedAistudioConversationsConversationIdRoute: typeof AuthedAistudioConversationsConversationIdRoute
+  AuthedAssetsHostsIdRoute: typeof AuthedAssetsHostsIdRoute
   AuthedAssetsServicesIdRoute: typeof AuthedAssetsServicesIdRoute
   AuthedJobsRunsIdRoute: typeof AuthedJobsRunsIdRoute
   AuthedProjectsIdTabRoute: typeof AuthedProjectsIdTabRoute
@@ -1443,6 +1463,7 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAgentsProvidersConnectRoute: AuthedAgentsProvidersConnectRoute,
   AuthedAistudioConversationsConversationIdRoute:
     AuthedAistudioConversationsConversationIdRoute,
+  AuthedAssetsHostsIdRoute: AuthedAssetsHostsIdRoute,
   AuthedAssetsServicesIdRoute: AuthedAssetsServicesIdRoute,
   AuthedJobsRunsIdRoute: AuthedJobsRunsIdRoute,
   AuthedProjectsIdTabRoute: AuthedProjectsIdTabRoute,

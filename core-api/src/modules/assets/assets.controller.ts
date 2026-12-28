@@ -10,6 +10,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -18,9 +19,14 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import type { NodeResponse } from '@nestjs/platform-node';
 import { AssetGraphService } from './asset-graph.service';
+import { AssetHistoryService } from './asset-history.service';
 import { AssetQueryService } from './asset-query.service';
 import { AssetTaggingService } from './asset-tagging.service';
 import { AssetsService } from './assets.service';
+import {
+  AssetHistoryEventDto,
+  GetAssetHistoryQueryDto,
+} from './dto/asset-history.dto';
 import { GetAssetsQueryDto, GetAssetsResponseDto } from './dto/assets.dto';
 import { GetIpAssetsDTO } from './dto/get-ip-assets.dto';
 import { GetPortAssetsDTO } from './dto/get-port-assets.dto';
@@ -52,6 +58,7 @@ export class AssetsController {
     private readonly assetGraph: AssetGraphService,
     private readonly assetQuery: AssetQueryService,
     private readonly assetTagging: AssetTaggingService,
+    private readonly assetHistory: AssetHistoryService,
   ) {}
 
   @Doc({
@@ -327,6 +334,23 @@ export class AssetsController {
     @WorkspaceId() workspaceId: string,
   ) {
     return this.assetGraph.getAssetServiceGraph(assetId, workspaceId);
+  }
+
+  @Doc({
+    summary: 'History of a host',
+    description:
+      'What changed on the host, newest first, a page at a time: ports, websites, certificates and IP addresses as its scans saw them, vulnerabilities found and no longer found, and linked issues. Takes a host id, not a service id.',
+    response: { serialization: GetManyResponseDto(AssetHistoryEventDto) },
+    request: { getWorkspaceId: true },
+  })
+  @WorkspaceAccess('asset.read', 'vulnerability.read', 'workspace.read')
+  @Get(':assetId/history')
+  getAssetHistory(
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @Query() query: GetAssetHistoryQueryDto,
+    @WorkspaceId() workspaceId: string,
+  ) {
+    return this.assetHistory.history(assetId, workspaceId, query);
   }
 
   @Doc({

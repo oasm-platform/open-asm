@@ -7,6 +7,7 @@ import { TechnologyModule } from '../technology/technology.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import { AssetsController } from './assets.controller';
 import { AssetGraphService } from './asset-graph.service';
+import { AssetHistoryService } from './asset-history.service';
 import { AssetQueryService } from './asset-query.service';
 import { AssetTaggingService } from './asset-tagging.service';
 import { AssetsService } from './assets.service';
@@ -52,6 +53,7 @@ import { JobsRegistryModule } from '../jobs-registry/jobs-registry.module';
   providers: [
     AssetsService,
     AssetGraphService,
+    AssetHistoryService,
     AssetQueryService,
     AssetTaggingService,
     UrlDiscoveryService,

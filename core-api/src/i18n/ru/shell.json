@@ -78,6 +78,7 @@
   "route.target": "Цель",
   "route.startDiscovery": "Начать обнаружение",
   "route.service": "Сервис",
+  "route.hostHistory": "История хоста",
   "route.vulnerability": "Уязвимость",
   "route.issue": "Задача",
   "route.project": "Проект",

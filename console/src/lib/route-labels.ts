@@ -30,6 +30,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/targets/:id/:tab': 'shell.route.target',
   '/targets/start-discovery': 'shell.route.startDiscovery',
   '/assets/services/:id': 'shell.route.service',
+  '/assets/hosts/:id': 'shell.route.hostHistory',
   '/vulnerabilities/:id': 'shell.route.vulnerability',
   '/issues/:id': 'shell.route.issue',
   '/projects/:id': 'shell.route.project',

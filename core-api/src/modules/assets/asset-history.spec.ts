@@ -1,0 +1,273 @@
+import { Severity, VulnerabilityEventType } from '@/common/enums/enum';
+import {
+  type AssetHistoryInput,
+  buildAssetHistory,
+  type FindingRow,
+  type HttpProbeRow,
+  isInfoFinding,
+  parseIssueStatusComment,
+  type PortScanRow,
+} from './asset-history';
+import { AssetHistoryKind as Kind } from './dto/asset-history.dto';
+
+const day = (n: number) => new Date(Date.UTC(2026, 0, n));
+
+const scan = (n: number, ports: number[], extra: Partial<PortScanRow> = {}): PortScanRow => ({
+  id: `scan-${n}`,
+  at: day(n),
+  runId: `run-${n}`,
+  ports,
+  scope: 'workflow',
+  jobsKey: 'naabu',
+  ...extra,
+});
+
+const probe = (n: number, extra: Partial<HttpProbeRow> = {}): HttpProbeRow => ({
+  id: `probe-${n}`,
+  at: day(n),
+  runId: `run-${n}`,
+  serviceId: 'https',
+  port: 443,
+  failed: false,
+  statusCode: 200,
+  title: 'Shop',
+  webserver: 'nginx',
+  technologies: [{ name: 'Nginx', version: '1.24' }],
+  ips: ['192.0.2.1'],
+  certificate: { fingerprint: 'aa', issuer: "Let's Encrypt", commonName: 'shop', notAfter: day(90) },
+  ...extra,
+});
+
+const finding = (extra: Partial<FindingRow> = {}): FindingRow => ({
+  id: 'cve',
+  name: 'Log4Shell',
+  severity: Severity.CRITICAL,
+  cveIds: ['CVE-2021-44228'],
+  ports: ['443'],
+  foundAt: day(2),
+  fixedAt: null,
+  ...extra,
+});
+
+const build = (input: Partial<AssetHistoryInput>) =>
+  buildAssetHistory({
+    asset: { id: 'host', createdAt: day(1) },
+    services: [],
+    portScans: [],
+    probes: [],
+    probesSince: null,
+    findings: [],
+    findingEvents: [],
+    issues: [],
+    issueComments: [],
+    ...input,
+  });
+
+/** `kind ports` oldest first, without the discovery of the host. */
+const summary = (input: Partial<AssetHistoryInput>) =>
+  build(input)
+    .reverse()
+    .filter((e) => e.kind !== Kind.HOST_DISCOVERED)
+    .map((e) => `${e.kind} ${e.ports.join(',')}`.trim());
+
+describe('asset history: ports', () => {
+  it('reports ports that open, close and open again', () => {
+    expect(
+      summary({ portScans: [scan(1, [80, 443]), scan(2, [80, 443, 8443]), scan(3, [80, 443]), scan(4, [80, 443, 8443])] }),
+    ).toEqual(['port_opened 80,443', 'port_opened 8443', 'port_closed 8443', 'port_opened 8443']);
+  });
+
+  it('closes nothing when a scan finds no port at all', () => {
+    expect(summary({ portScans: [scan(1, [80, 443]), scan(2, []), scan(3, []), scan(4, [80])] })).toEqual([
+      'port_opened 80,443',
+      'no_open_ports 80,443',
+      'ports_back 80',
+      'port_closed 443',
+    ]);
+  });
+
+  it.each([
+    ['another workflow', { scope: 'other' }],
+    ['another config', { jobsKey: 'top-100' }],
+    ['an unknown scope', { scope: null }],
+  ])('closes nothing after a scan of %s', (_name, extra) => {
+    expect(summary({ portScans: [scan(1, [80, 8443]), scan(2, [80], extra)] })).toEqual(['port_opened 80,8443']);
+  });
+
+  it('compares by workflow once the jobs of a scan are pruned', () => {
+    expect(summary({ portScans: [scan(1, [80, 8443], { jobsKey: null }), scan(2, [80])] })).toContain('port_closed 8443');
+  });
+
+  it('takes the port scans of one run together', () => {
+    const second = scan(1, [8443], { id: 'scan-1b' });
+    const later = scan(2, [8443], { id: 'scan-2b' });
+    expect(summary({ portScans: [scan(1, [80]), second, scan(2, [80]), later] })).toEqual(['port_opened 80,8443']);
+    // One of the two scans of the second run did not finish.
+    expect(summary({ portScans: [scan(1, [80]), second, scan(2, [80])] })).toEqual(['port_opened 80,8443']);
+  });
+
+  it('keeps a port open that answered a probe of the same run', () => {
+    const events = summary({ portScans: [scan(1, [80, 443]), scan(2, [80])], probes: [probe(2)] });
+    expect(events).not.toContain('port_closed 443');
+  });
+
+  it('reports services no port scan has seen', () => {
+    expect(summary({ services: [{ id: 's', port: 8080, createdAt: day(3) }] })).toEqual(['port_opened 8080']);
+  });
+});
+
+describe('asset history: websites, certificates and IP addresses', () => {
+  const changes = (probes: HttpProbeRow[], kind: Kind) =>
+    build({ probes })
+      .reverse()
+      .filter((e) => e.kind === kind)
+      .flatMap((e) => e.changes.map((c) => `${c.field}: ${c.from} > ${c.to}`));
+
+  it('is silent while nothing changes', () => {
+    expect(summary({ probes: [probe(1), probe(2), probe(3)] }).sort()).toEqual([
+      'certificate_changed 443',
+      'ip_changed',
+      'website_found 443',
+    ]);
+  });
+
+  it('reports what changed on the website', () => {
+    const next = probe(2, {
+      statusCode: 403,
+      title: 'Login',
+      technologies: [{ name: 'Nginx', version: '1.26' }, { name: 'PHP', version: null }],
+    });
+    expect(changes([probe(1), next], Kind.WEBSITE_CHANGED)).toEqual([
+      'status_code: 200 > 403',
+      'title: Shop > Login',
+      'technology: Nginx 1.24 > Nginx 1.26',
+      'technology: null > PHP',
+    ]);
+  });
+
+  it('does not take an error page or a missing version for a removed technology', () => {
+    const error = probe(2, { statusCode: 502, title: 'Shop', technologies: [] });
+    const unversioned = probe(3, { technologies: [{ name: 'Nginx', version: null }] });
+    expect(changes([probe(1), error, unversioned], Kind.WEBSITE_CHANGED)).toEqual([
+      'status_code: 200 > 502',
+      'status_code: 502 > 200',
+    ]);
+  });
+
+  it('reports a website that goes down once, and its return', () => {
+    const failed = (n: number) => probe(n, { failed: true, statusCode: null, title: null, technologies: [], ips: [], certificate: null });
+    expect(summary({ probes: [probe(1), failed(2), failed(3), probe(4)] }).filter((e) => e.startsWith('website'))).toEqual([
+      'website_found 443',
+      'website_down 443',
+      'website_up 443',
+    ]);
+  });
+
+  it('reports a new certificate', () => {
+    const renewed = probe(2, {
+      certificate: { fingerprint: 'bb', issuer: "Let's Encrypt", commonName: 'shop', notAfter: day(180) },
+    });
+    expect(changes([probe(1), renewed], Kind.CERTIFICATE_CHANGED).slice(-4)).toContain('fingerprint: aa > bb');
+    expect(build({ probes: [probe(1), renewed] }).filter((e) => e.kind === Kind.CERTIFICATE_CHANGED)).toHaveLength(2);
+  });
+
+  it('reports a new IP address, but not a rotation between known ones', () => {
+    const at = (n: number, ip: string) => probe(n, { ips: [ip] });
+    const probes = [at(1, '192.0.2.1'), at(2, '192.0.2.2'), at(3, '192.0.2.1'), at(4, '192.0.2.2')];
+    expect(changes(probes, Kind.IP_CHANGED).sort()).toEqual(['ip: 192.0.2.1 > 192.0.2.2', 'ip: null > 192.0.2.1']);
+  });
+
+  it('does not call the oldest kept probe the first one', () => {
+    const services = [{ id: 'https', port: 443, createdAt: day(1) }];
+    expect(summary({ services, probes: [probe(20)], probesSince: day(10) })).toEqual(['port_opened 443']);
+  });
+});
+
+describe('asset history: vulnerabilities', () => {
+  const status = (n: number, toStatus: string) => ({
+    id: `event-${n}`,
+    vulnerabilityId: 'cve',
+    type: VulnerabilityEventType.STATUS_CHANGED,
+    toStatus,
+    at: day(n),
+  });
+  const detected = { ...status(2, 'new'), type: VulnerabilityEventType.DETECTED };
+
+  it('reports when it was found, gone and found again', () => {
+    const events = build({
+      findings: [finding({ fixedAt: day(5) })],
+      findingEvents: [detected, status(3, 'active'), status(5, 'fixed'), status(8, 'resurfaced'), status(9, 'fixed')],
+    }).filter((e) => e.vulnerability);
+    expect(events.reverse().map((e) => e.kind)).toEqual([
+      'vulnerability_found',
+      'vulnerability_gone',
+      'vulnerability_resurfaced',
+      'vulnerability_gone',
+    ]);
+    expect(events[0].vulnerability?.cveIds).toEqual(['CVE-2021-44228']);
+  });
+
+  const gone = (input: Partial<AssetHistoryInput>) =>
+    build({ findings: [finding()], findingEvents: [detected, status(5, 'fixed')], ...input }).find(
+      (e) => e.kind === Kind.VULNERABILITY_GONE,
+    )?.goneReason;
+
+  it('says whether the host answered when it was no longer found', () => {
+    expect(gone({ probes: [probe(4)] })).toBe('host_answered');
+    expect(gone({ probes: [probe(4, { failed: true })] })).toBe('no_answer');
+    expect(gone({ portScans: [scan(3, [80]), scan(4, [])] })).toBe('no_answer');
+    // The website of the finding is down, another one is not.
+    expect(gone({ probes: [probe(4, { failed: true }), probe(4, { id: 'x', serviceId: 'http', port: 80 })] })).toBe('no_answer');
+    expect(gone({})).toBe('unknown');
+  });
+
+  it('does not call a finding patched when its port was closed', () => {
+    const portScans = [scan(3, [80, 443]), scan(4, [80])];
+    expect(gone({ portScans })).toBe('port_closed');
+    // Open again before the finding was gone.
+    expect(gone({ portScans: [...portScans, scan(5, [80, 443])] })).toBe('host_answered');
+  });
+
+  it('ignores an answer that is too old or came later', () => {
+    const old = new Date(day(5).getTime() - 8 * 86_400_000);
+    expect(gone({ probes: [probe(1, { at: old }), probe(6)] })).toBe('unknown');
+  });
+
+  it('marks informational findings without a CVE', () => {
+    const events = build({
+      findings: [finding({ severity: Severity.INFO }), finding({ id: 'tech', severity: Severity.INFO, cveIds: null })],
+    });
+    expect(events.filter(isInfoFinding).map((e) => e.vulnerability?.id)).toEqual(['tech']);
+  });
+});
+
+describe('asset history: issues', () => {
+  const issue = { id: 'issue', no: 7, title: 'Patch', createdAt: day(3), linkedAt: day(3) };
+
+  it('reports its creation and status changes', () => {
+    const comment = (n: number, content: string) => ({ id: `c-${n}`, issueId: 'issue', content, at: day(n) });
+    const events = build({
+      issues: [issue],
+      issueComments: [
+        comment(4, 'Status changed from open to in_progress: on it'),
+        comment(5, 'Resolved automatically: all 1 linked finding(s) are fixed or dismissed (verified).'),
+        comment(6, 'Something else'),
+      ],
+    }).filter((e) => e.issue);
+    expect(events.reverse().map((e) => [e.kind, e.changes[0]?.to])).toEqual([
+      ['issue_created', undefined],
+      ['issue_status_changed', 'in_progress'],
+      ['issue_status_changed', 'resolved'],
+    ]);
+  });
+
+  it('starts at the link when an older issue is linked to the host', () => {
+    expect(summary({ issues: [{ ...issue, linkedAt: day(9) }] })).toEqual(['issue_linked']);
+  });
+
+  it('reads the texts the issues module writes', () => {
+    expect(parseIssueStatusComment('Status changed from open to closed (wont_fix)')).toEqual({ from: 'open', to: 'closed' });
+    expect(parseIssueStatusComment('Reopened: finding resurfaced (seen by Nuclei).')).toEqual({ from: null, to: 'open' });
+    expect(parseIssueStatusComment('Priority raised')).toBeNull();
+  });
+});

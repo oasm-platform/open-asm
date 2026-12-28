@@ -1226,6 +1226,8 @@ export type GetAssetsResponseDtoScreenshotPath = { [key: string]: unknown };
 
 export type GetAssetsResponseDto = {
   id: string;
+  /** The host the service runs on (an asset id) */
+  assetId?: string;
   value: string;
   targetId: string;
   isPrimary?: boolean;
@@ -1520,6 +1522,128 @@ export type GenerateServiceTagsResponseDto = {
 export type GenerateServiceTagsDto = {
   /** The ID of the asset service to generate tags for */
   assetServiceId: string;
+};
+
+export type AssetHistoryKind =
+  (typeof AssetHistoryKind)[keyof typeof AssetHistoryKind];
+
+export const AssetHistoryKind = {
+  host_discovered: 'host_discovered',
+  port_opened: 'port_opened',
+  port_closed: 'port_closed',
+  no_open_ports: 'no_open_ports',
+  ports_back: 'ports_back',
+  website_found: 'website_found',
+  website_changed: 'website_changed',
+  website_down: 'website_down',
+  website_up: 'website_up',
+  certificate_changed: 'certificate_changed',
+  ip_changed: 'ip_changed',
+  vulnerability_found: 'vulnerability_found',
+  vulnerability_resurfaced: 'vulnerability_resurfaced',
+  vulnerability_gone: 'vulnerability_gone',
+  vulnerability_fix_claimed: 'vulnerability_fix_claimed',
+  vulnerability_dismissed: 'vulnerability_dismissed',
+  vulnerability_reopened: 'vulnerability_reopened',
+  vulnerability_risk_expired: 'vulnerability_risk_expired',
+  issue_created: 'issue_created',
+  issue_linked: 'issue_linked',
+  issue_status_changed: 'issue_status_changed',
+} as const;
+
+export type AssetHistoryCategory =
+  (typeof AssetHistoryCategory)[keyof typeof AssetHistoryCategory];
+
+export const AssetHistoryCategory = {
+  host: 'host',
+  port: 'port',
+  website: 'website',
+  certificate: 'certificate',
+  ip: 'ip',
+  vulnerability: 'vulnerability',
+  issue: 'issue',
+} as const;
+
+export type AssetHistoryField =
+  (typeof AssetHistoryField)[keyof typeof AssetHistoryField];
+
+export const AssetHistoryField = {
+  status_code: 'status_code',
+  title: 'title',
+  web_server: 'web_server',
+  technology: 'technology',
+  issuer: 'issuer',
+  common_name: 'common_name',
+  valid_until: 'valid_until',
+  fingerprint: 'fingerprint',
+  ip: 'ip',
+  status: 'status',
+} as const;
+
+export type AssetHistoryChangeDto = {
+  field: AssetHistoryField;
+  /**
+   * Null when there was nothing before
+   * @nullable
+   */
+  from: string | null;
+  /**
+   * Null when it is gone
+   * @nullable
+   */
+  to: string | null;
+};
+
+export type AssetHistoryVulnerabilityDto = {
+  id: string;
+  name: string;
+  severity: Severity;
+  cveIds: string[];
+};
+
+export type AssetHistoryIssueDto = {
+  id: string;
+  no: number;
+  title: string;
+};
+
+/**
+ * Only for vulnerability_gone: why the finding may no longer be found
+ */
+export type AssetHistoryGoneReason =
+  (typeof AssetHistoryGoneReason)[keyof typeof AssetHistoryGoneReason];
+
+export const AssetHistoryGoneReason = {
+  host_answered: 'host_answered',
+  port_closed: 'port_closed',
+  no_answer: 'no_answer',
+  unknown: 'unknown',
+} as const;
+
+export type AssetHistoryEventDto = {
+  /** Stable across requests */
+  id: string;
+  kind: AssetHistoryKind;
+  category: AssetHistoryCategory;
+  at: string;
+  /** Ports the event is about; empty for the whole host */
+  ports: number[];
+  changes: AssetHistoryChangeDto[];
+  /** @nullable */
+  vulnerability?: AssetHistoryVulnerabilityDto | null;
+  /** @nullable */
+  issue?: AssetHistoryIssueDto | null;
+  /** Only for vulnerability_gone: why the finding may no longer be found */
+  goneReason?: AssetHistoryGoneReason | null;
+};
+
+export type GetManyAssetHistoryEventDtoDto = {
+  data: AssetHistoryEventDto[];
+  total: number;
+  page: number;
+  limit: number;
+  hasNextPage: boolean;
+  pageCount: number;
 };
 
 export type UpdateAssetDto = {
@@ -10179,6 +10303,19 @@ export type AssetsControllerGetAssetGraphParams = {
    * When provided the response is scoped to this target and its direct neighbours.
    */
   targetId?: string;
+};
+
+export type AssetsControllerGetAssetHistoryParams = {
+  search?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: string;
+  sortOrder?: string;
+  category?: AssetHistoryCategory;
+  /**
+   * Also return informational findings without a CVE
+   */
+  includeInfo?: boolean;
 };
 
 export type WorkflowsControllerGetManyWorkflowsParams = {
@@ -26417,6 +26554,399 @@ export function useAssetsControllerGetAssetServiceGraph<
 } {
   const queryOptions = getAssetsControllerGetAssetServiceGraphQueryOptions(
     assetId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * What changed on the host, newest first, a page at a time: ports, websites, certificates and IP addresses as its scans saw them, vulnerabilities found and no longer found, and linked issues. Takes a host id, not a service id.
+ * @summary History of a host
+ */
+export const assetsControllerGetAssetHistory = (
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<GetManyAssetHistoryEventDtoDto>(
+    { url: `/api/assets/${assetId}/history`, method: 'GET', params, signal },
+    options,
+  );
+};
+
+export const getAssetsControllerGetAssetHistoryInfiniteQueryKey = (
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+) => {
+  return [
+    'infinite',
+    `/api/assets/${assetId}/history`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAssetsControllerGetAssetHistoryQueryKey = (
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+) => {
+  return [
+    `/api/assets/${assetId}/history`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAssetsControllerGetAssetHistoryInfiniteQueryOptions = <
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    AssetsControllerGetAssetHistoryParams['page']
+  >,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData,
+        QueryKey,
+        AssetsControllerGetAssetHistoryParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAssetsControllerGetAssetHistoryInfiniteQueryKey(assetId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    QueryKey,
+    AssetsControllerGetAssetHistoryParams['page']
+  > = ({ signal, pageParam }) =>
+    assetsControllerGetAssetHistory(
+      assetId,
+      { ...params, page: pageParam ?? params?.['page'] },
+      requestOptions,
+      signal,
+    );
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: assetId !== null && assetId !== undefined,
+    ...queryOptions,
+  } as UseInfiniteQueryOptions<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    TError,
+    TData,
+    QueryKey,
+    AssetsControllerGetAssetHistoryParams['page']
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AssetsControllerGetAssetHistoryInfiniteQueryResult = NonNullable<
+  Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>
+>;
+export type AssetsControllerGetAssetHistoryInfiniteQueryError = unknown;
+
+export function useAssetsControllerGetAssetHistoryInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    AssetsControllerGetAssetHistoryParams['page']
+  >,
+  TError = unknown,
+>(
+  assetId: string,
+  params: undefined | AssetsControllerGetAssetHistoryParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData,
+        QueryKey,
+        AssetsControllerGetAssetHistoryParams['page']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+          TError,
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAssetsControllerGetAssetHistoryInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    AssetsControllerGetAssetHistoryParams['page']
+  >,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData,
+        QueryKey,
+        AssetsControllerGetAssetHistoryParams['page']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+          TError,
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAssetsControllerGetAssetHistoryInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    AssetsControllerGetAssetHistoryParams['page']
+  >,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData,
+        QueryKey,
+        AssetsControllerGetAssetHistoryParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary History of a host
+ */
+
+export function useAssetsControllerGetAssetHistoryInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    AssetsControllerGetAssetHistoryParams['page']
+  >,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData,
+        QueryKey,
+        AssetsControllerGetAssetHistoryParams['page']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAssetsControllerGetAssetHistoryInfiniteQueryOptions(
+    assetId,
+    params,
+    options,
+  );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAssetsControllerGetAssetHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAssetsControllerGetAssetHistoryQueryKey(assetId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>
+  > = ({ signal }) =>
+    assetsControllerGetAssetHistory(assetId, params, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: assetId !== null && assetId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AssetsControllerGetAssetHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>
+>;
+export type AssetsControllerGetAssetHistoryQueryError = unknown;
+
+export function useAssetsControllerGetAssetHistory<
+  TData = Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+  TError = unknown,
+>(
+  assetId: string,
+  params: undefined | AssetsControllerGetAssetHistoryParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+          TError,
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAssetsControllerGetAssetHistory<
+  TData = Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+          TError,
+          Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAssetsControllerGetAssetHistory<
+  TData = Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary History of a host
+ */
+
+export function useAssetsControllerGetAssetHistory<
+  TData = Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+  TError = unknown,
+>(
+  assetId: string,
+  params?: AssetsControllerGetAssetHistoryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAssetsControllerGetAssetHistoryQueryOptions(
+    assetId,
+    params,
     options,
   );
 

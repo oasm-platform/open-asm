@@ -78,6 +78,7 @@
   "route.target": "目标",
   "route.startDiscovery": "开始发现",
   "route.service": "服务",
+  "route.hostHistory": "主机历史记录",
   "route.vulnerability": "漏洞",
   "route.issue": "问题",
   "route.project": "项目",
