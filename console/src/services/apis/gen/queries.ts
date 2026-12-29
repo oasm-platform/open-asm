@@ -1592,6 +1592,8 @@ export type AssetHistoryChangeDto = {
    * @nullable
    */
   to: string | null;
+  /** Only for technology: its logo and what it is, without a version */
+  technology?: TechnologyDetailDTO;
 };
 
 export type AssetHistoryVulnerabilityDto = {

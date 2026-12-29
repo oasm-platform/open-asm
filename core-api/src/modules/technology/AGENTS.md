@@ -10,7 +10,7 @@ Read-only technology catalogue: turns a detected technology name into its descri
 
 ## Public surface
 
-- Exports `TechnologyService`. Callers use `enrichTechnologies(names)` (`AssetQueryService`, `AssetGraphService`, `StatisticService`), or `cpeNames()` (`TechnologyMappingService` of `cve-matching`): the catalogue's CPE per technology.
+- Exports `TechnologyService`. Callers use `enrichTechnologies(names)` (`AssetQueryService`, `AssetGraphService`, `AssetHistoryService`, `StatisticService`), or `cpeNames()` (`TechnologyMappingService` of `cve-matching`): the catalogue's CPE per technology.
 - No HTTP routes of its own, events, queues or gRPC. Icons are static files served by `bootstrap/serve-technology-icons.ts` under `TECHNOLOGY_ICONS_PATH` (`/api/static/technologies/`), without authentication.
 
 ## Data

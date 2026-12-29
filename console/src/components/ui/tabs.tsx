@@ -39,12 +39,14 @@ function useQueryTab({
 
   const setValue = React.useCallback(
     (next: string) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      navigate({ search: { ...search, [tabParam]: next } as any, replace: true });
+      navigate({
+        // From the current URL, not the rendered one: the tab's content may
+        // have changed its own parameters since.
+        search: (prev: Record<string, unknown>) => ({ ...prev, [tabParam]: next }),
+        replace: true,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
     },
-    // `search` intentionally omitted — spreading a fresh read each render
-    // avoids a navigate loop on back/forward.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [navigate, tabParam],
   );
 

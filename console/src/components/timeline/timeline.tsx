@@ -14,7 +14,9 @@ import type { ComponentProps, ReactNode } from 'react';
  * - An event is text on the page: what happened, then who, where and when on
  *   the same line, and its note below. It never has a background.
  * - Only what people wrote (comments) has a box with a background.
- * - Times are relative; hovering one shows the full date.
+ * - Times are relative; hovering one shows the full date. The exception is a
+ *   timeline under day headings (the history of a host): it shows the time of
+ *   day instead.
  *
  * What an event says, its icon and its tone belong to the page that shows it.
  */
@@ -95,6 +97,23 @@ export function TimelineAvatar({
   );
 }
 
+/** Marker of an event. */
+export function TimelineMarker({
+  icon: Icon,
+  tone,
+}: Pick<TimelineEventView, 'icon' | 'tone'>) {
+  return (
+    <span
+      className={cn(
+        'flex size-9 shrink-0 items-center justify-center rounded-full',
+        tone,
+      )}
+    >
+      <Icon className="size-4.5" />
+    </span>
+  );
+}
+
 export function TimelineEvent({
   event,
   joined,
@@ -102,22 +121,12 @@ export function TimelineEvent({
   event: TimelineEventData;
   joined: boolean;
 }) {
-  const Icon = event.icon;
   return (
     <TimelineItem
       joined={joined}
       data-event-type={event.type}
       data-testid="timeline-event"
-      marker={
-        <span
-          className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full',
-            event.tone,
-          )}
-        >
-          <Icon className="size-4.5" />
-        </span>
-      }
+      marker={<TimelineMarker icon={event.icon} tone={event.tone} />}
     >
       <div className="min-w-0 flex-1">
         <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">

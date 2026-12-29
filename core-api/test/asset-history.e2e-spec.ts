@@ -149,6 +149,12 @@ describe('Asset history (e2e)', () => {
       ['website_found', 443, 'null > 200', 'null > Shop', 'null > nginx', 'null > Nginx 1.24'],
       ['website_changed', 443, 'Nginx 1.24 > Nginx 1.26'],
     ]);
+    const nginx = list.flatMap((e) => e.changes).find((c) => c.to === 'Nginx 1.26');
+    expect(nginx?.technology).toMatchObject({
+      name: 'Nginx',
+      iconUrl: expect.stringContaining('/api/static/technologies/') as string,
+      website: expect.stringContaining('nginx.org') as string,
+    });
     expect(of('certificate')[1]).toEqual(['certificate_changed', 443, 'aa > bb']);
     expect(of('ip')).toEqual([['ip_changed', 'null > 192.0.2.1'], ['ip_changed', '192.0.2.1 > 192.0.2.9']]);
     expect(of('vulnerability')).toEqual([['vulnerability_found', 443], ['vulnerability_gone', 443]]);

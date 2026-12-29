@@ -1,6 +1,7 @@
 import { NotFoundError } from '@/common/errors/domain.errors';
 import { IssueCommentType, JobStatus, ToolCategory } from '@/common/enums/enum';
 import { withStatementTimeout } from '@/common/utils/statement-timeout';
+import { TechnologyService } from '@/modules/technology/technology.service';
 import {
   approvedVulnerabilityCondition,
   potentialVulnerabilityCondition,
@@ -27,7 +28,11 @@ import {
   decodeAssetHistoryCursor,
   encodeAssetHistoryCursor,
 } from './asset-history-cursor';
-import type { AssetHistoryListResponseDto, GetAssetHistoryQueryDto } from './dto/asset-history.dto';
+import type {
+  AssetHistoryEventDto,
+  AssetHistoryListResponseDto,
+  GetAssetHistoryQueryDto,
+} from './dto/asset-history.dto';
 import { retentionDays } from './http-response-retention.cron';
 
 /** Newest probes and port scans read per host; older ones are left out. */
@@ -47,6 +52,7 @@ export class AssetHistoryService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly config: ConfigService,
+    private readonly technologies: TechnologyService,
   ) {}
 
   /** @param assetId - An `assets.id` (a host), not a service. */
@@ -68,10 +74,30 @@ export class AssetHistoryService {
     );
     const page = events.slice(0, query.limit);
     return {
-      data: withGoneReasons(page, history, input),
+      data: await this.withTechnologies(withGoneReasons(page, history, input)),
       nextCursor:
         events.length > page.length ? encodeAssetHistoryCursor(page[page.length - 1]) : null,
     };
+  }
+
+  /** Adds what the catalogue shows of each technology; one it does not know keeps its name. */
+  private async withTechnologies(events: AssetHistoryEventDto[]): Promise<AssetHistoryEventDto[]> {
+    const names = [
+      ...new Set(
+        events.flatMap(({ changes }) => changes.flatMap(({ technology }) => technology?.name ?? [])),
+      ),
+    ];
+    const found = await this.technologies.enrichTechnologies(names);
+    const byName = new Map(names.map((name, i) => [name, found[i]]));
+    return events.map((event) => ({
+      ...event,
+      changes: event.changes.map((change) => {
+        if (!change.technology) return change;
+        const { name } = change.technology;
+        const { description, iconUrl, website, categoryNames } = byName.get(name) ?? {};
+        return { ...change, technology: { name, description, iconUrl, website, categoryNames } };
+      }),
+    }));
   }
 
   /** One statement after the other: they share the runner's connection. `timestamp`

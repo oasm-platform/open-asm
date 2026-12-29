@@ -302,7 +302,7 @@ export function technologyChanges(
     const to = current.has(name) ? technologyLabel(name, current.get(name)!) : null;
     // A version that is merely not reported this time did not change.
     if (from && to && (old.get(name) === null || current.get(name) === null)) return [];
-    return change(Field.TECHNOLOGY, from, to);
+    return change(Field.TECHNOLOGY, from, to).map((entry) => ({ ...entry, technology: { name } }));
   });
 }
 

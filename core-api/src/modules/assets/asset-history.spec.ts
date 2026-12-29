@@ -225,6 +225,14 @@ describe('asset history: websites, certificates and IP addresses', () => {
     ]);
   });
 
+  it('names the technology of a change without its version', () => {
+    const next = probe(2, { technologies: [{ name: 'Nginx', version: '1.26' }] });
+    const changed = build({ probes: [probe(1), next] }).find((e) => e.kind === Kind.WEBSITE_CHANGED);
+    expect(changed?.changes).toEqual([
+      { field: 'technology', from: 'Nginx 1.24', to: 'Nginx 1.26', technology: { name: 'Nginx' } },
+    ]);
+  });
+
   it('does not take an error page or a missing version for a removed technology', () => {
     const error = probe(2, { statusCode: 502, title: 'Shop', technologies: [] });
     const unversioned = probe(3, { technologies: [{ name: 'Nginx', version: null }] });

@@ -1623,6 +1623,9 @@ export type I18nTranslations = {
         "history.emptyFilter": string;
         "history.loadFailed": string;
         "history.showInfo": string;
+        "history.infoHidden": string;
+        "history.showAll": string;
+        "history.loadMoreFailed": string;
         "history.category.all": string;
         "history.category.port": string;
         "history.category.website": string;

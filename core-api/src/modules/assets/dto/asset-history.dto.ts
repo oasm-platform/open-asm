@@ -1,4 +1,5 @@
 import { Severity } from '@/common/enums/enum';
+import { TechnologyDetailDTO } from '@/modules/technology/dto/technology-detail.dto';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
@@ -71,6 +72,12 @@ export class AssetHistoryChangeDto {
   from: string | null;
   @ApiProperty({ type: String, nullable: true, description: 'Null when it is gone' })
   to: string | null;
+  @ApiProperty({
+    type: () => TechnologyDetailDTO,
+    required: false,
+    description: 'Only for technology: its logo and what it is, without a version',
+  })
+  technology?: TechnologyDetailDTO;
 }
 
 export class AssetHistoryVulnerabilityDto {
