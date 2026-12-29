@@ -165,13 +165,21 @@ const HTML_ENTITIES: Record<string, string> = {
   '&#x27;': "'",
 };
 
-const htmlToText = (html: string): string =>
-  html
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|h[1-6]|li|tr|blockquote)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '- ')
-    .replace(/<[^>]*>/g, '')
+const htmlToText = (html: string): string => {
+  // Repeat tag stripping until stable so nested markup (`<scr<script>ipt>`)
+  // cannot reassemble into a tag after one pass.
+  let text = html;
+  let previous: string;
+  do {
+    previous = text;
+    text = text
+      .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|h[1-6]|li|tr|blockquote)>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '- ')
+      .replace(/<[^>]*>/g, '');
+  } while (text !== previous);
+  return text
     .replace(
       /&(nbsp|amp|lt|gt|quot|#39|#x27);/gi,
       (entity) => HTML_ENTITIES[entity.toLowerCase()] ?? entity,
@@ -179,6 +187,7 @@ const htmlToText = (html: string): string =>
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+};
 
 export interface CustomEmailInput {
   to: string;
