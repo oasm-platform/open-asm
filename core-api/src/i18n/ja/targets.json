@@ -253,5 +253,15 @@
   "run.cancelDescription": "未完了のジョブはキャンセルされ、ワークフローは以降のステップを開始しません。",
   "run.jobsFinished": "ジョブの {percent}% が完了",
   "run.jobs": "{done}/{total} ジョブ",
-  "run.failed": "· {count} 件失敗"
+  "run.failed": "· {count} 件失敗",
+  "export.title": "ターゲットをエクスポート",
+  "export.description": "他のツールで使えるファイルとしてターゲットをダウンロードします。",
+  "export.format": "形式",
+  "export.formatTxt": "リスト",
+  "export.txtHint": "ターゲットの値のみを 1 行に 1 件ずつ出力します。",
+  "export.fields": "フィールド",
+  "export.selectAll": "すべて選択",
+  "export.selectNone": "選択を解除",
+  "export.useFilters": "一覧のフィルターを使用",
+  "export.useFiltersHint": "{targets}が一致しています。オフにすると、ワークスペースのすべてのターゲットをエクスポートします。"
 }

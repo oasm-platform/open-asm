@@ -350,6 +350,42 @@ export const TargetScopeType = {
   EXTERNAL: 'EXTERNAL',
 } as const;
 
+export type TargetExportFormat =
+  (typeof TargetExportFormat)[keyof typeof TargetExportFormat];
+
+export const TargetExportFormat = {
+  csv: 'csv',
+  json: 'json',
+  txt: 'txt',
+} as const;
+
+export type TargetExportField =
+  (typeof TargetExportField)[keyof typeof TargetExportField];
+
+export const TargetExportField = {
+  value: 'value',
+  type: 'type',
+  scope: 'scope',
+  source: 'source',
+  status: 'status',
+  totalAssets: 'totalAssets',
+  totalAssetServices: 'totalAssetServices',
+  criticalVulnerabilities: 'criticalVulnerabilities',
+  highVulnerabilities: 'highVulnerabilities',
+  mediumVulnerabilities: 'mediumVulnerabilities',
+  lowVulnerabilities: 'lowVulnerabilities',
+  infoVulnerabilities: 'infoVulnerabilities',
+  projects: 'projects',
+  scanSchedule: 'scanSchedule',
+  nextScanAt: 'nextScanAt',
+  lastDiscoveredAt: 'lastDiscoveredAt',
+  reScanCount: 'reScanCount',
+  createdAt: 'createdAt',
+  id: 'id',
+  internalNetworkId: 'internalNetworkId',
+  integrationId: 'integrationId',
+} as const;
+
 export type TargetRepositoryDto = {
   /** Asset id */
   id: string;
@@ -9711,6 +9747,38 @@ export type TargetsControllerGetTargetsInWorkspaceParams = {
   scope?: TargetScopeType;
 };
 
+export type TargetsControllerExportTargetsToCSVParams = {
+  /**
+   * Only targets with an open critical vulnerability
+   */
+  hasCritical?: boolean;
+  /**
+   * Only targets not discovered in the last 30 days
+   */
+  stale?: boolean;
+  value?: string;
+  /**
+   * Filter by target type (DOMAIN, CIDR, or IP)
+   */
+  type?: TargetType;
+  /**
+   * Filter by scan status (pending, in_progress, completed, failed, cancelled)
+   */
+  status?: JobStatus;
+  /**
+   * Filter by target scope (INTERNAL or EXTERNAL)
+   */
+  scope?: TargetScopeType;
+  /**
+   * csv, json, or txt (target values only, one per line; ignores `fields`)
+   */
+  format?: TargetExportFormat;
+  /**
+   * Fields to export, in this order. Repeat the parameter or separate them with commas. Default: value, type, lastDiscoveredAt, createdAt.
+   */
+  fields?: TargetExportField[];
+};
+
 export type TargetsControllerGetTargetRepositoriesParams = {
   search?: string;
   page?: number;
@@ -14050,45 +14118,52 @@ export function useTargetsControllerGetTargetsInWorkspace<
 }
 
 /**
- * Exports all targets in a workspace to a CSV file containing value, type (DOMAIN or CIDR), last discovered date, and creation date for reporting and analysis purposes.
- * @summary Export targets to CSV
+ * Exports the targets of a workspace as CSV, JSON or a plain list of values. Takes the filters of the target list and the fields to include. Dates are ISO 8601; without `format` and `fields` the file is a CSV with value, type, last discovered date and creation date (DD-MM-YYYY).
+ * @summary Export targets
  */
 export const targetsControllerExportTargetsToCSV = (
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: SecondParameter<typeof orvalClient>,
   signal?: AbortSignal,
 ) => {
   return orvalClient<AppResponseSerialization>(
-    { url: `/api/targets/export`, method: 'GET', signal },
+    { url: `/api/targets/export`, method: 'GET', params, signal },
     options,
   );
 };
 
-export const getTargetsControllerExportTargetsToCSVQueryKey = () => {
-  return [`/api/targets/export`] as const;
+export const getTargetsControllerExportTargetsToCSVQueryKey = (
+  params?: TargetsControllerExportTargetsToCSVParams,
+) => {
+  return [`/api/targets/export`, ...(params ? [params] : [])] as const;
 };
 
 export const getTargetsControllerExportTargetsToCSVQueryOptions = <
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<
-      Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
-      TError,
-      TData
-    >
-  >;
-  request?: SecondParameter<typeof orvalClient>;
-}) => {
+>(
+  params?: TargetsControllerExportTargetsToCSVParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ?? getTargetsControllerExportTargetsToCSVQueryKey();
+    queryOptions?.queryKey ??
+    getTargetsControllerExportTargetsToCSVQueryKey(params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>
   > = ({ signal }) =>
-    targetsControllerExportTargetsToCSV(requestOptions, signal);
+    targetsControllerExportTargetsToCSV(params, requestOptions, signal);
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
@@ -14106,6 +14181,7 @@ export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params: undefined | TargetsControllerExportTargetsToCSVParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -14132,6 +14208,7 @@ export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -14158,6 +14235,7 @@ export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -14173,13 +14251,14 @@ export function useTargetsControllerExportTargetsToCSV<
   queryKey: DataTag<QueryKey, TData, TError>;
 };
 /**
- * @summary Export targets to CSV
+ * @summary Export targets
  */
 
 export function useTargetsControllerExportTargetsToCSV<
   TData = Awaited<ReturnType<typeof targetsControllerExportTargetsToCSV>>,
   TError = unknown,
 >(
+  params?: TargetsControllerExportTargetsToCSVParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -14194,8 +14273,10 @@ export function useTargetsControllerExportTargetsToCSV<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
-  const queryOptions =
-    getTargetsControllerExportTargetsToCSVQueryOptions(options);
+  const queryOptions = getTargetsControllerExportTargetsToCSVQueryOptions(
+    params,
+    options,
+  );
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,

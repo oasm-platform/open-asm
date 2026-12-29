@@ -4774,6 +4774,16 @@ export type I18nTranslations = {
         "run.jobsFinished": string;
         "run.jobs": string;
         "run.failed": string;
+        "export.title": string;
+        "export.description": string;
+        "export.format": string;
+        "export.formatTxt": string;
+        "export.txtHint": string;
+        "export.fields": string;
+        "export.selectAll": string;
+        "export.selectNone": string;
+        "export.useFilters": string;
+        "export.useFiltersHint": string;
         "start.created.few": string;
         "start.created.many": string;
         "start.skipped.few": string;

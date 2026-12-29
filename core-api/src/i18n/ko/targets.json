@@ -253,5 +253,15 @@
   "run.cancelDescription": "완료되지 않은 작업은 취소되며 워크플로는 더 이상 단계를 시작하지 않습니다.",
   "run.jobsFinished": "작업 {percent}% 완료",
   "run.jobs": "작업 {done}/{total}",
-  "run.failed": "· {count}개 실패"
+  "run.failed": "· {count}개 실패",
+  "export.title": "대상 내보내기",
+  "export.description": "다른 도구에서 사용할 수 있는 파일로 대상을 다운로드합니다.",
+  "export.format": "형식",
+  "export.formatTxt": "목록",
+  "export.txtHint": "대상 값만 한 줄에 하나씩 내보냅니다.",
+  "export.fields": "필드",
+  "export.selectAll": "모두 선택",
+  "export.selectNone": "선택 해제",
+  "export.useFilters": "목록의 필터 사용",
+  "export.useFiltersHint": "일치: {targets}. 끄면 워크스페이스의 모든 대상을 내보냅니다."
 }

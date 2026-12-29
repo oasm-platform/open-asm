@@ -1,5 +1,5 @@
 import type { UserContextPayload } from '@/common/interfaces/app.interface';
-import { AuditOutcome, IntegrationType, JobRunType } from '@/common/enums/enum';
+import { AuditOutcome, IntegrationType, JobRunType, JobStatus } from '@/common/enums/enum';
 import { ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
 import { EVENT_LISTENER_METADATA, EventEmitter2 } from '@nestjs/event-emitter';
 import type { TestingModule } from '@nestjs/testing';
@@ -130,6 +130,77 @@ describe('TargetsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('getTargetsForExport', () => {
+    /** Query builder stub: records its relation joins and ids, answers from `rows`. */
+    const stubQueries = (targets: Array<{ id: string }>) => {
+      const queries: Array<{ joins: string[]; ids?: string[] }> = [];
+      (mockTargetRepository.createQueryBuilder as jest.Mock).mockImplementation(() => {
+        const query: { joins: string[]; ids?: string[] } = { joins: [] };
+        queries.push(query);
+        const takeIds = (_: string, params?: { ids?: string[] }) => {
+          if (params?.ids) query.ids = params.ids;
+          return qb;
+        };
+        const qb: Record<string, unknown> = {
+          innerJoin: () => qb,
+          leftJoin: (relation: string) => (query.joins.push(relation), qb),
+          where: takeIds,
+          andWhere: takeIds,
+          select: () => qb,
+          addSelect: () => qb,
+          groupBy: () => qb,
+          having: () => qb,
+          orderBy: () => qb,
+          addOrderBy: () => qb,
+          getRawMany: () => {
+            if (!query.ids) return Promise.resolve(targets);
+            return Promise.resolve(
+              query.ids.map((id) =>
+                query.joins.includes('asset.assetServices')
+                  ? { id, totalAssetServices: 5 }
+                  : { id, totalAssets: 2, status: id === 't-0' ? 'in_progress' : 'completed' },
+              ),
+            );
+          },
+        };
+        return qb;
+      });
+      return queries;
+    };
+    const targets = Array.from({ length: 1001 }, (_, i) => ({ id: `t-${i}` }));
+
+    it('counts 500 targets at a time, never joining services with jobs', async () => {
+      const queries = stubQueries(targets);
+
+      const rows = await service.getTargetsForExport({}, 'ws-1', true);
+
+      expect(rows).toHaveLength(1001);
+      expect(rows[0]).toEqual({ id: 't-0', totalAssets: 2, status: 'in_progress', totalAssetServices: 5 });
+      expect(rows[1000].id).toBe('t-1000');
+      expect(queries.map((query) => query.ids?.length).filter(Boolean)).toEqual([500, 500, 500, 500, 1, 1]);
+      expect(
+        queries.filter(({ joins }) => joins.includes('asset.assetServices') && joins.includes('asset.jobs')),
+      ).toEqual([]);
+    });
+
+    it('keeps only the targets with the filtered scan status', async () => {
+      stubQueries(targets);
+
+      const rows = await service.getTargetsForExport({ status: JobStatus.IN_PROGRESS }, 'ws-1', false);
+
+      expect(rows.map((row) => row.id)).toEqual(['t-0']);
+    });
+
+    it('reads no assets, services or jobs when nothing needs them', async () => {
+      const queries = stubQueries(targets);
+
+      await service.getTargetsForExport({}, 'ws-1', false);
+
+      expect(queries).toHaveLength(1);
+      expect(queries[0].joins).toEqual([]);
+    });
   });
 
   describe('reScan', () => {

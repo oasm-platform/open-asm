@@ -280,5 +280,15 @@
   "run.cancelDescription": "Незавершённые задания будут отменены, и рабочий процесс не запустит следующие шаги.",
   "run.jobsFinished": "Завершено {percent}% заданий",
   "run.jobs": "{done}/{total} заданий",
-  "run.failed": "· ошибок: {count}"
+  "run.failed": "· ошибок: {count}",
+  "export.title": "Экспорт целей",
+  "export.description": "Скачайте цели в файле, который можно использовать в другом инструменте.",
+  "export.format": "Формат",
+  "export.formatTxt": "Список",
+  "export.txtHint": "Только значения целей, по одному в строке.",
+  "export.fields": "Поля",
+  "export.selectAll": "Выбрать все",
+  "export.selectNone": "Снять выбор",
+  "export.useFilters": "Использовать фильтры списка",
+  "export.useFiltersHint": "Найдено: {targets}. Отключите, чтобы экспортировать все цели рабочего пространства."
 }
