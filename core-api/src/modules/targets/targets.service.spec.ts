@@ -1862,16 +1862,23 @@ describe('TargetsService', () => {
     });
 
     it('getTargetsInWorkspace keeps the aggregate-first path for a status filter', async () => {
-      const builder = baseBuilder();
+      const builder = {
+        ...baseBuilder(),
+        clone: jest.fn().mockReturnThis(),
+        getQueryAndParameters: jest.fn().mockReturnValue(['SELECT 1', ['ws-1']]),
+      };
       (mockTargetRepository.createQueryBuilder as jest.Mock).mockReturnValue(
         builder,
       );
+      mockTargetRepository.query = jest.fn().mockResolvedValue([{ count: 3 }]);
 
-      await service.getTargetsInWorkspace(
+      const result = await service.getTargetsInWorkspace(
         { page: 1, limit: 10, status: 'pending' } as never,
         'ws-1',
       );
 
+      expect(result.total).toBe(3);
+      expect(builder.getCount).not.toHaveBeenCalled();
       expect(builder.having).toHaveBeenCalled();
       expect(builder.andWhere).not.toHaveBeenCalledWith(
         'targets.id IN (:...pageIds)',

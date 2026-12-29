@@ -314,4 +314,54 @@ describe('Targets bulk create and lifecycle', () => {
       .expect(200);
     expect(after.body.data.map((t: { id: string }) => t.id)).not.toContain(targetId);
   });
+
+  it('counts only the targets that match the status filter', async () => {
+    const list = async (query: Record<string, unknown>) => {
+      const res = await request(server)
+        .get('/api/targets')
+        .query({ page: 1, limit: 1, value: 'e2e-status', ...query })
+        .set('Cookie', cookie)
+        .set('X-Workspace-Id', workspaceId)
+        .expect(200);
+      const { total, pageCount, data } = res.body;
+      return { total, pageCount, rows: data.length };
+    };
+
+    const stamp = Date.now();
+    const create = await request(server)
+      .post('/api/targets/bulk')
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({
+        targets: [1, 2, 3, 4, 5, 6].map((n) => ({
+          value: `e2e-status-${n}-${stamp}.example.com`,
+          type: 'DOMAIN',
+        })),
+      })
+      .expect(201);
+    const ids: string[] = create.body.created.map((t: { id: string }) => t.id);
+
+    // Two scanning (one with a finished job too), one pending, one completed, two without jobs.
+    await dataSource.query(
+      `DELETE FROM jobs WHERE "assetId" IN (SELECT id FROM assets WHERE "targetId" = ANY($1))`,
+      [ids],
+    );
+    await dataSource.query(
+      `INSERT INTO jobs (status, category, "assetId", "toolId")
+       SELECT j.status, 'subdomains', a.id, (SELECT id FROM tools LIMIT 1)
+         FROM (VALUES ($1::uuid, 'in_progress'), ($1, 'completed'), ($2, 'in_progress'), ($3, 'pending'), ($4, 'completed'))
+              AS j("targetId", status)
+         JOIN assets a ON a."targetId" = j."targetId"`,
+      ids.slice(0, 4),
+    );
+
+    expect(await list({})).toEqual({ total: 6, pageCount: 6, rows: 1 });
+    expect(await list({ status: 'in_progress' })).toEqual({ total: 2, pageCount: 2, rows: 1 });
+    expect(await list({ status: 'pending' })).toEqual({ total: 1, pageCount: 1, rows: 1 });
+    expect(await list({ status: 'completed' })).toEqual({ total: 3, pageCount: 3, rows: 1 });
+    // A page past the end keeps the total, so the console can still show the pages.
+    expect(await list({ status: 'in_progress', page: 9 })).toEqual({ total: 2, pageCount: 2, rows: 0 });
+    // Sorting on an aggregate takes the same path without a status.
+    expect(await list({ sortBy: 'totalAssetServices' })).toEqual({ total: 6, pageCount: 6, rows: 1 });
+  });
 });
