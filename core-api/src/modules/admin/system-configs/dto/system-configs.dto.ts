@@ -3,6 +3,10 @@ import {
   PresignUploadRequestDto,
   PresignUploadResponseDto,
 } from '@/modules/storage/dto/presign-storage.dto';
+import {
+  EMAIL_TEMPLATE_EVENT_KEYS,
+  EmailTemplateEvent,
+} from '../email-template.events';
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import type { ValidatorConstraintInterface } from 'class-validator';
@@ -24,6 +28,9 @@ import {
   ValidateNested,
   ValidatorConstraint,
 } from 'class-validator';
+
+export const EMAIL_TEMPLATES_MAX = EMAIL_TEMPLATE_EVENT_KEYS.length;
+export const EMAIL_TEMPLATE_BODY_MAX_LENGTH = 200_000;
 
 /**
  * Response DTO for system configuration
@@ -178,6 +185,113 @@ export class MailServerSettingsDto {
 }
 
 /**
+ * Admin-authored override for an auth email event. `{{variable}}`
+ * placeholders must come from that event's fixed variable list.
+ */
+export class EmailTemplateDto {
+  @ApiProperty({
+    enum: EmailTemplateEvent,
+    enumName: 'EmailTemplateEvent',
+    example: EmailTemplateEvent.VERIFICATION,
+  })
+  @IsEnum(EmailTemplateEvent)
+  event: EmailTemplateEvent;
+
+  @ApiProperty({ example: 'Verify your email for {{brandName}}' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  subject: string;
+
+  @ApiProperty({
+    description: 'HTML body; {{variable}} placeholders are replaced on render',
+  })
+  @IsString()
+  @MaxLength(EMAIL_TEMPLATE_BODY_MAX_LENGTH)
+  body: string;
+}
+
+/** Custom email templates (`settings.emailTemplates`) */
+export class EmailTemplatesSettingsDto {
+  @ApiPropertyOptional({ type: [EmailTemplateDto], default: [] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(EMAIL_TEMPLATES_MAX)
+  @ValidateNested({ each: true })
+  @Type(() => EmailTemplateDto)
+  templates?: EmailTemplateDto[];
+}
+
+export class SendEmailTemplateTestDto {
+  @ApiProperty({
+    enum: EmailTemplateEvent,
+    enumName: 'EmailTemplateEvent',
+    example: EmailTemplateEvent.VERIFICATION,
+  })
+  @IsEnum(EmailTemplateEvent)
+  event: EmailTemplateEvent;
+
+  @ApiProperty({ example: 'admin@example.com' })
+  @IsEmail()
+  to: string;
+
+  @ApiProperty({ example: 'Verify your email for {{brandName}}' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  subject: string;
+
+  @ApiProperty({
+    description: 'HTML body; sample event values fill {{variable}} placeholders',
+  })
+  @IsString()
+  @MaxLength(EMAIL_TEMPLATE_BODY_MAX_LENGTH)
+  body: string;
+}
+
+export class EmailTemplateVariableDto {
+  @ApiProperty({ example: 'userName' })
+  name: string;
+
+  @ApiProperty({ example: 'Ada Lovelace' })
+  sample: string;
+}
+
+export class EmailTemplateEventDto {
+  @ApiProperty({
+    enum: EmailTemplateEvent,
+    enumName: 'EmailTemplateEvent',
+  })
+  event: EmailTemplateEvent;
+
+  @ApiProperty({
+    description: 'Template shown when no custom override is saved',
+  })
+  defaultSubject: string;
+
+  @ApiProperty({
+    description: 'HTML body shown when no custom override is saved',
+  })
+  defaultBody: string;
+
+  @ApiProperty({ type: [EmailTemplateVariableDto] })
+  variables: EmailTemplateVariableDto[];
+}
+
+export class EmailTemplateEventsResponseDto {
+  @ApiProperty({ type: [EmailTemplateEventDto] })
+  events: EmailTemplateEventDto[];
+}
+
+export class EmailImagePresignResponseDto extends PresignUploadResponseDto {
+  @ApiProperty({
+    description:
+      'URL to embed in the email HTML; relative values resolve against the console origin',
+  })
+  url: string;
+}
+
+/**
  * Feature settings, one optional nested DTO per section. Adding a section
  * needs only a property here (`@ValidateNested()` + `@Type()`) and its
  * defaults in SystemConfigsService — no migration.
@@ -200,6 +314,12 @@ export class SystemSettingsDto {
   @ValidateNested()
   @Type(() => MailServerSettingsDto)
   mailServer?: MailServerSettingsDto;
+
+  @ApiPropertyOptional({ type: () => EmailTemplatesSettingsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EmailTemplatesSettingsDto)
+  emailTemplates?: EmailTemplatesSettingsDto;
 }
 
 export class SendTestMailDto {

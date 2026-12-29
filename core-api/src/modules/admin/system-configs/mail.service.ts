@@ -11,6 +11,16 @@ import type { Auth } from 'better-auth';
 import { createTransport } from 'nodemailer';
 import { SystemConfigsService } from './system-configs.service';
 import { InvalidInputError } from '@/common/errors/domain.errors';
+import {
+  buildAuthEmailVariables,
+  EmailTemplateEvent,
+  sampleEmailTemplateVariables,
+} from './email-template.events';
+import {
+  buildCustomEmail,
+  buildPasswordResetEmail,
+  buildVerificationEmail,
+} from './mail.template';
 
 export interface MailMessage {
   to: string;
@@ -19,19 +29,11 @@ export interface MailMessage {
   html?: string;
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
-        char
-      ] ?? char,
-  );
-
 /**
  * Sends mail through the server an admin set up in system settings
  * (`settings.mailServer`). The settings are read on every send, so a change
- * applies at once. Also gives better-auth its verification-email sender.
+ * applies at once. Also gives better-auth its verification-email and
+ * password-reset senders.
  */
 @Injectable()
 export class MailService implements OnModuleInit {
@@ -47,14 +49,43 @@ export class MailService implements OnModuleInit {
     // Set on the object auth.ts declares: better-auth shares it and reads the
     // sender on every call. Only HTTP calls carry a request, so server-side
     // sign-ups (the first-admin bootstrap) get no email.
-    const { emailVerification } = this.auth.options;
-    if (!emailVerification) return;
+    const { emailVerification, emailAndPassword } = this.auth.options;
     // A single sign-on user signs in through the provider, never with this
     // address, so a new SSO account gets no link either.
-    emailVerification.sendVerificationEmail = ({ user, url }, request) =>
-      request && !new URL(request.url).pathname.includes('/oauth2/callback/')
-        ? this.sendVerificationEmail(user, url)
-        : Promise.resolve();
+    if (emailVerification) {
+      emailVerification.sendVerificationEmail = ({ user, url }, request) =>
+        request && !new URL(request.url).pathname.includes('/oauth2/callback/')
+          ? this.sendAuthEmail(
+              user,
+              'verification',
+              EmailTemplateEvent.VERIFICATION,
+              url,
+              (brandName) =>
+                buildVerificationEmail({
+                  to: user.email,
+                  userName: user.name,
+                  brandName,
+                  url,
+                }),
+            )
+          : Promise.resolve();
+    }
+    if (emailAndPassword) {
+      emailAndPassword.sendResetPassword = ({ user, url }) =>
+        this.sendAuthEmail(
+          user,
+          'password reset',
+          EmailTemplateEvent.PASSWORD_RESET,
+          url,
+          (brandName) =>
+            buildPasswordResetEmail({
+              to: user.email,
+              userName: user.name,
+              brandName,
+              url,
+            }),
+        );
+    }
   }
 
   /** Sends one message; throws when the mail server is off or refuses it */
@@ -103,40 +134,66 @@ export class MailService implements OnModuleInit {
     return { message: 'Test email sent' };
   }
 
+  /** Sends a draft custom template with sample event values; failures are 400 */
+  async sendTemplateTest(input: {
+    event: EmailTemplateEvent;
+    to: string;
+    subject: string;
+    body: string;
+  }): Promise<DefaultMessageResponseDto> {
+    try {
+      await this.send(
+        buildCustomEmail({
+          to: input.to,
+          subject: input.subject,
+          body: input.body,
+          variables: sampleEmailTemplateVariables(input.event),
+        }),
+      );
+    } catch (error) {
+      throw new InvalidInputError(
+        `Test email failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
+    return { message: 'Test email sent' };
+  }
+
   /**
    * Logged, not thrown: the account exists either way, and the sign-in page
-   * offers to send the link again.
+   * offers to send the link again. A reset request also stays a generic
+   * success whether or not the mail server accepts it.
    */
-  private async sendVerificationEmail(
+  private async sendAuthEmail(
     user: { id: string; name: string; email: string },
+    kind: 'verification' | 'password reset',
+    event: EmailTemplateEvent,
     url: string,
+    buildFallback: (brandName: string) => MailMessage,
   ): Promise<void> {
     try {
-      const { name } = await this.systemConfigsService.getConfig();
-      await this.send({
-        to: user.email,
-        subject: `Verify your email for ${name}`,
-        text: [
-          `Hi ${user.name},`,
-          '',
-          `Confirm your email address to finish signing up for ${name}:`,
-          url,
-          '',
-          'The link expires in 24 hours. Once you confirm, an administrator approves your account before you can sign in.',
-          '',
-          "If you didn't sign up, you can ignore this email.",
-        ].join('\n'),
-        html: [
-          `<p>Hi ${escapeHtml(user.name)},</p>`,
-          `<p>Confirm your email address to finish signing up for ${escapeHtml(name)}:</p>`,
-          `<p><a href="${escapeHtml(url)}">Verify email</a></p>`,
-          '<p>The link expires in 24 hours. Once you confirm, an administrator approves your account before you can sign in.</p>',
-          "<p>If you didn't sign up, you can ignore this email.</p>",
-        ].join('\n'),
-      });
+      const [{ name }, templates] = await Promise.all([
+        this.systemConfigsService.getConfig(),
+        this.systemConfigsService.getEmailTemplates(),
+      ]);
+      const template = templates.find((item) => item.event === event);
+      await this.send(
+        template
+          ? buildCustomEmail({
+              to: user.email,
+              subject: template.subject,
+              body: template.body,
+              variables: buildAuthEmailVariables(event, {
+                brandName: name,
+                userName: user.name,
+                userEmail: user.email,
+                url,
+              }),
+            })
+          : buildFallback(name),
+      );
     } catch (error) {
       this.logger.error(
-        `Failed to send the verification email for user ${user.id}`,
+        `Failed to send the ${kind} email for user ${user.id}`,
         error instanceof Error ? error.stack : error,
       );
     }

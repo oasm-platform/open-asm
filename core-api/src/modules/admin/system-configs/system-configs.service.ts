@@ -7,12 +7,19 @@ import { Repository } from 'typeorm';
 import { StorageService } from '@/modules/storage/storage.service';
 import {
   AdminAccessSettingsDto,
+  EmailTemplateDto,
+  EmailTemplatesSettingsDto,
   MailProvider,
   MailServerSettingsDto,
   SystemConfigResponseDto,
   SystemSettingsDto,
   UpdateSystemConfigDto,
 } from './dto/system-configs.dto';
+import {
+  EMAIL_TEMPLATE_EVENT_KEYS,
+  EmailTemplateEvent,
+  findUnknownEmailTemplateVariables,
+} from './email-template.events';
 import { SystemConfig, SystemSettings } from './entities/system-config.entity';
 import { InvalidInputError } from '@/common/errors/domain.errors';
 
@@ -50,6 +57,7 @@ export class SystemConfigsService {
       fromEmail: '',
       fromName: '',
     },
+    emailTemplates: { templates: [] },
   };
 
   constructor(
@@ -155,7 +163,37 @@ export class SystemConfigsService {
     return {
       ...settings,
       mailServer: { ...mailServer, hasPassword: !!password },
+      emailTemplates: { templates: this.readEmailTemplates(settings) },
     };
+  }
+
+  /** Saved auth-email overrides, ignoring legacy/malformed rows */
+  async getEmailTemplates(): Promise<EmailTemplateDto[]> {
+    return this.readEmailTemplates(await this.getSettings());
+  }
+
+  private readEmailTemplates(settings: SystemSettings): EmailTemplateDto[] {
+    const raw = settings.emailTemplates?.templates;
+    if (!Array.isArray(raw)) return [];
+    const validEvents = new Set<string>(EMAIL_TEMPLATE_EVENT_KEYS);
+    const templates: EmailTemplateDto[] = [];
+    for (const item of raw as unknown[]) {
+      if (typeof item !== 'object' || item === null) continue;
+      const { event, subject, body } = item as Record<string, unknown>;
+      if (
+        typeof event === 'string' &&
+        validEvents.has(event) &&
+        typeof subject === 'string' &&
+        typeof body === 'string'
+      ) {
+        templates.push({
+          event: event as EmailTemplateEvent,
+          subject,
+          body,
+        });
+      }
+    }
+    return templates;
   }
 
   /** The mail server with defaults filled in; `password` stays encrypted */
@@ -207,6 +245,11 @@ export class SystemConfigsService {
       patch.adminAccess = this.prepareAdminAccessPatch(
         dto.adminAccess,
         requesterIp,
+      );
+    }
+    if (dto.emailTemplates) {
+      patch.emailTemplates = this.prepareEmailTemplatesPatch(
+        dto.emailTemplates,
       );
     }
     const sections = Object.entries(patch).filter(
@@ -267,6 +310,44 @@ export class SystemConfigsService {
       );
     }
     return { allowedIps };
+  }
+
+  /**
+   * Each auth event has one optional override; its placeholders must come from
+   * the event's fixed variable list so the real send always supplies data.
+   */
+  private prepareEmailTemplatesPatch(
+    dto: EmailTemplatesSettingsDto,
+  ): Record<string, unknown> {
+    if (!dto.templates) return {};
+    const templates = dto.templates.map((template) => ({
+      event: template.event,
+      subject: template.subject.trim(),
+      body: template.body,
+    }));
+    const events = new Set<EmailTemplateEvent>();
+    for (const template of templates) {
+      if (!template.subject) {
+        throw new InvalidInputError('Email template subject is required');
+      }
+      if (events.has(template.event)) {
+        throw new InvalidInputError(
+          `Duplicate email template event: ${template.event}`,
+        );
+      }
+      events.add(template.event);
+      const [variable] = findUnknownEmailTemplateVariables(
+        template.event,
+        template.subject,
+        template.body,
+      );
+      if (variable) {
+        throw new InvalidInputError(
+          `Unknown email template variable: ${variable}`,
+        );
+      }
+    }
+    return { templates };
   }
 
   /**

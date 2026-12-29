@@ -112,6 +112,7 @@
   "route.workerAdmin": "ワーカー · 管理",
   "route.brandAdmin": "ブランド · 管理",
   "route.mailServerAdmin": "メールサーバー · 管理",
+  "route.emailTemplatesAdmin": "メールテンプレート — 管理",
   "route.authenticationAdmin": "認証 · 管理",
   "route.aboutAdmin": "概要 · 管理",
   "route.workspaces": "ワークスペース",

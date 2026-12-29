@@ -112,6 +112,7 @@
   "route.workerAdmin": "Воркер · Админ",
   "route.brandAdmin": "Бренд · Администрирование",
   "route.mailServerAdmin": "Почтовый сервер · Администрирование",
+  "route.emailTemplatesAdmin": "Шаблоны писем — Администрирование",
   "route.authenticationAdmin": "Аутентификация · Администрирование",
   "route.aboutAdmin": "О системе · Администрирование",
   "route.workspaces": "Рабочие пространства",

@@ -4,6 +4,7 @@ import {
   Info,
   KeyRound,
   Mail,
+  Mails,
   Palette,
   Server,
   User,
@@ -60,6 +61,11 @@ const adminMenu = (t: TFunction): NavGroup[] => [
         title: t('admin.nav.mailServer'),
         icon: <Mail />,
         url: '/admin/mail-server',
+      },
+      {
+        title: t('admin.nav.emailTemplates'),
+        icon: <Mails />,
+        url: '/admin/email-templates',
       },
       {
         title: t('admin.nav.about'),

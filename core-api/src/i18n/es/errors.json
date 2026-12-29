@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "Se requiere confirmar la contraseña",
   "passwordConfirmationImpersonation": "La confirmación de contraseña no está disponible mientras se suplanta a un usuario",
   "passwordConfirmationInvalidPassword": "Contraseña incorrecta",
-  "passwordConfirmationRateLimited": "Demasiados intentos de confirmación de contraseña"
+  "passwordConfirmationRateLimited": "Demasiados intentos de confirmación de contraseña",
+  "emailTemplateSubjectRequired": "El asunto de la plantilla de correo es obligatorio",
+  "emailTemplateDuplicateEvent": "Evento de plantilla de correo duplicado: {event}",
+  "emailTemplateUnknownVariable": "Variable de plantilla de correo desconocida: {variable}",
+  "emailTemplateImageUrlUnresolved": "No se pudo resolver la URL de la imagen"
 }

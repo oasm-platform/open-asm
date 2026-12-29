@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "Требуется подтверждение пароля",
   "passwordConfirmationImpersonation": "Подтверждение пароля недоступно при олицетворении пользователя",
   "passwordConfirmationInvalidPassword": "Неверный пароль",
-  "passwordConfirmationRateLimited": "Слишком много попыток подтверждения пароля"
+  "passwordConfirmationRateLimited": "Слишком много попыток подтверждения пароля",
+  "emailTemplateSubjectRequired": "Тема шаблона письма обязательна",
+  "emailTemplateDuplicateEvent": "Дублирующееся событие шаблона письма: {event}",
+  "emailTemplateUnknownVariable": "Неизвестная переменная шаблона письма: {variable}",
+  "emailTemplateImageUrlUnresolved": "?? ??????? ?????????? URL ???????????"
 }

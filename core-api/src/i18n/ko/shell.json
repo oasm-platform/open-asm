@@ -112,6 +112,7 @@
   "route.workerAdmin": "워커 · 관리자",
   "route.brandAdmin": "브랜드 · 관리자",
   "route.mailServerAdmin": "메일 서버 · 관리자",
+  "route.emailTemplatesAdmin": "이메일 템플릿 — 관리자",
   "route.authenticationAdmin": "인증 · 관리자",
   "route.aboutAdmin": "정보 · 관리자",
   "route.workspaces": "워크스페이스",

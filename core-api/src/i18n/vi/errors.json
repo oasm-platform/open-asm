@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "Cần xác nhận mật khẩu",
   "passwordConfirmationImpersonation": "Không thể xác nhận mật khẩu khi đang đóng vai người dùng khác",
   "passwordConfirmationInvalidPassword": "Mật khẩu không đúng",
-  "passwordConfirmationRateLimited": "Quá nhiều lần thử xác nhận mật khẩu"
+  "passwordConfirmationRateLimited": "Quá nhiều lần thử xác nhận mật khẩu",
+  "emailTemplateSubjectRequired": "Tiêu đề mẫu email là bắt buộc",
+  "emailTemplateDuplicateEvent": "Sự kiện mẫu email bị trùng: {event}",
+  "emailTemplateUnknownVariable": "Biến mẫu email không hợp lệ: {variable}",
+  "emailTemplateImageUrlUnresolved": "Kh?ng th? t?o URL cho ?nh"
 }

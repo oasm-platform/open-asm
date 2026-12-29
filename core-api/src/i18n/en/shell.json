@@ -112,6 +112,7 @@
   "route.workerAdmin": "Worker · Admin",
   "route.brandAdmin": "Brand · Admin",
   "route.mailServerAdmin": "Mail server · Admin",
+  "route.emailTemplatesAdmin": "Email templates — Admin",
   "route.authenticationAdmin": "Authentication · Admin",
   "route.aboutAdmin": "About · Admin",
   "route.workspaces": "Workspaces",

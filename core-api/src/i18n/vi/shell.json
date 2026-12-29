@@ -112,6 +112,7 @@
   "route.workerAdmin": "Worker · Quản trị",
   "route.brandAdmin": "Thương hiệu · Quản trị",
   "route.mailServerAdmin": "Máy chủ mail · Quản trị",
+  "route.emailTemplatesAdmin": "Mẫu email — Quản trị",
   "route.authenticationAdmin": "Xác thực · Quản trị",
   "route.aboutAdmin": "Giới thiệu · Quản trị",
   "route.workspaces": "Workspace",

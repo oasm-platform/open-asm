@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "パスワードの確認が必要です",
   "passwordConfirmationImpersonation": "ユーザーをなりすまし中はパスワードを確認できません",
   "passwordConfirmationInvalidPassword": "パスワードが正しくありません",
-  "passwordConfirmationRateLimited": "パスワード確認の試行回数が多すぎます"
+  "passwordConfirmationRateLimited": "パスワード確認の試行回数が多すぎます",
+  "emailTemplateSubjectRequired": "メールテンプレートの件名は必須です",
+  "emailTemplateDuplicateEvent": "メールテンプレートのイベントが重複しています: {event}",
+  "emailTemplateUnknownVariable": "不明なメールテンプレート変数: {variable}",
+  "emailTemplateImageUrlUnresolved": "??? URL ???????????"
 }

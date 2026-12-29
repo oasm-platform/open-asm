@@ -130,10 +130,14 @@ export const auth: unknown = betterAuth({
     // A public sign-up starts pending approval, so it gets no session. With
     // this off better-auth also answers a taken email like a new one.
     autoSignIn: false,
+    // MailService wires the reset sender at boot; keep this in step with the
+    // "The link expires in 1 hour" wording of the reset email template.
+    resetPasswordTokenExpiresIn: 60 * 60,
   },
   // A public sign-up gets a link to confirm its email; an admin can approve
-  // the account once it is confirmed (PendingApprovalHook). The sender is set
-  // at boot by MailService, which uses the mail server from system settings.
+  // the account once it is confirmed (PendingApprovalHook). MailService wires
+  // the verification and password-reset senders at boot, using the mail server
+  // from system settings.
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: false,

@@ -39,6 +39,11 @@ tasks:
   proto:
     cmds:
       - task: :proto
+  # Render the branded auth emails to HTML/text in core-api/.tmp/mail-preview
+  # for a visual check without running an SMTP server.
+  mail:preview:
+    cmds:
+      - pnpm exec ts-node --transpile-only scripts/preview-mail.ts
   # Run tests
   # Executes unit and integration tests for the core-api application
   test:

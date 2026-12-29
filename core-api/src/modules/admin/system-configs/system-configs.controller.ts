@@ -19,8 +19,11 @@ import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Admin } from '../admin.decorator';
 import {
   ConfirmLogoRequestDto,
+  EmailImagePresignResponseDto,
+  EmailTemplateEventsResponseDto,
   LogoPresignRequestDto,
   LogoPresignResponseDto,
+  SendEmailTemplateTestDto,
   SendTestMailDto,
   SystemConfigResponseDto,
   SystemSettingsDto,
@@ -28,6 +31,10 @@ import {
 } from './dto/system-configs.dto';
 import { MailService } from './mail.service';
 import { SystemConfigsService } from './system-configs.service';
+import {
+  EMAIL_TEMPLATE_EVENTS,
+  EMAIL_TEMPLATE_EVENT_KEYS,
+} from './email-template.events';
 import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
 
 const LOGO_MAX_SIZE_BYTES = 5 * 1024 * 1024;
@@ -153,6 +160,85 @@ export class SystemConfigsController {
     @Body() dto: SendTestMailDto,
   ): Promise<DefaultMessageResponseDto> {
     return this.mailService.sendTest(dto.to);
+  }
+
+  @Get('email-templates/events')
+  @Doc<EmailTemplateEventsResponseDto>({
+    summary: 'List auth email events and their fixed variables',
+    description:
+      'Each auth event supplies a fixed set of variables; templates may only use those names',
+    response: {
+      serialization: EmailTemplateEventsResponseDto,
+    },
+  })
+  listEmailTemplateEvents(): EmailTemplateEventsResponseDto {
+    return {
+      events: EMAIL_TEMPLATE_EVENT_KEYS.map(
+        (event) => EMAIL_TEMPLATE_EVENTS[event],
+      ),
+    };
+  }
+
+  /**
+   * Send a draft custom email template through the saved mail server
+   * @param dto Recipient, subject, HTML body and placeholder values
+   * @returns Success message
+   */
+  @Post('email-templates/test')
+  @Doc<DefaultMessageResponseDto>({
+    summary: 'Send a custom email template as a test',
+    description:
+      'Renders subject and body with the event sample values and sends through the saved mail server',
+    response: {
+      serialization: DefaultMessageResponseDto,
+    },
+  })
+  async sendEmailTemplateTest(
+    @Body() dto: SendEmailTemplateTestDto,
+  ): Promise<DefaultMessageResponseDto> {
+    return this.mailService.sendTemplateTest(dto);
+  }
+
+  /**
+   * Presign an image upload for the custom email template editor. Images land
+   * in the public `system` bucket so mail clients can fetch them.
+   */
+  @Post('email-templates/image/presign')
+  @ApiOperation({
+    summary: 'Create a presigned URL for a custom email template image',
+  })
+  @ApiBody({ type: LogoPresignRequestDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Presigned image upload URL created successfully',
+    type: EmailImagePresignResponseDto,
+  })
+  @ApiResponse({ status: 400, description: 'Invalid file name or extension' })
+  async presignEmailImage(
+    @Body() dto: LogoPresignRequestDto,
+  ): Promise<EmailImagePresignResponseDto> {
+    const bucket = 'system';
+    const key = this.storageService.generateObjectKey(dto.fileName, {
+      prefix: 'email-image',
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+    });
+    const extension = key.slice(key.lastIndexOf('.') + 1).toLowerCase();
+    const contentType =
+      this.storageService.resolveMimeType(extension) ??
+      'application/octet-stream';
+
+    const { url, path, expiresIn } =
+      await this.storageService.getPresignedUploadUrl({
+        bucket,
+        key,
+        contentType,
+      });
+    const imageUrl = await this.storageService.signStoragePath(path);
+    if (!imageUrl) {
+      throw new BadRequestException('Could not resolve the image URL');
+    }
+
+    return { uploadUrl: url, key, path, contentType, expiresIn, url: imageUrl };
   }
 
   /**

@@ -10,6 +10,7 @@ import type { SystemSettings } from './entities/system-config.entity';
 import { SystemConfig } from './entities/system-config.entity';
 import { SystemConfigsService } from './system-configs.service';
 import { InvalidInputError } from '@/common/errors/domain.errors';
+import { EmailTemplateEvent } from './email-template.events';
 
 describe('SystemConfigsService', () => {
   let service: SystemConfigsService;
@@ -209,6 +210,7 @@ describe('SystemConfigsService', () => {
           fromEmail: '',
           fromName: '',
         },
+        emailTemplates: { templates: [] },
       });
     });
   });
@@ -449,6 +451,83 @@ describe('SystemConfigsService', () => {
         );
 
         expect(savedAllowedIps()).toEqual([]);
+      });
+    });
+
+    describe('email templates', () => {
+      const savedTemplates = () =>
+        (
+          JSON.parse(
+            (queryBuilder.setParameter.mock.calls[0] as [string, string])[1],
+          ) as { emailTemplates: { templates: Array<Record<string, string>> } }
+        ).emailTemplates.templates;
+
+      it('trims the subject and keeps the body verbatim', async () => {
+        await service.updateSettings({
+          emailTemplates: {
+            templates: [
+              {
+                event: EmailTemplateEvent.VERIFICATION,
+                subject: ' Hi {{userName}} ',
+                body: '<p>Hi {{userName}}</p>',
+              },
+            ],
+          },
+        });
+
+        expect(savedTemplates()).toEqual([
+          {
+            event: EmailTemplateEvent.VERIFICATION,
+            subject: 'Hi {{userName}}',
+            body: '<p>Hi {{userName}}</p>',
+          },
+        ]);
+      });
+
+      it('refuses duplicate events', async () => {
+        const template = {
+          event: EmailTemplateEvent.VERIFICATION,
+          subject: 'Hi',
+          body: '<p>Hi</p>',
+        };
+        await expect(
+          service.updateSettings({
+            emailTemplates: { templates: [template, template] },
+          }),
+        ).rejects.toBeInstanceOf(InvalidInputError);
+        expect(queryBuilder.execute).not.toHaveBeenCalled();
+      });
+
+      it('refuses a blank subject', async () => {
+        await expect(
+          service.updateSettings({
+            emailTemplates: {
+              templates: [
+                {
+                  event: EmailTemplateEvent.VERIFICATION,
+                  subject: ' ',
+                  body: '',
+                },
+              ],
+            },
+          }),
+        ).rejects.toBeInstanceOf(InvalidInputError);
+      });
+
+      it('refuses a variable the event does not supply', async () => {
+        await expect(
+          service.updateSettings({
+            emailTemplates: {
+              templates: [
+                {
+                  event: EmailTemplateEvent.VERIFICATION,
+                  subject: 'Hi {{resetUrl}}',
+                  body: '<p>{{resetUrl}}</p>',
+                },
+              ],
+            },
+          }),
+        ).rejects.toBeInstanceOf(InvalidInputError);
       });
     });
   });

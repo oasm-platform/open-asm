@@ -15,6 +15,7 @@ import { MailService } from './mail.service';
 import { SystemConfigsController } from './system-configs.controller';
 import { SystemConfigsService } from './system-configs.service';
 import { InvalidInputError } from '@/common/errors/domain.errors';
+import { EmailTemplateEvent } from './email-template.events';
 import { PasswordConfirmationService } from '@/modules/auth/password-confirmation.service';
 
 const LOGO_MAX_SIZE_BYTES = 5 * 1024 * 1024;
@@ -40,7 +41,7 @@ describe('SystemConfigsController', () => {
       'getConfig' | 'getRawLogoPath' | 'updateConfig' | 'removeLogo'
     >
   >;
-  const mailService = { sendTest: jest.fn() };
+  const mailService = { sendTest: jest.fn(), sendTemplateTest: jest.fn() };
 
   beforeEach(async () => {
     const rustFsClient = { getClient: jest.fn(), getPresignClient: jest.fn() };
@@ -579,6 +580,68 @@ describe('SystemConfigsController', () => {
         controller.sendTestMail({ to: 'admin@example.com' }),
       ).resolves.toEqual({ message: 'Test email sent' });
       expect(mailService.sendTest).toHaveBeenCalledWith('admin@example.com');
+    });
+  });
+
+  describe('sendEmailTemplateTest', () => {
+    it('sends the draft template for its event', async () => {
+      const dto = {
+        event: EmailTemplateEvent.VERIFICATION,
+        to: 'admin@example.com',
+        subject: 'Hi {{userName}}',
+        body: '<p>Hi {{userName}}</p>',
+      };
+      mailService.sendTemplateTest.mockResolvedValue({
+        message: 'Test email sent',
+      });
+
+      await expect(controller.sendEmailTemplateTest(dto)).resolves.toEqual({
+        message: 'Test email sent',
+      });
+      expect(mailService.sendTemplateTest).toHaveBeenCalledWith(dto);
+    });
+  });
+
+  describe('listEmailTemplateEvents', () => {
+    it('lists each auth event with its fixed variables', () => {
+      const { events } = controller.listEmailTemplateEvents();
+      expect(events.map((item) => item.event)).toEqual([
+        EmailTemplateEvent.VERIFICATION,
+        EmailTemplateEvent.PASSWORD_RESET,
+      ]);
+      expect(events[0].variables.map((item) => item.name)).toContain(
+        'verificationUrl',
+      );
+    });
+  });
+
+  describe('presignEmailImage', () => {
+    it('signs an image upload and returns a URL to embed', async () => {
+      generateObjectKey.mockReturnValue('email-image-abc.png');
+      jest.mocked(storageService.getPresignedUploadUrl).mockResolvedValueOnce({
+        url: 'https://storage.test/email-image?sig=1',
+        key: 'email-image-abc.png',
+        path: 'system/email-image-abc.png',
+        expiresIn: 900,
+      });
+      jest
+        .spyOn(storageService, 'signStoragePath')
+        .mockResolvedValue('/api/storage/system/email-image-abc.png');
+
+      await expect(
+        controller.presignEmailImage({ fileName: 'banner.png' }),
+      ).resolves.toEqual({
+        uploadUrl: 'https://storage.test/email-image?sig=1',
+        key: 'email-image-abc.png',
+        path: 'system/email-image-abc.png',
+        contentType: 'image/png',
+        expiresIn: 900,
+        url: '/api/storage/system/email-image-abc.png',
+      });
+      expect(generateObjectKey).toHaveBeenCalledWith('banner.png', {
+        prefix: 'email-image',
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+      });
     });
   });
 });

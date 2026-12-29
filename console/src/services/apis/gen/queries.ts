@@ -3184,20 +3184,77 @@ export type MailServerSettingsDto = {
   fromName?: string;
 };
 
+export type EmailTemplateEvent =
+  (typeof EmailTemplateEvent)[keyof typeof EmailTemplateEvent];
+
+export const EmailTemplateEvent = {
+  verification: 'verification',
+  password_reset: 'password_reset',
+} as const;
+
+export type EmailTemplateDto = {
+  event: EmailTemplateEvent;
+  subject: string;
+  /** HTML body; {{variable}} placeholders are replaced on render */
+  body: string;
+};
+
+export type EmailTemplatesSettingsDto = {
+  templates?: EmailTemplateDto[];
+};
+
 export type SystemSettingsDto = {
   auth?: AuthSettingsDto;
   adminAccess?: AdminAccessSettingsDto;
   mailServer?: MailServerSettingsDto;
+  emailTemplates?: EmailTemplatesSettingsDto;
 };
 
 export type SendTestMailDto = {
   to: string;
 };
 
+export type EmailTemplateVariableDto = {
+  name: string;
+  sample: string;
+};
+
+export type EmailTemplateEventDto = {
+  event: EmailTemplateEvent;
+  /** Template shown when no custom override is saved */
+  defaultSubject: string;
+  /** HTML body shown when no custom override is saved */
+  defaultBody: string;
+  variables: EmailTemplateVariableDto[];
+};
+
+export type EmailTemplateEventsResponseDto = {
+  events: EmailTemplateEventDto[];
+};
+
+export type SendEmailTemplateTestDto = {
+  event: EmailTemplateEvent;
+  to: string;
+  subject: string;
+  /** HTML body; sample event values fill {{variable}} placeholders */
+  body: string;
+};
+
 export type LogoPresignRequestDto = {
   /** Original file name of the object */
   fileName: string;
   contentType?: string;
+};
+
+export type EmailImagePresignResponseDto = {
+  uploadUrl: string;
+  key: string;
+  path: string;
+  contentType: string;
+  /** Lifetime of the presigned URL in seconds */
+  expiresIn: number;
+  /** URL to embed in the email HTML; relative values resolve against the console origin */
+  url: string;
 };
 
 export type LogoPresignResponseDto = {
@@ -35527,6 +35584,387 @@ export const useSystemConfigsControllerSendTestMail = <
 > => {
   return useMutation(
     getSystemConfigsControllerSendTestMailMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Each auth event supplies a fixed set of variables; templates may only use those names
+ * @summary List auth email events and their fixed variables
+ */
+export const systemConfigsControllerListEmailTemplateEvents = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<EmailTemplateEventsResponseDto>(
+    {
+      url: `/api/admin/system-configs/email-templates/events`,
+      method: 'GET',
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSystemConfigsControllerListEmailTemplateEventsQueryKey = () => {
+  return [`/api/admin/system-configs/email-templates/events`] as const;
+};
+
+export const getSystemConfigsControllerListEmailTemplateEventsQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+  >,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<
+        ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+      >,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getSystemConfigsControllerListEmailTemplateEventsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>>
+  > = ({ signal }) =>
+    systemConfigsControllerListEmailTemplateEvents(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type SystemConfigsControllerListEmailTemplateEventsQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>>
+  >;
+export type SystemConfigsControllerListEmailTemplateEventsQueryError = unknown;
+
+export function useSystemConfigsControllerListEmailTemplateEvents<
+  TData = Awaited<
+    ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+  >,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useSystemConfigsControllerListEmailTemplateEvents<
+  TData = Awaited<
+    ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+  >,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useSystemConfigsControllerListEmailTemplateEvents<
+  TData = Awaited<
+    ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+  >,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List auth email events and their fixed variables
+ */
+
+export function useSystemConfigsControllerListEmailTemplateEvents<
+  TData = Awaited<
+    ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+  >,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof systemConfigsControllerListEmailTemplateEvents>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getSystemConfigsControllerListEmailTemplateEventsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Renders subject and body with the event sample values and sends through the saved mail server
+ * @summary Send a custom email template as a test
+ */
+export const systemConfigsControllerSendEmailTemplateTest = (
+  sendEmailTemplateTestDto: SendEmailTemplateTestDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<DefaultMessageResponseDto>(
+    {
+      url: `/api/admin/system-configs/email-templates/test`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: sendEmailTemplateTestDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSystemConfigsControllerSendEmailTemplateTestMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof systemConfigsControllerSendEmailTemplateTest>>,
+    TError,
+    { data: SendEmailTemplateTestDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof systemConfigsControllerSendEmailTemplateTest>>,
+  TError,
+  { data: SendEmailTemplateTestDto },
+  TContext
+> => {
+  const mutationKey = ['systemConfigsControllerSendEmailTemplateTest'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof systemConfigsControllerSendEmailTemplateTest>>,
+    { data: SendEmailTemplateTestDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return systemConfigsControllerSendEmailTemplateTest(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SystemConfigsControllerSendEmailTemplateTestMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof systemConfigsControllerSendEmailTemplateTest>>
+  >;
+export type SystemConfigsControllerSendEmailTemplateTestMutationBody =
+  SendEmailTemplateTestDto;
+export type SystemConfigsControllerSendEmailTemplateTestMutationError = unknown;
+
+/**
+ * @summary Send a custom email template as a test
+ */
+export const useSystemConfigsControllerSendEmailTemplateTest = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof systemConfigsControllerSendEmailTemplateTest>>,
+      TError,
+      { data: SendEmailTemplateTestDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof systemConfigsControllerSendEmailTemplateTest>>,
+  TError,
+  { data: SendEmailTemplateTestDto },
+  TContext
+> => {
+  return useMutation(
+    getSystemConfigsControllerSendEmailTemplateTestMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * @summary Create a presigned URL for a custom email template image
+ */
+export const systemConfigsControllerPresignEmailImage = (
+  logoPresignRequestDto: LogoPresignRequestDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<EmailImagePresignResponseDto>(
+    {
+      url: `/api/admin/system-configs/email-templates/image/presign`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: logoPresignRequestDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getSystemConfigsControllerPresignEmailImageMutationOptions = <
+  TError = void,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof systemConfigsControllerPresignEmailImage>>,
+    TError,
+    { data: LogoPresignRequestDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof systemConfigsControllerPresignEmailImage>>,
+  TError,
+  { data: LogoPresignRequestDto },
+  TContext
+> => {
+  const mutationKey = ['systemConfigsControllerPresignEmailImage'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof systemConfigsControllerPresignEmailImage>>,
+    { data: LogoPresignRequestDto }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return systemConfigsControllerPresignEmailImage(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SystemConfigsControllerPresignEmailImageMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof systemConfigsControllerPresignEmailImage>>
+  >;
+export type SystemConfigsControllerPresignEmailImageMutationBody =
+  LogoPresignRequestDto;
+export type SystemConfigsControllerPresignEmailImageMutationError = void;
+
+/**
+ * @summary Create a presigned URL for a custom email template image
+ */
+export const useSystemConfigsControllerPresignEmailImage = <
+  TError = void,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof systemConfigsControllerPresignEmailImage>>,
+      TError,
+      { data: LogoPresignRequestDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof systemConfigsControllerPresignEmailImage>>,
+  TError,
+  { data: LogoPresignRequestDto },
+  TContext
+> => {
+  return useMutation(
+    getSystemConfigsControllerPresignEmailImageMutationOptions(options),
     queryClient,
   );
 };

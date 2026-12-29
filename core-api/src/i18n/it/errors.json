@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "Conferma password richiesta",
   "passwordConfirmationImpersonation": "La conferma della password non è disponibile durante l'impersonificazione di un utente",
   "passwordConfirmationInvalidPassword": "Password non valida",
-  "passwordConfirmationRateLimited": "Troppi tentativi di conferma della password"
+  "passwordConfirmationRateLimited": "Troppi tentativi di conferma della password",
+  "emailTemplateSubjectRequired": "L'oggetto del modello email è obbligatorio",
+  "emailTemplateDuplicateEvent": "Evento del modello email duplicato: {event}",
+  "emailTemplateUnknownVariable": "Variabile del modello email sconosciuta: {variable}",
+  "emailTemplateImageUrlUnresolved": "Impossibile determinare l'URL dell'immagine"
 }

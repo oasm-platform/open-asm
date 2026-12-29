@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "Password confirmation required",
   "passwordConfirmationImpersonation": "Password confirmation is not available while impersonating a user",
   "passwordConfirmationInvalidPassword": "Invalid password",
-  "passwordConfirmationRateLimited": "Too many password confirmation attempts"
+  "passwordConfirmationRateLimited": "Too many password confirmation attempts",
+  "emailTemplateSubjectRequired": "Email template subject is required",
+  "emailTemplateDuplicateEvent": "Duplicate email template event: {event}",
+  "emailTemplateUnknownVariable": "Unknown email template variable: {variable}",
+  "emailTemplateImageUrlUnresolved": "Could not resolve the image URL"
 }

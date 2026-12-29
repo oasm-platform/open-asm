@@ -358,5 +358,9 @@
   "passwordConfirmationRequired": "비밀번호 확인이 필요합니다",
   "passwordConfirmationImpersonation": "사용자를 사칭하는 동안에는 비밀번호를 확인할 수 없습니다",
   "passwordConfirmationInvalidPassword": "비밀번호가 올바르지 않습니다",
-  "passwordConfirmationRateLimited": "비밀번호 확인 시도가 너무 많습니다"
+  "passwordConfirmationRateLimited": "비밀번호 확인 시도가 너무 많습니다",
+  "emailTemplateSubjectRequired": "이메일 템플릿 제목은 필수입니다",
+  "emailTemplateDuplicateEvent": "이메일 템플릿 이벤트가 중복되었습니다: {event}",
+  "emailTemplateUnknownVariable": "알 수 없는 이메일 템플릿 변수: {variable}",
+  "emailTemplateImageUrlUnresolved": "??? URL? ??? ? ????"
 }

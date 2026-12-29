@@ -112,6 +112,7 @@
   "route.workerAdmin": "Worker · Admin",
   "route.brandAdmin": "Marca · Administración",
   "route.mailServerAdmin": "Servidor de correo · Administración",
+  "route.emailTemplatesAdmin": "Plantillas de correo — Administración",
   "route.authenticationAdmin": "Autenticación · Administración",
   "route.aboutAdmin": "Acerca de · Administración",
   "route.workspaces": "Espacios de trabajo",

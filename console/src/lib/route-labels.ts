@@ -70,6 +70,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/admin/workers/:id': 'shell.route.workerAdmin',
   '/admin/brand': 'shell.route.brandAdmin',
   '/admin/mail-server': 'shell.route.mailServerAdmin',
+  '/admin/email-templates': 'shell.route.emailTemplatesAdmin',
   '/admin/authentication': 'shell.route.authenticationAdmin',
   '/admin/about': 'shell.route.aboutAdmin',
 };

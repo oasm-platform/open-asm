@@ -112,6 +112,7 @@
   "route.workerAdmin": "Worker · 管理",
   "route.brandAdmin": "品牌 · 管理",
   "route.mailServerAdmin": "邮件服务器 · 管理",
+  "route.emailTemplatesAdmin": "邮件模板 — 管理",
   "route.authenticationAdmin": "身份验证 · 管理",
   "route.aboutAdmin": "关于 · 管理",
   "route.workspaces": "工作区",
