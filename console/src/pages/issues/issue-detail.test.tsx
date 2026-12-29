@@ -40,7 +40,9 @@ describe('IssueDetail', () => {
     );
 
     const links = screen.getByTestId('issue-links');
-    expect(links).toHaveTextContent('Links (3)');
+    // The vulnerabilities are only listed in the remediation section
+    expect(links).toHaveTextContent('Links (1)');
+    expect(links).not.toHaveTextContent('HTTP/2 Rapid Reset');
     expect(links).toHaveTextContent('Deleted target');
     expect(screen.getByTestId('automation-note')).toBeInTheDocument();
     expect(screen.getByText('#12')).toBeInTheDocument();
@@ -48,13 +50,78 @@ describe('IssueDetail', () => {
     expect(await screen.findByText('Rule “Critical & high”')).toBeInTheDocument();
   });
 
+  it('sums the issue up at the top: owner, due date, source and fix progress', async () => {
+    renderWithProviders(<IssueDetail issueId="iss-1" />);
+    const hero = await screen.findByTestId('issue-hero');
+    expect(hero).toHaveTextContent('#12');
+    expect(hero).toHaveTextContent(/Opened .* ago/);
+    expect(hero).toHaveTextContent(/Assignee.*Tran Ha/);
+    expect(hero).toHaveTextContent('5 days overdue');
+    await waitFor(() => expect(hero).toHaveTextContent('SourceRule “Critical & high”'));
+    expect(hero).toHaveTextContent('Fix progress1/ 3 fixed');
+  });
+
+  it('marks a potential finding in the remediation section', async () => {
+    const issue = detail();
+    issue.links[1].resource.isPotential = true;
+    serve(issue);
+    renderWithProviders(<IssueDetail issueId="iss-1" />);
+
+    const section = await screen.findByTestId('remediation-section');
+    expect(within(section).getAllByText('Potential')).toHaveLength(1);
+    expect(within(section).getByText('Potential').closest('tr')).toHaveTextContent('api.example.com:443');
+  });
+
+  it('hides the links card when a remediation issue only links vulnerabilities', async () => {
+    const issue = detail();
+    issue.links = issue.links.filter((l) => l.resourceType === 'vulnerability');
+    serve(issue);
+    renderWithProviders(<IssueDetail issueId="iss-1" />);
+    await screen.findByTestId('remediation-section');
+    expect(screen.queryByTestId('issue-links')).toBeNull();
+  });
+
   it('skips the remediation section for other types', async () => {
     serve(detail({ type: 'task', progress: null, ruleId: null }));
     renderWithProviders(<IssueDetail issueId="iss-1" />);
-    await screen.findByTestId('issue-links');
+    // No remediation section, so the card keeps the vulnerabilities
+    expect(await screen.findByTestId('issue-links')).toHaveTextContent('Links (3)');
     expect(screen.queryByTestId('remediation-section')).toBeNull();
     expect(screen.queryByTestId('automation-note')).toBeNull();
     expect(screen.getByText('Manual')).toBeInTheDocument();
+  });
+
+  it('shows status changes, automation notes and comments in one activity list', async () => {
+    const entry = (id: string, type: string, content: string, author: string) => ({
+      id, type, content, issueId: 'iss-1', isCanEdit: false, isCanDelete: false, repComment: null,
+      createdAt: `2026-11-0${id}T10:00:00.000Z`, updatedAt: `2026-11-0${id}T10:00:00.000Z`,
+      author: { id: author, name: author, image: null },
+    });
+    server.use(
+      http.get('/api/issues/:id/comments', () =>
+        HttpResponse.json(
+          paged([
+            entry('1', 'system', 'Status changed from open to in_progress', 'Tran Ha'),
+            entry('2', 'content', 'Patched one node', 'Le Quang'),
+            entry('3', 'closed', 'Status changed from in_progress to resolved (wont_fix): not exposed: internal\nonly', 'Tran Ha'),
+            entry('4', 'open', 'Reopened: finding resurfaced.', 'Cai'),
+          ]),
+        ),
+      ),
+    );
+    renderWithProviders(<IssueDetail issueId="iss-1" />);
+
+    const list = await screen.findByRole('list', { name: 'Activity' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(4);
+    expect(items[0]).toHaveTextContent('Open → In progressTran Ha');
+    expect(items[1]).toHaveAttribute('data-testid', 'comment-item');
+    expect(items[1]).toHaveTextContent('Patched one node');
+    expect(items[2]).toHaveTextContent("In progress → Resolved · Won't fix");
+    expect(items[2].querySelector('q')?.textContent).toBe('not exposed: internal\nonly');
+    // Not a status change: shown as it was written
+    expect(items[3]).toHaveTextContent('Reopened: finding resurfaced.');
+    expect(within(items[3]).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('asks for a resolution before closing', async () => {

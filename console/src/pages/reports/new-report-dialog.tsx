@@ -109,8 +109,7 @@ export function NewReportDialog({ open, onOpenChange, initialDraft }: NewReportD
                       })
                     }
                     className={cn(
-                      // The fill outlines the card in dark mode, where borders are not drawn.
-                      'flex flex-col gap-1.5 rounded-xl border-[1.5px] bg-muted/40 p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'flex flex-col gap-1.5 rounded-xl border-[1.5px] border-border bg-muted/40 p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       selected && 'border-primary bg-primary/5 hover:bg-primary/5',
                     )}
                   >

@@ -11,6 +11,7 @@ import { TargetsController } from './targets.controller';
 import { TargetOverviewService } from './target-overview.service';
 import { TargetsService } from './targets.service';
 import { AssetsModule } from '../assets/assets.module';
+import { IpGeolocationModule } from '../ip-geolocation/ip-geolocation.module';
 import { JobsRegistryModule } from '../jobs-registry/jobs-registry.module';
 
 @Module({
@@ -22,6 +23,7 @@ import { JobsRegistryModule } from '../jobs-registry/jobs-registry.module';
     }),
     AssetsModule,
     JobsRegistryModule,
+    IpGeolocationModule,
   ],
   controllers: [TargetsController],
   providers: [

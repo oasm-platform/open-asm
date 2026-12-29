@@ -6,7 +6,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, In, Not } from 'typeorm';
 import { ProjectWorkflow } from '../projects/entities/project-workflow.entity';
 import { ConnectorRegistryService } from '../connectors/connector-registry.service';
 import { DataAdapterService } from '../data-adapter/data-adapter.service';
@@ -20,8 +20,12 @@ import { JobErrorLog } from './entities/job-error-log.entity';
 import { JobHistory } from './entities/job-history.entity';
 import type { UpdateResultDto } from './dto/jobs-registry.dto';
 import { Job } from './entities/job.entity';
-import { JobsRegistryService } from './jobs-registry.service';
-import { ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
+import {
+  JOB_STILL_ACTIVE_MESSAGE,
+  JobsRegistryService,
+  RUN_ALREADY_FINISHED_MESSAGE,
+} from './jobs-registry.service';
+import { ConflictError, ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
 
 const HOST = [TargetType.DOMAIN, TargetType.IP, TargetType.CIDR];
 
@@ -82,6 +86,7 @@ describe('JobsRegistryService', () => {
   const mockDataSource = {
     createQueryRunner: jest.fn(),
     getRepository: jest.fn(),
+    transaction: jest.fn(),
   };
 
   const mockDataAdapterService = {
@@ -227,12 +232,7 @@ describe('JobsRegistryService', () => {
         connect: jest.fn(),
         startTransaction: jest.fn(),
         manager: {
-          save: jest.fn().mockResolvedValue({
-            ...mockJob,
-            status: JobStatus.PENDING,
-            workerId: undefined,
-            retryCount: 1,
-          }),
+          update: jest.fn().mockResolvedValue({ affected: 1 }),
         },
         commitTransaction: jest.fn(),
         rollbackTransaction: jest.fn(),
@@ -254,13 +254,46 @@ describe('JobsRegistryService', () => {
         mockWorkspaceId,
       );
 
-      // Verify the job was updated correctly
-      expect(mockQueryRunner.manager.save).toHaveBeenCalledWith({
+      // The run counter is raised in SQL, not from the unlocked read: two
+      // re-runs must never hand out the same run (#1015).
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Job,
+        { id: mockJobId, status: Not(In([JobStatus.PENDING, JobStatus.IN_PROGRESS])) },
+        { status: JobStatus.PENDING, retryCount: expect.any(Function) },
+      );
+      const [, , values] = mockQueryRunner.manager.update.mock.calls[0] as [
+        unknown,
+        unknown,
+        { retryCount: () => string },
+      ];
+      expect(values.retryCount()).toBe('"retryCount" + 1');
+    });
+
+    it('refuses a queued or running job with a conflict (a second run would take its result)', async () => {
+      // The update matches nothing: the job is PENDING or IN_PROGRESS.
+      const mockQueryRunner = {
+        connect: jest.fn(),
+        startTransaction: jest.fn(),
+        manager: { update: jest.fn().mockResolvedValue({ affected: 0 }) },
+        commitTransaction: jest.fn(),
+        rollbackTransaction: jest.fn(),
+        release: jest.fn(),
+      };
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue({
         ...mockJob,
-        status: JobStatus.PENDING,
-        workerId: undefined,
-        retryCount: 1,
+        status: JobStatus.IN_PROGRESS,
       });
+      mockWorkerStreamRegistry.publishJobsAvailable.mockClear();
+
+      await expect(
+        service.reRunJob(mockWorkspaceId, mockJobId),
+      ).rejects.toThrow(new ConflictError(JOB_STILL_ACTIVE_MESSAGE));
+
+      expect(mockQueryRunner.commitTransaction).not.toHaveBeenCalled();
+      expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalledTimes(1);
+      expect(mockQueryRunner.release).toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException when job not found in workspace', async () => {
@@ -315,35 +348,32 @@ describe('JobsRegistryService', () => {
   describe('cancelJob', () => {
     const mockWorkspaceId = 'workspace-uuid';
     const mockJobId = 'job-uuid';
-    const mockJob = {
+    const runningJob = {
       id: mockJobId,
       status: JobStatus.IN_PROGRESS,
       workerId: 'worker-uuid',
-      retryCount: 0,
-      asset: {
-        target: {
-          id: 'target-uuid',
-        },
-      },
+      retryCount: 3,
+      asset: { target: { id: 'target-uuid' } },
     };
 
-    it('should successfully cancel a job', async () => {
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: {
-          save: jest.fn().mockResolvedValue({
-            ...mockJob,
-            status: JobStatus.CANCELLED,
-          }),
-        },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
+    // `found` is the row read under the lock, which can differ from the
+    // tenant check's read when a claim committed in between.
+    const queryRunnerFor = (found: unknown) => ({
+      connect: jest.fn(),
+      startTransaction: jest.fn(),
+      manager: {
+        findOne: jest.fn().mockResolvedValue(found),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+      },
+      commitTransaction: jest.fn(),
+      rollbackTransaction: jest.fn(),
+      release: jest.fn(),
+    });
 
+    it('should successfully cancel a job', async () => {
+      const mockQueryRunner = queryRunnerFor(runningJob);
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockJobRepository.getOne.mockResolvedValue(mockJob);
+      mockJobRepository.getOne.mockResolvedValue(runningJob);
 
       const result = await service.cancelJob(mockWorkspaceId, mockJobId);
 
@@ -352,34 +382,33 @@ describe('JobsRegistryService', () => {
       expect(mockQueryRunner.startTransaction).toHaveBeenCalled();
       expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
       expect(result).toEqual({ message: 'Job cancelled successfully' });
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Job,
+        { id: mockJobId },
+        { status: JobStatus.CANCELLED },
+      );
+    });
 
-      // Verify the job status was updated to cancelled
-      expect(mockQueryRunner.manager.save).toHaveBeenCalledWith({
-        ...mockJob,
-        status: JobStatus.CANCELLED,
+    it('reads the job under its row lock, inside the transaction', async () => {
+      // A claim committing right now holds the row: the lock makes the cancel
+      // wait for it instead of deciding on the job as it was before.
+      const mockQueryRunner = queryRunnerFor(runningJob);
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue(runningJob);
+
+      await service.cancelJob(mockWorkspaceId, mockJobId);
+
+      expect(mockQueryRunner.manager.findOne).toHaveBeenCalledWith(Job, {
+        where: { id: mockJobId },
+        lock: { mode: 'pessimistic_write' },
       });
     });
 
     it('publishes a cancel to the worker stream when the job was running', async () => {
       // Given: a job that a worker is executing right now
-      const runningJob = {
-        id: mockJobId,
-        status: JobStatus.IN_PROGRESS,
-        workerId: 'worker-uuid',
-        retryCount: 0,
-        asset: { target: { id: 'target-uuid' } },
-      };
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: { save: jest.fn().mockResolvedValue(runningJob) },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
+      const mockQueryRunner = queryRunnerFor(runningJob);
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
       mockJobRepository.getOne.mockResolvedValue(runningJob);
-      mockWorkerStreamRegistry.publishCancel.mockClear();
 
       // When: the job is cancelled from the console
       await service.cancelJob(mockWorkspaceId, mockJobId);
@@ -389,8 +418,32 @@ describe('JobsRegistryService', () => {
         workerId: 'worker-uuid',
         jobId: mockJobId,
         reason: 'cancelled by user',
+        // The run read under the lock: a re-run of the job is left alone.
+        runGeneration: 3,
       });
-      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+      expect(
+        mockQueryRunner.commitTransaction.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockWorkerStreamRegistry.publishCancel.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('stops the worker whose claim committed while the cancel waited (#994)', async () => {
+      // Given: the tenant check saw the job pending, the locked read sees the
+      // claim that committed meanwhile
+      const pendingJob = { ...runningJob, status: JobStatus.PENDING, workerId: undefined };
+      mockDataSource.createQueryRunner.mockReturnValue(queryRunnerFor(runningJob));
+      mockJobRepository.getOne.mockResolvedValue(pendingJob);
+
+      await service.cancelJob(mockWorkspaceId, mockJobId);
+
+      expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledWith({
+        workerId: 'worker-uuid',
+        jobId: mockJobId,
+        reason: 'cancelled by user',
+        // The run read under the lock: a re-run of the job is left alone.
+        runGeneration: 3,
+      });
     });
 
     it('does not publish a cancel when no worker was running the job', async () => {
@@ -401,17 +454,8 @@ describe('JobsRegistryService', () => {
         retryCount: 0,
         asset: { target: { id: 'target-uuid' } },
       };
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: { save: jest.fn().mockResolvedValue(pendingJob) },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
-      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockDataSource.createQueryRunner.mockReturnValue(queryRunnerFor(pendingJob));
       mockJobRepository.getOne.mockResolvedValue(pendingJob);
-      mockWorkerStreamRegistry.publishCancel.mockClear();
 
       // When
       await service.cancelJob(mockWorkspaceId, mockJobId);
@@ -420,24 +464,69 @@ describe('JobsRegistryService', () => {
       expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [JobStatus.COMPLETED, 3],
+      [JobStatus.FAILED, JOB_MAX_RETRIES],
+      [JobStatus.SKIPPED, 3],
+      [JobStatus.CANCELLED, 3],
+    ])('keeps the outcome of a %s job (retryCount %i) and stops nobody (#1013)', async (status, retryCount) => {
+      const finished = { ...runningJob, status, retryCount };
+      const mockQueryRunner = queryRunnerFor(finished);
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue(finished);
+
+      const result = await service.cancelJob(mockWorkspaceId, mockJobId);
+
+      expect(result).toEqual({ message: 'Job already finished' });
+      expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
+      expect(
+        mockQueryRunner.commitTransaction.mock.calls.length +
+          mockQueryRunner.rollbackTransaction.mock.calls.length,
+      ).toBe(1);
+      expect(mockQueryRunner.release).toHaveBeenCalled();
+    });
+
+    it('cancels a FAILED job the stale-worker sweep would retry', async () => {
+      // Retries left: left FAILED, the sweep would requeue it within a minute.
+      const retryable = {
+        ...runningJob,
+        status: JobStatus.FAILED,
+        retryCount: JOB_MAX_RETRIES - 1,
+      };
+      const mockQueryRunner = queryRunnerFor(retryable);
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue(retryable);
+
+      const result = await service.cancelJob(mockWorkspaceId, mockJobId);
+
+      expect(result).toEqual({ message: 'Job cancelled successfully' });
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Job,
+        { id: mockJobId },
+        { status: JobStatus.CANCELLED },
+      );
+      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+      // Nothing is executing it, so no worker is told to stop.
+      expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
+    });
+
+    it('fails and rolls back when the job is gone by the locked read', async () => {
+      const mockQueryRunner = queryRunnerFor(null);
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockJobRepository.getOne.mockResolvedValue(runningJob);
+
+      await expect(service.cancelJob(mockWorkspaceId, mockJobId)).rejects.toThrow(
+        NotFoundError,
+      );
+      expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+      expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishCancel).not.toHaveBeenCalled();
+    });
+
     it('still reports success when publishing the cancel fails', async () => {
       // Given: a running job whose stream cannot be reached
-      const runningJob = {
-        id: mockJobId,
-        status: JobStatus.IN_PROGRESS,
-        workerId: 'worker-uuid',
-        retryCount: 0,
-        asset: { target: { id: 'target-uuid' } },
-      };
-      const mockQueryRunner = {
-        connect: jest.fn(),
-        startTransaction: jest.fn(),
-        manager: { save: jest.fn().mockResolvedValue(runningJob) },
-        commitTransaction: jest.fn(),
-        rollbackTransaction: jest.fn(),
-        release: jest.fn(),
-      };
-      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockDataSource.createQueryRunner.mockReturnValue(queryRunnerFor(runningJob));
       mockJobRepository.getOne.mockResolvedValue(runningJob);
       mockWorkerStreamRegistry.publishCancel.mockRejectedValueOnce(
         new Error('redis down'),
@@ -448,7 +537,6 @@ describe('JobsRegistryService', () => {
         service.cancelJob(mockWorkspaceId, mockJobId),
       ).resolves.toEqual({ message: 'Job cancelled successfully' });
     });
-
     it('should throw NotFoundException when job not found in workspace', async () => {
       const mockQueryRunner = {
         connect: jest.fn(),
@@ -509,8 +597,10 @@ describe('JobsRegistryService', () => {
     const buildQueryRunner = ({
       belongsToWorkspace = true,
       affected = 3,
-      running = [] as { jobId: string; workerId: string }[],
+      running = [] as { jobId: string; workerId: string; retryCount?: number }[],
       steps = {},
+      jobsInRun = affected,
+      isCompleted = false,
     } = {}) => {
       const ownershipBuilder = {
         leftJoin: jest.fn().mockReturnThis(),
@@ -532,21 +622,26 @@ describe('JobsRegistryService', () => {
         andWhere: jest.fn().mockReturnThis(),
         execute: jest.fn().mockResolvedValue({ affected }),
       };
-      const findOne = jest.fn().mockResolvedValue({
-        id: mockHistoryId,
-        steps,
-        isCompleted: false,
-      });
+      const historyBuilder = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({
+          id: mockHistoryId,
+          steps,
+          isCompleted,
+        }),
+      };
       const update = jest.fn().mockResolvedValue({ affected: 1 });
+      const query = jest.fn().mockResolvedValue([{ count: String(jobsInRun) }]);
       const manager = {
-        // Three shapes: the 'jobHistory' alias is the ownership lookup, the
-        // 'job' alias is the "which jobs are executing right now" lookup, and
-        // no alias is the bulk update.
+        // Four shapes: the 'jobHistory' alias is the ownership lookup,
+        // 'job_history' the locked run read, 'job' the "which jobs are
+        // executing right now" lookup, and no alias is the bulk update.
         createQueryBuilder: jest.fn((entity?: unknown, alias?: string) => {
           if (alias === 'job') return runningBuilder;
+          if (alias === 'job_history') return historyBuilder;
           return entity ? ownershipBuilder : updateBuilder;
         }),
-        findOne,
         update,
       };
 
@@ -554,18 +649,38 @@ describe('JobsRegistryService', () => {
         connect: jest.fn(),
         startTransaction: jest.fn(),
         manager,
+        query,
         commitTransaction: jest.fn(),
         rollbackTransaction: jest.fn(),
         release: jest.fn(),
         ownershipBuilder,
+        historyBuilder,
         runningBuilder,
         updateBuilder,
-        findOne,
         update,
       };
     };
 
-    it('cancels every job of the run, keeping the completion time of finished ones', async () => {
+    it('cancels only the jobs that have not finished', async () => {
+      const qr = buildQueryRunner();
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+
+      await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
+
+      // Queued, running, and failed ones the sweep would requeue
+      // (`isRetriedFailedJob`). Completed, skipped, cancelled and exhausted
+      // failed jobs keep their result.
+      expect(qr.updateBuilder.andWhere).toHaveBeenCalledWith(
+        '(status IN (:...active) OR (status = :failed AND "retryCount" < :maxRetries AND "assetId" IS NOT NULL))',
+        {
+          active: [JobStatus.PENDING, JobStatus.IN_PROGRESS],
+          failed: JobStatus.FAILED,
+          maxRetries: JOB_MAX_RETRIES,
+        },
+      );
+    });
+
+    it('sets the completion time of the jobs it cancels', async () => {
       const qr = buildQueryRunner({ affected: 100 });
       mockDataSource.createQueryRunner.mockReturnValue(qr);
 
@@ -574,8 +689,7 @@ describe('JobsRegistryService', () => {
         mockHistoryId,
       );
 
-      // COALESCE keeps the real completedAt so an already-finished job does not
-      // look like it completed at cancel time.
+      // COALESCE keeps the completedAt of a failed job that was being retried.
       expect(qr.updateBuilder.set).toHaveBeenCalledWith({
         status: JobStatus.CANCELLED,
         completedAt: expect.any(Function),
@@ -594,8 +708,8 @@ describe('JobsRegistryService', () => {
       const qr = buildQueryRunner({
         affected: 2,
         running: [
-          { jobId: 'job-a', workerId: 'worker-1' },
-          { jobId: 'job-b', workerId: 'worker-2' },
+          { jobId: 'job-a', workerId: 'worker-1', retryCount: 0 },
+          { jobId: 'job-b', workerId: 'worker-2', retryCount: 2 },
         ],
       });
       mockDataSource.createQueryRunner.mockReturnValue(qr);
@@ -603,17 +717,109 @@ describe('JobsRegistryService', () => {
 
       await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
 
+      // Each job's run is read with it, under the run's job locks.
+      expect(qr.runningBuilder.addSelect).toHaveBeenCalledWith(
+        'job.retryCount',
+        'retryCount',
+      );
       expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledTimes(2);
       expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledWith({
         workerId: 'worker-1',
         jobId: 'job-a',
         reason: 'run cancelled by user',
+        runGeneration: 0,
       });
       expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledWith({
         workerId: 'worker-2',
         jobId: 'job-b',
         reason: 'run cancelled by user',
+        runGeneration: 2,
       });
+    });
+
+    it('publishes the cancels concurrently, not one after another (#1016)', async () => {
+      // With Redis down each publish hangs for seconds; awaited in turn, a
+      // run with many running jobs kept the request open for minutes.
+      const qr = buildQueryRunner({
+        running: [
+          { jobId: 'job-a', workerId: 'worker-1' },
+          { jobId: 'job-b', workerId: 'worker-2' },
+        ],
+      });
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+      const pending: Array<(value?: unknown) => void> = [];
+      mockWorkerStreamRegistry.publishCancel.mockImplementation(
+        () => new Promise((resolve) => pending.push(resolve)),
+      );
+
+      try {
+        const cancel = service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
+        for (let i = 0; i < 20 && pending.length < 2; i++) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        expect(mockWorkerStreamRegistry.publishCancel).toHaveBeenCalledTimes(2);
+        pending.forEach((resolve) => resolve());
+        await expect(cancel).resolves.toBeDefined();
+      } finally {
+        mockWorkerStreamRegistry.publishCancel.mockResolvedValue(undefined);
+      }
+    });
+
+    it('logs each failed publish and still answers (#1016)', async () => {
+      const qr = buildQueryRunner({
+        running: [
+          { jobId: 'job-a', workerId: 'worker-1' },
+          { jobId: 'job-b', workerId: 'worker-2' },
+        ],
+      });
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+      mockWorkerStreamRegistry.publishCancel
+        .mockRejectedValueOnce(new Error('redis down'))
+        .mockRejectedValueOnce(new Error('redis down'));
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.cancelJobHistory(mockWorkspaceId, mockHistoryId),
+      ).resolves.toBeDefined();
+
+      expect(warn).toHaveBeenCalledWith(
+        'Failed to publish cancel for job job-a to worker worker-1: redis down',
+      );
+      expect(warn).toHaveBeenCalledWith(
+        'Failed to publish cancel for job job-b to worker worker-2: redis down',
+      );
+      warn.mockRestore();
+    });
+
+    it('locks the run, then its jobs, before reading the running ones (#994)', async () => {
+      // An advance inserting jobs holds the run row, a claim committing now
+      // holds its job row: both are waited for, so the running read and the
+      // bulk update see every job of the run. Run first, like `advance`.
+      const qr = buildQueryRunner();
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+
+      await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
+
+      expect(qr.historyBuilder.setLock).toHaveBeenCalledWith(
+        'for_no_key_update',
+        undefined,
+        ['job_history'],
+      );
+      const [sql, params] = qr.query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toMatch(/FOR UPDATE/);
+      expect(params).toEqual([mockHistoryId]);
+      expect(qr.historyBuilder.getOne.mock.invocationCallOrder[0]).toBeLessThan(
+        qr.query.mock.invocationCallOrder[0],
+      );
+      expect(qr.query.mock.invocationCallOrder[0]).toBeLessThan(
+        qr.runningBuilder.getRawMany.mock.invocationCallOrder[0],
+      );
+      expect(qr.runningBuilder.getRawMany.mock.invocationCallOrder[0]).toBeLessThan(
+        qr.updateBuilder.execute.mock.invocationCallOrder[0],
+      );
     });
 
     it('closes the run so no further step can ever be dispatched', async () => {
@@ -640,6 +846,91 @@ describe('JobsRegistryService', () => {
         'HTTP Probe': { status: 'skipped', reason: 'run-cancelled' },
         'Vuln Scan': { status: 'done' },
       });
+    });
+
+    describe('when no job is left to cancel', () => {
+      const drained = {
+        affected: 0,
+        jobsInRun: 2,
+        steps: { 'Port Scan': { status: 'dispatched', jobs: 2 } },
+      };
+
+      const cancel = async (
+        qr: ReturnType<typeof buildQueryRunner>,
+        options?: { closeRun: boolean },
+      ) => {
+        mockDataSource.createQueryRunner.mockReturnValue(qr);
+        return service.cancelJobHistory(mockWorkspaceId, mockHistoryId, options);
+      };
+
+      it('leaves a run whose jobs all finished for the engine to complete', async () => {
+        // The last job committed COMPLETED and `advance` has not run yet:
+        // closing the run here would mark its step cancelled and swallow
+        // WORKFLOW_END.
+        const qr = buildQueryRunner(drained);
+
+        const result = await cancel(qr);
+
+        expect(result).toEqual({ message: RUN_ALREADY_FINISHED_MESSAGE });
+        expect(qr.update).not.toHaveBeenCalled();
+        expect(qr.commitTransaction).not.toHaveBeenCalled();
+        expect(qr.rollbackTransaction).toHaveBeenCalledTimes(1);
+      });
+
+      it('changes nothing on a completed run', async () => {
+        const qr = buildQueryRunner({
+          affected: 0,
+          jobsInRun: 1,
+          isCompleted: true,
+          steps: { 'Port Scan': { status: 'done', jobs: 1 } },
+        });
+
+        const result = await cancel(qr);
+
+        expect(result).toEqual({ message: RUN_ALREADY_FINISHED_MESSAGE });
+        expect(qr.update).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          'between two steps',
+          {
+            ...drained,
+            steps: {
+              ...drained.steps,
+              'HTTP Probe': { status: 'pending', jobs: 0 },
+            },
+          },
+          undefined,
+        ],
+        ['before its first jobs', { affected: 0, jobsInRun: 0 }, undefined],
+        // A banned run: the engine would never complete it.
+        ['when the caller asks for it', drained, { closeRun: true }],
+      ])('still closes a run %s', async (_name, run, options) => {
+        const qr = buildQueryRunner(run);
+
+        const result = await cancel(qr, options);
+
+        expect(result.message).toBe('Cancelled run: 0 job(s) stopped');
+        expect(qr.update).toHaveBeenCalledWith(
+          JobHistory,
+          { id: mockHistoryId },
+          expect.objectContaining({ isCompleted: true }),
+        );
+        expect(qr.commitTransaction).toHaveBeenCalled();
+      });
+    });
+
+    it('still cancels the jobs of a run deleted after the tenant check', async () => {
+      const qr = buildQueryRunner();
+      qr.historyBuilder.getOne.mockResolvedValueOnce(null);
+      mockDataSource.createQueryRunner.mockReturnValue(qr);
+
+      await service.cancelJobHistory(mockWorkspaceId, mockHistoryId);
+
+      expect(qr.updateBuilder.execute).toHaveBeenCalled();
+      expect(qr.update).not.toHaveBeenCalled();
+      expect(qr.commitTransaction).toHaveBeenCalled();
     });
 
     it('throws NotFoundException and rolls back for a history outside the workspace', async () => {
@@ -1073,9 +1364,18 @@ describe('JobsRegistryService', () => {
 
       // Retries exhausted: the stale-worker sweep requeues FAILED jobs below
       // JOB_MAX_RETRIES, and a refused dispatch would be refused again.
+      // Never lowered, though: a run counter seen again would let a stale
+      // cancel stop a later run (#1015).
       expect(mockJobRepository.update).toHaveBeenCalledWith(
         { id: 'job-1', status: JobStatus.IN_PROGRESS },
-        { status: JobStatus.FAILED, retryCount: JOB_MAX_RETRIES },
+        { status: JobStatus.FAILED, retryCount: expect.any(Function) },
+      );
+      const [, values] = mockJobRepository.update.mock.calls.at(-1) as [
+        unknown,
+        { retryCount: () => string },
+      ];
+      expect(values.retryCount()).toBe(
+        `GREATEST("retryCount", ${JOB_MAX_RETRIES})`,
       );
       expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1086,8 +1386,71 @@ describe('JobsRegistryService', () => {
     });
   });
 
+  describe('result reports', () => {
+    const queueAdd = () =>
+      (service as unknown as { jobResultQueue: { add: jest.Mock } }).jobResultQueue.add;
+
+    beforeEach(() => {
+      (mockStorageService as Record<string, unknown>).uploadFile = jest
+        .fn()
+        .mockResolvedValue({ path: 'job-results/j1.json' });
+      queueAdd().mockResolvedValue({ id: 'bull-1', queueName: 'job-result' });
+    });
+
+    it('queues the run a category result names', async () => {
+      await service.updateResultByCategory(
+        'worker-1',
+        { jobId: 'j1', error: false, runGeneration: 2 },
+        ToolCategory.PORTS_SCANNER,
+      );
+
+      expect(queueAdd()).toHaveBeenCalledWith(
+        BullMQName.JOB_RESULT,
+        expect.objectContaining({ jobId: 'j1', runGeneration: 2 }),
+        expect.anything(),
+      );
+    });
+
+    it('queues the run a deprecated result names', async () => {
+      await service.updateResult('worker-1', {
+        jobId: 'j1',
+        data: {} as UpdateResultDto['data'],
+        runGeneration: 0,
+      });
+
+      expect(queueAdd()).toHaveBeenCalledWith(
+        BullMQName.JOB_RESULT,
+        expect.objectContaining({ jobId: 'j1', runGeneration: 0 }),
+        expect.anything(),
+      );
+    });
+  });
+
   describe('handleJobError', () => {
     const failing = { id: 'j1', retryCount: 0 } as Job;
+
+    it('leaves a later run of the job alone, error log included', async () => {
+      // Cancelled and re-run while this failure was being applied.
+      mockJobRepository.update.mockClear();
+      mockJobRepository.update.mockResolvedValueOnce({ affected: 0 });
+      mockJobRepository.exists.mockResolvedValueOnce(false);
+      mockJobErrorLogRepository.save.mockClear();
+
+      await service.handleJobError(
+        { jobId: 'j1', data: {} as UpdateResultDto['data'] },
+        failing,
+        new Error('killed'),
+      );
+
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        { id: 'j1', status: JobStatus.IN_PROGRESS, retryCount: 0 },
+        expect.objectContaining({ status: JobStatus.FAILED }),
+      );
+      expect(mockJobRepository.exists).toHaveBeenCalledWith({
+        where: { id: 'j1', retryCount: 0 },
+      });
+      expect(mockJobErrorLogRepository.save).not.toHaveBeenCalled();
+    });
 
     it('fails the job only while it is still in progress and logs the error', async () => {
       mockJobRepository.update.mockClear();
@@ -1100,9 +1463,17 @@ describe('JobsRegistryService', () => {
       );
 
       expect(mockJobRepository.update).toHaveBeenCalledWith(
-        { id: 'j1', status: JobStatus.IN_PROGRESS },
+        { id: 'j1', status: JobStatus.IN_PROGRESS, retryCount: 0 },
         expect.objectContaining({ status: JobStatus.FAILED }),
       );
+      // Raised in SQL, not from the caller's unlocked read: the run number
+      // only ever rises (#1015).
+      const [, values] = mockJobRepository.update.mock.calls[0] as [
+        unknown,
+        { retryCount: unknown },
+      ];
+      expect(typeof values.retryCount).toBe('function');
+      expect((values.retryCount as () => string)()).toBe('"retryCount" + 1');
       expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({
           logMessage: 'A custom template of this run no longer exists',
@@ -1172,6 +1543,13 @@ describe('JobsRegistryService', () => {
     });
 
     let load: jest.SpyInstance;
+    // The run row as the no-manager insert reads it under its lock.
+    let runBuilder: {
+      setLock: jest.Mock;
+      where: jest.Mock;
+      getOne: jest.Mock;
+    };
+    let txManager: { createQueryBuilder: jest.Mock; getRepository: jest.Mock };
 
     const tool = (name: string, categories: unknown[]): Tool =>
       ({ id: `tool-${name}`, name, categories, priority: 4 }) as unknown as Tool;
@@ -1200,6 +1578,18 @@ describe('JobsRegistryService', () => {
       mockJobHistoryRepository.save = jest.fn().mockResolvedValue({ id: 'jh-1' });
       mockConnectorRegistryService.getConnector.mockReturnValue(null);
       mockDataSource.getRepository.mockReturnValue(mockJobRepo);
+      runBuilder = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue({ id: 'jh-1', isCompleted: false }),
+      };
+      txManager = {
+        createQueryBuilder: jest.fn().mockReturnValue(runBuilder),
+        getRepository: jest.fn().mockReturnValue(mockJobRepo),
+      };
+      mockDataSource.transaction.mockImplementation(
+        (work: (m: unknown) => Promise<unknown>) => work(txManager),
+      );
       load = jest
         .spyOn((service as any).stepScope, 'load')
         .mockResolvedValue(loadedScope());
@@ -1466,6 +1856,56 @@ describe('JobsRegistryService', () => {
       expect(mockWorkerStreamRegistry.publishJobsAvailable).toHaveBeenCalledTimes(1);
     });
 
+    it('inserts every chunk in one transaction, under the run lock (#1014)', async () => {
+      // A cancel between autocommitted chunks left the later ones pending.
+      const hosts = Array.from({ length: 1_500 }, (_, i) => ({
+        id: `a-${i}`,
+        value: `h${i}.example.com`,
+        isPrimary: false,
+        targetType: TargetType.DOMAIN,
+      }));
+      load.mockResolvedValue({
+        scope: { assets: hosts },
+        assets: new Map(hosts.map((host) => [host.id, host])),
+        services: new Map(),
+      });
+
+      await run({ tool: nikto });
+
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(txManager.createQueryBuilder).toHaveBeenCalledWith(
+        JobHistory,
+        'job_history',
+      );
+      expect(runBuilder.setLock).toHaveBeenCalledWith(
+        'for_no_key_update',
+        undefined,
+        ['job_history'],
+      );
+      expect(runBuilder.where).toHaveBeenCalledWith('job_history.id = :id', {
+        id: 'jh-1',
+      });
+      expect(txManager.getRepository).toHaveBeenCalledWith(Job);
+      expect(mockJobRepo.insert).toHaveBeenCalledTimes(2);
+      expect(runBuilder.getOne.mock.invocationCallOrder[0]).toBeLessThan(
+        mockJobRepo.insert.mock.invocationCallOrder[0],
+      );
+      expect(
+        mockDataSource.transaction.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        mockWorkerStreamRegistry.publishJobsAvailable.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('inserts nothing into a run cancelled before its jobs (#1014)', async () => {
+      runBuilder.getOne.mockResolvedValue({ id: 'jh-1', isCompleted: true });
+
+      await expect(run({ tool: nikto })).resolves.toEqual([]);
+
+      expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
+    });
+
     it("writes on the caller's transaction and leaves the hint to the caller", async () => {
       // Given: a caller transaction whose savepoint hands out its own repository
       const txRepo = { insert: jest.fn().mockResolvedValue({ identifiers: [] }) };
@@ -1485,6 +1925,8 @@ describe('JobsRegistryService', () => {
       expect(manager.transaction).toHaveBeenCalledTimes(1);
       expect(txRepo.insert).toHaveBeenCalledTimes(1);
       expect(mockJobRepo.insert).not.toHaveBeenCalled();
+      // The caller already holds the run lock.
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
       expect(mockWorkerStreamRegistry.publishJobsAvailable).not.toHaveBeenCalled();
     });
 

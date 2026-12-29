@@ -158,7 +158,9 @@ export default function BrandNameAndLogoSettings() {
     } catch (error) {
       console.error('Failed to save brand settings:', error);
       toast.error(
-        pendingLogo ? t('admin.brandSettings.uploadFailed') : t('admin.brandSettings.saveNameFailed'),
+        pendingLogo
+          ? t('admin.brandSettings.uploadFailed')
+          : t('admin.brandSettings.saveNameFailed'),
       );
       return;
     }
@@ -238,7 +240,9 @@ export default function BrandNameAndLogoSettings() {
                       onClick={() => fileInputRef.current?.click()}
                     >
                       <Upload />
-                      {logoPreview ? t('admin.brandSettings.change') : t('admin.brandSettings.upload')}
+                      {logoPreview
+                        ? t('admin.brandSettings.change')
+                        : t('admin.brandSettings.upload')}
                     </Button>
                     {pendingLogo ? (
                       <Button
@@ -255,7 +259,9 @@ export default function BrandNameAndLogoSettings() {
                       savedLogo && (
                         <ConfirmDialog
                           title={t('admin.brandSettings.removeLogo')}
-                          description={t('admin.brandSettings.removeLogoDescription')}
+                          description={t(
+                            'admin.brandSettings.removeLogoDescription',
+                          )}
                           onConfirm={handleRemoveLogo}
                           confirmText={t('common.remove')}
                           cancelText={t('common.cancel')}
@@ -277,7 +283,9 @@ export default function BrandNameAndLogoSettings() {
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
                     {pendingLogo
-                      ? t('admin.brandSettings.notSaved', { file: pendingLogo.file.name })
+                      ? t('admin.brandSettings.notSaved', {
+                          file: pendingLogo.file.name,
+                        })
                       : savedLogo
                         ? t('admin.brandSettings.customLogo')
                         : t('admin.brandSettings.defaultLogo')}
@@ -314,7 +322,9 @@ export default function BrandNameAndLogoSettings() {
             </Button>
             <Button type="submit" disabled={!hasChanges || isSubmitting}>
               {isSubmitting && <Loader2 className="animate-spin" />}
-              {isSubmitting ? t('admin.brandSettings.saving') : t('admin.brandSettings.saveChanges')}
+              {isSubmitting
+                ? t('admin.brandSettings.saving')
+                : t('admin.brandSettings.saveChanges')}
             </Button>
           </CardFooter>
         </Card>

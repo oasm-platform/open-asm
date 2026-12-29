@@ -262,5 +262,15 @@
   "run.cancelDescription": "Los trabajos sin terminar se cancelan y el flujo de trabajo no inicia más pasos.",
   "run.jobsFinished": "{percent}% de los trabajos terminados",
   "run.jobs": "{done}/{total} trabajos",
-  "run.failed": "· {count} con errores"
+  "run.failed": "· {count} con errores",
+  "export.title": "Exportar objetivos",
+  "export.description": "Descarga los objetivos en un archivo que puedes usar en otra herramienta.",
+  "export.format": "Formato",
+  "export.formatTxt": "Lista",
+  "export.txtHint": "Solo los valores de los objetivos, uno por línea.",
+  "export.fields": "Campos",
+  "export.selectAll": "Seleccionar todo",
+  "export.selectNone": "No seleccionar nada",
+  "export.useFilters": "Usar los filtros de la lista",
+  "export.useFiltersHint": "Coincidencias: {targets}. Desactívalo para exportar todos los objetivos del espacio de trabajo."
 }

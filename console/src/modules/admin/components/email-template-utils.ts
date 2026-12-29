@@ -39,6 +39,39 @@ export function fillTemplateVariables(
   return options.escape ? replaced : replaced.replace(/[\r\n]+/g, ' ');
 }
 
+const BLOCKED_TAGS = 'script,iframe,object,embed,form,base,meta,link,svg,math';
+const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'action', 'formaction']);
+const DANGEROUS_URL = /^(javascript|vbscript|data):/;
+const DANGEROUS_STYLE = /expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding/i;
+
+/**
+ * Strip script/event-handler vectors from stored template HTML before it is
+ * injected into the contenteditable editor (admin-authored HTML still needs
+ * sanitizing because pasted or API-written markup can carry handlers).
+ */
+export function sanitizeEmailHtml(html: string): string {
+  if (typeof DOMParser === 'undefined') return '';
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.body.querySelectorAll(BLOCKED_TAGS).forEach((node) => node.remove());
+  for (const element of Array.from(doc.body.querySelectorAll('*'))) {
+    for (const attr of Array.from(element.attributes)) {
+      const name = attr.name.toLowerCase();
+      const compactUrl = Array.from(attr.value.trim().toLowerCase())
+        .filter((ch) => ch.charCodeAt(0) > 32)
+        .join('');
+      if (
+        name.startsWith('on') ||
+        name === 'srcdoc' ||
+        (URL_ATTRS.has(name) && DANGEROUS_URL.test(compactUrl)) ||
+        (name === 'style' && DANGEROUS_STYLE.test(attr.value))
+      ) {
+        element.removeAttribute(attr.name);
+      }
+    }
+  }
+  return doc.body.innerHTML;
+}
+
 /** Self-contained preview document rendered in a sandboxed iframe. */
 export function buildEmailPreviewHtml(
   subject: string,

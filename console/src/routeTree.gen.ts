@@ -23,6 +23,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAboutRouteImport } from './routes/admin/about'
 import { Route as AdminAuthenticationRouteImport } from './routes/admin/authentication'
 import { Route as AdminBrandRouteImport } from './routes/admin/brand'
+import { Route as AdminCveDatabaseRouteImport } from './routes/admin/cve-database'
 import { Route as AdminEmailTemplatesRouteImport } from './routes/admin/email-templates'
 import { Route as AdminMailServerRouteImport } from './routes/admin/mail-server'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
@@ -146,6 +147,11 @@ const AdminAuthenticationRoute = AdminAuthenticationRouteImport.update({
 const AdminBrandRoute = AdminBrandRouteImport.update({
   id: '/brand',
   path: '/brand',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCveDatabaseRoute = AdminCveDatabaseRouteImport.update({
+  id: '/cve-database',
+  path: '/cve-database',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminEmailTemplatesRoute = AdminEmailTemplatesRouteImport.update({
@@ -450,6 +456,7 @@ export interface FileRoutesByFullPath {
   '/admin/about': typeof AdminAboutRoute
   '/admin/authentication': typeof AdminAuthenticationRoute
   '/admin/brand': typeof AdminBrandRoute
+  '/admin/cve-database': typeof AdminCveDatabaseRoute
   '/admin/email-templates': typeof AdminEmailTemplatesRoute
   '/admin/mail-server': typeof AdminMailServerRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -517,6 +524,7 @@ export interface FileRoutesByTo {
   '/admin/about': typeof AdminAboutRoute
   '/admin/authentication': typeof AdminAuthenticationRoute
   '/admin/brand': typeof AdminBrandRoute
+  '/admin/cve-database': typeof AdminCveDatabaseRoute
   '/admin/email-templates': typeof AdminEmailTemplatesRoute
   '/admin/mail-server': typeof AdminMailServerRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -589,6 +597,7 @@ export interface FileRoutesById {
   '/admin/about': typeof AdminAboutRoute
   '/admin/authentication': typeof AdminAuthenticationRoute
   '/admin/brand': typeof AdminBrandRoute
+  '/admin/cve-database': typeof AdminCveDatabaseRoute
   '/admin/email-templates': typeof AdminEmailTemplatesRoute
   '/admin/mail-server': typeof AdminMailServerRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -662,6 +671,7 @@ export interface FileRouteTypes {
     | '/admin/about'
     | '/admin/authentication'
     | '/admin/brand'
+    | '/admin/cve-database'
     | '/admin/email-templates'
     | '/admin/mail-server'
     | '/invite/$token'
@@ -729,6 +739,7 @@ export interface FileRouteTypes {
     | '/admin/about'
     | '/admin/authentication'
     | '/admin/brand'
+    | '/admin/cve-database'
     | '/admin/email-templates'
     | '/admin/mail-server'
     | '/invite/$token'
@@ -800,6 +811,7 @@ export interface FileRouteTypes {
     | '/admin/about'
     | '/admin/authentication'
     | '/admin/brand'
+    | '/admin/cve-database'
     | '/admin/email-templates'
     | '/admin/mail-server'
     | '/invite/$token'
@@ -968,6 +980,13 @@ declare module '@tanstack/react-router' {
       path: '/brand'
       fullPath: '/admin/brand'
       preLoaderRoute: typeof AdminBrandRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/cve-database': {
+      id: '/admin/cve-database'
+      path: '/cve-database'
+      fullPath: '/admin/cve-database'
+      preLoaderRoute: typeof AdminCveDatabaseRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/email-templates': {
@@ -1462,6 +1481,7 @@ interface AdminRouteChildren {
   AdminAboutRoute: typeof AdminAboutRoute
   AdminAuthenticationRoute: typeof AdminAuthenticationRoute
   AdminBrandRoute: typeof AdminBrandRoute
+  AdminCveDatabaseRoute: typeof AdminCveDatabaseRoute
   AdminEmailTemplatesRoute: typeof AdminEmailTemplatesRoute
   AdminMailServerRoute: typeof AdminMailServerRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -1477,6 +1497,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAboutRoute: AdminAboutRoute,
   AdminAuthenticationRoute: AdminAuthenticationRoute,
   AdminBrandRoute: AdminBrandRoute,
+  AdminCveDatabaseRoute: AdminCveDatabaseRoute,
   AdminEmailTemplatesRoute: AdminEmailTemplatesRoute,
   AdminMailServerRoute: AdminMailServerRoute,
   AdminIndexRoute: AdminIndexRoute,

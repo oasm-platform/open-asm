@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
+  CveFlagBadges,
   DetectionStatusBadge,
   SeverityBadge,
   SlaDue,
@@ -99,6 +100,7 @@ function LinkMeta({ link }: { link: IssueLinkDto }): ReactNode {
       <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         {resource.severity && <SeverityBadge severity={resource.severity} />}
         <DetectionStatusBadge status={resource.detectionStatus} />
+        <CveFlagBadges isPotential={resource.isPotential ?? false} />
         {resource.assetValue && <span>{resource.assetValue}</span>}
       </span>
     );
@@ -116,7 +118,11 @@ function LinkMeta({ link }: { link: IssueLinkDto }): ReactNode {
   return null;
 }
 
-/** Every link of the issue, grouped by resource type. */
+/**
+ * The links of the issue, grouped by resource type. A remediation issue lists
+ * its vulnerabilities in RemediationSection, so they are left out here, and
+ * the card goes away when nothing else is linked.
+ */
 export function IssueLinksPanel({
   issue,
   onAdd,
@@ -129,14 +135,20 @@ export function IssueLinksPanel({
   removingId?: string | null;
 }) {
   const t = useT();
+  const isRemediation = issue.type === 'vulnerability_remediation';
+  const links = isRemediation
+    ? issue.links.filter((link) => link.resourceType !== 'vulnerability')
+    : issue.links;
   const groups = ORDER.map((type) => ({
     type,
-    links: issue.links.filter((link) => link.resourceType === type),
+    links: links.filter((link) => link.resourceType === type),
   })).filter((group) => group.links.length > 0);
+
+  if (isRemediation && links.length === 0) return null;
 
   return (
     <SideCard
-      title={t('issues.links.title', { n: issue.links.length })}
+      title={t('issues.links.title', { n: links.length })}
       testId="issue-links"
       action={
         <Button variant="ghost" size="sm" className="h-7" onClick={onAdd}>
@@ -262,6 +274,7 @@ export function RemediationSection({
                     <td className="py-2.5 pr-3 align-middle">
                       <span className="flex flex-wrap items-center gap-1">
                         <DetectionStatusBadge status={r.detectionStatus} />
+                        <CveFlagBadges isPotential={r.isPotential ?? false} />
                         {r.dismissed && (
                           <Badge
                             variant="outline"

@@ -49,9 +49,8 @@ const savedServer: MailServerSettingsDto = {
 };
 
 async function setup(mailServer: MailServerSettingsDto = savedServer) {
-  const { useSystemConfigsControllerGetSettings } = await import(
-    '@/services/apis/gen/queries'
-  );
+  const { useSystemConfigsControllerGetSettings } =
+    await import('@/services/apis/gen/queries');
   vi.mocked(useSystemConfigsControllerGetSettings).mockReturnValue({
     data: { mailServer },
     isLoading: false,
@@ -68,7 +67,9 @@ describe('MailServerSettings', () => {
   it('shows the saved settings and keeps the password hidden', async () => {
     await setup();
 
-    expect(await screen.findByLabelText('Host')).toHaveValue('smtp.example.com');
+    expect(await screen.findByLabelText('Host')).toHaveValue(
+      'smtp.example.com',
+    );
     expect(screen.getByLabelText('Password')).toHaveValue('');
     expect(screen.getByLabelText('Password')).toHaveAttribute(
       'placeholder',

@@ -65,6 +65,10 @@ export class TargetTopVulnerabilityDto {
   @ApiProperty() assetValue: string;
   @ApiProperty({ type: [String], required: false, nullable: true })
   cveId: string[] | null;
+  @ApiProperty({
+    description: 'Raised because a detected version is affected by the CVE; not confirmed by a scanner',
+  })
+  isPotential: boolean;
   @ApiProperty() createdAt: Date;
 }
 

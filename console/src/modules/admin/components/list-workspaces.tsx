@@ -57,17 +57,11 @@ const buildWorkspaceColumns = (
     header: t('common.status'),
     cell: ({ row }) =>
       row.original.banned ? (
-        <Badge variant="destructive">
-          {t('admin.detail.status.banned')}
-        </Badge>
+        <Badge variant="destructive">{t('admin.detail.status.banned')}</Badge>
       ) : row.original.archivedAt ? (
-        <Badge variant="outline">
-          {t('admin.detail.status.archived')}
-        </Badge>
+        <Badge variant="outline">{t('admin.detail.status.archived')}</Badge>
       ) : (
-        <Badge variant="secondary">
-          {t('admin.detail.status.active')}
-        </Badge>
+        <Badge variant="secondary">{t('admin.detail.status.active')}</Badge>
       ),
   },
   {

@@ -10,7 +10,7 @@ PDF reports for a workspace: a summary (attack surface) report, a vulnerability 
 - `report-runner.ts`: `ReportRunner.validate(template, scope, options)` (ASQ `validate` on every batch, no DB) and `ReportRunner.run(template, scope, options)`: reads the workspace name (`WorkspacesService.getWorkspacesByIds`, the guard already checked membership), runs each batch of `template.queries(options, now)` through `AttackSurfaceQueryService.run`, then `template.toData(results, ctx)`.
 - `templates/registry.ts` (`BUILTIN_TEMPLATES`: `summary`, `vulnerability`, `query`), `templates/template.types.ts` (`BuiltinTemplate`), `templates/render.tsx` (`renderTemplatePdf`).
 - `templates/builtin/<id>/`: `queries.ts` (the batches), `to-data.ts` (mapper), `data.type.ts`, the `*Document.tsx`, `index.ts` (the template object).
-- `templates/shared/`: `asq-filters.ts` (`ReportOptions`, `findingFilters`, `open`), `batch-result.ts` (`rowsOf`, `firstError`, `num`, `at`, `str`, `strArray`), `severity-matrix.ts`, `report-header.ts` (`weekStart`, `riskLevel`, `trendStats`), `components/`, `theme.ts`, `fonts.ts`, `assets/*.ttf`.
+- `templates/shared/`: `asq-filters.ts` (`ReportOptions`, `findingFilters`, `open`), `batch-result.ts` (`rowsOf`, `firstError`, `num`, `at`, `str`, `strArray`), `severity-matrix.ts`, `report-header.ts` (`weekStart`, `riskLevel`, `trendStats`), `components/`, `finding-row.ts` (`ListedFinding`, the rows of `FindingsTable`), `theme.ts`, `fonts.ts`, `assets/*.ttf`.
 - `entities/report.entity.ts`, `entities/report-schedule.entity.ts`, `dto/reports.dto.ts`.
 
 ## Public surface
@@ -49,7 +49,9 @@ PDF reports for a workspace: a summary (attack surface) report, a vulnerability 
 - A failed query fails the report: `rowsOf` throws the `AsqError` of a batch entry that is `{ error }`, so nothing is uploaded and no `reports` row exists. The runner never swallows it. Exception: the `QUERY` template keeps per-table `{ error }` rendering (`toReportTables`), because those queries are user-authored.
 - `ReportRunner` warns when a query hit its row cap (see Gotchas); the PDF is then missing rows.
 - The security score is `StatisticService.calculateSecurityScore` (static), the same formula as the dashboard. Change it there, not here.
-- Open findings only (`isOpen eq true`); the vulnerability list excludes `info`. Dismissed is `isDismissed` (unexpired dismissal) and not `fixed`.
+- Open findings only (`isOpen eq true`); the vulnerability list excludes `info`.
+- Potential findings (`isPotential`) count in every total, but never take a row of a confirmed one: `all` and `newFindings` are confirmed only. The vulnerability report lists the first 50 in a table of their own (`potential`, with `potentialCount` for the total), the summary only says how many there are.
+- Dismissed is `isDismissed` (unexpired dismissal) and not `fixed`.
 - `renderTemplatePdf` adds `systemName`, `classification` and the logo (`public/images/logo.png` relative to `process.cwd()`, skipped if missing); mappers must not.
 - `deleteReport` ignores storage errors and always removes the row.
 

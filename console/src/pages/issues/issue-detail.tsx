@@ -1,8 +1,6 @@
-import {
-  CommentThread,
-  commentThreadQueryKey,
-} from '@/components/comments/comment-thread';
 import Page from '@/components/common/page';
+import { ActivityTimeline } from '@/components/timeline/activity-timeline';
+import { commentThreadQueryKey } from '@/components/timeline/use-comment-thread';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
@@ -22,11 +20,12 @@ import {
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { Bot, FileText, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import { Bot, FileText, Pencil, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { AddLinkDialog } from './components/add-link-dialog';
 import { ChangeStatusControl } from './components/change-status';
+import { describeIssueActivity } from './components/describe-activity';
 import { DetailSection, SideCard } from './components/detail-blocks';
 import { IssueHero } from './components/issue-hero';
 import {
@@ -308,26 +307,30 @@ export default function IssueDetail({ issueId }: { issueId?: string } = {}) {
         <IssueHero issue={issue} sourceLabel={sourceLabel} />
 
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="flex min-w-0 flex-col divide-y rounded-xl border bg-card">
-            {isRemediation && (
-              <RemediationSection
+          <div className="flex min-w-0 flex-col gap-6">
+            <div className="flex min-w-0 flex-col divide-y rounded-xl border bg-card">
+              {isRemediation && (
+                <RemediationSection
+                  issue={issue}
+                  removingId={removingId}
+                  onRemove={unlink}
+                  onAdd={() => setLinkDialog('vulnerability')}
+                />
+              )}
+              <DescriptionCard
+                key={issue.description ?? ''}
                 issue={issue}
-                removingId={removingId}
-                onRemove={unlink}
-                onAdd={() => setLinkDialog('vulnerability')}
+                onSave={(description) => update({ description })}
               />
-            )}
-            <DescriptionCard
-              key={issue.description ?? ''}
-              issue={issue}
-              onSave={(description) => update({ description })}
+            </div>
+            {/* No card: only the comments stand out from the page */}
+            <ActivityTimeline
+              // A draft belongs to one issue
+              key={issue.id}
+              subject={{ type: 'issue', id: issue.id }}
+              label={t('issues.detail.activity')}
+              describeSystemComment={describeIssueActivity}
             />
-            <DetailSection
-              title={t('issues.detail.activity')}
-              icon={<MessageSquare />}
-            >
-              <CommentThread subject={{ type: 'issue', id: issue.id }} />
-            </DetailSection>
           </div>
 
           <aside className="flex flex-col gap-4 xl:sticky xl:top-4">
@@ -340,9 +343,7 @@ export default function IssueDetail({ issueId }: { issueId?: string } = {}) {
               issue={issue}
               removingId={removingId}
               onRemove={unlink}
-              onAdd={() =>
-                setLinkDialog(isRemediation ? 'vulnerability' : 'asset')
-              }
+              onAdd={() => setLinkDialog('asset')}
             />
             {isRemediation && (
               <SideCard

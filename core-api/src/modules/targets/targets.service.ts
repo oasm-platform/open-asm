@@ -9,18 +9,21 @@ import { containsLikePattern } from '@/common/utils/like-pattern.util';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   Injectable,
+  Logger,
   OnModuleInit,
 } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job, Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
-import { EntityManager, In, Repository } from 'typeorm';
+import { EntityManager, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { AssetsService } from '../assets/assets.service';
 import { hasCapability } from '../integrations/capabilities';
 import { Integration } from '../integrations/entities/integration.entity';
 import { sourceCodeHost } from '../integrations/repository-sync.plan';
 import { Asset } from '../assets/entities/assets.entity';
+import { IpObservation } from '../assets/entities/ip-observation.entity';
+import { IpGeolocationService } from '../ip-geolocation/ip-geolocation.service';
 import type { AuditContext } from '../audit/audit.service';
 import { AuditService } from '../audit/audit.service';
 import { EVENT_CATALOG } from '../event-bridge/contracts/event-catalog';
@@ -38,6 +41,7 @@ import {
   type GetTargetRepositoriesQueryDto,
   type TargetRepositoryDto,
   GetManyWorkspaceQueryParamsDto,
+  TargetFiltersQueryDto,
   UpdateTargetDto,
 } from './dto/targets.dto';
 import { Target, TargetSource, TargetType } from './entities/target.entity';
@@ -50,6 +54,7 @@ import {
 } from './cidr';
 import { resolveTargetLogo } from './target-logo';
 import { STALE_DAYS } from './target-overview.service';
+import { EXPORT_CHUNK, type TargetExportRow } from './targets-export';
 import { TargetSourceDto, toTargetSourceDto } from './target-source.dto';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
@@ -82,8 +87,18 @@ function trimTrailingSlashes(value: string): string {
   return value.slice(0, end);
 }
 
+/** Scan status of a target, over the jobs of its assets. */
+const TARGET_STATUS_CASE = `CASE
+        WHEN COUNT(CASE WHEN job.status = '${JobStatus.IN_PROGRESS}' THEN 1 END) > 0 THEN '${JobStatus.IN_PROGRESS}'
+        WHEN COUNT(CASE WHEN job.status = '${JobStatus.PENDING}' THEN 1 END) > 0 THEN '${JobStatus.PENDING}'
+        WHEN COUNT(CASE WHEN job.status = '${JobStatus.COMPLETED}' THEN 1 END) > 0 THEN '${JobStatus.COMPLETED}'
+        ELSE '${JobStatus.COMPLETED}'
+      END`;
+
 @Injectable()
 export class TargetsService implements OnModuleInit {
+  private readonly logger = new Logger(TargetsService.name);
+
   constructor(
     @InjectRepository(Target)
     private readonly repo: Repository<Target>,
@@ -96,6 +111,7 @@ export class TargetsService implements OnModuleInit {
     private scanScheduleQueue: Queue<Target>,
     private readonly auditService: AuditService,
     private readonly eventBridge: EventBridgeService,
+    private readonly ipGeolocation: IpGeolocationService,
   ) {}
 
   async onModuleInit() {
@@ -549,6 +565,7 @@ export class TargetsService implements OnModuleInit {
     // Assets created with the targets (primary asset, a CIDR's addresses),
     // announced once the transaction commits.
     let createdAssets: Array<{ id: string; target: { id: string } }> = [];
+    const targetIps: string[] = [];
 
     // Use transaction to ensure atomicity
     const result = await this.repo.manager.transaction(
@@ -662,6 +679,12 @@ export class TargetsService implements OnModuleInit {
           value: string;
           isPrimary: boolean;
         }> = [];
+        const targetIpRows: Array<{
+          workspaceId: string;
+          assetId: string;
+          ip: string;
+          source: 'target_ip';
+        }> = [];
 
         for (const target of createdTargetEntities) {
           // A Git organization has no host to probe: its assets are the
@@ -672,21 +695,37 @@ export class TargetsService implements OnModuleInit {
             // Expand the CIDR range to one asset per IP.
             const ips = this.expandCIDRToIPs(target.value);
             ips.forEach((ip, index) => {
+              const id = randomUUID();
               assetValues.push({
-                id: randomUUID(),
+                id,
                 target: { id: target.id },
                 value: ip,
                 isPrimary: index === 0, // First IP is primary
               });
+              targetIpRows.push({
+                workspaceId,
+                assetId: id,
+                ip,
+                source: 'target_ip',
+              });
+              targetIps.push(ip);
             });
           } else if (target.type === TargetType.IP) {
             // For IP, create single asset record (similar to CIDR but only 1)
+            const id = randomUUID();
             assetValues.push({
-              id: randomUUID(),
+              id,
               target: { id: target.id },
               value: target.value,
               isPrimary: true,
             });
+            targetIpRows.push({
+              workspaceId,
+              assetId: id,
+              ip: target.value,
+              source: 'target_ip',
+            });
+            targetIps.push(target.value);
           } else {
             // For DOMAIN, create single asset
             assetValues.push({
@@ -712,6 +751,17 @@ export class TargetsService implements OnModuleInit {
             .orIgnore()
             .execute();
         }
+        // IP/CIDR targets name their addresses directly, not through DNS.
+        // Record them as IP observations so the asset's IP/geo facets work.
+        for (let i = 0; i < targetIpRows.length; i += ASSET_INSERT_CHUNK) {
+          await transactionalEntityManager
+            .createQueryBuilder()
+            .insert()
+            .into(IpObservation)
+            .values(targetIpRows.slice(i, i + ASSET_INSERT_CHUNK))
+            .orIgnore()
+            .execute();
+        }
         createdAssets = assetValues;
 
         return {
@@ -723,6 +773,20 @@ export class TargetsService implements OnModuleInit {
         };
       },
     );
+
+    // Best effort, after commit: geolocation enrichment must not fail target
+    // creation. The sweep also discovers these observations if this fails.
+    if (targetIps.length > 0) {
+      void this.ipGeolocation
+        .requestLookup(targetIps)
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `IP geolocation request failed for ${targetIps.length} target addresses: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
+    }
 
     // Emit events and update scan schedules for all created targets (outside transaction)
     for (const target of result.created) {
@@ -840,6 +904,96 @@ export class TargetsService implements OnModuleInit {
   }
 
   /**
+   * Targets of the workspace that match the list filters. Target-level
+   * predicates only (`status` is an aggregate, see `havingStatus`): safe both
+   * before and after aggregation. The workspace join stays because it drops
+   * soft-deleted workspaces.
+   */
+  private filteredTargets(
+    { value, type, scope, hasCritical, stale }: TargetFiltersQueryDto,
+    workspaceId: string,
+  ): SelectQueryBuilder<Target> {
+    const qb = this.repo
+      .createQueryBuilder('targets')
+      .innerJoin('targets.workspace', 'workspace')
+      .where('targets.workspaceId = :workspaceId', { workspaceId });
+
+    if (value) {
+      qb.andWhere('targets.value ILIKE :value', {
+        value: containsLikePattern(value),
+      });
+    }
+
+    if (type) {
+      qb.andWhere('targets.type = :type', { type });
+    }
+
+    if (scope !== undefined) {
+      if (scope === TargetScopeType.INTERNAL) {
+        qb.andWhere('targets.internalNetworkId IS NOT NULL');
+      } else {
+        qb.andWhere('targets.internalNetworkId IS NULL');
+      }
+    }
+
+    if (hasCritical) {
+      qb.andWhere(
+        `EXISTS (SELECT 1 FROM vulnerabilities crit_v
+            JOIN assets crit_a ON crit_a.id = crit_v."assetId"
+           WHERE crit_a."targetId" = targets.id AND crit_v.severity = :critical
+             AND ${openVulnerabilityCondition('crit_v')})`,
+        { critical: Severity.CRITICAL },
+      );
+    }
+
+    if (stale) {
+      qb.andWhere(
+        `(targets.lastDiscoveredAt IS NULL OR targets.lastDiscoveredAt < LOCALTIMESTAMP - interval '${STALE_DAYS} days')`,
+      );
+    }
+
+    return qb;
+  }
+
+  /** `filteredTargets` with the asset and service counts and the scan status of each target. */
+  private aggregatedTargets(
+    filters: TargetFiltersQueryDto,
+    workspaceId: string,
+  ): SelectQueryBuilder<Target> {
+    return this.filteredTargets(filters, workspaceId)
+      .leftJoin('targets.assets', 'asset')
+      .leftJoin('asset.assetServices', 'assetService')
+      .leftJoin('asset.jobs', 'job')
+      .select([
+        'targets.id as id',
+        'targets.value as value',
+        'targets.type as type',
+        'targets.source as "source"',
+        'targets.lastDiscoveredAt as "lastDiscoveredAt"',
+        'targets.reScanCount as "reScanCount"',
+        'targets.scanSchedule as "scanSchedule"',
+        'targets.internalNetworkId as "internalNetworkId"',
+        `CAST(COUNT(DISTINCT "assetService"."id") AS INTEGER) AS "totalAssetServices"`,
+        `CAST(COUNT(DISTINCT asset.id) FILTER (WHERE asset."isEnabled") AS INTEGER) AS "totalAssets"`,
+        'targets.integrationId as "integrationId"',
+        `${TARGET_STATUS_CASE} AS status`,
+      ])
+      .groupBy('targets.id');
+  }
+
+  /** Keeps the targets of an `aggregatedTargets` query that have this scan status. */
+  private havingStatus(qb: SelectQueryBuilder<Target>, status: JobStatus): void {
+    if (status === JobStatus.COMPLETED) {
+      qb.having(
+        `(${TARGET_STATUS_CASE}) = :status OR (COUNT(job.id) = 0 AND :status = '${JobStatus.COMPLETED}')`,
+        { status },
+      );
+    } else {
+      qb.having(`(${TARGET_STATUS_CASE}) = :status`, { status });
+    }
+  }
+
+  /**
    * Retrieves a paginated list of targets associated with a specified workspace.
    *
    * @param id - The ID of the workspace for which to retrieve targets.
@@ -865,88 +1019,13 @@ export class TargetsService implements OnModuleInit {
       page,
       sortBy,
       sortOrder,
-      value,
-      type,
       status,
-      scope,
-      hasCritical,
-      stale,
     } = query;
 
     const offset = (page - 1) * limit;
 
-    const statusCase = `CASE
-        WHEN COUNT(CASE WHEN job.status = '${JobStatus.IN_PROGRESS}' THEN 1 END) > 0 THEN '${JobStatus.IN_PROGRESS}'
-        WHEN COUNT(CASE WHEN job.status = '${JobStatus.PENDING}' THEN 1 END) > 0 THEN '${JobStatus.PENDING}'
-        WHEN COUNT(CASE WHEN job.status = '${JobStatus.COMPLETED}' THEN 1 END) > 0 THEN '${JobStatus.COMPLETED}'
-        ELSE '${JobStatus.COMPLETED}'
-      END`;
-
-    // Target-level predicates only: safe both before and after aggregation.
-    // The workspace join stays because it drops soft-deleted workspaces.
-    const filteredTargets = () => {
-      const qb = this.repo
-        .createQueryBuilder('targets')
-        .innerJoin('targets.workspace', 'workspace')
-        .where('targets.workspaceId = :workspaceId', { workspaceId });
-
-      if (value) {
-        qb.andWhere('targets.value ILIKE :value', {
-          value: containsLikePattern(value),
-        });
-      }
-
-      if (type) {
-        qb.andWhere('targets.type = :type', { type });
-      }
-
-      if (scope !== undefined) {
-        if (scope === TargetScopeType.INTERNAL) {
-          qb.andWhere('targets.internalNetworkId IS NOT NULL');
-        } else {
-          qb.andWhere('targets.internalNetworkId IS NULL');
-        }
-      }
-
-      if (hasCritical) {
-        qb.andWhere(
-          `EXISTS (SELECT 1 FROM vulnerabilities crit_v
-            JOIN assets crit_a ON crit_a.id = crit_v."assetId"
-           WHERE crit_a."targetId" = targets.id AND crit_v.severity = :critical
-             AND ${openVulnerabilityCondition('crit_v')})`,
-          { critical: Severity.CRITICAL },
-        );
-      }
-
-      if (stale) {
-        qb.andWhere(
-          `(targets.lastDiscoveredAt IS NULL OR targets.lastDiscoveredAt < LOCALTIMESTAMP - interval '${STALE_DAYS} days')`,
-        );
-      }
-
-      return qb;
-    };
-
-    const aggregated = () =>
-      filteredTargets()
-        .leftJoin('targets.assets', 'asset')
-        .leftJoin('asset.assetServices', 'assetService')
-        .leftJoin('asset.jobs', 'job')
-        .select([
-          'targets.id as id',
-          'targets.value as value',
-          'targets.type as type',
-          'targets.source as "source"',
-          'targets.lastDiscoveredAt as "lastDiscoveredAt"',
-          'targets.reScanCount as "reScanCount"',
-          'targets.scanSchedule as "scanSchedule"',
-          'targets.internalNetworkId as "internalNetworkId"',
-          `CAST(COUNT(DISTINCT "assetService"."id") AS INTEGER) AS "totalAssetServices"`,
-          `CAST(COUNT(DISTINCT asset.id) FILTER (WHERE asset."isEnabled") AS INTEGER) AS "totalAssets"`,
-          'targets.integrationId as "integrationId"',
-          `${statusCase} AS status`,
-        ])
-        .groupBy('targets.id');
+    const filteredTargets = () => this.filteredTargets(query, workspaceId);
+    const aggregated = () => this.aggregatedTargets(query, workspaceId);
 
     const sortColumn =
       sortBy in Target ? `targets.${sortBy}` : 'targets.createdAt';
@@ -962,14 +1041,7 @@ export class TargetsService implements OnModuleInit {
       // Filtering or sorting on an aggregate: aggregate the whole workspace.
       const queryBuilder = aggregated();
 
-      if (status === JobStatus.COMPLETED) {
-        queryBuilder.having(
-          `(${statusCase}) = :status OR (COUNT(job.id) = 0 AND :status = '${JobStatus.COMPLETED}')`,
-          { status },
-        );
-      } else if (status) {
-        queryBuilder.having(`(${statusCase}) = :status`, { status });
-      }
+      if (status) this.havingStatus(queryBuilder, status);
 
       if (sortBy === 'totalAssetServices' || sortBy === 'duration') {
         queryBuilder.orderBy(`"${sortBy}"`, sortOrder);
@@ -977,7 +1049,18 @@ export class TargetsService implements OnModuleInit {
         queryBuilder.orderBy(sortColumn, sortOrder);
       }
 
-      total = await queryBuilder.getCount();
+      // Not getCount(): it drops the GROUP BY but keeps the HAVING, so the status
+      // would be tested once over all targets instead of per target.
+      const [countSql, countParams] = queryBuilder
+        .clone()
+        .select('targets.id')
+        .orderBy()
+        .getQueryAndParameters();
+      const [{ count }] = await this.repo.query<[{ count: number }]>(
+        `SELECT COUNT(*)::int AS count FROM (${countSql}) matched`,
+        countParams,
+      );
+      total = count;
       targets = await queryBuilder.limit(limit).offset(offset).getRawMany();
     } else {
       // Page first on the targets table alone, then aggregate only that page:
@@ -1287,34 +1370,89 @@ export class TargetsService implements OnModuleInit {
   }
 
   /**
-   * Export targets data for CSV export in a specific workspace
-   * Returns array of targets with value, lastDiscoveredAt, and createdAt fields
+   * Every target that matches the list filters, oldest first, for an export.
+   * The asset counts and scan status are read only when asked for or filtered
+   * on, see `aggregatesByTarget`.
+   *
+   * @param withAggregates - Also read `status`, `totalAssets` and `totalAssetServices`.
    */
-  public async exportTargetsForCSV(workspaceId: string): Promise<
-    Array<{
-      value: string;
-      type: string;
-      lastDiscoveredAt: Date;
-      createdAt: Date;
-    }>
-  > {
-    const targets = await this.repo
-      .createQueryBuilder('targets')
-      .where('targets.workspaceId = :workspaceId', { workspaceId })
+  public async getTargetsForExport(
+    filters: TargetFiltersQueryDto,
+    workspaceId: string,
+    withAggregates: boolean,
+  ): Promise<TargetExportRow[]> {
+    const targets = await this.filteredTargets(filters, workspaceId)
       .select([
+        'targets.id as id',
         'targets.value as value',
         'targets.type as type',
+        'targets.source as "source"',
         'targets.lastDiscoveredAt as "lastDiscoveredAt"',
+        'targets.reScanCount as "reScanCount"',
+        'targets.scanSchedule as "scanSchedule"',
+        'targets.internalNetworkId as "internalNetworkId"',
+        'targets.integrationId as "integrationId"',
         'targets.createdAt as "createdAt"',
       ])
       .orderBy('targets.createdAt', 'ASC')
-      .getRawMany<{
-        value: string;
-        type: string;
-        lastDiscoveredAt: Date;
-        createdAt: Date;
-      }>();
+      .addOrderBy('targets.id', 'ASC')
+      .getRawMany<TargetExportRow>();
+    if (!withAggregates && !filters.status) return targets;
 
-    return targets;
+    const rows: TargetExportRow[] = [];
+    for (let i = 0; i < targets.length; i += EXPORT_CHUNK) {
+      const chunk = targets.slice(i, i + EXPORT_CHUNK);
+      const aggregates = await this.aggregatesByTarget(
+        chunk.map((target) => target.id),
+        workspaceId,
+      );
+      for (const target of chunk) {
+        const row = { ...target, ...aggregates.get(target.id) };
+        if (!filters.status || row.status === filters.status) rows.push(row);
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * The counts and scan status of `aggregatedTargets` for these targets.
+   * Services and jobs are read by separate queries: joined together they give
+   * a row per service and job of every asset.
+   */
+  private async aggregatesByTarget(
+    ids: string[],
+    workspaceId: string,
+  ): Promise<Map<string, Partial<TargetExportRow>>> {
+    const byAsset = () =>
+      this.repo
+        .createQueryBuilder('targets')
+        .leftJoin('targets.assets', 'asset')
+        .where('targets.workspaceId = :workspaceId', { workspaceId })
+        .andWhere('targets.id IN (:...ids)', { ids })
+        .groupBy('targets.id');
+
+    const jobs = await byAsset()
+      .leftJoin('asset.jobs', 'job')
+      .select([
+        'targets.id as id',
+        `CAST(COUNT(DISTINCT asset.id) FILTER (WHERE asset."isEnabled") AS INTEGER) AS "totalAssets"`,
+        `${TARGET_STATUS_CASE} AS status`,
+      ])
+      .getRawMany<{ id: string; totalAssets: number; status: string }>();
+    const services = await byAsset()
+      .leftJoin('asset.assetServices', 'assetService')
+      .select([
+        'targets.id as id',
+        `CAST(COUNT("assetService"."id") AS INTEGER) AS "totalAssetServices"`,
+      ])
+      .getRawMany<{ id: string; totalAssetServices: number }>();
+
+    const aggregates = new Map<string, Partial<TargetExportRow>>(
+      jobs.map(({ id, ...counts }) => [id, counts]),
+    );
+    for (const { id, totalAssetServices } of services) {
+      aggregates.set(id, { ...aggregates.get(id), totalAssetServices });
+    }
+    return aggregates;
   }
 }

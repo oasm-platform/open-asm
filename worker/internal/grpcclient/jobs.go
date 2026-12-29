@@ -26,18 +26,23 @@ func (c *Client) NextJob(ctx context.Context) (*jobsRegistry.Job, error) {
 	return job, nil
 }
 
-// ReleaseJob forgets a claimed job once its concurrency slot is released, so
-// the next Join no longer reports it as running. Unknown ids are ignored.
+// ReleaseJob forgets one claim of a job once its concurrency slot is released.
+// Join stops reporting the job when no claim of it is left. Unknown ids are
+// ignored.
 func (c *Client) ReleaseJob(jobID string) {
 	c.runningMu.Lock()
+	defer c.runningMu.Unlock()
+	if c.running[jobID] > 1 {
+		c.running[jobID]--
+		return
+	}
 	delete(c.running, jobID)
-	c.runningMu.Unlock()
 }
 
 func (c *Client) trackRunning(ids ...string) {
 	c.runningMu.Lock()
 	for _, id := range ids {
-		c.running[id] = struct{}{}
+		c.running[id]++
 	}
 	c.runningMu.Unlock()
 }
@@ -95,13 +100,23 @@ func (c *Client) NextJobs(ctx context.Context, limit int) ([]*jobsRegistry.Job, 
 	return jobs, nil
 }
 
+// JobRef names the claim a result belongs to: the job and the run_generation
+// its claim carried (Job.run_generation; nil from an older core). Core drops a
+// result of an earlier run, and a re-run keeps the job id, so the generation
+// is taken from the claim, never looked up by id when the result is sent.
+type JobRef struct {
+	ID            string
+	RunGeneration *int32
+}
+
 // SubmitSubdomainsResult submits subdomain discovery results for a job.
-func (c *Client) SubmitSubdomainsResult(ctx context.Context, jobID string, isError bool, raw string, assets []*jobsRegistry.Asset) error {
+func (c *Client) SubmitSubdomainsResult(ctx context.Context, job JobRef, isError bool, raw string, assets []*jobsRegistry.Asset) error {
 	req := &jobsRegistry.SubdomainResultRequest{
-		WorkerId: c.WorkerID(),
-		JobId:    jobID,
-		Error:    isError,
-		Assets:   &jobsRegistry.AssetList{Values: assets},
+		WorkerId:      c.WorkerID(),
+		JobId:         job.ID,
+		RunGeneration: job.RunGeneration,
+		Error:         isError,
+		Assets:        &jobsRegistry.AssetList{Values: assets},
 	}
 	if raw != "" {
 		req.Raw = &raw
@@ -118,12 +133,13 @@ func (c *Client) SubmitSubdomainsResult(ctx context.Context, jobID string, isErr
 }
 
 // SubmitHttpProbeResult submits HTTP probe scan results for a job.
-func (c *Client) SubmitHttpProbeResult(ctx context.Context, jobID string, isError bool, raw string, httpResponse *jobsRegistry.HttpResponse) error {
+func (c *Client) SubmitHttpProbeResult(ctx context.Context, job JobRef, isError bool, raw string, httpResponse *jobsRegistry.HttpResponse) error {
 	req := &jobsRegistry.HttpProbeResultRequest{
-		WorkerId:     c.WorkerID(),
-		JobId:        jobID,
-		Error:        isError,
-		HttpResponse: httpResponse,
+		WorkerId:      c.WorkerID(),
+		JobId:         job.ID,
+		RunGeneration: job.RunGeneration,
+		Error:         isError,
+		HttpResponse:  httpResponse,
 	}
 	if raw != "" {
 		req.Raw = &raw
@@ -140,12 +156,13 @@ func (c *Client) SubmitHttpProbeResult(ctx context.Context, jobID string, isErro
 }
 
 // SubmitPortsResult submits port scanner results for a job.
-func (c *Client) SubmitPortsResult(ctx context.Context, jobID string, isError bool, raw string, ports []int32) error {
+func (c *Client) SubmitPortsResult(ctx context.Context, job JobRef, isError bool, raw string, ports []int32) error {
 	req := &jobsRegistry.PortsResultRequest{
-		WorkerId: c.WorkerID(),
-		JobId:    jobID,
-		Error:    isError,
-		Numbers:  &jobsRegistry.NumberList{Values: ports},
+		WorkerId:      c.WorkerID(),
+		JobId:         job.ID,
+		RunGeneration: job.RunGeneration,
+		Error:         isError,
+		Numbers:       &jobsRegistry.NumberList{Values: ports},
 	}
 	if raw != "" {
 		req.Raw = &raw
@@ -162,10 +179,11 @@ func (c *Client) SubmitPortsResult(ctx context.Context, jobID string, isError bo
 }
 
 // SubmitVulnerabilitiesResult submits vulnerability scan results for a job.
-func (c *Client) SubmitVulnerabilitiesResult(ctx context.Context, jobID string, isError bool, raw string, vulns []*jobsRegistry.Vulnerability) error {
+func (c *Client) SubmitVulnerabilitiesResult(ctx context.Context, job JobRef, isError bool, raw string, vulns []*jobsRegistry.Vulnerability) error {
 	req := &jobsRegistry.VulnerabilitiesResultRequest{
 		WorkerId:        c.WorkerID(),
-		JobId:           jobID,
+		JobId:           job.ID,
+		RunGeneration:   job.RunGeneration,
 		Error:           isError,
 		Vulnerabilities: &jobsRegistry.VulnerabilityList{Values: vulns},
 	}
@@ -188,12 +206,13 @@ func (c *Client) SubmitVulnerabilitiesResult(ctx context.Context, jobID string, 
 // Urls is a PLAIN repeated proto field on UrlDiscoveryResultRequest — unlike
 // the other category results it is NOT wrapped in a list message, so it is
 // passed through directly (never build a UrlDiscoveryList).
-func (c *Client) SubmitUrlDiscoveryResult(ctx context.Context, jobID string, isError bool, raw string, urls []*jobsRegistry.DiscoveredUrl) error {
+func (c *Client) SubmitUrlDiscoveryResult(ctx context.Context, job JobRef, isError bool, raw string, urls []*jobsRegistry.DiscoveredUrl) error {
 	req := &jobsRegistry.UrlDiscoveryResultRequest{
-		WorkerId: c.WorkerID(),
-		JobId:    jobID,
-		Error:    isError,
-		Urls:     urls,
+		WorkerId:      c.WorkerID(),
+		JobId:         job.ID,
+		RunGeneration: job.RunGeneration,
+		Error:         isError,
+		Urls:          urls,
 	}
 	if raw != "" {
 		req.Raw = &raw
@@ -210,11 +229,12 @@ func (c *Client) SubmitUrlDiscoveryResult(ctx context.Context, jobID string, isE
 }
 
 // SubmitScreenshotResult submits screenshot capture results for a job.
-func (c *Client) SubmitScreenshotResult(ctx context.Context, jobID string, isError bool, raw string) error {
+func (c *Client) SubmitScreenshotResult(ctx context.Context, job JobRef, isError bool, raw string) error {
 	req := &jobsRegistry.ScreenshotResultRequest{
-		WorkerId: c.WorkerID(),
-		JobId:    jobID,
-		Error:    isError,
+		WorkerId:      c.WorkerID(),
+		JobId:         job.ID,
+		RunGeneration: job.RunGeneration,
+		Error:         isError,
 	}
 	if raw != "" {
 		req.Raw = &raw
@@ -236,12 +256,13 @@ func (c *Client) SubmitScreenshotResult(ctx context.Context, jobID string, isErr
 // SubmitHttpProbeResult, SubmitPortsResult, etc.). The category-specific
 // endpoints provide type-safe payloads and are the recommended path forward.
 // This method is kept for backward compatibility during worker migration.
-func (c *Client) SubmitResult(ctx context.Context, jobID string, payload *jobsRegistry.DataPayloadResult) error {
+func (c *Client) SubmitResult(ctx context.Context, job JobRef, payload *jobsRegistry.DataPayloadResult) error {
 	req := &jobsRegistry.JobResultRequest{
 		WorkerId: c.WorkerID(),
 		Data: &jobsRegistry.UpdateResultDto{
-			JobId: jobID,
-			Data:  payload,
+			JobId:         job.ID,
+			RunGeneration: job.RunGeneration,
+			Data:          payload,
 		},
 	}
 

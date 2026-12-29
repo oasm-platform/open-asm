@@ -15,9 +15,8 @@ vi.mock('@/services/apis/gen/queries', async (importOriginal) => ({
 }));
 
 async function setup(allowedIps: string[]) {
-  const { useSystemConfigsControllerGetSettings } = await import(
-    '@/services/apis/gen/queries'
-  );
+  const { useSystemConfigsControllerGetSettings } =
+    await import('@/services/apis/gen/queries');
   vi.mocked(useSystemConfigsControllerGetSettings).mockReturnValue({
     data: { adminAccess: { allowedIps } },
     isLoading: false,
@@ -33,9 +32,9 @@ describe('AdminAccessSettings', () => {
   it('shows the saved list, one entry per line', async () => {
     await setup(['203.0.113.7', '10.0.0.0/8']);
 
-    expect(
-      await screen.findByLabelText('Allowed IP addresses'),
-    ).toHaveValue('203.0.113.7\n10.0.0.0/8');
+    expect(await screen.findByLabelText('Allowed IP addresses')).toHaveValue(
+      '203.0.113.7\n10.0.0.0/8',
+    );
   });
 
   it('saves the edited list without blank lines', async () => {

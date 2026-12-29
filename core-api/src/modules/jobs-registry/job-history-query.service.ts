@@ -3,6 +3,7 @@ import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
 import { JobRunType, JobStatus, ToolCategory } from '@/common/enums/enum';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
+import { runStoppedBeforeDispatchSql } from '@/common/utils/run-status.util';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository, SelectQueryBuilder } from 'typeorm';
@@ -79,14 +80,17 @@ const JOB_HISTORY_SORTABLE_COLUMNS: string[] = [
 
 /**
  * A run's status rolled up from its jobs. Kept as one string because the same
- * expression backs both the SELECT and the status filter (HAVING).
+ * expression backs both the SELECT and the status filter (HAVING). A run
+ * cancelled between two steps has no cancelled job: its steps say so.
  */
 const JOB_HISTORY_STATUS_SQL = `CASE
-          WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.CANCELLED}') > 0
+          WHEN (COUNT(*) FILTER (WHERE job.status = '${JobStatus.CANCELLED}') > 0
+                OR ${runStoppedBeforeDispatchSql('"jobHistory"."steps"')})
                AND COUNT(*) FILTER (WHERE job.status IN ('${JobStatus.PENDING}', '${JobStatus.IN_PROGRESS}')) = 0
             THEN '${JobStatus.CANCELLED}'
-          WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.FAILED}') > 0 THEN '${JobStatus.FAILED}'
           WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.IN_PROGRESS}') > 0 THEN '${JobStatus.IN_PROGRESS}'
+          WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.PENDING}') > 0 THEN '${JobStatus.PENDING}'
+          WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.FAILED}') > 0 THEN '${JobStatus.FAILED}'
           WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.COMPLETED}') = COUNT(*) AND COUNT(*) > 0 THEN '${JobStatus.COMPLETED}'
           WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.SKIPPED}') = COUNT(*) AND COUNT(*) > 0 THEN '${JobStatus.SKIPPED}'
           ELSE '${JobStatus.PENDING}'
@@ -234,6 +238,13 @@ export class JobHistoryQueryService {
         let status = JobStatus.PENDING;
         if (item.statuses.includes(JobStatus.IN_PROGRESS)) {
           status = JobStatus.IN_PROGRESS;
+        } else if (
+          item.statuses.includes(JobStatus.CANCELLED) &&
+          !item.statuses.includes(JobStatus.PENDING)
+        ) {
+          // Same rule as the run rollup: a cancelled run keeps the results of
+          // the jobs that had finished, and still reads as cancelled.
+          status = JobStatus.CANCELLED;
         } else if (item.statuses.includes(JobStatus.FAILED)) {
           status = JobStatus.FAILED;
         } else if (item.statuses.includes(JobStatus.COMPLETED)) {

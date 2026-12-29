@@ -184,6 +184,18 @@ export class MailServerSettingsDto {
   fromName?: string;
 }
 
+/** The CVE database (`settings.cveIntelligence`, cve-intelligence module) */
+export class CveIntelligenceSettingsDto {
+  @ApiPropertyOptional({
+    description:
+      'Sync the CVE sources and show their data on findings. While off, no request goes out.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+}
+
 /**
  * Admin-authored override for an auth email event. `{{variable}}`
  * placeholders must come from that event's fixed variable list.
@@ -320,6 +332,12 @@ export class SystemSettingsDto {
   @ValidateNested()
   @Type(() => EmailTemplatesSettingsDto)
   emailTemplates?: EmailTemplatesSettingsDto;
+
+  @ApiPropertyOptional({ type: () => CveIntelligenceSettingsDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CveIntelligenceSettingsDto)
+  cveIntelligence?: CveIntelligenceSettingsDto;
 }
 
 export class SendTestMailDto {

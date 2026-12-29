@@ -7,6 +7,7 @@ import {
   WorkerType,
 } from '@/common/enums/enum';
 import { NotFoundError } from '@/common/errors/domain.errors';
+import { runStoppedBeforeDispatchSql } from '@/common/utils/run-status.util';
 import type { DataSource, Repository } from 'typeorm';
 import type { ToolsService } from '../tools/tools.service';
 import type { JobErrorLog } from './entities/job-error-log.entity';
@@ -701,6 +702,24 @@ describe('JobHistoryQueryService', () => {
     });
   });
 
+  describe('getJobsTimeline status', () => {
+    it.each([
+      ['completed, cancelled', JobStatus.CANCELLED],
+      ['cancelled, cancelled', JobStatus.CANCELLED],
+      ['cancelled, in_progress', JobStatus.IN_PROGRESS],
+      ['completed, completed', JobStatus.COMPLETED],
+    ])('reads a group of jobs "%s" as %s', async (statuses, expected) => {
+      // A cancelled run keeps its completed jobs: the group is still cancelled.
+      (mockDataSource as Record<string, unknown>).query = jest
+        .fn()
+        .mockResolvedValue([{ statuses, duration_seconds: 1 }]);
+
+      const { data } = await service.getJobsTimeline('ws-1');
+
+      expect(data[0].status).toBe(expected);
+    });
+  });
+
   describe('getManyJobHistories', () => {
     const mockWorkspaceId = 'workspace-uuid';
 
@@ -844,11 +863,16 @@ describe('JobHistoryQueryService', () => {
       const statusExpr = selectArgs[0].find(
         (s) => typeof s === 'string' && s.includes('FILTER'),
       ) as string;
-      // Derived purely from the child jobs: a cancelled job with nothing left
-      // pending/in-progress means the user stopped the run. Without this branch
-      // a run cancelled after 30/100 jobs would fall through to "pending".
+      // A cancelled job with nothing left pending/in-progress means the user
+      // stopped the run. Without this branch a run cancelled after 30/100 jobs
+      // would fall through to "pending".
       expect(statusExpr).toContain(
-        `WHEN COUNT(*) FILTER (WHERE job.status = '${JobStatus.CANCELLED}') > 0`,
+        `WHEN (COUNT(*) FILTER (WHERE job.status = '${JobStatus.CANCELLED}') > 0`,
+      );
+      // Cancelled between two steps, no job is cancelled: the steps the cancel
+      // kept from being dispatched say so.
+      expect(statusExpr).toContain(
+        runStoppedBeforeDispatchSql('"jobHistory"."steps"'),
       );
       expect(statusExpr).toContain(
         `COUNT(*) FILTER (WHERE job.status IN ('${JobStatus.PENDING}', '${JobStatus.IN_PROGRESS}')) = 0`,
@@ -856,6 +880,31 @@ describe('JobHistoryQueryService', () => {
       expect(statusExpr.indexOf(JobStatus.CANCELLED)).toBeLessThan(
         statusExpr.indexOf(JobStatus.FAILED),
       );
+    });
+
+    it('should report a run with unfinished jobs as active even when a job failed', async () => {
+      const { paged } = stubHistoryQueryBuilder();
+      const { qb, selectArgs } = paged;
+      qb.getRawMany.mockResolvedValue([]);
+
+      await service.getManyJobHistories(mockWorkspaceId, {
+        page: 1,
+        limit: 10,
+        sortBy: 'createdAt',
+        sortOrder: 'DESC',
+      } as any);
+
+      const statusExpr = selectArgs[0].find(
+        (s) => typeof s === 'string' && s.includes('FILTER'),
+      ) as string;
+      const inProgress = statusExpr.indexOf(`THEN '${JobStatus.IN_PROGRESS}'`);
+      const pending = statusExpr.indexOf(
+        `job.status = '${JobStatus.PENDING}') > 0 THEN '${JobStatus.PENDING}'`,
+      );
+      const failed = statusExpr.indexOf(`THEN '${JobStatus.FAILED}'`);
+      expect(inProgress).toBeGreaterThan(-1);
+      expect(pending).toBeGreaterThan(inProgress);
+      expect(failed).toBeGreaterThan(pending);
     });
 
     it('should aggregate terminal skipped status when all jobs are skipped', async () => {

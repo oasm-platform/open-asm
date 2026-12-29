@@ -84,6 +84,11 @@ type Manager struct {
 	// RouteFor takes routeMu alone.
 	routeMu sync.RWMutex
 	routes  map[string]Route
+
+	// afterReleaseToIdle is a test seam: it runs in Release right after the
+	// container turns idle. Nil outside tests. It runs with mu held, so it
+	// must not take mu.
+	afterReleaseToIdle func()
 }
 
 // streamBinder / containerEvictor are the structural slices of
@@ -215,6 +220,10 @@ func generateExecToken() string {
 // ErrMaxConcurrency is Submit's refusal when maxConcurrency executions are
 // already tracked: a worker capacity limit, not an image defect.
 var ErrMaxConcurrency = errors.New("max concurrency reached")
+
+// ErrNotFound is Cancel/Kill's answer for an execution that already ended,
+// usually a cancel that raced normal completion.
+var ErrNotFound = errors.New("not found")
 
 // Submit enforces maxConcurrency, calls rt.Create+Start, and tracks the execution.
 // Image is required and passed through to the runtime (resolved by Core ConnectorRegistry 1.5).
@@ -523,13 +532,10 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				p.ReleaseReplica(id)
 			}
 		}
-		// Bind BEFORE Start: the connector can dial back as soon as the
-		// container boots. Routing the execution to its container first
-		// guarantees RegisterConnector never falls into the adhoc key — an
-		// unbound registration keys the stream under adhoc-<exec>, so the
-		// container is never mapped under its real ID and pool reuse later
-		// can never adopt it (silent Evict + orphan container: the
-		// "reuse-miss" bug).
+		// Bind before Start. DockerRuntime.Create has already started the
+		// container, so its connector may have registered by now; BindExec
+		// then moves that stream under the container ID, which warm-pool
+		// reuse adopts it by.
 		if binder != nil {
 			binder.BindExec(id, h.ID)
 		}
@@ -550,19 +556,17 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			if binder != nil {
 				binder.ReleaseExec(id)
 			}
-			// Out of the pool (exclusive no-connector, or pool disabled) no
-			// sweeper ever sees the container: remove it here. Detached, as
-			// a cancelled ctx is the usual cause of the failure.
-			if p == nil {
-				dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-				if cerr := m.rt.Cancel(dctx, h); cerr != nil {
-					m.logError("start-fail stop failed", cerr)
-				}
-				if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
-					m.logError("start-fail cleanup failed", cerr)
-				}
-				dcancel()
+			// Evicted or never pooled, no sweeper ever sees the container,
+			// and Create may already have started it: remove it here.
+			// Detached, as a cancelled ctx is the usual cause of the failure.
+			dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
+			if cerr := m.rt.Cancel(dctx, h); cerr != nil {
+				m.logError("start-fail stop failed", cerr)
 			}
+			if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
+				m.logError("start-fail cleanup failed", cerr)
+			}
+			dcancel()
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
 			m.tokenMu.Unlock()
@@ -677,11 +681,24 @@ func (m *Manager) SubmitWithTimeout(ctx context.Context, spec JobSpec, timeout t
 // stopped and removed immediately (rt.Cancel + rt.Cleanup) regardless of pool
 // state — a cancelled execution never leaves a warm container behind.
 func (m *Manager) Cancel(ctx context.Context, id string) error {
+	return m.cancel(ctx, id, true)
+}
+
+// Kill is Cancel without the graceful stop: the forced removal kills the
+// container at once. For a job core cancelled, whose scan must stop sending
+// traffic now, not after the stop grace period. It fails when the container
+// could not be confirmed gone, and with ErrNotFound when the execution had
+// already finished.
+func (m *Manager) Kill(ctx context.Context, id string) error {
+	return m.cancel(ctx, id, false)
+}
+
+func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	m.mu.Lock()
 	e, ok := m.execs[id]
 	if !ok {
 		m.mu.Unlock()
-		return fmt.Errorf("not found")
+		return ErrNotFound
 	}
 	h := e.Handle
 	e.State = StateCancelled
@@ -698,22 +715,83 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	}
 	m.tokenMu.Unlock()
 	// Pooled container dies with its cancelled execution.
+	handedOver := false
 	if m.pool != nil {
-		if cid := m.pool.Evict(id); cid != "" && m.evictor != nil {
+		cid := m.pool.Evict(id)
+		if cid != "" && m.evictor != nil {
 			m.evictor.RemoveContainer(cid)
 		}
+		// The pool still has the container but no longer under id: a clean
+		// Done (ReleaseToIdle) gave it back while id was still tracked, and
+		// another execution took it. Removing it would kill that execution
+		// (#1012). This holds for any path that hands a container back.
+		handedOver = cid == "" && m.pool.Tracks(h.ID)
 	}
 	if m.binder != nil {
 		m.binder.ReleaseExec(id)
 	}
 	m.mu.Unlock()
-	if err := m.rt.Cancel(ctx, h); err != nil {
-		m.logError("container cancel failed", err)
+	if handedOver {
+		return fmt.Errorf("%w: execution %s already finished, container %s went to another execution", ErrNotFound, id, h.ID)
+	}
+	if graceful {
+		if err := m.rt.Cancel(ctx, h); err != nil {
+			m.logError("container cancel failed", err)
+		}
 	}
 	if err := m.rt.Cleanup(ctx, h); err != nil {
 		m.logError("container cleanup failed", err)
 	}
+	if !graceful {
+		return m.confirmRemoved(ctx, h)
+	}
 	return nil
+}
+
+// killCheckTimeout bounds each check and retry of a forced removal.
+const killCheckTimeout = 10 * time.Second
+
+// confirmRemoved checks that a forced removal took. Cleanup only logs a
+// failure, and the execution is no longer tracked: a container still running
+// would scan on unseen. Only a missing or stopped container counts as gone.
+// Otherwise (still running, or the check failed) the removal is retried once,
+// then tried again after a graceful stop, which can work where the kill did
+// not. Each step gets its own deadline, as the first removal may have used up
+// ctx's. A stopped container whose removal failed sends no traffic; it stays
+// until the startup reconcile removes it.
+func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
+	fresh := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.WithoutCancel(ctx), killCheckTimeout)
+	}
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt == 2 {
+			// Longer than killCheckTimeout: the stop waits out its grace period.
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ConnectorCleanupTimeout)
+			if err := m.rt.Cancel(sctx, h); err != nil {
+				m.logError("container stop failed", err)
+			}
+			cancel()
+		}
+		if attempt > 0 {
+			rctx, cancel := fresh()
+			if err := m.rt.Cleanup(rctx, h); err != nil {
+				m.logError("container cleanup failed", err)
+			}
+			cancel()
+		}
+		cctx, cancel := fresh()
+		state, err := m.rt.Inspect(cctx, h)
+		cancel()
+		if runtime.IsNotFound(err) || (err == nil && !state.Running) {
+			return nil
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return fmt.Errorf("container %s may still be running after the forced removal: %w", h.ID, lastErr)
+	}
+	return fmt.Errorf("container %s still running after the forced removal", h.ID)
 }
 
 // Release retires an execution's claim on its container. With a pool wired the
@@ -730,20 +808,27 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 	if exclusive {
 		return m.Cancel(ctx, execID)
 	}
-	// Unlike its token, the route goes now even when the container is kept,
-	// and before the container turns idle: an idle container's label (its
-	// creator) must never route. No lock is held here (routeMu is a leaf).
-	m.deleteRoutes(execID)
-	if m.pool != nil {
-		m.pool.ReleaseToIdle(execID)
-	}
 	m.mu.Lock()
+	// The execution leaves execs before its container turns idle, in the
+	// same critical section. Otherwise a Submit could take the container and
+	// a racing Cancel/Kill of this execution would still find its handle and
+	// remove the container now serving that Submit (#1012).
 	e, ok := m.execs[execID]
 	var h runtime.Handle
 	if ok {
 		h = e.Handle
 		e.State = StateDone
 		delete(m.execs, execID)
+	}
+	// Unlike its token, the route goes now even when the container is kept,
+	// and before the container turns idle: an idle container's label (its
+	// creator) must never route.
+	m.deleteRoutes(execID)
+	if m.pool != nil {
+		m.pool.ReleaseToIdle(execID)
+	}
+	if m.afterReleaseToIdle != nil {
+		m.afterReleaseToIdle()
 	}
 	// Pool wired: the container (and its creator token) survives for reuse;
 	// gcEgressTokens owns deletion. Without a pool the 1:1 path deletes now.

@@ -40,6 +40,8 @@ export interface NotificationSettingsCaller {
 const SETTING_TYPES: readonly NotificationType[] = [
   NotificationType.ASSET_NEW_DETECT,
   NotificationType.NEW_VULNERABILITY_FOUND,
+  NotificationType.POTENTIAL_VULNERABILITY_FOUND,
+  NotificationType.KEV_VULNERABILITY_ADDED,
   NotificationType.NEW_URL_FOUND,
   NotificationType.SCAN_INCOMPLETE,
   NotificationType.VULNERABILITY_ANALYSIS_COMPLETED,

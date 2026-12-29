@@ -1,4 +1,20 @@
-import { classifyProvenance, VulnerabilityProvenance } from './provenance';
+import {
+  classifyProvenance,
+  RUN_STATUS_SQL,
+  VulnerabilityProvenance,
+} from './provenance';
+
+describe('RUN_STATUS_SQL', () => {
+  it('reports a run with unfinished jobs as active even when a job failed', () => {
+    const inProgress = RUN_STATUS_SQL.indexOf("THEN 'in_progress'");
+    const pending = RUN_STATUS_SQL.indexOf("status = 'pending') > 0 THEN 'pending'");
+    const failed = RUN_STATUS_SQL.indexOf("THEN 'failed'");
+
+    expect(inProgress).toBeGreaterThan(-1);
+    expect(pending).toBeGreaterThan(inProgress);
+    expect(failed).toBeGreaterThan(pending);
+  });
+});
 
 const at = (iso: string) => new Date(iso);
 

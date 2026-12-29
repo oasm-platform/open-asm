@@ -16,7 +16,7 @@ import {
 import type { ReactNode } from 'react';
 
 const cardSurface =
-  'overflow-hidden border-border/70 bg-card/90 shadow-sm dark:border-transparent dark:bg-card-surface [&_[data-slot=skeleton]]:motion-reduce:animate-none';
+  'overflow-hidden border-border/70 bg-card/90 shadow-sm dark:border-border dark:bg-card-surface [&_[data-slot=skeleton]]:motion-reduce:animate-none';
 
 const statSparklines = [
   'M2 34 C24 30, 34 18, 54 24 S82 39, 102 19 S136 10, 158 16',

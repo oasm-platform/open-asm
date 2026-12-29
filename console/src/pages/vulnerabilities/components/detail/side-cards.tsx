@@ -1,9 +1,4 @@
 import { Badge } from '@/components/ui/badge';
-import { DetectionStatusBadge } from '@/components/vulnerabilities/lifecycle-badges';
-import {
-  DISMISS_REASON_LABELS,
-  labelOf,
-} from '@/components/vulnerabilities/lifecycle';
 import { quoteValue } from '@/components/filter-bar/query-language';
 import { useT } from '@/lib/i18n-dictionary';
 import type {
@@ -15,11 +10,13 @@ import { formatDate } from '@/lib/date-locale';
 import { cn } from '@/lib/utils';
 import { parseCVSS } from '@/utils/cvssVectorParser';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { OpenLink } from '@/components/ui/open-link';
 import { ToolLogo } from '@/components/ui/tool-logo';
 import { Bot, Tag, User } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { SideCard } from '../../../issues/components/detail-blocks';
-import { cweHref, IdGroup } from './overview-content';
+import { CopyButton, cweHref, fieldLabel } from './overview-content';
+import { useCveDetails } from './cve-details';
 import { ConversationLink, RunLink } from './links';
 
 /** Locale-aware day; a missing or malformed date reads as a dash instead of throwing. */
@@ -53,48 +50,28 @@ export function firstRunId(
   return source?.jobHistoryId ?? null;
 }
 
-function Triage({ data }: { data: VulnerabilityDetailDto }) {
-  const t = useT();
-  const d = data.dismissal;
-  if (d) {
-    return (
-      <span className="flex flex-col items-end">
-        <span>
-          {labelOf(DISMISS_REASON_LABELS, d.reason)}
-          {d.reason === 'risk_accepted' && d.expiresAt
-            ? t('vulnerabilities.hero.until', { date: fmt(d.expiresAt) })
-            : ''}
-        </span>
-        {d.user && (
-          <span className="text-xs text-muted-foreground">
-            {t('vulnerabilities.side.byName', { name: d.user.name })}
-          </span>
-        )}
-      </span>
-    );
+/** Who decided and when; what was decided is the hero's chip. Null when there is nothing to add. */
+function triageText(
+  data: VulnerabilityDetailDto,
+  t: ReturnType<typeof useT>,
+): string | null {
+  if (data.dismissal) {
+    const user = data.dismissal.user;
+    return user ? t('vulnerabilities.side.byName', { name: user.name }) : null;
   }
   if (data.fixClaimedAt && data.detectionStatus !== 'fixed') {
-    return (
-      <span className="flex flex-col items-end">
-        <span>
-          {t('vulnerabilities.side.fixClaimedOn', { date: fmt(data.fixClaimedAt) })}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {data.fixClaimedByUser
-            ? t('vulnerabilities.side.awaitingScanBy', {
-                name: data.fixClaimedByUser.name,
-              })
-            : t('vulnerabilities.side.awaitingScan')}
-        </span>
-      </span>
-    );
+    const user = data.fixClaimedByUser;
+    return [
+      fmt(data.fixClaimedAt),
+      user && t('vulnerabilities.side.byName', { name: user.name }),
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
-  return <span className="text-muted-foreground">
-      {t('vulnerabilities.side.untriaged')}
-    </span>;
+  return t('vulnerabilities.side.untriaged');
 }
 
-/** Detection state, counts, first/last sighting, last fix and triage. */
+/** Counts, first/last sighting, last fix and triage. The state itself is in the hero. */
 export function LifecycleCard({
   data,
   events,
@@ -103,11 +80,13 @@ export function LifecycleCard({
   events?: VulnerabilityTimelineEventDto[];
 }) {
   const t = useT();
+  const triage = triageText(data, t);
   return (
-    <SideCard title={t('vulnerabilities.side.lifecycle')} testId="lifecycle-card">
-      <Row label={t('vulnerabilities.side.status')}>
-        <DetectionStatusBadge status={data.detectionStatus} />
-      </Row>
+    <SideCard
+      title={t('vulnerabilities.side.lifecycle')}
+      testId="lifecycle-card"
+      divided={false}
+    >
       <Row label={t('vulnerabilities.side.detected')}>
         {t('vulnerabilities.side.times', { count: data.timesDetected })}
         {data.resurfacedCount > 0 &&
@@ -127,9 +106,7 @@ export function LifecycleCard({
           <RunLink id={data.fixedByJobHistoryId} className="text-xs" />
         </Row>
       )}
-      <Row label={t('vulnerabilities.side.triage')}>
-        <Triage data={data} />
-      </Row>
+      {triage && <Row label={t('vulnerabilities.side.triage')}>{triage}</Row>}
     </SideCard>
   );
 }
@@ -176,6 +153,33 @@ function IntakeRefs({ source }: { source: VulnerabilitySourceDetailDto }) {
   );
 }
 
+/** One line of the sources list: icon, who, then when and where in muted text. */
+function SourceLine({
+  kind,
+  icon,
+  title,
+  children,
+}: {
+  kind: VulnerabilitySourceDetailDto['kind'];
+  icon: ReactNode;
+  title: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex min-w-0 items-start gap-2" data-source-kind={kind}>
+      <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-4">
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {title}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          {children}
+        </span>
+      </span>
+    </li>
+  );
+}
+
 function SourceRow({
   source,
   aiVerified,
@@ -187,14 +191,18 @@ function SourceRow({
   fallbackLogoUrl?: string | null;
 }) {
   const t = useT();
+  const runBy = source.createdBy && (
+    <span>
+      {t('vulnerabilities.side.runBy', { name: source.createdBy.name })}
+    </span>
+  );
   if (source.kind === 'ai_agent') {
     return (
-      <li className="flex items-center gap-3" data-source-kind="ai_agent">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300">
-          <Bot className="size-4" />
-        </span>
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex flex-wrap items-center gap-1.5">
+      <SourceLine
+        kind="ai_agent"
+        icon={<Bot />}
+        title={
+          <>
             <span className="font-medium">
               {t('vulnerabilities.side.aiAgent', {
                 name: source.agentName ?? t('vulnerabilities.side.agent'),
@@ -208,91 +216,78 @@ function SourceRow({
                 {t('vulnerabilities.source.aiVerified')}
               </Badge>
             )}
-          </span>
-          <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            {fmt(source.createdAt)}
-            {source.createdBy && (
-              <span>
-                {t('vulnerabilities.side.runBy', { name: source.createdBy.name })}
-              </span>
-            )}
-            <ConversationLink id={source.agentConversationId} />
-          </span>
-        </span>
-      </li>
+          </>
+        }
+      >
+        {fmt(source.createdAt)}
+        {runBy}
+        <ConversationLink id={source.agentConversationId} />
+      </SourceLine>
     );
   }
   if (source.kind === 'external_agent') {
     return (
-      <li className="flex items-center gap-3" data-source-kind="external_agent">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-violet-500/10 text-violet-600 dark:text-violet-300">
-          <Bot className="size-4" />
-        </span>
-        <span className="flex min-w-0 flex-col gap-0.5">
+      <SourceLine
+        kind="external_agent"
+        icon={<Bot />}
+        title={
           <span className="font-medium">
             {t('vulnerabilities.side.externalAgent', {
               name: source.clientName ?? t('vulnerabilities.side.mcpClient'),
             })}
           </span>
-          <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            {fmt(source.createdAt)}
-            {source.createdBy && (
-              <span>
-                {t('vulnerabilities.side.runBy', { name: source.createdBy.name })}
-              </span>
-            )}
-            <IntakeRefs source={source} />
-          </span>
-        </span>
-      </li>
+        }
+      >
+        {fmt(source.createdAt)}
+        {runBy}
+        <IntakeRefs source={source} />
+      </SourceLine>
     );
   }
   if (source.kind === 'user') {
     return (
-      <li className="flex flex-wrap items-center gap-1.5" data-source-kind="user">
-        <User className="size-3.5" />
-        {t('vulnerabilities.side.addedBy', {
-          name: source.createdBy?.name ?? t('vulnerabilities.side.aMember'),
-        })}{' '}
-        {fmt(source.createdAt)}
+      <SourceLine
+        kind="user"
+        icon={<User />}
+        title={
+          <span>
+            {t('vulnerabilities.side.addedBy', {
+              name: source.createdBy?.name ?? t('vulnerabilities.side.aMember'),
+            })}{' '}
+            {fmt(source.createdAt)}
+          </span>
+        }
+      >
         <IntakeRefs source={source} />
-      </li>
+      </SourceLine>
     );
   }
+  const toolName = source.tool?.name ?? t('vulnerabilities.discoveredBy.tool');
   return (
-    <li className="flex items-center gap-3" data-source-kind="tool">
-      <ToolLink toolId={source.tool?.id} className="shrink-0">
+    <SourceLine
+      kind="tool"
+      icon={
         <ToolLogo
-          name={source.tool?.name ?? t('vulnerabilities.discoveredBy.tool')}
+          name={toolName}
           logoUrl={source.tool?.logoUrl ?? fallbackLogoUrl}
-          size={32}
-          className="shrink-0 rounded-md"
+          size={20}
+          className="shrink-0 rounded"
           alt=""
         />
-      </ToolLink>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-1.5">
-          <ToolLink
-            toolId={source.tool?.id}
-            className="font-medium capitalize"
-          >
-            {source.tool?.name ?? t('vulnerabilities.discoveredBy.tool')}
-          </ToolLink>
-          {source.agentConversationId && (
-            <span className="text-xs text-muted-foreground">
-              {t('vulnerabilities.side.runByAi')}
-            </span>
-          )}
-        </span>
-        <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          {fmt(source.createdAt)}
-          <RunLink id={source.jobHistoryId} />
-          {source.agentConversationId && (
-            <ConversationLink id={source.agentConversationId} />
-          )}
-        </span>
-      </span>
-    </li>
+      }
+      title={
+        <ToolLink toolId={source.tool?.id} className="font-medium capitalize">
+          {toolName}
+        </ToolLink>
+      }
+    >
+      {source.agentConversationId && (
+        <span>{t('vulnerabilities.side.runByAi')}</span>
+      )}
+      {fmt(source.createdAt)}
+      <RunLink id={source.jobHistoryId} />
+      <ConversationLink id={source.agentConversationId} />
+    </SourceLine>
   );
 }
 
@@ -306,12 +301,12 @@ export function SourcesList({ data }: { data: VulnerabilityDetailDto }) {
     <div className="text-sm" data-testid="sources-card">
       {sources.length === 0 ? (
         data.tool?.name ? (
-          <ToolLink toolId={data.tool.id} className="flex w-fit items-center gap-3">
+          <ToolLink toolId={data.tool.id} className="flex w-fit items-center gap-2">
             <ToolLogo
               name={data.tool.name}
               logoUrl={data.tool.logoUrl}
-              size={32}
-              className="shrink-0 rounded-md"
+              size={20}
+              className="shrink-0 rounded"
               alt=""
             />
             <span className="font-medium capitalize">{data.tool.name}</span>
@@ -322,7 +317,7 @@ export function SourcesList({ data }: { data: VulnerabilityDetailDto }) {
           </p>
         )
       ) : (
-        <ul className="flex flex-wrap gap-x-8 gap-y-3">
+        <ul className="flex flex-wrap gap-x-8 gap-y-4">
           {sources.map((s) => (
             <SourceRow
               key={s.id}
@@ -341,21 +336,81 @@ export function SourcesList({ data }: { data: VulnerabilityDetailDto }) {
   );
 }
 
+/** Identifiers of one kind, linked when `href` is given; nothing when empty. */
+function IdRow({
+  label,
+  ids,
+  href,
+}: {
+  label: string;
+  ids?: string[] | null;
+  href?: (id: string) => string;
+}) {
+  if (!ids?.length) return null;
+  return (
+    <Row label={label}>
+      {ids.map((id) => {
+        const badge = (
+          <Badge
+            key={id}
+            variant="outline"
+            className={cn(
+              'h-5 font-mono text-xs',
+              href && 'cursor-pointer transition-colors hover:bg-accent',
+            )}
+          >
+            {id}
+          </Badge>
+        );
+        return href ? (
+          <OpenLink
+            key={id}
+            href={href(id)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {badge}
+          </OpenLink>
+        ) : (
+          badge
+        );
+      })}
+    </Row>
+  );
+}
+
 /** Tags, identifiers and the CVSS vector broken into its metrics. */
 export function ClassificationCard({ data }: { data: VulnerabilityDetailDto }) {
   const t = useT();
   const navigate = useNavigate();
   const parsed = data.cvssMetric ? parseCVSS(data.cvssMetric) : null;
+  const cveDetails = useCveDetails(data.id);
+  // The CVE panel names its CVEs. Only those it does not have (database off,
+  // request failed) are listed here, or the page would not name them at all.
+  const cveIds =
+    cveDetails.data || cveDetails.isError
+      ? (data.cveId ?? []).filter(
+          (id) =>
+            !cveDetails.data?.data.some(
+              ({ cveId }) => cveId.toLowerCase() === id.toLowerCase(),
+            ),
+        )
+      : [];
   const hasIds = !!(
-    data.cveId?.length ||
+    cveIds.length ||
     data.cweId?.length ||
     data.bidId?.length ||
     data.ceaId?.length ||
     data.iava?.length
   );
-  if (!data.tags?.length && !hasIds && !parsed && !data.vprScore) return null;
+  if (!data.tags?.length && !hasIds && !data.cvssMetric && !data.vprScore)
+    return null;
   return (
-    <SideCard title={t('vulnerabilities.side.classification')} testId="classification-card">
+    <SideCard
+      title={t('vulnerabilities.side.classification')}
+      testId="classification-card"
+      divided={false}
+    >
       {!!data.tags?.length && (
         <div className="flex flex-wrap gap-1">
           {data.tags.map((tag) => (
@@ -375,19 +430,31 @@ export function ClassificationCard({ data }: { data: VulnerabilityDetailDto }) {
           ))}
         </div>
       )}
-      <IdGroup label="CVE" ids={data.cveId} />
-      <IdGroup label={t('vulnerabilities.side.weaknesses')} ids={data.cweId} href={cweHref} />
-      <IdGroup label="BID" ids={data.bidId} />
-      <IdGroup label="CEA" ids={data.ceaId} />
-      <IdGroup label="IAVA" ids={data.iava} />
+      <IdRow label="CVE" ids={cveIds} />
+      <IdRow label={t('vulnerabilities.side.weaknesses')} ids={data.cweId} href={cweHref} />
+      <IdRow label="BID" ids={data.bidId} />
+      <IdRow label="CEA" ids={data.ceaId} />
+      <IdRow label="IAVA" ids={data.iava} />
       {!!data.vprScore && <Row label="VPR">{data.vprScore.toFixed(1)}</Row>}
-      {parsed && (
-        <div className="flex flex-col gap-1.5 border-t pt-2.5">
-          {Object.entries(parsed.normalized).map(([key, metric]) => (
-            <Row key={key} label={key.replace(/([A-Z])/g, ' $1').trim()}>
-              <span className="font-medium">{metric.name}</span>
-            </Row>
-          ))}
+      {data.cvssMetric && (
+        <div className="flex flex-col gap-2 border-t pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className={cn(fieldLabel, 'mb-0')}>
+              {t('vulnerabilities.create.cvssVector')}
+            </span>
+            <CopyButton text={data.cvssMetric} />
+          </div>
+          {parsed ? (
+            Object.entries(parsed.normalized).map(([key, metric]) => (
+              <Row key={key} label={key.replace(/([A-Z])/g, ' $1').trim()}>
+                <span className="font-medium">{metric.name}</span>
+              </Row>
+            ))
+          ) : (
+            <span className="break-all font-mono text-xs">
+              {data.cvssMetric}
+            </span>
+          )}
         </div>
       )}
     </SideCard>

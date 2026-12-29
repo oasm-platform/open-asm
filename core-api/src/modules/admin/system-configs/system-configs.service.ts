@@ -58,6 +58,7 @@ export class SystemConfigsService {
       fromName: '',
     },
     emailTemplates: { templates: [] },
+    cveIntelligence: { enabled: false },
   };
 
   constructor(

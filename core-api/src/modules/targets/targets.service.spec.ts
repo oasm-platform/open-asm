@@ -1,5 +1,5 @@
 import type { UserContextPayload } from '@/common/interfaces/app.interface';
-import { AuditOutcome, IntegrationType, JobRunType } from '@/common/enums/enum';
+import { AuditOutcome, IntegrationType, JobRunType, JobStatus } from '@/common/enums/enum';
 import { ForbiddenError, NotFoundError } from '@/common/errors/domain.errors';
 import { EVENT_LISTENER_METADATA, EventEmitter2 } from '@nestjs/event-emitter';
 import type { TestingModule } from '@nestjs/testing';
@@ -13,6 +13,7 @@ import type { Asset } from '../assets/entities/assets.entity';
 import type { AuditContext } from '../audit/audit.service';
 import { AuditService } from '../audit/audit.service';
 import { EventBridgeService } from '../event-bridge/publishing/event-bridge.service';
+import { IpGeolocationService } from '../ip-geolocation/ip-geolocation.service';
 import { Integration } from '../integrations/entities/integration.entity';
 import { WORKSPACE_DELETING_EVENT } from '../workspaces/workspace.events';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -33,6 +34,7 @@ describe('TargetsService', () => {
   let mockQueue: Partial<Queue>;
   let mockAuditService: { auditSafely: jest.Mock };
   let mockIntegrationRepository: { find: jest.Mock };
+  const mockIpGeolocation = { requestLookup: jest.fn() };
 
   beforeEach(async () => {
     mockTargetRepository = {
@@ -84,6 +86,8 @@ describe('TargetsService', () => {
     };
 
     mockIntegrationRepository = { find: jest.fn().mockResolvedValue([]) };
+    mockIpGeolocation.requestLookup.mockReset();
+    mockIpGeolocation.requestLookup.mockResolvedValue(undefined);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -117,6 +121,7 @@ describe('TargetsService', () => {
           useValue: mockAuditService,
         },
         { provide: EventBridgeService, useValue: mockEventBridge },
+        { provide: IpGeolocationService, useValue: mockIpGeolocation },
       ],
     }).compile();
 
@@ -125,6 +130,77 @@ describe('TargetsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('getTargetsForExport', () => {
+    /** Query builder stub: records its relation joins and ids, answers from `rows`. */
+    const stubQueries = (targets: Array<{ id: string }>) => {
+      const queries: Array<{ joins: string[]; ids?: string[] }> = [];
+      (mockTargetRepository.createQueryBuilder as jest.Mock).mockImplementation(() => {
+        const query: { joins: string[]; ids?: string[] } = { joins: [] };
+        queries.push(query);
+        const takeIds = (_: string, params?: { ids?: string[] }) => {
+          if (params?.ids) query.ids = params.ids;
+          return qb;
+        };
+        const qb: Record<string, unknown> = {
+          innerJoin: () => qb,
+          leftJoin: (relation: string) => (query.joins.push(relation), qb),
+          where: takeIds,
+          andWhere: takeIds,
+          select: () => qb,
+          addSelect: () => qb,
+          groupBy: () => qb,
+          having: () => qb,
+          orderBy: () => qb,
+          addOrderBy: () => qb,
+          getRawMany: () => {
+            if (!query.ids) return Promise.resolve(targets);
+            return Promise.resolve(
+              query.ids.map((id) =>
+                query.joins.includes('asset.assetServices')
+                  ? { id, totalAssetServices: 5 }
+                  : { id, totalAssets: 2, status: id === 't-0' ? 'in_progress' : 'completed' },
+              ),
+            );
+          },
+        };
+        return qb;
+      });
+      return queries;
+    };
+    const targets = Array.from({ length: 1001 }, (_, i) => ({ id: `t-${i}` }));
+
+    it('counts 500 targets at a time, never joining services with jobs', async () => {
+      const queries = stubQueries(targets);
+
+      const rows = await service.getTargetsForExport({}, 'ws-1', true);
+
+      expect(rows).toHaveLength(1001);
+      expect(rows[0]).toEqual({ id: 't-0', totalAssets: 2, status: 'in_progress', totalAssetServices: 5 });
+      expect(rows[1000].id).toBe('t-1000');
+      expect(queries.map((query) => query.ids?.length).filter(Boolean)).toEqual([500, 500, 500, 500, 1, 1]);
+      expect(
+        queries.filter(({ joins }) => joins.includes('asset.assetServices') && joins.includes('asset.jobs')),
+      ).toEqual([]);
+    });
+
+    it('keeps only the targets with the filtered scan status', async () => {
+      stubQueries(targets);
+
+      const rows = await service.getTargetsForExport({ status: JobStatus.IN_PROGRESS }, 'ws-1', false);
+
+      expect(rows.map((row) => row.id)).toEqual(['t-0']);
+    });
+
+    it('reads no assets, services or jobs when nothing needs them', async () => {
+      const queries = stubQueries(targets);
+
+      await service.getTargetsForExport({}, 'ws-1', false);
+
+      expect(queries).toHaveLength(1);
+      expect(queries[0].joins).toEqual([]);
+    });
   });
 
   describe('reScan', () => {
@@ -471,6 +547,60 @@ describe('TargetsService', () => {
         mockWorkspacesService.getWorkspaceByIdAndOwner,
       ).toHaveBeenCalledWith(workspaceId, userContext);
       expect(mockEventEmitter.emit).toHaveBeenCalledTimes(3);
+    });
+
+    it('records target_ip observations and requests geolocation for an IP target', async () => {
+      const createdTargets = [
+        {
+          id: randomUUID(),
+          value: '203.0.113.10',
+          type: TargetType.IP,
+          scanSchedule: 'DISABLED',
+        },
+      ] as unknown as Target[];
+      const mockManager = createMockEntityManager({
+        existingTargets: [],
+        createdTargets,
+      });
+      (mockTargetRepository.manager as EntityManager).transaction = jest
+        .fn()
+        .mockImplementation(
+          (callback: (manager: EntityManager) => Promise<unknown>) =>
+            callback(mockManager),
+        );
+
+      await service.createMultipleTargets(
+        { targets: [{ value: '203.0.113.10', type: TargetType.IP }] },
+        workspaceId,
+        userContext,
+      );
+
+      const valueCalls = (mockManager as any).createQueryBuilder().values.mock
+        .calls
+        .map((call: unknown[]) => call[0] as Array<Record<string, unknown>>);
+      const assetRows = valueCalls
+        .filter((rows) => rows.length > 0 && 'isPrimary' in rows[0])
+        .flat();
+      expect(assetRows).toHaveLength(1);
+      expect(assetRows[0]).toMatchObject({
+        value: '203.0.113.10',
+        isPrimary: true,
+      });
+
+      const observationRows = valueCalls
+        .filter((rows) => rows.length > 0 && 'assetId' in rows[0])
+        .flat();
+      expect(observationRows).toEqual([
+        {
+          workspaceId,
+          assetId: assetRows[0].id,
+          ip: '203.0.113.10',
+          source: 'target_ip',
+        },
+      ]);
+      expect(mockIpGeolocation.requestLookup).toHaveBeenCalledWith([
+        '203.0.113.10',
+      ]);
     });
 
     it('should default source to MANUAL on inserted rows when no source param is passed', async () => {
@@ -1036,11 +1166,14 @@ describe('TargetsService', () => {
       });
 
       // Assert: 65536 assets flushed in chunks (first value() call is the target insert)
-      const assetValueCalls = (
+      const valueCalls = (
         mockManager as any
       ).createQueryBuilder().values.mock.calls
         .slice(1)
         .map((call: unknown[]) => call[0] as Array<Record<string, unknown>>);
+      const assetValueCalls = valueCalls.filter(
+        (rows) => rows.length > 0 && 'isPrimary' in rows[0],
+      );
       const assetRows = assetValueCalls.flat();
       expect(assetRows).toHaveLength(65536);
       expect(assetValueCalls.length).toBe(66); // ceil(65536 / 1000)
@@ -1052,6 +1185,12 @@ describe('TargetsService', () => {
         value: '10.0.0.1',
         isPrimary: false,
       });
+      const targetIpRows = valueCalls
+        .filter((rows) => rows.length > 0 && rows[0].source === 'target_ip')
+        .flat();
+      expect(targetIpRows).toHaveLength(65536);
+      expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
+      expect(mockIpGeolocation.requestLookup.mock.calls[0][0]).toHaveLength(65536);
     });
 
     it('should still reject a private non-/24 CIDR when the source is NOT AWS', async () => {
@@ -1146,11 +1285,22 @@ describe('TargetsService', () => {
         );
 
         expect(result.totalCreated).toBe(3);
-        const assetRows = manager
+        const valueCalls = manager
           .createQueryBuilder()
           .values.mock.calls.slice(1)
           .flatMap((call: unknown[]) => call[0] as unknown[]);
+        // The same call shape is used for asset inserts and their target_ip
+        // observation inserts; distinguish by the row fields.
+        const assetRows = valueCalls.filter(
+          (row: unknown) => 'isPrimary' in (row as object),
+        );
         expect(assetRows).toHaveLength(64 + 16 + 1);
+        expect(
+          valueCalls.filter(
+            (row: unknown) => (row as { source?: string }).source === 'target_ip',
+          ),
+        ).toHaveLength(64 + 16 + 1);
+        expect(mockIpGeolocation.requestLookup).toHaveBeenCalledTimes(1);
       });
 
       it('stores a manual CIDR by its network address', async () => {
@@ -1712,16 +1862,23 @@ describe('TargetsService', () => {
     });
 
     it('getTargetsInWorkspace keeps the aggregate-first path for a status filter', async () => {
-      const builder = baseBuilder();
+      const builder = {
+        ...baseBuilder(),
+        clone: jest.fn().mockReturnThis(),
+        getQueryAndParameters: jest.fn().mockReturnValue(['SELECT 1', ['ws-1']]),
+      };
       (mockTargetRepository.createQueryBuilder as jest.Mock).mockReturnValue(
         builder,
       );
+      mockTargetRepository.query = jest.fn().mockResolvedValue([{ count: 3 }]);
 
-      await service.getTargetsInWorkspace(
+      const result = await service.getTargetsInWorkspace(
         { page: 1, limit: 10, status: 'pending' } as never,
         'ws-1',
       );
 
+      expect(result.total).toBe(3);
+      expect(builder.getCount).not.toHaveBeenCalled();
       expect(builder.having).toHaveBeenCalled();
       expect(builder.andWhere).not.toHaveBeenCalledWith(
         'targets.id IN (:...pageIds)',

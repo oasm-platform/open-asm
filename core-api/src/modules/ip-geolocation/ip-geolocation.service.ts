@@ -4,7 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import { IpGeolocation, type RefreshContext } from './domain/ip-geolocation';
-import { canonicalIp, isGeolocatableIp, normalizeIp } from './domain/ip-classification';
+import { canonicalIp, isGeolocatableIp, normalizeIp } from '@/common/utils/ip-classification.util';
 import {
   GEO_LOOKUP_PROVIDER,
   IP_GEOLOCATION_REPOSITORY,

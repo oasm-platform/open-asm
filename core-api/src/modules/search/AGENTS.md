@@ -32,7 +32,7 @@ No events, queues or exports.
 - The limit is split by `splitSearchLimit` from the **filtered** totals: targets get up to `floor(limit / 2)`, and whatever one side cannot fill goes to the other. The split depends only on the totals, so it is the same on every page. `pageCount = max(ceil(assetsTotal / assetsLimit), ceil(targetsTotal / targetsLimit))`, `hasNextPage = page < pageCount`.
 - Round 1 fetches page 1 of both at the full limit (this also yields the totals), alongside the vulnerability search and the history save. A page > 1 needs a second round at the per-type limits.
 - `total` = assets total + targets total + returned vulnerabilities. The console shows "Ask AI" when it is 0, so keep the field.
-- Vulnerabilities: at most `VULNERABILITY_SEARCH_LIMIT` (5), newest first. They are scoped through `asset → target.workspaceId` and filtered by `approvedVulnerabilityCondition('v')`, so AI proposals under review are hidden. The match covers name, `affectedUrl` and `array_to_string(cveId, ' ')`. Without `value` or `severity` the list is empty.
+- Vulnerabilities: at most `VULNERABILITY_SEARCH_LIMIT` (5), newest first. They are scoped through `asset → target.workspaceId` and filtered by `approvedVulnerabilityCondition('v')`, so AI proposals under review are hidden. Each carries `isPotential` (a second query over the found ids). The match covers name, `affectedUrl` and `array_to_string(cveId, ' ')`. Without `value` or `severity` the list is empty.
 
 ## Coupling
 

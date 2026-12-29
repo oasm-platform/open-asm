@@ -68,6 +68,12 @@ export class IssueLinkResourceSummaryDto {
   @ApiProperty({ required: false, description: 'Dismissal in effect' })
   dismissed?: boolean;
 
+  @ApiProperty({
+    required: false,
+    description: 'Raised because a detected version is affected by the CVE; not confirmed by a scanner',
+  })
+  isPotential?: boolean;
+
   @ApiProperty({ required: false, description: 'Run status: running | completed' })
   status?: string;
 

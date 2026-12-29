@@ -203,6 +203,16 @@ export const TIMELINE_LOOKBACK_DAYS = 30;
 export const JOB_MAX_RETRIES = 4;
 
 /**
+ * Whether the stale-worker sweep (`WorkersService.resetStuckAndFailedJobs`)
+ * requeues a FAILED job. Its SQL must say the same: a cancel relies on this to
+ * stop the retries of a failed job.
+ */
+export const isRetriedFailedJob = (job: {
+  retryCount: number;
+  hasAsset: boolean;
+}): boolean => job.retryCount < JOB_MAX_RETRIES && job.hasAsset;
+
+/**
  * Cap on the running jobs returned per worker detail response. The console
  * polls that endpoint, so the payload is bounded on purpose; `currentJobsCount`
  * still reports the true total.
@@ -257,7 +267,7 @@ export const EVENT_BUS_SOURCE = 'oasm://core-api';
  * macro-node), which is what makes retention O(1) instead of O(n) — the
  * alternative is a full trim on every write. 7 days is a LOWER BOUND on
  * replay: anything older is read from `audit_events`, which the retention
- * service keeps for 90 days.
+ * service keeps for 2 years.
  */
 export const EVENT_BUS_MAXLEN = 100_000;
 export const EVENT_BUS_TTL_SECONDS = 7 * 24 * 60 * 60;

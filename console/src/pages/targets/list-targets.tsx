@@ -10,7 +10,7 @@ import {
   TargetType,
   useTargetsControllerGetTargetsInWorkspace,
 } from '@/services/apis/gen/queries';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +25,7 @@ import type { GetManyTargetResponseDto } from '@/services/apis/gen/queries';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { SeverityBar, SeverityCounts } from '../projects/components/severity-bar';
 import { totalOf } from '../projects/project-utils';
+import { ExportTargetsDialog } from './components/export-targets-dialog';
 import { ScanStatusFilter } from './components/scan-status-filter';
 import { ScopeFilter } from './components/scope-filter';
 import { StartDiscoveryButton } from './components/start-discovery-button';
@@ -185,17 +186,19 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
       const progress = row.original.scanProgress;
       return (
         <div className="flex w-36 flex-col gap-1.5">
-          <JobStatusBadge status={value} className="w-32 justify-start pl-3" />
-          {progress && progress.total > 0 && (
-            <div className="flex items-center gap-2">
-              <Progress
-                value={progressPercent(progress.done, progress.total)}
-                className="h-1.5"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <JobStatusBadge status={value} />
+            {progress && progress.total > 0 && (
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {progress.done}/{progress.total}
               </span>
-            </div>
+            )}
+          </div>
+          {progress && progress.total > 0 && (
+            <Progress
+              value={progressPercent(progress.done, progress.total)}
+              className="h-1.5"
+            />
           )}
         </div>
       );
@@ -240,28 +243,15 @@ export function ListTargets() {
   const navigate = useNavigate({ from: '/targets/' });
   const search = routeApi.useSearch();
 
-  // Initialize type filter from URL params
-  const urlType = search.type as TargetType | undefined;
-  const [typeFilter, setTypeFilter] = useState<TargetType | undefined>(
-    urlType ?? undefined,
-  );
-
-  // Initialize status filter from URL params
-  const urlStatus = search.status as JobStatus | undefined;
-  const [statusFilter, setStatusFilter] = useState<JobStatus | undefined>(
-    urlStatus ?? undefined,
-  );
-
-  // Initialize scope filter from URL params
-  const urlScope = search.scope as TargetScopeType | undefined;
-  const [scopeFilter, setScopeFilter] = useState<TargetScopeType | undefined>(
-    (urlScope as TargetScopeType) ?? undefined,
-  );
+  // The URL is the only state of the filters: a link to this page resets them.
+  const typeFilter = search.type as TargetType | undefined;
+  const statusFilter = search.status as JobStatus | undefined;
+  const scopeFilter = search.scope as TargetScopeType | undefined;
 
   // Quick view picked on the summary strip.
   const view: TargetView = isView(search.view) ? search.view : 'all';
 
-  /** Sync search params to the URL */
+  /** Sync search params to the URL. A filter change also clears `page`: the old one may not exist in the new results. */
   const setSearch = (patch: Record<string, unknown>) =>
     navigate({
       search: ((prev: Record<string, unknown>) => ({
@@ -273,15 +263,14 @@ export function ListTargets() {
 
   /** Sync type filter to URL search params */
   const handleTypeFilterChange = (newType: TargetType | undefined) => {
-    setTypeFilter(newType);
-    setSearch({ type: newType || undefined });
+    setSearch({ type: newType || undefined, page: undefined });
   };
 
   /** Sync status filter to URL search params */
   const handleStatusFilterChange = (newStatus: JobStatus | undefined) => {
-    setStatusFilter(newStatus);
     setSearch({
       status: newStatus || undefined,
+      page: undefined,
       // "Scanning" is the in-progress status; another status leaves it.
       ...(view === 'scanning' ? { view: undefined } : {}),
     });
@@ -289,8 +278,7 @@ export function ListTargets() {
 
   /** Sync scope filter to URL search params */
   const handleScopeFilterChange = (newValue: TargetScopeType | undefined) => {
-    setScopeFilter(newValue);
-    setSearch({ scope: newValue || undefined });
+    setSearch({ scope: newValue || undefined, page: undefined });
   };
 
   const handleViewChange = (next: TargetView) => {
@@ -300,7 +288,6 @@ export function ListTargets() {
         : view === 'scanning'
           ? undefined
           : statusFilter;
-    setStatusFilter(status);
     setSearch({
       view: next === 'all' ? undefined : next,
       status,
@@ -316,6 +303,15 @@ export function ListTargets() {
   const hasCritical = view === 'critical' || undefined;
   const stale = view === 'stale' || undefined;
 
+  const filters = {
+    value: filter,
+    type: typeFilter,
+    status: statusFilter,
+    scope: scopeFilter,
+    hasCritical,
+    stale,
+  };
+
   const { data, isLoading, refetch } =
     useTargetsControllerGetTargetsInWorkspace(
       {
@@ -323,12 +319,7 @@ export function ListTargets() {
         page,
         sortBy,
         sortOrder,
-        value: filter,
-        type: typeFilter,
-        status: statusFilter,
-        scope: scopeFilter,
-        hasCritical,
-        stale,
+        ...filters,
       },
       {
         query: {
@@ -419,7 +410,10 @@ export function ListTargets() {
             onValueChange={handleScopeFilterChange}
           />,
         ]}
-        toolbarComponents={[<StartDiscoveryButton key="start-discovery" />]}
+        toolbarComponents={[
+          <ExportTargetsDialog key="export" filters={filters} total={total} />,
+          <StartDiscoveryButton key="start-discovery" />,
+        ]}
         totalItems={total}
         onRowClick={handleRowClick}
         rowClassName="cursor-pointer hover:bg-muted/50 transition-colors"

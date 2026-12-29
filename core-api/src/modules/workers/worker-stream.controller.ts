@@ -2,18 +2,28 @@ import { Metadata } from '@grpc/grpc-js';
 import { Controller, Inject, Logger } from '@nestjs/common';
 import { GrpcStreamMethod, RpcException } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Observable, ReplaySubject } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 import { Repository } from 'typeorm';
 import { WORKER_TOKEN_HEADER } from '@/common/constants/app.constants';
 import { WorkerInstance } from './entities/worker.entity';
-import { WorkerStreamRegistry } from './worker-stream-registry.service';
+import {
+  CANCEL_REPLAY_MAX,
+  WorkerStreamRegistry,
+} from './worker-stream-registry.service';
 
 /** Liveness cadence advertised to the worker; mirrors the legacy Alive RPC. */
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 10_000;
 
+/**
+ * Frames held for a subscriber that has not come yet: room for the handshake
+ * and a full cancel replay. A call cancelled before NestJS subscribes would
+ * otherwise collect every later frame.
+ */
+export const MAX_EARLY_FRAMES = CANCEL_REPLAY_MAX + 16;
+
 /** A worker → core frame: exactly one of these oneof fields is set. */
 interface InboundFrame {
-  register?: unknown;
+  register?: { runGeneration?: boolean };
   heartbeat?: unknown;
 }
 
@@ -49,13 +59,30 @@ export class WorkerStreamController {
     frames$: Observable<InboundFrame>,
     metadata: Metadata,
   ): Observable<Record<string, unknown>> {
-    // ReplaySubject, not Subject: the token lookup below is async, so the
-    // register response (or the auth error) can be produced BEFORE NestJS
-    // subscribes to the returned observable. A plain Subject would drop those
-    // first frames and the worker would never learn whether the stream was
-    // accepted. Only the frames emitted before the first subscriber attach are
-    // retained.
-    const outbound$ = new ReplaySubject<Record<string, unknown>>();
+    // NestJS may subscribe to the returned observable after frames are
+    // produced (the register response, a cancel replay). A plain Subject
+    // would drop them, and the worker would never learn whether the stream
+    // was accepted. `early` holds them, up to MAX_EARLY_FRAMES, until the
+    // first subscriber takes them; after that frames pass straight through. A
+    // ReplaySubject would keep every frame for the stream's whole life.
+    // The Subject itself replays an error or completion to a late subscriber.
+    const outbound$ = new Subject<Record<string, unknown>>();
+    let early: Record<string, unknown>[] | null = [];
+    let earlyOverflow = false;
+    const collector = outbound$.subscribe({
+      next: (message) => {
+        if (!early) return;
+        if (early.length < MAX_EARLY_FRAMES) {
+          early.push(message);
+        } else if (!earlyOverflow) {
+          earlyOverflow = true;
+          this.logger.warn(
+            `[worker-stream] no subscriber yet for worker ${workerId ?? 'unknown'}; dropping frames past ${MAX_EARLY_FRAMES}`,
+          );
+        }
+      },
+      error: () => undefined,
+    });
     const queued: InboundFrame[] = [];
     let authenticated = false;
     let closed = false;
@@ -63,7 +90,7 @@ export class WorkerStreamController {
     // (a peer that registers and immediately disconnects). Finalizing on that
     // early `complete` would close the outbound before the auth result — and
     // therefore before the register response or the auth error — is ever
-    // emitted, which ReplaySubject cannot rescue.
+    // emitted, and nothing could deliver them after that.
     let inboundClosed = false;
     let workerId: string | null = null;
 
@@ -85,6 +112,9 @@ export class WorkerStreamController {
     const handleFrame = (frame: InboundFrame | undefined): void => {
       if (!frame) return;
       if (frame.register) {
+        if (frame.register.runGeneration && workerId) {
+          this.registry.replaySupersededCancels(workerId, outbound$);
+        }
         emit({
           registerResp: {
             workerId: workerId ?? '',
@@ -152,6 +182,9 @@ export class WorkerStreamController {
       },
       error: (error: Error) => {
         closed = true;
+        if (workerId) {
+          this.registry.unregister(workerId, outbound$);
+        }
         outbound$.error(error);
       },
       complete: () => {
@@ -162,6 +195,14 @@ export class WorkerStreamController {
       },
     });
 
-    return outbound$.asObservable();
+    return new Observable<Record<string, unknown>>((subscriber) => {
+      if (early) {
+        const frames = early;
+        early = null;
+        collector.unsubscribe();
+        frames.forEach((frame) => subscriber.next(frame));
+      }
+      return outbound$.subscribe(subscriber);
+    });
   }
 }

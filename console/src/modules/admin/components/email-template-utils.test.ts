@@ -4,6 +4,7 @@ import {
   escapeHtmlValue,
   extractTemplateVariables,
   fillTemplateVariables,
+  sanitizeEmailHtml,
 } from './email-template-utils';
 
 describe('email template utils', () => {
@@ -42,5 +43,18 @@ describe('email template utils', () => {
     expect(escapeHtmlValue(`<a href="x">'&'</a>`)).toBe(
       '&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;',
     );
+  });
+
+  it('strips scripts, event handlers and dangerous urls from editor html', () => {
+    const cleaned = sanitizeEmailHtml(
+      '<p onclick="x()" style="color:#475569">Hi <a href="javascript:alert(1)">x</a></p><script>alert(2)</script><img src="https://cdn/x.png" onerror="y()">',
+    );
+
+    expect(cleaned).not.toContain('script');
+    expect(cleaned).not.toContain('onclick');
+    expect(cleaned).not.toContain('onerror');
+    expect(cleaned).not.toContain('javascript:');
+    expect(cleaned).toContain('style="color:#475569"');
+    expect(cleaned).toContain('src="https://cdn/x.png"');
   });
 });

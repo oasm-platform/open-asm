@@ -25,36 +25,35 @@ import (
 // Stored in bridge map; accessed by processConnectorJob (Submit time) and
 // handleConnectorResult (completion time).
 type bridgeEntry struct {
-	jobID    string
+	jobID string
+	// claimGen is the run_generation of the claim, echoed on every result.
+	claimGen *int32
 	category string
 	release  func() // semaphore release callback — called only by completion handler
 	image    string // image the execution ran (backoff bookkeeping)
 	// mask hides the job's secrets in what reaches the logs and Core; nil
 	// for a job without secrets.
 	mask *security.SecretMasker
+	// cancelling is set once a core cancel took this execution to stop it.
+	cancelling bool
+	// gen is the run of the job this execution runs; set by registerBridge.
+	gen runGeneration
+}
+
+// claim is what a result of this execution is reported under.
+func (e *bridgeEntry) claim() grpcclient.JobRef {
+	return grpcclient.JobRef{ID: e.jobID, RunGeneration: e.claimGen}
+}
+
+// claimOf is what a result of a claimed job is reported under.
+func claimOf(job *pb.Job) grpcclient.JobRef {
+	return grpcclient.JobRef{ID: job.GetId(), RunGeneration: job.RunGeneration}
 }
 
 var (
 	bridgeMu sync.Mutex
 	bridge   = make(map[string]*bridgeEntry) // executionID → entry
 )
-
-// findExecutionByJob resolves the execution currently running a job.
-//
-// core-api correlates a cancellation by jobId — it owns no execution id — so the
-// mapping lives here, in the bridge map, which every in-flight execution is
-// registered in. A job that never got a container (refused for a missing image
-// or engine) has no bridge entry, so cancelling it is a no-op.
-func findExecutionByJob(jobID string) (string, bool) {
-	bridgeMu.Lock()
-	defer bridgeMu.Unlock()
-	for execID, entry := range bridge {
-		if entry != nil && entry.jobID == jobID {
-			return execID, true
-		}
-	}
-	return "", false
-}
 
 // imageBackoff gates container starts per image. Failures (submit error,
 // early exit, connect timeout) push the next allowed start out exponentially
@@ -239,7 +238,7 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 			ErrorMsg: msg,
 			Duration: time.Since(startTime),
 		})
-		submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
+		submitCategoryError(ctx, grpcClient, events, claimOf(job), category, msg)
 		return true, false
 	}
 
@@ -256,7 +255,7 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 		ErrorMsg: msg,
 		Duration: time.Since(startTime),
 	})
-	submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
+	submitCategoryError(ctx, grpcClient, events, claimOf(job), category, msg)
 	return true, false
 }
 
@@ -296,37 +295,37 @@ func dataRaw(log *TuiLogger, jobID string, items []json.RawMessage, mask *securi
 
 // submitCategoryResult submits the command output to the appropriate category-specific endpoint.
 // Falls back to the deprecated generic endpoint for unknown categories.
-func submitCategoryResult(ctx context.Context, grpcClient *grpcclient.Client, jobID, category string, isError bool, raw string) error {
+func submitCategoryResult(ctx context.Context, grpcClient *grpcclient.Client, job grpcclient.JobRef, category string, isError bool, raw string) error {
 	switch category {
 	case "subdomains":
-		return grpcClient.SubmitSubdomainsResult(ctx, jobID, isError, raw, nil)
+		return grpcClient.SubmitSubdomainsResult(ctx, job, isError, raw, nil)
 	case "http_probe":
-		return grpcClient.SubmitHttpProbeResult(ctx, jobID, isError, raw, nil)
+		return grpcClient.SubmitHttpProbeResult(ctx, job, isError, raw, nil)
 	case "ports_scanner":
-		return grpcClient.SubmitPortsResult(ctx, jobID, isError, raw, nil)
+		return grpcClient.SubmitPortsResult(ctx, job, isError, raw, nil)
 	case "vulnerabilities":
-		return grpcClient.SubmitVulnerabilitiesResult(ctx, jobID, isError, raw, nil)
+		return grpcClient.SubmitVulnerabilitiesResult(ctx, job, isError, raw, nil)
 	case "screenshot":
-		return grpcClient.SubmitScreenshotResult(ctx, jobID, isError, raw)
+		return grpcClient.SubmitScreenshotResult(ctx, job, isError, raw)
 	case "url_discovery":
 		// Per-chunk path (used for errors / partial drains): the connector's
 		// URLs travel in the structured payload at finalization, so the raw
 		// string is the only thing to forward here.
-		return grpcClient.SubmitUrlDiscoveryResult(ctx, jobID, isError, raw, nil)
+		return grpcClient.SubmitUrlDiscoveryResult(ctx, job, isError, raw, nil)
 	default:
 		// Unknown category — use the deprecated generic endpoint
 		payload := &pb.DataPayloadResult{
 			Error: isError,
 			Raw:   &raw,
 		}
-		return grpcClient.SubmitResult(ctx, jobID, payload)
+		return grpcClient.SubmitResult(ctx, job, payload)
 	}
 }
 
 // submitCategoryError submits an error to the appropriate category-specific endpoint.
-func submitCategoryError(ctx context.Context, grpcClient *grpcclient.Client, events chan<- TuiEvent, jobID, category, errMsg string) {
-	if submitErr := submitCategoryResult(ctx, grpcClient, jobID, category, true, errMsg); submitErr != nil {
-		NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit error", jobID), submitErr)
+func submitCategoryError(ctx context.Context, grpcClient *grpcclient.Client, events chan<- TuiEvent, job grpcclient.JobRef, category, errMsg string) {
+	if submitErr := submitCategoryResult(ctx, grpcClient, job, category, true, errMsg); submitErr != nil {
+		NewTuiLogger(events, "Jobs").ErrorE(fmt.Sprintf("[%s] Failed to submit error", job.ID), submitErr)
 	}
 }
 
@@ -489,9 +488,23 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			Duration: time.Since(startTime),
 		})
 		cleanupCtx, cleanupCancel := newDetachedCleanupContext()
-		submitCategoryError(cleanupCtx, grpcClient, events, job.Id, category, msg)
+		submitCategoryError(cleanupCtx, grpcClient, events, claimOf(job), category, msg)
 		cleanupCancel()
 		return true, false // hadJob=true (job was pulled), caller releases semaphore
+	}
+
+	// Until the job is handed to its drain, a core cancel ends startCtx: the
+	// waits below and the container create (image pull included) stop, and
+	// no container is left running. Core already holds the job as cancelled,
+	// so the failure reported for it is discarded; a re-run the cancel caught
+	// by mistake fails visibly and is retried.
+	startCtx, start, endStart := beginJobStart(ctx, job)
+	defer endStart()
+	failCancelled := func(reason string) (bool, bool) {
+		return failBackoff((&jobCancelledError{reason}).Error())
+	}
+	if reason, cancelled := jobCancelReason(startCtx); cancelled {
+		return failCancelled(reason)
 	}
 
 	// A sealed job carries its config and secret inputs encrypted to this
@@ -566,7 +579,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		log.Info("[%s] image backing off, retrying in %s (image=%s, last failure: %s)",
 			job.Id, retryIn.Round(time.Second), spec.Image, reason)
 		select {
-		case <-ctx.Done():
+		case <-startCtx.Done():
+			if reason, cancelled := jobCancelReason(startCtx); cancelled {
+				return failCancelled(reason)
+			}
 			// Session ended while waiting (worker reconnect/cancel). Finalize as
 			// failed on a detached context so Core can re-queue the job.
 			return failBackoff(fmt.Sprintf("image backing off, session ended before retry (image=%s)", spec.Image))
@@ -614,7 +630,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	var sendErr error
 	var resultCh chan connector.ResultMsg
 	for attempt := 0; attempt < 2; attempt++ {
-		execID, err = mgr.Submit(ctx, spec)
+		if reason, cancelled := jobCancelReason(startCtx); cancelled {
+			return failCancelled(reason)
+		}
+		execID, err = mgr.Submit(startCtx, spec)
 		for err != nil && errors.Is(err, execution.ErrPoolExhausted) {
 			// A per-image cap drains only when this image frees a slot; the node
 			// budget drains when any image does.
@@ -647,7 +666,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				// on a cancelled ctx silently fails and leaves the job
 				// IN_PROGRESS in Core although the semaphore slot was released.
 				cleanupCtx, cleanupCancel := newDetachedCleanupContext()
-				submitCategoryError(cleanupCtx, grpcClient, events, job.Id, category, msg)
+				submitCategoryError(cleanupCtx, grpcClient, events, claimOf(job), category, msg)
 				cleanupCancel()
 				return true, false // hadJob=true (job was pulled), caller releases semaphore
 			}
@@ -656,7 +675,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			// retry produced one line every 2s per waiting job, which drowned
 			// the activity feed for zero added information.
 			select {
-			case <-ctx.Done():
+			case <-startCtx.Done():
+				if reason, cancelled := jobCancelReason(startCtx); cancelled {
+					return failCancelled(reason)
+				}
 				// The wait outlived the job context — finalize as failed so Core
 				// can re-queue the job elsewhere. Quota pressure is local
 				// scheduling, not an image defect, so the image must NOT be
@@ -674,14 +696,19 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				// on it can never reach Core and the job would stay
 				// IN_PROGRESS after the semaphore was released.
 				cleanupCtx, cleanupCancel := newDetachedCleanupContext()
-				submitCategoryError(cleanupCtx, grpcClient, events, job.Id, category, msg)
+				submitCategoryError(cleanupCtx, grpcClient, events, claimOf(job), category, msg)
 				cleanupCancel()
 				return true, false // hadJob=true (job was pulled), caller releases semaphore
 			case <-time.After(poolRetryDelay):
 			}
-			execID, err = mgr.Submit(ctx, spec)
+			execID, err = mgr.Submit(startCtx, spec)
 		}
 		if err != nil {
+			// The cancel aborted the create: no container, and nothing
+			// wrong with the image.
+			if reason, cancelled := jobCancelReason(startCtx); cancelled {
+				return failCancelled(reason)
+			}
 			// A routing refusal is this worker's setup, not the image: backing
 			// the image off would delay every other job of it.
 			if !errors.Is(err, execution.ErrUpstreamUnroutable) {
@@ -696,29 +723,40 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				Duration: time.Since(startTime),
 			})
 			// Report the failure to Core so the job is finalized instead of stuck IN_PROGRESS.
-			submitCategoryError(ctx, grpcClient, events, job.Id, category, fmt.Sprintf("Submit failed: %v", err))
+			submitCategoryError(ctx, grpcClient, events, claimOf(job), category, fmt.Sprintf("Submit failed: %v", err))
 			return true, false // hadJob=true (job was pulled), caller releases semaphore
+		}
+
+		// Register proxy channel for streaming results from connector. It
+		// comes before the bridge entry: a cancel that finds the entry closes
+		// this channel to end the drain.
+		resultCh = make(chan connector.ResultMsg, 16)
+		proxy.Register(execID, resultCh)
+
+		// Register bridge entry: links executionID → job for result routing.
+		// A cancel that came before it found no container to stop, so the
+		// execution is killed here, before the connector gets the job.
+		if reason, cancelled := registerBridge(execID, &bridgeEntry{
+			jobID:    job.Id,
+			claimGen: job.RunGeneration,
+			category: category,
+			release:  releaseSem,
+			image:    spec.Image,
+			mask:     jobMasker(mgr, execID, spec, proxySecrets),
+		}, start); cancelled {
+			cleanupCtx, cleanupCancel := newDetachedCleanupContext()
+			if err := mgr.Kill(cleanupCtx, execID); err != nil {
+				log.ErrorE(fmt.Sprintf("[%s] Failed to stop cancelled execution %s", job.Id, execID), err)
+			}
+			cleanupCancel()
+			proxy.Unregister(execID)
+			return failCancelled(reason)
 		}
 
 		// Add to activeJobs for metrics tracking.
 		activeJobsMu.Lock()
 		activeJobs[job.Id] = struct{}{}
 		activeJobsMu.Unlock()
-
-		// Register bridge entry: links executionID → job for result routing.
-		bridgeMu.Lock()
-		bridge[execID] = &bridgeEntry{
-			jobID:    job.Id,
-			category: category,
-			release:  releaseSem,
-			image:    spec.Image,
-			mask:     jobMasker(mgr, execID, spec, proxySecrets),
-		}
-		bridgeMu.Unlock()
-
-		// Register proxy channel for streaming results from connector.
-		resultCh = make(chan connector.ResultMsg, 16)
-		proxy.Register(execID, resultCh)
 
 		sendErr = proxy.SendExecute(execID, &connectorpb.ExecuteJob{
 			ExecutionId: execID,
@@ -766,7 +804,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			ErrorMsg: msg,
 			Duration: time.Since(startTime),
 		})
-		submitCategoryError(ctx, grpcClient, events, job.Id, category, msg)
+		submitCategoryError(ctx, grpcClient, events, claimOf(job), category, msg)
 		return true, false // hadJob=true (job was pulled), caller releases semaphore
 	}
 
@@ -965,7 +1003,7 @@ drain:
 					log.Warning("[%s] connector result chunk: dropped %d %s finding(s) with malformed JSON data", entry.jobID, invalid, entry.category)
 				}
 				log.Info("[%s] connector result chunk: exec=%s bytes=%d items=%d", entry.jobID, execID, len(msg.Data), len(msg.Findings))
-			} else if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, entry.mask.Mask(string(msg.Data))); err != nil {
+			} else if err := submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, entry.mask.Mask(string(msg.Data))); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector result", entry.jobID), err)
 			} else {
 				log.Info("[%s] connector result submitted: exec=%s bytes=%d", entry.jobID, execID, len(msg.Data))
@@ -1063,6 +1101,7 @@ drain:
 	activeJobsMu.Unlock()
 
 	bridgeMu.Lock()
+	cancelledByCore := entry.cancelling
 	delete(bridge, execID)
 	bridgeMu.Unlock()
 
@@ -1160,31 +1199,31 @@ drain:
 			reason = "connector disconnected before Done"
 		}
 		if entry.category == "url_discovery" {
-			if err := grpcClient.SubmitUrlDiscoveryResult(ctx, entry.jobID, false, "", urls); err != nil {
+			if err := grpcClient.SubmitUrlDiscoveryResult(ctx, entry.claim(), false, "", urls); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial url discovery", entry.jobID), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d url(s) collected so far", entry.jobID, reason, len(urls))
 			}
 		} else if entry.category == "ports_scanner" {
-			if err := grpcClient.SubmitPortsResult(ctx, entry.jobID, false, "", ports); err != nil {
+			if err := grpcClient.SubmitPortsResult(ctx, entry.claim(), false, "", ports); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial ports", entry.jobID), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d port(s) collected so far", entry.jobID, reason, len(ports))
 			}
 		} else if mode == resultSingleData {
-			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
+			if err := submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s result", entry.jobID, entry.category), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted the %s result received so far", entry.jobID, reason, entry.category)
 			}
 		} else if mode == resultDataArray {
-			if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
+			if err := submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial %s items", entry.jobID, entry.category), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d item(s) collected so far", entry.jobID, reason, len(dataItems))
 			}
 		} else {
-			if err := grpcClient.SubmitVulnerabilitiesResult(ctx, entry.jobID, false, "", vulns); err != nil {
+			if err := grpcClient.SubmitVulnerabilitiesResult(ctx, entry.claim(), false, "", vulns); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to submit partial vulnerabilities", entry.jobID), err)
 			} else {
 				log.Warning("[%s] Connector stopped early (%s): submitted %d finding(s) collected so far", entry.jobID, reason, len(vulns))
@@ -1200,18 +1239,18 @@ drain:
 		if tail != nil && tail.String() != "" {
 			failMsg += "\n--- container logs (last " + fmt.Sprintf("%d lines) ---", tailMaxLines) + "\n" + tail.String()
 		}
-		_ = submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, true, failMsg)
+		_ = submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, true, failMsg)
 		log.Warning("[%s] Connector job failed: execID=%s error=%s", entry.jobID, execID, errMsg)
 		if tail != nil && tail.String() != "" {
 			log.Warning("[%s] container logs for failed job %s (last %d lines):\n%s", entry.jobID, execID, tailMaxLines, tail.String())
 		}
 	case !hadDone:
-		_ = submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, true, "connector disconnected before Done")
+		_ = submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, true, "connector disconnected before Done")
 		log.Warning("[%s] Connector disconnected without Done: execID=%s", entry.jobID, execID)
 	case entry.category == "vulnerabilities":
 		// Clean Done: submit the aggregated findings exactly once (raw is ""
 		// per contract — findings travel in the structured payload).
-		if err := grpcClient.SubmitVulnerabilitiesResult(ctx, entry.jobID, false, "", vulns); err != nil {
+		if err := grpcClient.SubmitVulnerabilitiesResult(ctx, entry.claim(), false, "", vulns); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector vulnerabilities", entry.jobID), err)
 		} else {
 			log.Info("[%s] connector vulnerabilities result submitted: exec=%s findings=%d", entry.jobID, execID, len(vulns))
@@ -1221,7 +1260,7 @@ drain:
 		// contract — URLs travel in the structured payload). Placed before the
 		// !submittedAny branch so a Done with zero URLs still submits an empty
 		// list exactly once, mirroring the vulnerabilities contract.
-		if err := grpcClient.SubmitUrlDiscoveryResult(ctx, entry.jobID, false, "", urls); err != nil {
+		if err := grpcClient.SubmitUrlDiscoveryResult(ctx, entry.claim(), false, "", urls); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector url discovery", entry.jobID), err)
 		} else {
 			log.Info("[%s] connector url discovery result submitted: exec=%s urls=%d", entry.jobID, execID, len(urls))
@@ -1229,7 +1268,7 @@ drain:
 	case entry.category == "ports_scanner":
 		// Clean Done: submit the aggregated open TCP ports exactly once, even
 		// when empty, mirroring url_discovery.
-		if err := grpcClient.SubmitPortsResult(ctx, entry.jobID, false, "", ports); err != nil {
+		if err := grpcClient.SubmitPortsResult(ctx, entry.claim(), false, "", ports); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector ports", entry.jobID), err)
 		} else {
 			log.Info("[%s] connector ports result submitted: exec=%s ports=%d", entry.jobID, execID, len(ports))
@@ -1237,20 +1276,20 @@ drain:
 	case mode == resultSingleData:
 		// Clean Done: submit the last non-empty payload exactly once; "" when
 		// none, as a connector that sent nothing has always been submitted.
-		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
+		if err := submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, maskSingleData(entry.mask, singleData)); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s result", entry.jobID, entry.category), err)
 		} else {
 			log.Info("[%s] connector %s result submitted: exec=%s bytes=%d", entry.jobID, entry.category, execID, len(singleData))
 		}
 	case mode == resultDataArray:
 		// Clean Done: submit the aggregated items exactly once, "[]" when none.
-		if err := submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
+		if err := submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, dataRaw(log, entry.jobID, dataItems, entry.mask)); err != nil {
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector %s items", entry.jobID, entry.category), err)
 		} else {
 			log.Info("[%s] connector %s result submitted: exec=%s items=%d", entry.jobID, entry.category, execID, len(dataItems))
 		}
 	case !submittedAny:
-		_ = submitCategoryResult(ctx, grpcClient, entry.jobID, entry.category, false, "")
+		_ = submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, "")
 		log.Info("[%s] Connector job completed with no results: execID=%s", entry.jobID, execID)
 	default:
 		log.Info("[%s] Connector job completed: execID=%s", entry.jobID, execID)
@@ -1264,8 +1303,9 @@ drain:
 	// not be penalised; likewise a platform-side stop that still delivered
 	// findings (partialOK) proved the image works — indicting it after a long
 	// legitimate scan would fail every future job for that image.
-	// Fail-fast jobs never reach this point (no exec).
-	if entry.image != "" {
+	// Fail-fast jobs never reach this point (no exec). A scan core cancelled
+	// was killed before it could send Done: that says nothing about the image.
+	if entry.image != "" && !cancelledByCore {
 		if !hadDone && !partialOK && !resultOversized {
 			reason := errMsg
 			if reason == "" {

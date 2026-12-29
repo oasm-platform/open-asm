@@ -2621,11 +2621,14 @@ func (*JobsAvailable) Descriptor() ([]byte, []int) {
 // material as Join: an API key for a first-ever connect, or a persisted worker
 // token to rejoin the same identity.
 type RegisterRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ApiKey        string                 `protobuf:"bytes,1,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
-	Token         *string                `protobuf:"bytes,3,opt,name=token,proto3,oneof" json:"token,omitempty"`
-	Metadata      *WorkerMetadata        `protobuf:"bytes,4,opt,name=metadata,proto3,oneof" json:"metadata,omitempty"`
-	Version       *string                `protobuf:"bytes,5,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ApiKey   string                 `protobuf:"bytes,1,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	Token    *string                `protobuf:"bytes,3,opt,name=token,proto3,oneof" json:"token,omitempty"`
+	Metadata *WorkerMetadata        `protobuf:"bytes,4,opt,name=metadata,proto3,oneof" json:"metadata,omitempty"`
+	Version  *string                `protobuf:"bytes,5,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// The worker honours CancelRequest.run_generation, so core may replay the
+	// cancel of a run it has since replaced with a re-run.
+	RunGeneration *bool `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2686,6 +2689,13 @@ func (x *RegisterRequest) GetVersion() string {
 		return *x.Version
 	}
 	return ""
+}
+
+func (x *RegisterRequest) GetRunGeneration() bool {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return false
 }
 
 type RegisterResponse struct {
@@ -2881,10 +2891,13 @@ func (x *HeartbeatAck) GetServerTimeMs() int64 {
 // because that is the only correlation core-api owns (the Job entity has no
 // execution column); the worker resolves job_id -> execution id itself.
 type CancelRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
-	CancelledBy   *string                `protobuf:"bytes,3,opt,name=cancelled_by,json=cancelledBy,proto3,oneof" json:"cancelled_by,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	JobId       string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Reason      string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	CancelledBy *string                `protobuf:"bytes,3,opt,name=cancelled_by,json=cancelledBy,proto3,oneof" json:"cancelled_by,omitempty"`
+	// Job.run_generation of the run this cancel stops. The worker ignores it
+	// for a later run of the same job id. Absent from an older core.
+	RunGeneration *int32 `protobuf:"varint,4,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2938,6 +2951,13 @@ func (x *CancelRequest) GetCancelledBy() string {
 		return *x.CancelledBy
 	}
 	return ""
+}
+
+func (x *CancelRequest) GetRunGeneration() int32 {
+	if x != nil && x.RunGeneration != nil {
+		return *x.RunGeneration
+	}
+	return 0
 }
 
 type EgressHttpLogBatch struct {
@@ -3507,16 +3527,18 @@ const file_workers_proto_rawDesc = "" +
 	"\x06cancel\x18\x03 \x01(\v2\x16.workers.CancelRequestH\x00R\x06cancel\x12?\n" +
 	"\x0ejobs_available\x18\x04 \x01(\v2\x16.workers.JobsAvailableH\x00R\rjobsAvailableB\t\n" +
 	"\apayload\"\x0f\n" +
-	"\rJobsAvailable\"\xd2\x01\n" +
+	"\rJobsAvailable\"\x91\x02\n" +
 	"\x0fRegisterRequest\x12\x17\n" +
 	"\aapi_key\x18\x01 \x01(\tR\x06apiKey\x12\x19\n" +
 	"\x05token\x18\x03 \x01(\tH\x00R\x05token\x88\x01\x01\x128\n" +
 	"\bmetadata\x18\x04 \x01(\v2\x17.workers.WorkerMetadataH\x01R\bmetadata\x88\x01\x01\x12\x1d\n" +
-	"\aversion\x18\x05 \x01(\tH\x02R\aversion\x88\x01\x01B\b\n" +
+	"\aversion\x18\x05 \x01(\tH\x02R\aversion\x88\x01\x01\x12*\n" +
+	"\x0erun_generation\x18\x06 \x01(\bH\x03R\rrunGeneration\x88\x01\x01B\b\n" +
 	"\x06_tokenB\v\n" +
 	"\t_metadataB\n" +
 	"\n" +
-	"\b_versionJ\x04\b\x02\x10\x03R\tsignature\"\xba\x01\n" +
+	"\b_versionB\x11\n" +
+	"\x0f_run_generationJ\x04\b\x02\x10\x03R\tsignature\"\xba\x01\n" +
 	"\x10RegisterResponse\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12!\n" +
 	"\fworker_token\x18\x02 \x01(\tR\vworkerToken\x12\x1a\n" +
@@ -3529,12 +3551,14 @@ const file_workers_proto_rawDesc = "" +
 	"\x05at_ms\x18\x03 \x01(\x03R\x04atMs\"Q\n" +
 	"\fHeartbeatAck\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12$\n" +
-	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\"w\n" +
+	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\"\xb6\x01\n" +
 	"\rCancelRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12&\n" +
-	"\fcancelled_by\x18\x03 \x01(\tH\x00R\vcancelledBy\x88\x01\x01B\x0f\n" +
-	"\r_cancelled_by\"Z\n" +
+	"\fcancelled_by\x18\x03 \x01(\tH\x00R\vcancelledBy\x88\x01\x01\x12*\n" +
+	"\x0erun_generation\x18\x04 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x0f\n" +
+	"\r_cancelled_byB\x11\n" +
+	"\x0f_run_generation\"Z\n" +
 	"\x12EgressHttpLogBatch\x12*\n" +
 	"\x04logs\x18\x01 \x03(\v2\x16.workers.EgressHttpLogR\x04logs\x12\x18\n" +
 	"\adropped\x18\x02 \x01(\x04R\adropped\"\xb4\x06\n" +

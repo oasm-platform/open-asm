@@ -30,6 +30,9 @@ import { DataSource, In, Repository } from 'typeorm';
 import { User } from '../auth/entities/user.entity';
 import { JobsRegistryService } from '../jobs-registry/jobs-registry.service';
 import { WorkflowRunnerService } from '../jobs-registry/workflow-runner.service';
+import { CveEnrichmentService } from '../cve-intelligence/cve-enrichment.service';
+import { extractCveIds } from '../cve-intelligence/domain/cve-id';
+import type { CveEnrichmentResponseDto } from '../cve-intelligence/dto/cve-details.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Target } from '../targets/entities/target.entity';
 import { ToolsService } from '../tools/tools.service';
@@ -65,7 +68,12 @@ import {
 import { VulnerabilityDismissal } from './entities/vulnerability-dismissal.entity';
 import { VulnerabilityEvent } from './entities/vulnerability-event.entity';
 import { Vulnerability } from './entities/vulnerability.entity';
-import { openVulnerabilityCondition } from './open-vulnerability';
+import {
+  knownExploitedCondition,
+  publicExploitCondition,
+  openVulnerabilityCondition,
+  potentialVulnerabilityCondition,
+} from './open-vulnerability';
 import {
   collectStatusConditions,
   compileVulnerabilityFilter,
@@ -149,6 +157,7 @@ export class VulnerabilitiesService {
     private targetRepository: Repository<Target>,
     private workflowRunnerService: WorkflowRunnerService,
     private readonly dataSource: DataSource,
+    private readonly cveEnrichment: CveEnrichmentService,
   ) {}
 
   /**
@@ -398,17 +407,21 @@ export class VulnerabilitiesService {
       queryBuilder.setQueryRunner(runner).getManyAndCount(),
     );
     const ids = vulnerabilities.map((v) => v.id);
-    const [sources, openIssues, sightings] = await Promise.all([
+    const [sources, openIssues, sightings, flags] = await Promise.all([
       this.sourceSummaries(ids),
       this.openIssues(ids),
       projectId
         ? this.projectSightings(projectId, ids)
         : Promise.resolve(new Map<string, VulnerabilityProjectSightingDto>()),
+      this.cveFlags(ids),
     ]);
 
     const data = vulnerabilities.map(
       (vulnerability): VulnerabilityListItemDto => ({
         ...(vulnerability as Omit<Vulnerability, 'sources'>),
+        isPotential: flags.get(vulnerability.id)?.isPotential ?? false,
+        isKnownExploited: flags.get(vulnerability.id)?.isKnownExploited ?? false,
+        hasPublicExploit: flags.get(vulnerability.id)?.hasPublicExploit ?? false,
         sources: sources.get(vulnerability.id) ?? [],
         dismissal: toDismissalInfo(vulnerability.vulnerabilityDismissal),
         openIssue: openIssues.get(vulnerability.id) ?? null,
@@ -448,7 +461,8 @@ export class VulnerabilitiesService {
       );
     }
 
-    const [sourceRows, openIssues, users] = await Promise.all([
+    const [flags, sourceRows, openIssues, users] = await Promise.all([
+      this.cveFlags([id]),
       this.dataSource.query<Array<Record<string, unknown>>>(
         `SELECT s.id, s.kind, s.channel, s."toolId", t.name AS "toolName", t."logoUrl" AS "toolLogoUrl", s."jobHistoryId",
                 s."agentName", s."agentConversationId", s."toolCallIds", s.evidence,
@@ -472,6 +486,9 @@ export class VulnerabilitiesService {
 
     return {
       ...(vulnerability as Omit<Vulnerability, 'sources'>),
+      isPotential: flags.get(id)?.isPotential ?? false,
+      isKnownExploited: flags.get(id)?.isKnownExploited ?? false,
+      hasPublicExploit: flags.get(id)?.hasPublicExploit ?? false,
       sources: sourceRows.map((row) => ({
         id: row.id as string,
         kind: row.kind as VulnerabilitySourceKind,
@@ -513,6 +530,41 @@ export class VulnerabilitiesService {
     };
   }
 
+  /**
+   * What the CVE database knows about the CVEs of a finding. Findings without
+   * CVE ids of their own fall back to the ids their name and links mention.
+   */
+  async getCveDetails(id: string, workspaceId: string): Promise<CveEnrichmentResponseDto> {
+    const rows = await this.dataSource.query<
+      { cveId: string[] | null; name: string; cveUrl: string | null; references: string[] | null }[]
+    >(
+      `SELECT v."cveId", v.name, v."cveUrl", v."references"
+         FROM vulnerabilities v JOIN assets a ON a.id = v."assetId" JOIN targets t ON t.id = a."targetId"
+        WHERE v.id = $1 AND t."workspaceId" = $2`,
+      [id, workspaceId],
+    );
+    if (rows.length === 0) throw new NotFoundError(`Vulnerability with id ${id} not found in workspace`);
+    const [row] = rows;
+    const mentioned = [row.name, row.cveUrl, ...(row.references ?? [])].filter((text) => text !== null);
+    return this.cveEnrichment.describe(row.cveId?.length ? row.cveId : extractCveIds(mentioned.join('\n')), workspaceId);
+  }
+
+  private async cveFlags(
+    ids: string[],
+  ): Promise<Map<string, { isPotential: boolean; isKnownExploited: boolean; hasPublicExploit: boolean }>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.dataSource.query<
+      { id: string; isPotential: boolean; isKnownExploited: boolean; hasPublicExploit: boolean }[]
+    >(
+      `SELECT v.id, ${potentialVulnerabilityCondition('v')} AS "isPotential",
+              ${knownExploitedCondition('v')} AS "isKnownExploited",
+              ${publicExploitCondition('v')} AS "hasPublicExploit"
+         FROM unnest($1::uuid[]) AS v(id)`,
+      [ids],
+    );
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
   /** Timeline of a finding, newest first. */
   async getVulnerabilityTimeline(
     id: string,
@@ -551,7 +603,9 @@ export class VulnerabilitiesService {
 
   /**
    * Timeline events of every finding in the workspace, newest first, a page
-   * at a time, each with the finding, its asset and who caused it.
+   * at a time, each with the finding, its asset and who caused it. Potential
+   * findings are left out: most of them close without a fix. One that a person
+   * confirms brings its whole history with it.
    */
   async getActivity(
     query: GetVulnerabilityActivityQueryDto,
@@ -569,7 +623,8 @@ export class VulnerabilitiesService {
          JOIN "vulnerabilities" v ON v.id = e."vulnerabilityId"
          JOIN "assets" a ON a.id = v."assetId"
          JOIN "targets" t ON t.id = a."targetId"`;
-    const where = `WHERE e."workspaceId" = $1 AND t."workspaceId" = $1${typeFilter}`;
+    const where = `WHERE e."workspaceId" = $1 AND t."workspaceId" = $1
+         AND NOT ${potentialVulnerabilityCondition('v')}${typeFilter}`;
     // Both go into the SQL text, so they are clamped to safe integers whatever the caller passed.
     const { limit, offset } = pageWindow(query);
 
@@ -646,6 +701,8 @@ export class VulnerabilitiesService {
                   JOIN "targets" t ON t.id = a."targetId"
                  WHERE t."workspaceId" = $1${targetFilter}`;
     const open = openVulnerabilityCondition('v');
+    // Potential findings also close when nobody fixed anything
+    const confirmed = `NOT ${potentialVulnerabilityCondition('v')}`;
 
     const [severityRows, counts, resurfaced, mttrRows, provenanceRows] = await Promise.all([
       this.dataSource.query<Array<{ severity: Severity; count: string }>>(
@@ -660,7 +717,7 @@ export class VulnerabilitiesService {
            COUNT(*) FILTER (WHERE v."reviewStatus" = 'approved' AND v."detectionStatus" = 'fixed') AS "fixed",
            COUNT(*) FILTER (WHERE ${open} AND v."firstDetectedDate" >= now() - interval '7 days') AS "newLast7Days",
            COUNT(*) FILTER (WHERE v."reviewStatus" = 'approved' AND v."detectionStatus" = 'fixed'
-                              AND v."fixedAt" >= now() - interval '30 days') AS "fixedLast30Days",
+                              AND v."fixedAt" >= now() - interval '30 days' AND ${confirmed}) AS "fixedLast30Days",
            COUNT(*) FILTER (WHERE ${open} AND v."dueAt" < now()) AS "overdue",
            COUNT(*) FILTER (WHERE v."reviewStatus" = 'pending_review') AS "pendingReview"
          ${from}`,
@@ -676,7 +733,8 @@ export class VulnerabilitiesService {
             AND v."reviewStatus" = 'approved'
             AND e.type = '${VulnerabilityEventType.STATUS_CHANGED}'
             AND e."toStatus" = '${VulnerabilityDetectionStatus.RESURFACED}'
-            AND e."occurredAt" >= now() - interval '30 days'`,
+            AND e."occurredAt" >= now() - interval '30 days'
+            AND ${confirmed}`,
         params,
       ),
       this.dataSource.query<
@@ -689,6 +747,7 @@ export class VulnerabilitiesService {
            AND v."reviewStatus" = 'approved'
            AND v."detectionStatus" = 'fixed'
            AND v."fixedAt" >= now() - interval '90 days'
+           AND ${confirmed}
          GROUP BY v.severity`,
         params,
       ),
@@ -954,6 +1013,15 @@ export class VulnerabilitiesService {
       );
     }
 
+    // Version matching checks those: the next response with a fixed version closes them
+    const potential = new Set(
+      (
+        await this.dataSource.query<{ id: string }[]>(
+          `SELECT v.id FROM vulnerabilities v WHERE v.id = ANY($1::uuid[]) AND ${potentialVulnerabilityCondition('v')}`,
+          [unique],
+        )
+      ).map((row) => row.id),
+    );
     const now = new Date();
     await this.dataSource.transaction(async (manager) => {
       await manager.update(
@@ -972,7 +1040,7 @@ export class VulnerabilitiesService {
           data: {
             note: note ?? null,
             // The next covering scan that misses it closes it as usual.
-            verification: v.scanScopeKey
+            verification: v.scanScopeKey || potential.has(v.id)
               ? 'next_covering_scan'
               : 'not_verifiable_by_scan',
           },
@@ -1163,6 +1231,7 @@ export class VulnerabilitiesService {
       }
     }
 
+    const payload = await this.toAnalysisPayload(vulnerability);
     await this.vulnerabilitiesRepository.update(
       { id },
       { analyzeStatus: VulnerabilityAnalyzeStatus.RUNNING },
@@ -1170,7 +1239,7 @@ export class VulnerabilitiesService {
     this.logger.log(`Starting analysis for vulnerability ${id}`);
 
     await this.vulnerabilityAnalysisQueue.add(id, {
-      ...this.toAnalysisPayload(vulnerability),
+      ...payload,
       workspaceId,
       userId,
     });
@@ -1194,12 +1263,11 @@ export class VulnerabilitiesService {
       return;
     }
 
+    let wasPotential = false;
     try {
-      const vulnerabilityJson = JSON.stringify(
-        this.toAnalysisPayload(vulnerability),
-        null,
-        2,
-      );
+      const payload = await this.toAnalysisPayload(vulnerability);
+      wasPotential = payload.isPotential;
+      const vulnerabilityJson = JSON.stringify(payload, null, 2);
       const analyzeResult = await this.analyzers.get().analyze(
         vulnerabilityJson,
         workspaceId,
@@ -1216,23 +1284,21 @@ export class VulnerabilitiesService {
           `AI returned non-markdown content for vulnerability ${jobId}, wrapping as error`,
         );
         const errorContent = `# Analysis Error\n\nAI returned invalid content:\n\n${analyzeResult}`;
-        await this.vulnerabilitiesRepository.update(
-          { id: jobId },
-          {
-            analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
-            analyzeResult: errorContent,
-          },
-        );
+        await this.saveAnalysis(jobId, wasPotential, {
+          analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
+          analyzeResult: errorContent,
+        });
         return;
       }
 
-      await this.vulnerabilitiesRepository.update(
-        { id: jobId },
-        {
-          analyzeStatus: VulnerabilityAnalyzeStatus.DONE,
-          analyzeResult,
-        },
-      );
+      const saved = await this.saveAnalysis(jobId, wasPotential, {
+        analyzeStatus: VulnerabilityAnalyzeStatus.DONE,
+        analyzeResult,
+      });
+      if (!saved) {
+        this.logger.log(`Dropped the analysis of vulnerability ${jobId}: it was confirmed or reset meanwhile`);
+        return;
+      }
 
       this.logger.log(`Analysis completed for vulnerability ${jobId}`);
 
@@ -1244,21 +1310,43 @@ export class VulnerabilitiesService {
         `Analysis failed for vulnerability ${jobId}: ${errorMessage}`,
       );
 
-      await this.vulnerabilitiesRepository.update(
-        { id: jobId },
-        {
-          analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
-          analyzeResult: `# Analysis Error\n\n**Error details:** ${errorMessage}`,
-        },
-      );
+      await this.saveAnalysis(jobId, wasPotential, {
+        analyzeStatus: VulnerabilityAnalyzeStatus.FAILED,
+        analyzeResult: `# Analysis Error\n\n**Error details:** ${errorMessage}`,
+      });
     }
   }
 
-  private toAnalysisPayload(
+  /**
+   * False when the analysis is out of date: it was written for a potential
+   * finding that a person has confirmed since, which cleared the analysis.
+   */
+  private async saveAnalysis(
+    id: string,
+    wasPotential: boolean,
+    changes: Pick<Vulnerability, 'analyzeStatus' | 'analyzeResult'>,
+  ): Promise<boolean> {
+    const update = this.vulnerabilitiesRepository
+      .createQueryBuilder()
+      .update()
+      .set(changes)
+      .where('id = :id', { id });
+    if (wasPotential) {
+      // The status as well: an update that waited for the confirmation still sees the old match row
+      update.andWhere(
+        `"analyzeStatus" <> '${VulnerabilityAnalyzeStatus.NOT_ANALYZED}' AND ${potentialVulnerabilityCondition('vulnerabilities')}`,
+      );
+    }
+    return (await update.execute()).affected !== 0;
+  }
+
+  private async toAnalysisPayload(
     vulnerability: Vulnerability,
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown> & { isPotential: boolean }> {
+    const flags = await this.cveFlags([vulnerability.id]);
     return {
       id: vulnerability.id,
+      isPotential: flags.get(vulnerability.id)?.isPotential ?? false,
       name: vulnerability.name,
       description: vulnerability.description,
       synopsis: vulnerability.synopsis,

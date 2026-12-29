@@ -62,7 +62,10 @@ import {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { buildEmailPreviewHtml } from './email-template-utils';
+import {
+  buildEmailPreviewHtml,
+  sanitizeEmailHtml,
+} from './email-template-utils';
 
 const IMAGE_MAX_SIZE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, string> = {
@@ -100,7 +103,7 @@ function RichTextEditor({
   onRememberSelection,
   placeholder,
 }: RichTextEditorProps) {
-  const [initialHtml] = useState(html);
+  const [initialHtml] = useState(() => sanitizeEmailHtml(html));
   return (
     <div className="bg-muted/20 p-3">
       <div
@@ -112,7 +115,9 @@ function RichTextEditor({
         aria-label={placeholder}
         data-placeholder={placeholder}
         className="min-h-72 w-full rounded-lg bg-white px-6 py-5 text-sm leading-relaxed text-[#475569] shadow-sm outline-none [&_a]:text-[#3471ff] [&_a]:underline [&_img]:my-2 [&_img]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
-        onInput={(event) => onChange(event.currentTarget.innerHTML)}
+        onInput={(event) =>
+          onChange(sanitizeEmailHtml(event.currentTarget.innerHTML))
+        }
         onKeyUp={onRememberSelection}
         onMouseUp={onRememberSelection}
         onBlur={onRememberSelection}
@@ -163,6 +168,9 @@ export default function EmailTemplatesSettings() {
     if (incomingJson === savedJson) return;
     setItems(incoming);
     setSavedJson(incomingJson);
+    // The editor snapshots its HTML on mount; remount it so a saved override
+    // that arrives after the first render replaces the default body.
+    setEditorRevision((value) => value + 1);
   }, [settings, dirty, savedJson]);
 
   useEffect(() => {
@@ -329,12 +337,17 @@ export default function EmailTemplatesSettings() {
       subject: item.subject.trim(),
       body: item.body,
     }));
+    const payloadJson = JSON.stringify(payload);
     updateSettings.mutate(
       { data: { emailTemplates: { templates: payload } } },
       {
         onSuccess: () => {
-          setItems(payload);
-          setSavedJson(JSON.stringify(payload));
+          // Keep edits made while the request was in flight; they stay dirty
+          // against what the server now has.
+          setItems((current) =>
+            JSON.stringify(current) === payloadJson ? payload : current,
+          );
+          setSavedJson(payloadJson);
           toast.success(t('admin.emailTemplates.saved'));
           void queryClient.invalidateQueries({
             queryKey: getSystemConfigsControllerGetSettingsQueryKey(),

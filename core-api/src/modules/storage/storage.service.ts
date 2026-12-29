@@ -44,6 +44,7 @@ const BUCKET_ACCESS = {
   'cached-static': 'authenticated',
   reports: 'private',
   artifacts: 'private',
+  'cve-imports': 'private',
   default: 'blocked',
 } as const satisfies Record<string, BucketAccess>;
 
