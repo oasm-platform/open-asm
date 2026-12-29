@@ -7,7 +7,7 @@ import { AuditRetentionService } from '../audit-retention.service';
 /**
  * Consumes the audit-retention queue (repeatable job '0 1 * * *', registered
  * by AuditRetentionService.onModuleInit). Runs the full retention pass:
- * archive rows older than 90 days to JSONL, then delete them.
+ * delete rows older than 2 years.
  */
 @Processor(BullMQName.AUDIT_RETENTION)
 export class AuditRetentionProcessor extends WorkerHost {
@@ -22,8 +22,7 @@ export class AuditRetentionProcessor extends WorkerHost {
       await this.auditRetentionService.runRetention();
     } catch (error) {
       // Log and rethrow: the job fails and BullMQ applies its retry policy —
-      // a retention error must never crash the worker. Note the archive phase
-      // already aborted before any delete on write failure.
+      // a retention error must never crash the worker.
       this.logger.error(
         `Audit retention failed: ${
           error instanceof Error ? error.message : String(error)

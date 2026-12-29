@@ -223,6 +223,7 @@ const CROSS_MODULE_IMPORTS = [
   'mcp -> modules/agents',
   'mcp -> modules/workspaces',
   'modules/admin -> modules/artifacts',
+  'modules/admin -> modules/audit',
   'modules/admin -> modules/auth',
   'modules/admin -> modules/cve-intelligence',
   'modules/admin -> modules/cve-matching',

@@ -1,7 +1,10 @@
 import { Roles } from '@/common/decorators/app.decorator';
 import { Role } from '@/common/enums/enum';
-import { applyDecorators, UseGuards } from '@nestjs/common';
+import { applyDecorators, SetMetadata, UseGuards } from '@nestjs/common';
 import { AdminGuard } from './admin.guard';
+
+/** Marker set by `@Admin()`; `AdminAuditInterceptor` records these routes. */
+export const ADMIN_ROUTE_KEY = 'admin_route';
 
 /**
  * Restricts a controller or route to platform admins: the global AuthGuard
@@ -11,4 +14,8 @@ import { AdminGuard } from './admin.guard';
  * `SystemConfigsService` (import `SystemConfigsModule`).
  */
 export const Admin = () =>
-  applyDecorators(Roles(Role.ADMIN), UseGuards(AdminGuard));
+  applyDecorators(
+    Roles(Role.ADMIN),
+    UseGuards(AdminGuard),
+    SetMetadata(ADMIN_ROUTE_KEY, true),
+  );

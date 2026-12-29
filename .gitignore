@@ -57,6 +57,7 @@ pids
 *.seed
 *.pid.lock
 **/.worker-token
+# Left over from the removed audit file archive (holds PII)
 audit-archive/
 
 # Worktrees

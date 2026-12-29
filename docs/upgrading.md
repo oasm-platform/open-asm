@@ -2,6 +2,12 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## Audit log is kept in the database for two years
+
+Audit rows stay in Postgres for two years (was 90 days) and are no longer archived to files. `AUDIT_ARCHIVE_DIR` is not read any more. There is no migration.
+
+**After you upgrade**, delete or secure the old archive directory (`audit-archive` by default) if you have one: it holds names, emails and IP addresses, and nothing expires it. Rows the old job already deleted do not come back.
+
 ## The geo-ip service is gone
 
 core-api reads the DB-IP Lite databases itself now. The API image contains them, so the `geo-ip` container (`oasm/dbip`) has no use any more. There is no migration, and stored locations stay.

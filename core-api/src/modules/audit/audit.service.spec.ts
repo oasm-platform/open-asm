@@ -560,6 +560,27 @@ describe('AuditService', () => {
     });
   });
 
+  describe('recordInTx actor columns', () => {
+    it('cuts a long name and email to the column size so the insert cannot fail', async () => {
+      const create = jest.fn((_entity: unknown, value: unknown) => value);
+      const save = jest.fn((value: unknown) => Promise.resolve(value));
+
+      const row = await service.recordInTx(
+        { create, save } as unknown as EntityManager,
+        {
+          action: 'admin.users.update',
+          resourceType: 'users',
+          outcome: AuditOutcome.Success,
+          actorName: 'n'.repeat(300),
+          actorEmail: 'e'.repeat(300),
+        },
+      );
+
+      expect(row.actorName).toHaveLength(255);
+      expect(row.actorEmail).toHaveLength(255);
+    });
+  });
+
   describe('pseudonymizeActor', () => {
     it('sweeps actor PII inside a transaction with the pii GUC set and reset', async () => {
       const query = jest.fn().mockResolvedValue(undefined);
@@ -584,6 +605,38 @@ describe('AuditService', () => {
       );
       expect(query).toHaveBeenLastCalledWith(
         `SELECT set_config('app.audit_pii_sweep', 'off', true)`,
+      );
+    });
+
+    it('leaves platform (admin) rows alone: a workspace removal cannot scrub them', async () => {
+      const query = jest.fn().mockResolvedValue(undefined);
+      mockDataSource.transaction.mockImplementation(
+        (cb: (m: EntityManager) => unknown) =>
+          cb({ query } as unknown as EntityManager),
+      );
+
+      await service.pseudonymizeActor('u-1');
+
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('"workspaceId" IS NOT NULL'),
+        ['u-1'],
+      );
+    });
+
+    it('keeps the trail of platform admin actions on a workspace', async () => {
+      const query = jest.fn().mockResolvedValue(undefined);
+      mockDataSource.transaction.mockImplementation(
+        (cb: (m: EntityManager) => unknown) =>
+          cb({ query } as unknown as EntityManager),
+      );
+
+      await service.pseudonymizeActor('u-1');
+
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `"metadata"->>'platformAdmin' IS DISTINCT FROM 'true'`,
+        ),
+        ['u-1'],
       );
     });
 
