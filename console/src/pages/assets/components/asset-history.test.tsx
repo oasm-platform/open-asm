@@ -71,6 +71,17 @@ describe('AssetHistory', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('loads more from the cursor of the last page', () => {
+    const fetchNextPage = vi.fn();
+    useHistory.mockReturnValue({ data: { pages: [{ data: [event({})] }] }, hasNextPage: true, fetchNextPage });
+    render(<AssetHistory assetId="host" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(fetchNextPage).toHaveBeenCalled();
+    const { getNextPageParam } = useHistory.mock.calls[0][2].query;
+    expect(getNextPageParam({ data: [], nextCursor: 'abc' })).toBe('abc');
+    expect(getNextPageParam({ data: [], nextCursor: null })).toBeUndefined();
+  });
+
   it('asks the API for the picked category', () => {
     show();
     expect(screen.getByText('Nothing recorded yet.')).toBeInTheDocument();

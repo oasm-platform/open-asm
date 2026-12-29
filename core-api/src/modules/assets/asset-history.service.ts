@@ -1,6 +1,5 @@
 import { NotFoundError } from '@/common/errors/domain.errors';
 import { IssueCommentType, JobStatus, ToolCategory } from '@/common/enums/enum';
-import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { withStatementTimeout } from '@/common/utils/statement-timeout';
 import {
   approvedVulnerabilityCondition,
@@ -16,11 +15,19 @@ import {
   type FindingRow,
   type HttpProbeRow,
   isInfoFinding,
+  isPastCursor,
   type IssueCommentRow,
   type IssueRow,
+  neededFor,
   type PortScanRow,
+  withGoneReasons,
 } from './asset-history';
-import type { GetAssetHistoryQueryDto } from './dto/asset-history.dto';
+import {
+  type AssetHistoryCursor,
+  decodeAssetHistoryCursor,
+  encodeAssetHistoryCursor,
+} from './asset-history-cursor';
+import type { AssetHistoryListResponseDto, GetAssetHistoryQueryDto } from './dto/asset-history.dto';
 import { retentionDays } from './http-response-retention.cron';
 
 /** Newest probes and port scans read per host; older ones are left out. */
@@ -43,22 +50,28 @@ export class AssetHistoryService {
   ) {}
 
   /** @param assetId - An `assets.id` (a host), not a service. */
-  async history(assetId: string, workspaceId: string, query: GetAssetHistoryQueryDto) {
+  async history(
+    assetId: string,
+    workspaceId: string,
+    query: GetAssetHistoryQueryDto,
+  ): Promise<AssetHistoryListResponseDto> {
+    const cursor = query.cursor === undefined ? null : decodeAssetHistoryCursor(query.cursor);
     const input = await withStatementTimeout(this.dataSource, (runner) =>
-      this.load(runner, assetId, workspaceId),
+      this.load(runner, assetId, workspaceId, cursor),
     );
-    const events = buildAssetHistory(input).filter(
+    const history = buildAssetHistory(input);
+    const events = history.filter(
       (event) =>
+        (!cursor || isPastCursor(event, cursor)) &&
         (!query.category || event.category === query.category) &&
         (query.includeInfo || !isInfoFinding(event)),
     );
-    const limit = Number(query.limit);
-    const offset = (Number(query.page) - 1) * limit;
-    return getManyResponse({
-      query,
-      data: events.slice(offset, offset + limit),
-      total: events.length,
-    });
+    const page = events.slice(0, query.limit);
+    return {
+      data: withGoneReasons(page, history, input),
+      nextCursor:
+        events.length > page.length ? encodeAssetHistoryCursor(page[page.length - 1]) : null,
+    };
   }
 
   /** One statement after the other: they share the runner's connection. `timestamp`
@@ -67,6 +80,7 @@ export class AssetHistoryService {
     runner: QueryRunner,
     assetId: string,
     workspaceId: string,
+    cursor: AssetHistoryCursor | null,
   ): Promise<AssetHistoryInput> {
     const q = <T>(sql: string, params: unknown[] = [assetId]) =>
       runner.query(sql, params) as Promise<T[]>;
@@ -83,11 +97,26 @@ export class AssetHistoryService {
       `SELECT id, port, "createdAt" AT TIME ZONE 'UTC' AS "createdAt"
          FROM asset_services WHERE "assetId" = $1::uuid`,
     );
+    // The limits count from the newest row on every page, so all pages agree on where
+    // the history starts. Only the rows a page needs are read in full.
+    const newestScans = await q<Pick<PortScanRow, 'id' | 'at' | 'runId' | 'ports'>>(
+      `SELECT id, "createdAt" AT TIME ZONE 'UTC' AS at, "jobHistoryId" AS "runId", ports
+         FROM ports WHERE "assetId" = $1::text
+        ORDER BY "createdAt" DESC, id LIMIT ${HISTORY_PORT_SCAN_LIMIT}`,
+    );
+    const newestProbes = await q<Pick<HttpProbeRow, 'id' | 'at' | 'runId'>>(
+      `SELECT h.id, h."createdAt" AT TIME ZONE 'UTC' AS at, h."jobHistoryId" AS "runId"
+         FROM asset_services s JOIN http_responses h ON h."assetServiceId" = s.id
+        WHERE s."assetId" = $1::uuid
+        ORDER BY h."createdAt" DESC, h.id LIMIT ${HISTORY_PROBE_LIMIT}`,
+    );
+    const needed = neededFor(cursor, newestScans, newestProbes);
+    const scans = newestScans.filter(needed);
+
     // Two scans are comparable when the same workflow ran the same tools with
     // the same config. Jobs are pruned after a while, then the workflow decides.
-    const portScans = await q<PortScanRow>(
-      `SELECT p.id, p."createdAt" AT TIME ZONE 'UTC' AS at, p."jobHistoryId" AS "runId", p.ports,
-              COALESCE(jh."workflowId"::text, jh."jobHistoryName") AS scope,
+    const runs = await q<Pick<PortScanRow, 'runId' | 'scope' | 'jobsKey' | 'incomplete'>>(
+      `SELECT jh.id AS "runId", COALESCE(jh."workflowId"::text, jh."jobHistoryName") AS scope,
               (SELECT string_agg(md5(concat_ws('|', j."toolId", j.config, j."configProfileId", j.inputs)), ',' ORDER BY j."toolId", j.id)
                  FROM jobs j
                 WHERE j."jobHistoryId" = jh.id AND j."assetId" = $1::uuid
@@ -100,17 +129,16 @@ export class AssetHistoryService {
                       HAVING count(*) > 0
                          AND (bool_or(j.status IN ('${JobStatus.PENDING}', '${JobStatus.IN_PROGRESS}', '${JobStatus.CANCELLED}'))
                               OR NOT bool_or(j.status = '${JobStatus.COMPLETED}'))) AS incomplete
-         FROM (SELECT * FROM ports WHERE "assetId" = $1::text
-                ORDER BY "createdAt" DESC LIMIT ${HISTORY_PORT_SCAN_LIMIT}) p
-         LEFT JOIN job_histories jh ON jh.id = p."jobHistoryId"`,
+         FROM job_histories jh WHERE jh.id = ANY($2::uuid[])`,
+      [assetId, [...new Set(scans.map((scan) => scan.runId))]],
     );
+    const runById = new Map(runs.map((run) => [run.runId, run]));
     const probes = await q<HttpProbeRow>(
       `WITH probe AS (
          SELECT h.id, h."createdAt", h."jobHistoryId", s.id AS "serviceId", s.port,
                 h.failed, h.status_code, h.title, h.webserver
            FROM asset_services s JOIN http_responses h ON h."assetServiceId" = s.id
-          WHERE s."assetId" = $1::uuid
-          ORDER BY h."createdAt" DESC LIMIT ${HISTORY_PROBE_LIMIT}
+          WHERE s."assetId" = $1::uuid AND h.id = ANY($2::uuid[])
        ), tech AS (
          SELECT t."httpResponseId", json_agg(json_build_object('name', t.name, 'version', t.version)) AS list
            FROM http_response_technologies t WHERE t."httpResponseId" IN (SELECT id FROM probe)
@@ -134,6 +162,7 @@ export class AssetHistoryService {
          LEFT JOIN tech ON tech."httpResponseId" = p.id
          LEFT JOIN ip ON ip."httpResponseId" = p.id
          LEFT JOIN tls_certificates c ON c."httpResponseId" = p.id`,
+      [assetId, newestProbes.filter(needed).map((probe) => probe.id)],
     );
     const findings = await q<FindingRow>(
       `SELECT v.id, v.name, v.severity, v."cveId" AS "cveIds", v.ports, v."fixedAt",
@@ -169,8 +198,16 @@ export class AssetHistoryService {
     return {
       asset,
       services,
-      portScans,
-      portScansTruncated: portScans.length >= HISTORY_PORT_SCAN_LIMIT,
+      portScans: scans.map((scan) => ({
+        scope: null,
+        jobsKey: null,
+        incomplete: false,
+        ...runById.get(scan.runId),
+        ...scan,
+      })),
+      portScansSince:
+        newestScans.length < HISTORY_PORT_SCAN_LIMIT ? null : newestScans[newestScans.length - 1].at,
+      laterPorts: newestScans.filter((scan) => !needed(scan)).flatMap((scan) => scan.ports),
       // The certificate comes as json, so its date is still text.
       probes: probes.map((probe) => ({
         ...probe,
@@ -179,7 +216,7 @@ export class AssetHistoryService {
           notAfter: probe.certificate.notAfter ? new Date(probe.certificate.notAfter) : null,
         },
       })),
-      probesSince: this.probesSince(probes),
+      probesSince: this.probesSince(newestProbes),
       findings,
       findingEvents,
       issues,
@@ -187,14 +224,11 @@ export class AssetHistoryService {
     };
   }
 
-  /** From when on every probe of the host is loaded; null when that is all of them. */
-  private probesSince(probes: HttpProbeRow[]): Date | null {
+  /** From when on every probe of the host is read; null when that is all of them. */
+  private probesSince(newest: Array<{ at: Date }>): Date | null {
     const days = retentionDays(this.config.get<string>('HTTP_RESPONSE_RETENTION_DAYS'));
     const kept = days === null ? 0 : Date.now() - days * 86_400_000;
-    const read =
-      probes.length < HISTORY_PROBE_LIMIT
-        ? 0
-        : probes.reduce((min, probe) => Math.min(min, probe.at.getTime()), Infinity);
+    const read = newest.length < HISTORY_PROBE_LIMIT ? 0 : newest[newest.length - 1].at.getTime();
     const since = Math.max(kept, read);
     return since > 0 ? new Date(since) : null;
   }

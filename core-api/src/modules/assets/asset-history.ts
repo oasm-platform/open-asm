@@ -12,6 +12,7 @@ import {
   AssetHistoryGoneReason as GoneReason,
   AssetHistoryKind as Kind,
 } from './dto/asset-history.dto';
+import type { AssetHistoryCursor } from './asset-history-cursor';
 
 /**
  * Turns what the scans of one host stored into its timeline. Pure: the rows
@@ -93,8 +94,10 @@ export interface AssetHistoryInput {
   asset: { id: string; createdAt: Date };
   services: Array<{ id: string; port: number; createdAt: Date }>;
   portScans: PortScanRow[];
-  /** There are older port scans than the ones loaded. */
-  portScansTruncated: boolean;
+  /** Port scans before this are over the limit and not loaded; null when all are. */
+  portScansSince: Date | null;
+  /** Ports of the scans left out because they are newer than the cursor. */
+  laterPorts: number[];
   probes: HttpProbeRow[];
   /** Probes before this are not loaded (deleted or over the limit); null when all are. */
   probesSince: Date | null;
@@ -185,11 +188,12 @@ export function portEvents(
   rows: PortScanRow[],
   services: AssetHistoryInput['services'],
   probes: HttpProbeRow[],
-  truncated = false,
+  since: Date | null,
+  laterPorts: number[],
 ): AssetHistoryEventDto[] {
   const events: AssetHistoryEventDto[] = [];
   const answered = new Set(probes.filter((p) => !p.failed).map((p) => `${p.runId}:${p.port}`));
-  const everSeen = new Set<number>();
+  const everSeen = new Set(laterPorts);
   const open = new Set<number>();
   /** Per scope the newest scan of each make-up: an incomplete run must not
    *  replace the complete one that the next complete run is compared with. */
@@ -199,9 +203,7 @@ export function portEvents(
   const scans = mergeRunScans(rows).sort((a, b) => a.at.getTime() - b.at.getTime());
   // Ports older than the loaded scans were open already: their service has the date.
   const known = new Set(
-    truncated && scans.length > 0
-      ? services.filter((s) => s.createdAt < scans[0].at).map((s) => s.port)
-      : [],
+    since ? services.filter((s) => s.createdAt < since).map((s) => s.port) : [],
   );
   for (const port of known) open.add(port);
 
@@ -249,7 +251,7 @@ export function portEvents(
     }
   }
 
-  // Services no loaded port scan opened, e.g. imported from a cloud account.
+  // Services no port scan opened, e.g. imported from a cloud account.
   for (const service of services) {
     if (everSeen.has(service.port) && !known.has(service.port)) continue;
     events.push(
@@ -457,8 +459,7 @@ function goneReason(
 }
 
 export function findingEvents(
-  input: Pick<AssetHistoryInput, 'findings' | 'findingEvents' | 'portScans' | 'probes'>,
-  portHistory: AssetHistoryEventDto[],
+  input: Pick<AssetHistoryInput, 'findings' | 'findingEvents'>,
 ): AssetHistoryEventDto[] {
   const byFinding = groupBy(byTime(input.findingEvents), (row) => row.vulnerabilityId);
   return input.findings.flatMap((finding) => {
@@ -471,10 +472,6 @@ export function findingEvents(
     const ports = [...new Set((finding.ports ?? []).map(Number))].filter((p) => Number.isInteger(p) && p > 0);
     const make = (kind: Kind, key: string, at: Date, rest: Partial<AssetHistoryEventDto> = {}) =>
       event(kind, Category.VULNERABILITY, key, at, { vulnerability, ports, ...rest });
-    const gone = (key: string, at: Date) =>
-      make(Kind.VULNERABILITY_GONE, key, at, {
-        goneReason: goneReason(at, ports, portHistory, input.portScans, input.probes),
-      });
 
     const rows = byFinding.get(finding.id) ?? [];
     const first = rows.find((row) => FOUND_TYPES.includes(row.type));
@@ -487,13 +484,13 @@ export function findingEvents(
       } else if (row.type === VulnerabilityEventType.STATUS_CHANGED) {
         if (row.toStatus === (VulnerabilityDetectionStatus.FIXED as string)) {
           hasGone = true;
-          events.push(gone(row.id, row.at));
+          events.push(make(Kind.VULNERABILITY_GONE, row.id, row.at));
         } else if (row.toStatus === (VulnerabilityDetectionStatus.RESURFACED as string)) {
           events.push(make(Kind.VULNERABILITY_RESURFACED, row.id, row.at));
         }
       }
     }
-    if (finding.fixedAt && !hasGone) events.push(gone(finding.id, finding.fixedAt));
+    if (finding.fixedAt && !hasGone) events.push(make(Kind.VULNERABILITY_GONE, finding.id, finding.fixedAt));
     return events;
   });
 }
@@ -541,18 +538,55 @@ export function issueEvents(issues: IssueRow[], comments: IssueCommentRow[]): As
 export const isInfoFinding = ({ vulnerability }: AssetHistoryEventDto): boolean =>
   vulnerability?.severity === Severity.INFO && vulnerability.cveIds.length === 0;
 
-/** The whole timeline of the host, newest first. */
+/** Newest first; the id orders events of the same moment. */
+const byNewest = (a: AssetHistoryCursor, b: AssetHistoryCursor): number =>
+  b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export const isPastCursor = (event: AssetHistoryEventDto, cursor: AssetHistoryCursor): boolean =>
+  byNewest(event, cursor) > 0;
+
+/**
+ * Picks the port scans and probes that the events past the cursor are derived from.
+ * Newer ones are left out, except those of a run that had started by then: a later
+ * probe of the run can show that a port is still open.
+ */
+export function neededFor(
+  cursor: AssetHistoryCursor | null,
+  ...rows: Array<Array<{ at: Date; runId: string | null }>>
+): (row: { at: Date; runId: string | null }) => boolean {
+  if (!cursor) return () => true;
+  const runs = new Set(rows.flat().filter((row) => row.at <= cursor.at).map((row) => row.runId));
+  return (row) => row.at <= cursor.at || (row.runId !== null && runs.has(row.runId));
+}
+
+/**
+ * Fills in why the findings of a page are gone. Apart from `buildAssetHistory`,
+ * because it looks through all scans for each finding.
+ */
+export function withGoneReasons(
+  page: AssetHistoryEventDto[],
+  history: AssetHistoryEventDto[],
+  input: Pick<AssetHistoryInput, 'portScans' | 'probes'>,
+): AssetHistoryEventDto[] {
+  const portHistory = history.filter((e) => e.category === Category.PORT);
+  return page.map((e) =>
+    e.kind === Kind.VULNERABILITY_GONE
+      ? { ...e, goneReason: goneReason(e.at, e.ports, portHistory, input.portScans, input.probes) }
+      : e,
+  );
+}
+
+/** The timeline of the host, newest first, without the `goneReason` of its findings. */
 export function buildAssetHistory(input: AssetHistoryInput): AssetHistoryEventDto[] {
   // The newest probe of a service outlives the retention. It is still what the next
   // one is compared with, but what it showed itself is too old for the timeline.
   const kept = ({ at }: AssetHistoryEventDto) => !input.probesSince || at >= input.probesSince;
-  const ports = portEvents(input.portScans, input.services, input.probes, input.portScansTruncated);
   return [
     event(Kind.HOST_DISCOVERED, Category.HOST, input.asset.id, input.asset.createdAt),
-    ...ports,
+    ...portEvents(input.portScans, input.services, input.probes, input.portScansSince, input.laterPorts),
     ...websiteEvents(input.probes, input.services, input.probesSince).filter(kept),
     ...ipEvents(input.probes, input.asset, input.probesSince).filter(kept),
-    ...findingEvents(input, ports),
+    ...findingEvents(input),
     ...issueEvents(input.issues, input.issueComments),
-  ].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : 1));
+  ].sort(byNewest);
 }

@@ -5,8 +5,11 @@ import {
   type FindingRow,
   type HttpProbeRow,
   isInfoFinding,
+  isPastCursor,
+  neededFor,
   parseIssueStatusComment,
   type PortScanRow,
+  withGoneReasons,
 } from './asset-history';
 import { AssetHistoryKind as Kind } from './dto/asset-history.dto';
 
@@ -50,20 +53,25 @@ const finding = (extra: Partial<FindingRow> = {}): FindingRow => ({
   ...extra,
 });
 
-const build = (input: Partial<AssetHistoryInput>) =>
-  buildAssetHistory({
-    asset: { id: 'host', createdAt: day(1) },
-    services: [],
-    portScans: [],
-    portScansTruncated: false,
-    probes: [],
-    probesSince: null,
-    findings: [],
-    findingEvents: [],
-    issues: [],
-    issueComments: [],
-    ...input,
-  });
+const complete = (input: Partial<AssetHistoryInput>): AssetHistoryInput => ({
+  asset: { id: 'host', createdAt: day(1) },
+  services: [],
+  portScans: [],
+  portScansSince: null,
+  laterPorts: [],
+  probes: [],
+  probesSince: null,
+  findings: [],
+  findingEvents: [],
+  issues: [],
+  issueComments: [],
+  ...input,
+});
+
+const build = (input: Partial<AssetHistoryInput>) => {
+  const history = buildAssetHistory(complete(input));
+  return withGoneReasons(history, history, complete(input));
+};
 
 /** `kind ports` oldest first, without the discovery of the host. */
 const summary = (input: Partial<AssetHistoryInput>) =>
@@ -126,7 +134,7 @@ describe('asset history: ports', () => {
   it('dates ports that are older than the loaded scans by their service', () => {
     const events = build({
       portScans: [scan(10, [80, 443]), scan(11, [80, 443, 8443])],
-      portScansTruncated: true,
+      portScansSince: day(10),
       services: [
         { id: 'http', port: 80, createdAt: day(2) },
         { id: 'https', port: 443, createdAt: day(3) },
@@ -323,5 +331,50 @@ describe('asset history: issues', () => {
     expect(parseIssueStatusComment('Status changed from open to closed (wont_fix)')).toEqual({ from: 'open', to: 'closed' });
     expect(parseIssueStatusComment('Reopened: finding resurfaced (seen by Nuclei).')).toEqual({ from: null, to: 'open' });
     expect(parseIssueStatusComment('Priority raised')).toBeNull();
+  });
+});
+
+describe('asset history: paging', () => {
+  const hour = (n: number, h: number) => new Date(day(n).getTime() + h * 3_600_000);
+  const input = complete({
+    services: [
+      { id: 'https', port: 443, createdAt: day(2) },
+      // Imported on day 3, first scanned on day 6.
+      { id: 'alt', port: 8443, createdAt: day(3) },
+      { id: 'old', port: 22, createdAt: day(1) },
+    ],
+    portScansSince: hour(1, 12),
+    portScans: [scan(2, [80, 443]), scan(4, [80]), scan(5, [80, 443]), scan(6, [80, 8443]), scan(8, [80])],
+    probes: [
+      probe(2),
+      // The run of day 4 reaches the website hours after its port scan did not see the port.
+      probe(4, { at: hour(4, 6), title: 'Late', ips: ['192.0.2.7'] }),
+      probe(5, { failed: true }),
+      probe(6, { certificate: null, ips: ['192.0.2.8'] }),
+    ],
+    findings: [finding({ fixedAt: hour(6, 1) }), finding({ id: 'other', ports: ['8443'], foundAt: day(6), fixedAt: day(9) })],
+  });
+  const all = withGoneReasons(buildAssetHistory(input), buildAssetHistory(input), input);
+
+  it('derives the same events from only the rows a page needs', () => {
+    expect(all.length).toBeGreaterThan(10);
+    all.forEach((cursor, index) => {
+      const needed = neededFor(cursor, input.portScans, input.probes);
+      const part = {
+        ...input,
+        portScans: input.portScans.filter(needed),
+        probes: input.probes.filter(needed),
+        laterPorts: input.portScans.filter((row) => !needed(row)).flatMap((row) => row.ports),
+      };
+      const history = buildAssetHistory(part);
+      const rest = history.filter((e) => isPastCursor(e, cursor));
+      expect(withGoneReasons(rest, history, part)).toEqual(all.slice(index + 1));
+    });
+  });
+
+  it('leaves out newer rows, but keeps the run the cursor falls in', () => {
+    const needed = neededFor({ at: day(4), id: 'port_opened:x' }, input.portScans, input.probes);
+    expect(input.portScans.filter(needed).map((row) => row.runId)).toEqual(['run-2', 'run-4']);
+    expect(input.probes.filter(needed).map((row) => row.runId)).toEqual(['run-2', 'run-4']);
   });
 });

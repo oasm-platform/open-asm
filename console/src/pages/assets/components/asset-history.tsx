@@ -239,8 +239,8 @@ export function AssetHistory({ assetId }: { assetId: string }) {
       { limit: EVENTS_PER_PAGE, category, includeInfo: includeInfo || undefined },
       {
         query: {
-          initialPageParam: 1,
-          getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
+          initialPageParam: undefined,
+          getNextPageParam: (last) => last.nextCursor ?? undefined,
           refetchOnWindowFocus: false,
         },
       },

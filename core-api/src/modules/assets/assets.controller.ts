@@ -24,7 +24,7 @@ import { AssetQueryService } from './asset-query.service';
 import { AssetTaggingService } from './asset-tagging.service';
 import { AssetsService } from './assets.service';
 import {
-  AssetHistoryEventDto,
+  AssetHistoryListResponseDto,
   GetAssetHistoryQueryDto,
 } from './dto/asset-history.dto';
 import { GetAssetsQueryDto, GetAssetsResponseDto } from './dto/assets.dto';
@@ -340,7 +340,7 @@ export class AssetsController {
     summary: 'History of a host',
     description:
       'What changed on the host, newest first, a page at a time: ports, websites, certificates and IP addresses as its scans saw them, vulnerabilities found and no longer found, and linked issues. Takes a host id, not a service id.',
-    response: { serialization: GetManyResponseDto(AssetHistoryEventDto) },
+    response: { serialization: AssetHistoryListResponseDto },
     request: { getWorkspaceId: true },
   })
   @WorkspaceAccess('asset.read', 'vulnerability.read', 'workspace.read')

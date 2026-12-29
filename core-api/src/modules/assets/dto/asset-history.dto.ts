@@ -1,8 +1,7 @@
-import { GetManyBaseQueryParams } from '@/common/dtos/get-many-base.dto';
 import { Severity } from '@/common/enums/enum';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 /** What an event is about; the filter of the timeline. */
 export enum AssetHistoryCategory {
@@ -113,7 +112,33 @@ export class AssetHistoryEventDto {
   goneReason: AssetHistoryGoneReason | null;
 }
 
-export class GetAssetHistoryQueryDto extends GetManyBaseQueryParams {
+export class AssetHistoryListResponseDto {
+  @ApiProperty({ type: () => [AssetHistoryEventDto] })
+  data: AssetHistoryEventDto[];
+
+  /** Null on the last page. */
+  @ApiProperty({ required: false, nullable: true, type: String })
+  nextCursor: string | null;
+}
+
+export class GetAssetHistoryQueryDto {
+  @ApiProperty({
+    required: false,
+    description:
+      'Opaque keyset cursor; page forward with the nextCursor of the previous response',
+  })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
+  @ApiProperty({ required: false, example: 20, default: 20, maximum: 100 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @Transform(({ value }) => Number(value))
+  limit: number = 20;
+
   @ApiProperty({ required: false, enum: AssetHistoryCategory, enumName: 'AssetHistoryCategory' })
   @IsOptional()
   @IsEnum(AssetHistoryCategory)

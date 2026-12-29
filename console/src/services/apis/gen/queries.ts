@@ -1637,13 +1637,10 @@ export type AssetHistoryEventDto = {
   goneReason?: AssetHistoryGoneReason | null;
 };
 
-export type GetManyAssetHistoryEventDtoDto = {
+export type AssetHistoryListResponseDto = {
   data: AssetHistoryEventDto[];
-  total: number;
-  page: number;
-  limit: number;
-  hasNextPage: boolean;
-  pageCount: number;
+  /** @nullable */
+  nextCursor?: string | null;
 };
 
 export type UpdateAssetDto = {
@@ -10306,11 +10303,14 @@ export type AssetsControllerGetAssetGraphParams = {
 };
 
 export type AssetsControllerGetAssetHistoryParams = {
-  search?: string;
-  page?: number;
+  /**
+   * Opaque keyset cursor; page forward with the nextCursor of the previous response
+   */
+  cursor?: string;
+  /**
+   * @maximum 100
+   */
   limit?: number;
-  sortBy?: string;
-  sortOrder?: string;
   category?: AssetHistoryCategory;
   /**
    * Also return informational findings without a CVE
@@ -26575,7 +26575,7 @@ export const assetsControllerGetAssetHistory = (
   options?: SecondParameter<typeof orvalClient>,
   signal?: AbortSignal,
 ) => {
-  return orvalClient<GetManyAssetHistoryEventDtoDto>(
+  return orvalClient<AssetHistoryListResponseDto>(
     { url: `/api/assets/${assetId}/history`, method: 'GET', params, signal },
     options,
   );
@@ -26605,7 +26605,7 @@ export const getAssetsControllerGetAssetHistoryQueryKey = (
 export const getAssetsControllerGetAssetHistoryInfiniteQueryOptions = <
   TData = InfiniteData<
     Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   >,
   TError = unknown,
 >(
@@ -26618,7 +26618,7 @@ export const getAssetsControllerGetAssetHistoryInfiniteQueryOptions = <
         TError,
         TData,
         QueryKey,
-        AssetsControllerGetAssetHistoryParams['page']
+        AssetsControllerGetAssetHistoryParams['cursor']
       >
     >;
     request?: SecondParameter<typeof orvalClient>;
@@ -26633,11 +26633,11 @@ export const getAssetsControllerGetAssetHistoryInfiniteQueryOptions = <
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
     QueryKey,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   > = ({ signal, pageParam }) =>
     assetsControllerGetAssetHistory(
       assetId,
-      { ...params, page: pageParam ?? params?.['page'] },
+      { ...params, cursor: pageParam ?? params?.['cursor'] },
       requestOptions,
       signal,
     );
@@ -26652,7 +26652,7 @@ export const getAssetsControllerGetAssetHistoryInfiniteQueryOptions = <
     TError,
     TData,
     QueryKey,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   > & { queryKey: DataTag<QueryKey, TData, TError> };
 };
 
@@ -26664,7 +26664,7 @@ export type AssetsControllerGetAssetHistoryInfiniteQueryError = unknown;
 export function useAssetsControllerGetAssetHistoryInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   >,
   TError = unknown,
 >(
@@ -26677,7 +26677,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
         TError,
         TData,
         QueryKey,
-        AssetsControllerGetAssetHistoryParams['page']
+        AssetsControllerGetAssetHistoryParams['cursor']
       >
     > &
       Pick<
@@ -26698,7 +26698,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
 export function useAssetsControllerGetAssetHistoryInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   >,
   TError = unknown,
 >(
@@ -26711,7 +26711,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
         TError,
         TData,
         QueryKey,
-        AssetsControllerGetAssetHistoryParams['page']
+        AssetsControllerGetAssetHistoryParams['cursor']
       >
     > &
       Pick<
@@ -26732,7 +26732,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
 export function useAssetsControllerGetAssetHistoryInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   >,
   TError = unknown,
 >(
@@ -26745,7 +26745,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
         TError,
         TData,
         QueryKey,
-        AssetsControllerGetAssetHistoryParams['page']
+        AssetsControllerGetAssetHistoryParams['cursor']
       >
     >;
     request?: SecondParameter<typeof orvalClient>;
@@ -26761,7 +26761,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
 export function useAssetsControllerGetAssetHistoryInfinite<
   TData = InfiniteData<
     Awaited<ReturnType<typeof assetsControllerGetAssetHistory>>,
-    AssetsControllerGetAssetHistoryParams['page']
+    AssetsControllerGetAssetHistoryParams['cursor']
   >,
   TError = unknown,
 >(
@@ -26774,7 +26774,7 @@ export function useAssetsControllerGetAssetHistoryInfinite<
         TError,
         TData,
         QueryKey,
-        AssetsControllerGetAssetHistoryParams['page']
+        AssetsControllerGetAssetHistoryParams['cursor']
       >
     >;
     request?: SecondParameter<typeof orvalClient>;

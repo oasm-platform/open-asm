@@ -1,7 +1,7 @@
 import * as request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { DataAdapterService } from '../src/modules/data-adapter/data-adapter.service';
-import type { AssetHistoryEventDto } from '../src/modules/assets/dto/asset-history.dto';
+import type { AssetHistoryEventDto, AssetHistoryListResponseDto } from '../src/modules/assets/dto/asset-history.dto';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
 import { wsHeaders } from './helpers/auth';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
@@ -162,12 +162,21 @@ describe('Asset history (e2e)', () => {
     expect(await events('&category=vulnerability&includeInfo=true')).toHaveLength(3);
 
     const all = await events();
-    const page = await request(app.server)
-      .get(`/api/assets/${assetId}/history?limit=5&page=2`)
-      .set(wsHeaders(owner.user.cookie, owner.workspace.id))
-      .expect(200);
-    expect(page.body).toMatchObject({ total: all.length, page: 2 });
-    expect((page.body as { data: AssetHistoryEventDto[] }).data).toEqual(all.slice(5, 10));
+    const paged: AssetHistoryEventDto[] = [];
+    let cursor: string | null = null;
+    do {
+      const { body } = await request(app.server)
+        .get(`/api/assets/${assetId}/history`)
+        .query({ limit: 3, ...(cursor && { cursor }) })
+        .set(wsHeaders(owner.user.cookie, owner.workspace.id))
+        .expect(200);
+      const page = body as AssetHistoryListResponseDto;
+      expect(page.data.length).toBeGreaterThan(0);
+      paged.push(...page.data);
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(paged).toEqual(all);
+    await get('&cursor=nonsense').expect(400);
   });
 
   it('hides the host from another workspace', async () => {
