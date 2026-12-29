@@ -242,4 +242,32 @@ describe('ActivityTimeline', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleted).toBe('mine'));
   });
+
+  it('stops replying to a comment once it is deleted', async () => {
+    let list = [comment('mine')];
+    server.use(
+      http.get('/api/issues/:id/comments', () => HttpResponse.json(page(list))),
+      http.delete('/api/comments/:id', () => {
+        list = [];
+        return HttpResponse.json({});
+      }),
+    );
+    const { user } = renderWithProviders(
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Reply' }));
+    const cancelReply = { name: 'Cancel reply' };
+    expect(await screen.findByRole('button', cancelReply)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete comment' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', cancelReply)).not.toBeInTheDocument(),
+    );
+  });
 });

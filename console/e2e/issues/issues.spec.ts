@@ -43,7 +43,7 @@ test.describe('Issues', () => {
     await page.getByRole('option', { name: "Won't fix" }).click();
     await dialog.getByRole('button', { name: 'Confirm' }).click();
 
-    await expect(page.getByTestId('issue-properties')).toContainText('Closed');
+    await expect(page.getByTestId('issue-hero')).toContainText('Closed');
     await expect(page.getByTestId('timeline-event').last()).toContainText(
       "Open → Closed · Won't fix",
     );

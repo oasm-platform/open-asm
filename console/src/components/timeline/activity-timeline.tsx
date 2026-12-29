@@ -76,13 +76,15 @@ export function ActivityTimeline({
   const query = useCommentThread(subject);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState('');
-  const [replyTo, setReplyTo] = useState<CommentResponseDto | null>(null);
+  const [replyToId, setReplyToId] = useState<string | null>(null);
   const createIssueComment = useCommentsControllerCreateIssueComment();
   const createVulnComment = useCommentsControllerCreateVulnerabilityComment();
   const creating = createIssueComment.isPending || createVulnComment.isPending;
 
   const time = (value: string) => new Date(value).getTime();
   const comments = query.data?.pages.flatMap((page) => page.data) ?? [];
+  // Gone once that comment is deleted
+  const replyTo = comments.find(({ id }) => id === replyToId);
   const last = comments.at(-1);
   const until = query.hasNextPage && last ? time(last.createdAt) : Infinity;
   const entries: Entry[] = [
@@ -123,7 +125,7 @@ export function ActivityTimeline({
     const callbacks = {
       onSuccess: () => {
         setDraft('');
-        setReplyTo(null);
+        setReplyToId(null);
         refresh();
       },
       onError: (error: unknown) =>
@@ -167,7 +169,7 @@ export function ActivityTimeline({
                 }
                 joined={joined}
                 composerRef={composerRef}
-                onReply={() => setReplyTo(entry.comment)}
+                onReply={() => setReplyToId(entry.comment.id)}
                 onChanged={refresh}
               />
             );
@@ -217,7 +219,7 @@ export function ActivityTimeline({
                 size="icon"
                 className="size-5"
                 aria-label={t('components.comments.cancelReply')}
-                onClick={() => setReplyTo(null)}
+                onClick={() => setReplyToId(null)}
               >
                 <X className="size-3" />
               </Button>

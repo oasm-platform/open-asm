@@ -325,6 +325,8 @@ export default function IssueDetail({ issueId }: { issueId?: string } = {}) {
             </div>
             {/* No card: only the comments stand out from the page */}
             <ActivityTimeline
+              // A draft belongs to one issue
+              key={issue.id}
               subject={{ type: 'issue', id: issue.id }}
               label={t('issues.detail.activity')}
               describeSystemComment={describeIssueActivity}
