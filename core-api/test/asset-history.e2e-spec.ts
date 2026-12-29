@@ -2,6 +2,7 @@ import * as request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { DataAdapterService } from '../src/modules/data-adapter/data-adapter.service';
 import type { AssetHistoryEventDto, AssetHistoryListResponseDto } from '../src/modules/assets/dto/asset-history.dto';
+import { JobRetentionService } from '../src/modules/jobs-registry/job-retention.service';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
 import { wsHeaders } from './helpers/auth';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
@@ -177,6 +178,30 @@ describe('Asset history (e2e)', () => {
     } while (cursor);
     expect(paged).toEqual(all);
     await get('&cursor=nonsense').expect(400);
+    // An empty cursor is the first page.
+    expect((await get('&cursor=').expect(200)).body).toEqual((await get().expect(200)).body);
+  });
+
+  it('keeps the ports of a cancelled scan open after its jobs are pruned', async () => {
+    const before = await events('&category=port');
+    // A finished job of another run, as old as the cancelled one.
+    const completed = await one(
+      `INSERT INTO jobs ("assetId", "jobHistoryId", category, status)
+       SELECT "assetId"::uuid, "jobHistoryId", 'ports_scanner', 'completed' FROM ports
+        WHERE "assetId" = $1::text ORDER BY "createdAt" LIMIT 1 RETURNING id`,
+      [assetId],
+    );
+    await dataSource.query(`UPDATE jobs SET "createdAt" = now() - interval '200 days' WHERE "assetId" = $1`, [assetId]);
+
+    await app.app.get(JobRetentionService, { strict: false }).pruneExpiredJobs();
+
+    const left = await dataSource.query<{ id: string; status: string }[]>(
+      `SELECT id, status FROM jobs WHERE "assetId" = $1`,
+      [assetId],
+    );
+    expect(left.map((job) => job.id)).not.toContain(completed);
+    expect(left.map((job) => job.status)).toEqual(['cancelled']);
+    expect(await events('&category=port')).toEqual(before);
   });
 
   it('hides the host from another workspace', async () => {

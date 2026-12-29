@@ -2,7 +2,7 @@ import {
   JOB_RETENTION_DAYS,
   JOB_RETENTION_DELETE_BATCH,
 } from '@/common/constants/app.constants';
-import { JobStatus } from '@/common/enums/enum';
+import { JobStatus, ToolCategory } from '@/common/enums/enum';
 import { Lock } from '@/services/redis/lock.decorator';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -36,6 +36,14 @@ const PRUNABLE_JOB_STATUSES: string[] = [
  * thin row here; that is the deliberate price of not being able to cascade into
  * findings.
  *
+ * A `cancelled` port scan job is also kept while a `ports` row of its run and
+ * host exists. It may have stored only part of the ports, and its row is all that
+ * says so: without it the host history (`AssetHistoryService`) would take the
+ * scan as complete and report the missing ports as closed. Only `cancelled`
+ * jobs need this: one of them marks the run incomplete whatever its other jobs
+ * did, so the order jobs are pruned in does not matter. A failed job stores no
+ * ports by itself.
+ *
  * VISIBLE EFFECT
  * A run whose jobs have all been pruned drops out of the `/jobs` list, because
  * `getManyJobHistories` INNER JOINs `jobs`. The dashboard timeline is unaffected
@@ -66,6 +74,13 @@ export class JobRetentionService {
            SELECT id FROM jobs
            WHERE "createdAt" < now() - make_interval(days => $1)
              AND status::text = ANY($2::text[])
+             AND NOT (
+               status = '${JobStatus.CANCELLED}'
+               AND category = '${ToolCategory.PORTS_SCANNER}'
+               AND EXISTS (SELECT 1 FROM ports p
+                            WHERE p."jobHistoryId" = jobs."jobHistoryId"
+                              AND p."assetId" = jobs."assetId"::text)
+             )
            LIMIT $3
          )
          DELETE FROM jobs j USING doomed

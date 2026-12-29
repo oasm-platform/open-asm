@@ -96,8 +96,6 @@ export interface AssetHistoryInput {
   portScans: PortScanRow[];
   /** Port scans before this are over the limit and not loaded; null when all are. */
   portScansSince: Date | null;
-  /** Ports of the scans left out because they are newer than the cursor. */
-  laterPorts: number[];
   probes: HttpProbeRow[];
   /** Probes before this are not loaded (deleted or over the limit); null when all are. */
   probesSince: Date | null;
@@ -180,6 +178,31 @@ const covers = (prev: PortScan, next: PortScan): boolean =>
   (prev.jobsKey === null || next.jobsKey === null || prev.jobsKey === next.jobsKey);
 
 /**
+ * The first opening of each port that has a service. The service dates it, so its
+ * id and date stay the same once the scan that found it is no longer loaded.
+ */
+function firstOpenings(
+  rows: PortScanRow[],
+  services: AssetHistoryInput['services'],
+): AssetHistoryEventDto[] {
+  const reported = new Map<number, Date>();
+  for (const row of byTime(rows)) {
+    for (const port of row.ports) if (!reported.has(port)) reported.set(port, row.at);
+  }
+  const openings = services.map(({ id, port, createdAt }) => {
+    const first = reported.get(port);
+    // A service that was created again is younger than the first report of its port.
+    return { id, port, at: first && first < createdAt ? first : createdAt };
+  });
+  // What one scan found is one event.
+  return [...groupBy(byTime(openings), ({ at }) => at.toISOString()).values()].map((group) =>
+    event(Kind.PORT_OPENED, Category.PORT, group[0].id, group[0].at, {
+      ports: sortedPorts(group.map(({ port }) => port)),
+    }),
+  );
+}
+
+/**
  * A port is closed only when a scan of the same scope that reported it before
  * no longer does while it does find other ports. A scan that finds nothing at
  * all more likely did not reach the host, so it closes nothing.
@@ -189,11 +212,11 @@ export function portEvents(
   services: AssetHistoryInput['services'],
   probes: HttpProbeRow[],
   since: Date | null,
-  laterPorts: number[],
 ): AssetHistoryEventDto[] {
-  const events: AssetHistoryEventDto[] = [];
+  const events = firstOpenings(rows, services);
   const answered = new Set(probes.filter((p) => !p.failed).map((p) => `${p.runId}:${p.port}`));
-  const everSeen = new Set(laterPorts);
+  const withService = new Set(services.map((service) => service.port));
+  const wasClosed = new Set<number>();
   const open = new Set<number>();
   /** Per scope the newest scan of each make-up: an incomplete run must not
    *  replace the complete one that the next complete run is compared with. */
@@ -201,11 +224,10 @@ export function portEvents(
   let silent = false;
 
   const scans = mergeRunScans(rows).sort((a, b) => a.at.getTime() - b.at.getTime());
-  // Ports older than the loaded scans were open already: their service has the date.
-  const known = new Set(
-    since ? services.filter((s) => s.createdAt < since).map((s) => s.port) : [],
-  );
-  for (const port of known) open.add(port);
+  // Ports older than the loaded scans were open already.
+  for (const service of services) {
+    if (since && service.createdAt < since) open.add(service.port);
+  }
 
   for (const scan of scans) {
     const comparable = scan.scope === null || scan.incomplete ? [] : (baselines.get(scan.scope) ?? []);
@@ -228,7 +250,10 @@ export function portEvents(
         events.push(event(Kind.PORTS_BACK, Category.PORT, scan.id, scan.at, { ports: sortedPorts(back) }));
       }
     }
-    const opened = [...scan.ports].filter((port) => !open.has(port));
+    // The first opening of a port with a service is already there.
+    const opened = [...scan.ports].filter(
+      (port) => !open.has(port) && (!withService.has(port) || wasClosed.has(port)),
+    );
     if (opened.length > 0) {
       events.push(event(Kind.PORT_OPENED, Category.PORT, scan.id, scan.at, { ports: sortedPorts(opened) }));
     }
@@ -241,22 +266,14 @@ export function portEvents(
     if (closed.length > 0) {
       events.push(event(Kind.PORT_CLOSED, Category.PORT, scan.id, scan.at, { ports: sortedPorts(closed) }));
     }
-    for (const port of scan.ports) {
-      open.add(port);
-      everSeen.add(port);
+    for (const port of scan.ports) open.add(port);
+    for (const port of closed) {
+      open.delete(port);
+      wasClosed.add(port);
     }
-    for (const port of closed) open.delete(port);
     if (scan.scope !== null && !scan.incomplete) {
       baselines.set(scan.scope, [scan, ...comparable.filter((baseline) => baseline !== prev)]);
     }
-  }
-
-  // Services no port scan opened, e.g. imported from a cloud account.
-  for (const service of services) {
-    if (everSeen.has(service.port) && !known.has(service.port)) continue;
-    events.push(
-      event(Kind.PORT_OPENED, Category.PORT, service.id, service.createdAt, { ports: [service.port] }),
-    );
   }
   return events;
 }
@@ -381,25 +398,33 @@ export function ipEvents(
   probesSince: Date | null,
 ): AssetHistoryEventDto[] {
   const events: AssetHistoryEventDto[] = [];
-  const recent: string[][] = [];
-  const list = (ips: string[]) => ips.join(', ');
-  const withIps = byTime(probes.filter((probe) => probe.ips.length > 0));
-  for (const run of groupBy(withIps, (probe) => probe.runId ?? probe.id).values()) {
-    const ips = [...new Set(run.flatMap((probe) => probe.ips))].sort();
-    const previous = recent[recent.length - 1];
-    const known = new Set(recent.flat());
-    const complete = !probesSince || asset.createdAt >= probesSince;
-    if (previous ? ips.some((ip) => !known.has(ip)) : complete) {
-      // A long run reaches some websites later: the change dates from the probe that shows it.
-      const first = previous ? run.find((probe) => probe.ips.some((ip) => !known.has(ip)))! : run[0];
-      events.push(
-        event(Kind.IP_CHANGED, Category.IP, first.id, first.at, {
-          changes: change(Field.IP, previous ? list(previous) : null, list(ips)),
-        }),
-      );
+  const list = (ips: Set<string>) => [...ips].sort().join(', ');
+  const complete = !probesSince || asset.createdAt >= probesSince;
+  /** What the newest runs have seen so far, each with the run that started before it. */
+  const runs = new Map<string, { seen: Set<string>; previous?: Set<string> }>();
+  let latest: Set<string> | undefined;
+
+  // Probe by probe: a long run reaches some websites later, and runs can overlap.
+  for (const probe of byTime(probes.filter(({ ips }) => ips.length > 0))) {
+    const key = probe.runId ?? probe.id;
+    const run = runs.get(key) ?? { seen: new Set<string>(), previous: latest };
+    if (!runs.has(key)) {
+      runs.set(key, run);
+      latest = run.seen;
+      if (runs.size > IP_MEMORY_RUNS + 1) runs.delete([...runs.keys()][0]);
     }
-    recent.push(ips);
-    if (recent.length > IP_MEMORY_RUNS) recent.shift();
+    const { seen, previous } = run;
+    const isNew = probe.ips.some((ip) => ![...runs.values()].some((other) => other.seen.has(ip)));
+    const before = seen.size > 0 ? seen : previous;
+    const from = before ? list(before) : null;
+    for (const ip of probe.ips) seen.add(ip);
+    // What the first run shows is only new when no older probes are gone.
+    if (!isNew || !(previous || complete)) continue;
+    events.push(
+      event(Kind.IP_CHANGED, Category.IP, probe.id, probe.at, {
+        changes: change(Field.IP, from, list(seen)),
+      }),
+    );
   }
   return events;
 }
@@ -583,7 +608,7 @@ export function buildAssetHistory(input: AssetHistoryInput): AssetHistoryEventDt
   const kept = ({ at }: AssetHistoryEventDto) => !input.probesSince || at >= input.probesSince;
   return [
     event(Kind.HOST_DISCOVERED, Category.HOST, input.asset.id, input.asset.createdAt),
-    ...portEvents(input.portScans, input.services, input.probes, input.portScansSince, input.laterPorts),
+    ...portEvents(input.portScans, input.services, input.probes, input.portScansSince),
     ...websiteEvents(input.probes, input.services, input.probesSince).filter(kept),
     ...ipEvents(input.probes, input.asset, input.probesSince).filter(kept),
     ...findingEvents(input),

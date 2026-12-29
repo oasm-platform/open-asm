@@ -55,7 +55,7 @@ export class AssetHistoryService {
     workspaceId: string,
     query: GetAssetHistoryQueryDto,
   ): Promise<AssetHistoryListResponseDto> {
-    const cursor = query.cursor === undefined ? null : decodeAssetHistoryCursor(query.cursor);
+    const cursor = query.cursor ? decodeAssetHistoryCursor(query.cursor) : null;
     const input = await withStatementTimeout(this.dataSource, (runner) =>
       this.load(runner, assetId, workspaceId, cursor),
     );
@@ -122,7 +122,8 @@ export class AssetHistoryService {
                 WHERE j."jobHistoryId" = jh.id AND j."assetId" = $1::uuid
                   AND j.category = '${ToolCategory.PORTS_SCANNER}'
                   AND j.status = '${JobStatus.COMPLETED}') AS "jobsKey",
-              -- Ports are stored before the job completes. A pruned job (no row) had completed.
+              -- Ports are stored before the job completes. A run without job rows counts as complete:
+              -- the retention keeps a cancelled port scan job while its ports are stored.
               EXISTS (SELECT 1 FROM jobs j
                        WHERE j."jobHistoryId" = jh.id AND j."assetId" = $1::uuid
                          AND j.category = '${ToolCategory.PORTS_SCANNER}'
@@ -207,7 +208,6 @@ export class AssetHistoryService {
       })),
       portScansSince:
         newestScans.length < HISTORY_PORT_SCAN_LIMIT ? null : newestScans[newestScans.length - 1].at,
-      laterPorts: newestScans.filter((scan) => !needed(scan)).flatMap((scan) => scan.ports),
       // The certificate comes as json, so its date is still text.
       probes: probes.map((probe) => ({
         ...probe,

@@ -58,7 +58,6 @@ const complete = (input: Partial<AssetHistoryInput>): AssetHistoryInput => ({
   services: [],
   portScans: [],
   portScansSince: null,
-  laterPorts: [],
   probes: [],
   probesSince: null,
   findings: [],
@@ -148,6 +147,45 @@ describe('asset history: ports', () => {
     ]);
   });
 
+  const openings = (input: Partial<AssetHistoryInput>) =>
+    build(input)
+      .reverse()
+      .filter((e) => e.kind === Kind.PORT_OPENED)
+      .map((e) => [e.id, e.at, e.ports]);
+
+  it('gives the first opening of a port the same id and date after its first scan is no longer loaded', () => {
+    const services = [
+      { id: 'b-https', port: 443, createdAt: day(2) },
+      { id: 'a-http', port: 80, createdAt: day(2) },
+    ];
+    const portScans = [scan(2, [80, 443]), scan(3, [80, 443])];
+    const all = openings({ services, portScans });
+    expect(all).toEqual([['port_opened:a-http', day(2), [80, 443]]]);
+    expect(openings({ services, portScans: portScans.slice(1), portScansSince: day(3) })).toEqual(all);
+  });
+
+  it('dates a re-created service by the first scan row that reports its port', () => {
+    const services = [
+      { id: 'http', port: 80, createdAt: day(5) },
+      { id: 'alt', port: 8443, createdAt: day(5) },
+    ];
+    // Two rows of one run: each port has the date of its own row.
+    const portScans = [scan(1, [80]), scan(2, [8443], { id: 'scan-2', runId: 'run-1' })];
+    expect(openings({ services, portScans })).toEqual([
+      ['port_opened:http', day(1), [80]],
+      ['port_opened:alt', day(2), [8443]],
+    ]);
+  });
+
+  it('dates only the reopening of a port with a service by its scan', () => {
+    const services = [{ id: 'alt', port: 8443, createdAt: day(1) }];
+    const portScans = [scan(1, [80, 8443]), scan(2, [80]), scan(3, [80, 8443])];
+    expect(openings({ services, portScans }).filter(([, , ports]) => String(ports) === '8443')).toEqual([
+      ['port_opened:alt', day(1), [8443]],
+      ['port_opened:scan-3', day(3), [8443]],
+    ]);
+  });
+
   it('keeps a port open that answered a probe of the same run', () => {
     const events = summary({ portScans: [scan(1, [80, 443]), scan(2, [80])], probes: [probe(2)] });
     expect(events).not.toContain('port_closed 443');
@@ -224,6 +262,56 @@ describe('asset history: websites, certificates and IP addresses', () => {
     const events = build({ probes: [probe(2), ...run], probesSince: day(10) }).filter((e) => e.kind === Kind.IP_CHANGED);
     expect(events.map((e) => [e.at, e.changes[0].from, e.changes[0].to])).toEqual([
       [day(11), '192.0.2.1', '192.0.2.1, 192.0.2.9'],
+    ]);
+  });
+
+  const ipChanges = (input: Partial<AssetHistoryInput>) =>
+    build(input)
+      .reverse()
+      .filter((e) => e.kind === Kind.IP_CHANGED)
+      .map((e) => [e.id, e.changes[0].from, e.changes[0].to]);
+  /** A probe of the run `long`, `n` days in. */
+  const long = (n: number, ips: string[]) => probe(n, { runId: 'long', ips });
+
+  it('reports each new address of a run at the probe that shows it', () => {
+    expect(ipChanges({ probes: [probe(1, { ips: ['A'] }), long(2, ['C']), long(3, ['B'])] })).toEqual([
+      ['ip_changed:probe-1', null, 'A'],
+      ['ip_changed:probe-2', 'A', 'C'],
+      ['ip_changed:probe-3', 'C', 'B, C'],
+    ]);
+    // A known address the run shows first is no change of its own.
+    expect(ipChanges({ probes: [probe(1, { ips: ['A'] }), long(2, ['A']), long(3, ['B'])] })).toEqual([
+      ['ip_changed:probe-1', null, 'A'],
+      ['ip_changed:probe-3', 'A', 'A, B'],
+    ]);
+  });
+
+  it('reports the addresses of the first run one probe at a time, unless older probes are gone', () => {
+    const probes = [long(2, ['A']), long(3, ['B']), long(4, ['A'])];
+    expect(ipChanges({ probes })).toEqual([
+      ['ip_changed:probe-2', null, 'A'],
+      ['ip_changed:probe-3', 'A', 'A, B'],
+    ]);
+    expect(ipChanges({ probes, probesSince: day(2) })).toEqual([]);
+  });
+
+  it('reports an address a run adds after the retention cutoff, not the one it added before', () => {
+    const probes = [probe(2, { ips: ['A'] }), long(9, ['B']), long(11, ['C'])];
+    expect(ipChanges({ probes, probesSince: day(10) })).toEqual([['ip_changed:probe-11', 'B', 'B, C']]);
+  });
+
+  it('dates an address two overlapping runs see from the first of their probes', () => {
+    const probes = [
+      probe(1, { ips: ['A'] }),
+      long(2, ['A']),
+      probe(3, { ips: ['B'] }),
+      long(4, ['B']),
+      long(5, ['C']),
+    ];
+    expect(ipChanges({ probes })).toEqual([
+      ['ip_changed:probe-1', null, 'A'],
+      ['ip_changed:probe-3', 'A', 'B'],
+      ['ip_changed:probe-5', 'A, B', 'A, B, C'],
     ]);
   });
 
@@ -342,6 +430,8 @@ describe('asset history: paging', () => {
       // Imported on day 3, first scanned on day 6.
       { id: 'alt', port: 8443, createdAt: day(3) },
       { id: 'old', port: 22, createdAt: day(1) },
+      // Created again after its port was first scanned.
+      { id: 'http', port: 80, createdAt: day(7) },
     ],
     portScansSince: hour(1, 12),
     portScans: [scan(2, [80, 443]), scan(4, [80]), scan(5, [80, 443]), scan(6, [80, 8443]), scan(8, [80])],
@@ -349,6 +439,9 @@ describe('asset history: paging', () => {
       probe(2),
       // The run of day 4 reaches the website hours after its port scan did not see the port.
       probe(4, { at: hour(4, 6), title: 'Late', ips: ['192.0.2.7'] }),
+      // Another run overlaps with it and shows a new address before it does.
+      probe(4, { id: 'overlap', runId: 'run-overlap', at: hour(4, 7), ips: ['192.0.2.6'] }),
+      probe(4, { id: 'probe-4b', at: hour(4, 8), ips: ['192.0.2.5', '192.0.2.6'] }),
       probe(5, { failed: true }),
       probe(6, { certificate: null, ips: ['192.0.2.8'] }),
     ],
@@ -364,7 +457,6 @@ describe('asset history: paging', () => {
         ...input,
         portScans: input.portScans.filter(needed),
         probes: input.probes.filter(needed),
-        laterPorts: input.portScans.filter((row) => !needed(row)).flatMap((row) => row.ports),
       };
       const history = buildAssetHistory(part);
       const rest = history.filter((e) => isPastCursor(e, cursor));
@@ -375,6 +467,6 @@ describe('asset history: paging', () => {
   it('leaves out newer rows, but keeps the run the cursor falls in', () => {
     const needed = neededFor({ at: day(4), id: 'port_opened:x' }, input.portScans, input.probes);
     expect(input.portScans.filter(needed).map((row) => row.runId)).toEqual(['run-2', 'run-4']);
-    expect(input.probes.filter(needed).map((row) => row.runId)).toEqual(['run-2', 'run-4']);
+    expect(input.probes.filter(needed).map((row) => row.runId)).toEqual(['run-2', 'run-4', 'run-4']);
   });
 });
