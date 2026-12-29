@@ -7,7 +7,7 @@ import { AuditRetentionService } from '../audit-retention.service';
 /**
  * Consumes the audit-retention queue (repeatable job '0 1 * * *', registered
  * by AuditRetentionService.onModuleInit). Runs the full retention pass:
- * archive rows older than 90 days to JSONL, then delete them.
+ * delete rows older than 2 years.
  */
 @Processor(BullMQName.AUDIT_RETENTION)
 export class AuditRetentionProcessor extends WorkerHost {

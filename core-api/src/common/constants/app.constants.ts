@@ -267,7 +267,7 @@ export const EVENT_BUS_SOURCE = 'oasm://core-api';
  * macro-node), which is what makes retention O(1) instead of O(n) — the
  * alternative is a full trim on every write. 7 days is a LOWER BOUND on
  * replay: anything older is read from `audit_events`, which the retention
- * service keeps for 90 days.
+ * service keeps for 2 years.
  */
 export const EVENT_BUS_MAXLEN = 100_000;
 export const EVENT_BUS_TTL_SECONDS = 7 * 24 * 60 * 60;

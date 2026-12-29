@@ -57,7 +57,6 @@ pids
 *.seed
 *.pid.lock
 **/.worker-token
-audit-archive/
 
 # Worktrees
 .worktrees/
