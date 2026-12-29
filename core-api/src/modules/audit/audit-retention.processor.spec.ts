@@ -62,9 +62,13 @@ describe('AuditRetentionService', () => {
   });
 
   it('propagates a delete failure so the job fails', async () => {
-    manager.query.mockRejectedValue(new Error('append-only'));
+    // The GUC succeeds; the DELETE is what fails.
+    manager.query
+      .mockResolvedValueOnce([])
+      .mockRejectedValue(new Error('append-only'));
 
     await expect(service.runRetention()).rejects.toThrow('append-only');
+    expect(manager.query).toHaveBeenCalledTimes(2);
   });
 
   it('registers the daily repeat job', async () => {
