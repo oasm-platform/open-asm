@@ -95,7 +95,8 @@ export interface AuditEventInput {
   actorType?: AuditActorType;
   actorName?: string | null;
   actorEmail?: string | null;
-  action: AuditAction;
+  /** `admin.*` rows come from `AdminAuditInterceptor`, outside the catalog. */
+  action: AuditAction | `admin.${string}`;
   resourceType: string;
   resourceId?: string;
   outcome: AuditOutcome;

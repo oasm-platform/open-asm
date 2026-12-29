@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../auth/entities/user.entity';
+import { AdminAuditInterceptor } from './admin-audit.interceptor';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { AdminCveIntelligenceModule } from './cve-intelligence/admin-cve-intelligence.module';
@@ -26,6 +28,9 @@ import { ToolsModule } from '../tools/tools.module';
     ToolsModule,
   ],
   controllers: [AdminController],
-  providers: [AdminService],
+  providers: [
+    AdminService,
+    { provide: APP_INTERCEPTOR, useClass: AdminAuditInterceptor },
+  ],
 })
 export class AdminModule {}
