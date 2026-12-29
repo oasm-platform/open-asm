@@ -1,4 +1,4 @@
-import { UserAvatar } from '@/components/comments/comment-thread';
+import { UserAvatar } from '@/components/common/user-avatar';
 import { Badge } from '@/components/ui/badge';
 import type { BadgeAppearance, BadgeTone } from '@/components/ui/badge-tones';
 import { Progress } from '@/components/ui/progress';

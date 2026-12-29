@@ -1,3 +1,4 @@
+import { HeroCard, HeroMetric as Metric } from '@/components/common/hero-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -9,7 +10,6 @@ import {
   SlaDue,
 } from '@/components/vulnerabilities/lifecycle-badges';
 import {
-  ageLabel,
   DISMISS_REASON_LABELS,
   isRiskAccepted,
   labelOf,
@@ -26,8 +26,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import { assetText } from '@/pages/assets/asset-links';
 import { differenceInCalendarDays, subDays } from 'date-fns';
-import { CalendarClock, ClipboardList, Globe, MapPin } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { ClipboardList, Globe } from 'lucide-react';
 import { CreateIssueDialog } from '../create-issue-dialog';
 import { SEVERITIES } from '../../../projects/project-utils';
 import { SourcesList } from './side-cards';
@@ -42,6 +41,10 @@ export { SeverityPill, severityOf };
 const fmt = (d?: string | null) => formatDate(d, 'dd MMM yyyy');
 
 type SeverityKey = (typeof SEVERITIES)[number]['key'];
+
+/** "CVSS v3.1" of a vector; one without a prefix is v2. */
+const cvssVersion = (vector: string) =>
+  `CVSS v${/^CVSS:(\d+(?:\.\d+)?)/i.exec(vector)?.[1] ?? '2'}`;
 
 /** Dismissal, risk acceptance or fix claim — whatever a person decided. */
 function TriageChip({ data }: { data: VulnerabilityDetailDto }) {
@@ -77,37 +80,6 @@ function TriageChip({ data }: { data: VulnerabilityDetailDto }) {
   return null;
 }
 
-function Metric({
-  label,
-  children,
-  sub,
-  testId,
-  className,
-}: {
-  label: ReactNode;
-  children: ReactNode;
-  sub?: ReactNode;
-  testId?: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn('flex min-w-0 flex-col gap-1 p-4', className)}
-      data-testid={testId}
-    >
-      <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-        {label}
-      </span>
-      <div className="flex min-w-0 items-center gap-1.5 text-lg font-semibold tabular-nums">
-        {children}
-      </div>
-      {sub && (
-        <div className="min-w-0 text-xs text-muted-foreground">{sub}</div>
-      )}
-    </div>
-  );
-}
-
 function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
   const t = useT();
   const { data: settings, isLoading } =
@@ -116,9 +88,13 @@ function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
   const policyDays = settings?.slaDays?.[severity] ?? null;
   const paused = isRiskAccepted(data.dismissal);
   const severityName = t(`vulnerabilities.severity.${severity}`);
-  const label = policyDays && !data.isPotential
-    ? t('vulnerabilities.hero.slaLabelDays', { severity: severityName, days: policyDays })
-    : t('vulnerabilities.hero.slaLabel', { severity: severityName });
+  const label =
+    policyDays && !data.isPotential
+      ? t('vulnerabilities.hero.slaLabelDays', {
+          severity: severityName,
+          days: policyDays,
+        })
+      : t('vulnerabilities.hero.slaLabel', { severity: severityName });
 
   if (isLoading) {
     return (
@@ -145,11 +121,14 @@ function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
       <Metric
         label={label}
         testId="sla-card"
-        sub={t(
+        // The severity can have an SLA while this finding has no deadline
+        sub={
           data.isPotential
-            ? 'vulnerabilities.hero.noSlaPotential'
-            : 'vulnerabilities.hero.noSla',
-        )}
+            ? t('vulnerabilities.hero.noSlaPotential')
+            : policyDays
+              ? undefined
+              : t('vulnerabilities.hero.noSla')
+        }
       >
         <span className="text-muted-foreground">—</span>
       </Metric>
@@ -170,6 +149,16 @@ function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
       testId="sla-card"
       sub={
         <div className="flex flex-col gap-1.5">
+          <span>
+            {paused
+              ? t('vulnerabilities.hero.pausedRisk')
+              : t('vulnerabilities.hero.due', { date: fmt(data.dueAt) })}
+            {data.resurfacedCount > 0 &&
+            settings?.slaRestartOnResurface &&
+            !paused
+              ? t('vulnerabilities.hero.restarted')
+              : ''}
+          </span>
           <Progress
             value={percent}
             aria-label={t('vulnerabilities.hero.slaUsed')}
@@ -185,16 +174,6 @@ function SlaMetric({ data }: { data: VulnerabilityDetailDto }) {
                 '[&>[data-slot=progress-indicator]]:bg-amber-500',
             )}
           />
-          <span>
-            {paused
-              ? t('vulnerabilities.hero.pausedRisk')
-              : t('vulnerabilities.hero.due', { date: fmt(data.dueAt) })}
-            {data.resurfacedCount > 0 &&
-            settings?.slaRestartOnResurface &&
-            !paused
-              ? t('vulnerabilities.hero.restarted')
-              : ''}
-          </span>
         </div>
       }
     >
@@ -273,7 +252,8 @@ function IssueMetric({
 
 /**
  * Top of the finding page: what it is, where, how bad and what is being done
- * about it, before any tab is opened.
+ * about it, before any tab is opened. Sightings are in the lifecycle card and
+ * CVE/CWE ids in the classification card, not repeated here.
  */
 export function DetailHero({
   data,
@@ -284,100 +264,21 @@ export function DetailHero({
 }) {
   const t = useT();
   const severity = severityOf(data.severity);
-  const location =
-    data.affectedUrl ||
-    [data.host, data.ports?.length ? data.ports.join(', ') : null]
-      .filter(Boolean)
-      .join(':');
-  const ids = [...(data.cveId ?? []), ...(data.cweId ?? [])].slice(0, 3);
 
   return (
-    <section
-      className="overflow-hidden rounded-xl border bg-card"
-      data-testid="vulnerability-hero"
-    >
-      <div className="flex">
-        {/* Inset and rounded: a full-height bar would be cut by the card's corners. */}
-        <div
-          className={cn('my-5 ml-5 w-1 shrink-0 rounded-full', severity.bar)}
-          aria-hidden
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-4 p-5 pl-4">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <SeverityPill severity={data.severity} />
-            <DetectionStatusBadge
-              status={data.detectionStatus}
-              className="rounded-md"
-            />
-            <CveFlagBadges {...data} />
-            <TriageChip data={data} />
-            {ids.length > 0 && (
-              <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-            )}
-            {ids.map((id) => (
-              <Badge
-                key={id}
-                variant="outline"
-                className="h-6 rounded-md font-mono text-[11px] font-normal text-muted-foreground"
-              >
-                {id}
-              </Badge>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
-            {data.asset && (
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Globe className="size-3.5 shrink-0" />
-                <Link
-                  to="/assets"
-                  search={{ tab: 'service', q: assetText(data.asset.value) }}
-                  className="truncate font-medium text-foreground hover:underline"
-                >
-                  {data.asset.value}
-                </Link>
-              </span>
-            )}
-            {location && location !== data.asset?.value && (
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <MapPin className="size-3.5 shrink-0" />
-                <span className="truncate font-mono text-xs" title={location}>
-                  {location}
-                </span>
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5">
-              <CalendarClock className="size-3.5 shrink-0" />
-              {t('vulnerabilities.hero.firstSeen', {
-                age: ageLabel(data.firstDetectedDate),
-              })}
-            </span>
-          </div>
-          <div className="border-t pt-3">
-            <SourcesList data={data} />
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 border-t bg-muted/30 md:grid-cols-5 [&>*]:border-border max-md:[&>*:nth-child(odd)]:border-r max-md:[&>*:nth-child(n+3)]:border-t md:[&>*:not(:first-child)]:border-l">
+    <HeroCard
+      accent={severity.bar}
+      testId="vulnerability-hero"
+      metrics={[
         <Metric
+          key="cvss"
           label={t('vulnerabilities.hero.cvss')}
           sub={
-            data.cvssMetric ? (
-              <span className="block break-words font-mono">
-                {/* Wrap between metrics rather than cut the vector off. */}
-                {data.cvssMetric.split('/').map((part, i, all) => (
-                  <Fragment key={i}>
-                    {part}
-                    {i < all.length - 1 && (
-                      <>
-                        /<wbr />
-                      </>
-                    )}
-                  </Fragment>
-                ))}
-              </span>
-            ) : (
-              t('vulnerabilities.hero.noVector')
-            )
+            !data.cvssScore
+              ? t('vulnerabilities.hero.notScored')
+              : data.cvssMetric
+                ? cvssVersion(data.cvssMetric)
+                : t('vulnerabilities.hero.noVector')
           }
         >
           {data.cvssScore ? (
@@ -390,8 +291,9 @@ export function DetailHero({
           ) : (
             <span className="text-muted-foreground">—</span>
           )}
-        </Metric>
+        </Metric>,
         <Metric
+          key="epss"
           label={t('vulnerabilities.hero.epss')}
           sub={
             data.epssScore
@@ -404,23 +306,46 @@ export function DetailHero({
           ) : (
             <span className="text-muted-foreground">—</span>
           )}
-        </Metric>
-        <SlaMetric data={data} />
-        <Metric
-          label={t('vulnerabilities.hero.detected')}
-          sub={`${t('vulnerabilities.hero.lastSeen', { date: fmt(data.lastSeenDate) })}${
-            data.resurfacedCount > 0
-              ? t('vulnerabilities.hero.resurfacedTimes', { n: data.resurfacedCount })
-              : ''
-          }`}
-        >
-          {data.timesDetected}
-          <span className="text-sm font-normal text-muted-foreground">
-            {t('vulnerabilities.hero.scans', { count: data.timesDetected })}
-          </span>
-        </Metric>
-        <IssueMetric data={data} onCreated={onChange} />
+        </Metric>,
+        <SlaMetric key="sla" data={data} />,
+        <IssueMetric key="issue" data={data} onCreated={onChange} />,
+      ]}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <SeverityPill severity={data.severity} />
+        <DetectionStatusBadge
+          status={data.detectionStatus}
+          className="rounded-md"
+        />
+        <CveFlagBadges {...data} />
+        <TriageChip data={data} />
       </div>
-    </section>
+      {data.asset && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              <Globe className="size-4" />
+            </span>
+            <Link
+              to="/assets"
+              search={{ tab: 'service', q: assetText(data.asset.value) }}
+              className="truncate font-medium text-foreground hover:underline"
+            >
+              {data.asset.value}
+            </Link>
+          </span>
+          {data.asset.targetId && (
+            <Link
+              to="/targets/$id"
+              params={{ id: data.asset.targetId }}
+              className="text-xs hover:text-primary hover:underline"
+            >
+              {t('vulnerabilities.overview.openTarget')}
+            </Link>
+          )}
+        </div>
+      )}
+      <SourcesList data={data} />
+    </HeroCard>
   );
 }

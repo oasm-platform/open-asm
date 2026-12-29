@@ -14,19 +14,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { badgeDot } from '@/components/ui/badge-tones';
 import { JobStatus } from '@/services/apis/gen/queries';
 
 /** All option value for filtering */
 const ALL_VALUE = 'ALL';
 
-/** Status filter options with display labels and colors matching JobStatusBadge */
+/** Status filter options; the dots use the same tones as JobStatusBadge */
 const STATUS_OPTIONS = [
-  { value: ALL_VALUE, label: 'targets.filters.allStatuses', color: 'bg-muted-foreground' },
-  { value: JobStatus.pending, label: 'targets.filters.pending', color: 'bg-yellow-500' },
-  { value: JobStatus.in_progress, label: 'targets.filters.inProgress', color: 'bg-purple-500' },
-  { value: JobStatus.completed, label: 'targets.filters.completed', color: 'bg-green-500' },
-  { value: JobStatus.failed, label: 'targets.filters.failed', color: 'bg-red-500' },
-  { value: JobStatus.cancelled, label: 'targets.filters.cancelled', color: 'bg-gray-500' },
+  { value: ALL_VALUE, label: 'targets.filters.allStatuses', color: badgeDot('neutral') },
+  { value: JobStatus.pending, label: 'targets.filters.pending', color: badgeDot('warning') },
+  { value: JobStatus.in_progress, label: 'targets.filters.inProgress', color: badgeDot('violet') },
+  { value: JobStatus.completed, label: 'targets.filters.completed', color: badgeDot('success') },
+  { value: JobStatus.failed, label: 'targets.filters.failed', color: badgeDot('danger') },
+  { value: JobStatus.cancelled, label: 'targets.filters.cancelled', color: badgeDot('neutral') },
 ] as const;
 
 interface ScanStatusFilterProps {

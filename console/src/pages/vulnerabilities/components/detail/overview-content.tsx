@@ -58,61 +58,26 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
-/** Identifier badge list; renders a link per badge when `href` is given, and nothing when empty. */
-export function IdGroup({
-  label,
-  ids,
-  href,
-}: {
-  label: string;
-  ids?: string[] | null;
-  href?: (id: string) => string;
-}) {
-  if (!ids?.length) return null;
-  return (
-    <div className="flex flex-col gap-1">
-      <span className={fieldLabel}>{label}</span>
-      <div className="flex flex-wrap gap-1">
-        {ids.map((id) => {
-          const url = href?.(id);
-          if (!url)
-            return (
-              <Badge
-                key={id}
-                variant="outline"
-                className="h-6 font-mono text-xs"
-              >
-                {id}
-              </Badge>
-            );
-          return (
-            <OpenLink
-              key={id}
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Badge
-                variant="outline"
-                className="h-6 cursor-pointer font-mono text-xs transition-colors hover:bg-accent"
-              >
-                {id}
-              </Badge>
-            </OpenLink>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export const cweHref = (cwe: string) =>
   `https://cwe.mitre.org/data/definitions/${cwe.replace(/cwe-/i, '')}.html`;
 
-/** Label / value line of a definition list; the label column has a fixed width. */
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * Rows of label and value. The label column is as wide as the longest label
+ * (rows are subgrids); the outer rows sit flush with the section's own padding.
+ */
+export const fieldList =
+  'divide-y divide-dashed sm:grid sm:grid-cols-[fit-content(14rem)_minmax(0,1fr)] sm:gap-x-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0';
+
+/** Label / value line of a definition list; goes in a `fieldList`. */
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-baseline sm:gap-4">
+    <div className="grid grid-cols-1 gap-y-1 py-1.5 sm:col-span-full sm:grid-cols-subgrid sm:items-baseline">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </dt>
@@ -187,22 +152,42 @@ function ReferenceLink({ url }: { url: string }) {
   );
 }
 
+/** Hostname of a URL or a `host:port`; null when it has none. */
+function hostOf(value?: string | null): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value.includes('://') ? value : `http://${value}`).hostname;
+  } catch {
+    return null;
+  }
+}
+
 /** Description, fix, location, code, detection details and references of a finding. */
 export function VulnerabilityOverview({
   data,
+  compact = false,
 }: {
   data: VulnerabilityDetailDto;
+  /** For the finding page: dense sections, and no asset, which its hero names. */
+  compact?: boolean;
 }) {
   const t = useT();
   const description = data.description ? htmlToPlainText(data.description) : '';
-  const synopsis =
-    data.synopsis && data.synopsis !== data.description
-      ? htmlToPlainText(data.synopsis)
+  const synopsisText = data.synopsis ? htmlToPlainText(data.synopsis) : '';
+  const synopsis = synopsisText === description ? '' : synopsisText;
+  const asset = compact ? null : data.asset;
+  // The asset and the URL usually name the host already
+  const host =
+    data.host &&
+    ![data.affectedUrl, data.asset?.value].some(
+      (value) => hostOf(value) === data.host.toLowerCase(),
+    )
+      ? data.host
       : '';
   const hasLocation = !!(
-    data.asset ||
+    asset ||
     data.affectedUrl ||
-    data.host ||
+    host ||
     data.ipAddress ||
     data.ports?.length
   );
@@ -232,16 +217,17 @@ export function VulnerabilityOverview({
     <div className="flex flex-col divide-y">
       {(description || synopsis) && (
         <DetailSection
+          dense={compact}
           title={t('vulnerabilities.overview.description')}
           icon={<FileText />}
         >
           {description && (
-            <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line">
+            <p className="max-w-3xl text-sm leading-relaxed whitespace-pre-line">
               {description}
             </p>
           )}
           {synopsis && (
-            <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
+            <p className="max-w-3xl text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
               {synopsis}
             </p>
           )}
@@ -249,11 +235,12 @@ export function VulnerabilityOverview({
       )}
       {data.solution && (
         <DetailSection
+          dense={compact}
           title={t('vulnerabilities.overview.remediation')}
           icon={<Wrench />}
         >
           <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-4">
-            <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line">
+            <p className="max-w-3xl text-sm leading-relaxed whitespace-pre-line">
               {htmlToPlainText(data.solution)}
             </p>
           </div>
@@ -261,24 +248,25 @@ export function VulnerabilityOverview({
       )}
       {hasLocation && (
         <DetailSection
+          dense={compact}
           title={t('vulnerabilities.overview.location')}
           icon={<MapPin />}
         >
-          <dl className="divide-y divide-dashed">
-            {data.asset && (
+          <dl className={fieldList}>
+            {asset && (
               <Field label={t('vulnerabilities.overview.asset')}>
                 <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Link
                     to="/assets"
-                    search={{ tab: 'service', q: assetText(data.asset.value) }}
+                    search={{ tab: 'service', q: assetText(asset.value) }}
                     className="break-all text-primary hover:underline"
                   >
-                    {data.asset.value}
+                    {asset.value}
                   </Link>
-                  {data.asset.targetId && (
+                  {asset.targetId && (
                     <Link
                       to="/targets/$id"
-                      params={{ id: data.asset.targetId }}
+                      params={{ id: asset.targetId }}
                       className="text-xs text-muted-foreground hover:text-primary hover:underline"
                     >
                       {t('vulnerabilities.overview.openTarget')}
@@ -292,9 +280,9 @@ export function VulnerabilityOverview({
                 <CopyValue value={data.affectedUrl} href={data.affectedUrl} />
               </Field>
             )}
-            {data.host && (
+            {host && (
               <Field label={t('vulnerabilities.overview.host')}>
-                <CopyValue value={data.host} />
+                <CopyValue value={host} />
               </Field>
             )}
             {data.ipAddress && (
@@ -318,6 +306,7 @@ export function VulnerabilityOverview({
       )}
       {(data.filePath || data.packageName) && (
         <DetailSection
+          dense={compact}
           title={t('vulnerabilities.overview.sourceCode')}
           icon={<FileCode />}
         >
@@ -326,10 +315,11 @@ export function VulnerabilityOverview({
       )}
       {hasDetails && (
         <DetailSection
+          dense={compact}
           title={t('vulnerabilities.overview.detectionDetails')}
           icon={<Info />}
         >
-          <dl className="divide-y divide-dashed">
+          <dl className={fieldList}>
             {!!data.authors?.length && (
               <Field label={t('vulnerabilities.overview.templateAuthors')}>
                 <span className="flex flex-wrap gap-1">
@@ -373,10 +363,11 @@ export function VulnerabilityOverview({
       )}
       {references.length > 0 && (
         <DetailSection
+          dense={compact}
           title={t('vulnerabilities.overview.references')}
           icon={<Link2 />}
         >
-          <ul className="flex flex-col">
+          <ul className="-my-1.5 flex flex-col">
             {references.map((ref) => (
               <ReferenceLink key={ref} url={ref} />
             ))}

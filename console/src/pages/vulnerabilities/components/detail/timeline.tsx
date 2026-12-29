@@ -1,17 +1,23 @@
-import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Timeline,
+  TIMELINE_TONES as TONES,
+  TimelineEvent,
+  TimelineSkeleton,
+  type TimelineEventData,
+  type TimelineEventView,
+} from '@/components/timeline/timeline';
 import {
   DETECTION_STATUS_LABELS,
   DISMISS_REASON_LABELS,
   labelOf,
   SOURCE_CHANNEL_LABELS,
 } from '@/components/vulnerabilities/lifecycle';
+import { formatDate } from '@/lib/date-locale';
 import { t, useT } from '@/lib/i18n-dictionary';
-import { cn } from '@/lib/utils';
 import type {
   DismissReason,
   VulnerabilityTimelineEventDto,
 } from '@/services/apis/gen/queries';
-import { format } from 'date-fns';
 import {
   Activity,
   ArrowRight,
@@ -31,32 +37,12 @@ import {
   Sparkles,
   Wrench,
   XCircle,
-  type LucideIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
 import { ConversationLink, RunLink } from './links';
-
-interface EventView {
-  icon: LucideIcon;
-  tone: string;
-  title: string;
-  detail?: ReactNode;
-}
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 const statusLabel = (s?: string | null) =>
   s ? labelOf(DETECTION_STATUS_LABELS, s) : '?';
-
-const TONES = {
-  primary: 'bg-primary/10 text-primary',
-  cyan: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400',
-  green: 'bg-green-500/10 text-green-600 dark:text-green-400',
-  pink: 'bg-pink-500/10 text-pink-600 dark:text-pink-400',
-  amber: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  red: 'bg-red-500/10 text-red-600 dark:text-red-400',
-  violet: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-  muted: 'bg-muted text-muted-foreground',
-};
 
 /** Why version matching changed a potential finding (core-api CloseReason, the match itself, and a merged proposal). */
 const POTENTIAL_REASONS = new Set([
@@ -73,20 +59,25 @@ const POTENTIAL_REASONS = new Set([
 ]);
 
 /** Icon, colour and wording of one timeline event. */
-export function describeEvent(e: VulnerabilityTimelineEventDto): EventView {
+export function describeEvent(
+  e: VulnerabilityTimelineEventDto,
+): TimelineEventView {
   const data = (e.data ?? {}) as Record<string, unknown>;
   const quote = (v: unknown) =>
     str(v) ? <q className="italic">{str(v)}</q> : undefined;
   switch (e.type) {
     case 'detected':
-      return { icon: Radar, tone: TONES.primary, title: t('vulnerabilities.tl.firstDetected') };
+      return {
+        icon: Radar,
+        tone: TONES.primary,
+        title: t('vulnerabilities.tl.firstDetected'),
+      };
     case 'status_changed': {
       const to = e.toStatus ?? '';
       const title = `${statusLabel(e.fromStatus)} → ${statusLabel(to)}`;
-      const reason =
-        POTENTIAL_REASONS.has(String(data.reason))
-          ? t(`vulnerabilities.tl.potential.${String(data.reason)}`)
-          : data.reason === 'not_detected_by_covering_scan'
+      const reason = POTENTIAL_REASONS.has(String(data.reason))
+        ? t(`vulnerabilities.tl.potential.${String(data.reason)}`)
+        : data.reason === 'not_detected_by_covering_scan'
           ? `${t('vulnerabilities.tl.noLongerReported')}${data.fixClaimVerified ? t('vulnerabilities.tl.fixClaimVerified') : ''}`
           : data.reason === 'detected_by_scan'
             ? t('vulnerabilities.tl.reportedAgain')
@@ -120,12 +111,16 @@ export function describeEvent(e: VulnerabilityTimelineEventDto): EventView {
           reason: reason
             ? labelOf(DISMISS_REASON_LABELS, reason)
             : t('vulnerabilities.tl.unknownReason'),
-        })}${until ? t('vulnerabilities.hero.until', { date: format(new Date(until), 'dd MMM yyyy') }) : ''}`,
+        })}${until ? t('vulnerabilities.hero.until', { date: formatDate(until, 'dd MMM yyyy') }) : ''}`,
         detail: quote(data.comment),
       };
     }
     case 'reopened':
-      return { icon: BellRing, tone: TONES.primary, title: t('vulnerabilities.tl.reopened') };
+      return {
+        icon: BellRing,
+        tone: TONES.primary,
+        title: t('vulnerabilities.tl.reopened'),
+      };
     case 'risk_expired':
       return {
         icon: Hourglass,
@@ -195,7 +190,19 @@ export function describeEvent(e: VulnerabilityTimelineEventDto): EventView {
   }
 }
 
-/** What happened to the finding, newest first. */
+/** An event of a finding, as a timeline shows it. */
+export const toTimelineEvent = (
+  e: VulnerabilityTimelineEventDto,
+): TimelineEventData => ({
+  ...describeEvent(e),
+  id: e.id,
+  type: e.type,
+  at: e.occurredAt,
+  actor: e.actor?.name ?? t('vulnerabilities.tl.system'),
+  source: e.jobHistoryId ? <RunLink id={e.jobHistoryId} /> : undefined,
+});
+
+/** What happened to a proposal, newest first; a finding's page has it together with the comments. */
 export function VulnerabilityTimeline({
   events,
   isLoading,
@@ -204,21 +211,7 @@ export function VulnerabilityTimeline({
   isLoading?: boolean;
 }) {
   const tr = useT();
-  if (isLoading) {
-    return (
-      <div className="flex flex-col gap-4" data-testid="timeline-loading">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="flex gap-3">
-            <Skeleton className="size-7 rounded-full" />
-            <div className="flex-1 space-y-1.5">
-              <Skeleton className="h-4 w-1/3" />
-              <Skeleton className="h-3 w-1/2" />
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
+  if (isLoading) return <TimelineSkeleton />;
   if (!events?.length) {
     return (
       <div className="py-10 text-center text-sm text-muted-foreground">
@@ -228,55 +221,14 @@ export function VulnerabilityTimeline({
     );
   }
   return (
-    <ol className="relative flex flex-col gap-4" aria-label={tr('vulnerabilities.tl.aria')}>
-      {events.map((e, i) => {
-        const view = describeEvent(e);
-        const Icon = view.icon;
-        return (
-          <li
-            key={e.id}
-            className="relative flex gap-3"
-            data-event-type={e.type}
-          >
-            {i < events.length - 1 && (
-              <span
-                className="absolute left-3.5 top-8 bottom-[-1rem] w-px bg-border"
-                aria-hidden
-              />
-            )}
-            <span
-              className={cn(
-                'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full',
-                view.tone,
-              )}
-            >
-              <Icon className="size-3.5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-sm font-medium">{view.title}</span>
-                <span className="text-xs text-muted-foreground">
-                  {format(new Date(e.occurredAt), 'dd MMM yyyy HH:mm')}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                <span>{e.actor?.name ?? tr('vulnerabilities.tl.system')}</span>
-                {e.jobHistoryId && (
-                  <>
-                    <span aria-hidden>·</span>
-                    <RunLink id={e.jobHistoryId} />
-                  </>
-                )}
-              </div>
-              {view.detail && (
-                <div className="mt-1 text-sm text-muted-foreground">
-                  {view.detail}
-                </div>
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+    <Timeline aria-label={tr('vulnerabilities.tl.aria')}>
+      {events.map((e, i) => (
+        <TimelineEvent
+          key={e.id}
+          event={toTimelineEvent(e)}
+          joined={i < events.length - 1}
+        />
+      ))}
+    </Timeline>
   );
 }

@@ -178,6 +178,7 @@ async function stubVulnerabilities(page: Page): Promise<Recorded[]> {
     if (path.endsWith('/statistics')) return json(stats);
     if (path.endsWith('/settings')) return json(settings);
     if (path.endsWith('/timeline')) return json(timeline);
+    if (path.endsWith('/comments')) return json({ data: [], total: 0, page: 1, limit: 100, hasNextPage: false, pageCount: 0 });
     if (path.endsWith('/review/duplicates')) return json({ data: [] });
     if (path.endsWith('/review/approve') || path.endsWith('/review/reject'))
       return json({ id: proposal.id, reviewStatus: 'approved', detectionStatus: 'new', severity: 'high' });

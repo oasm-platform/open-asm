@@ -62,15 +62,14 @@
     scrollbar-color: var(--border) transparent;
   }
   /*
-   * Dark mode, flat surfaces: a plain `border` draws nothing, so cards,
-   * sidebars and popovers part by their fill instead of an outline. A border
-   * with its own color (`border-input` on fields, `border-primary`,
-   * `border-border` dividers, …) still shows, and so do dashed placeholders.
+   * Dark mode: a box with a full outline (`border`: cards, tables, menus, …)
+   * keeps it, as in light mode. One-sided lines (`border-b`, `divide-y`, the
+   * sidebar's edge) draw nothing, unless they name a color (`border-border`).
    */
   .dark * {
     @apply border-transparent;
   }
-  .dark .border-dashed {
+  .dark :is(.border, .border-2, .border-dashed) {
     @apply border-border;
   }
   html {
@@ -234,26 +233,27 @@
 }
 
 /* ── Markdown tables and code (dark mode) ───────────────────────────────
- * Outlines are off in dark mode, so tables and code blocks in markdown read
- * as blocks by the card fill instead, with no lines: our Markdown
- * (data-markdown, components/common/markdown.tsx) and Streamdown (AI
- * messages, data-streamdown). Unlayered, so it wins over the blocks' own
- * bg-* and border-border utilities. Streamdown's inner code panel and its
- * Shiki-coloured <pre> go clear so the card fill shows through.
+ * Tables and code blocks in markdown sit on the card fill inside one outline:
+ * our Markdown (data-markdown, components/common/markdown.tsx) and Streamdown
+ * (AI messages, data-streamdown), whose inner boxes lose theirs. Unlayered, so
+ * it wins over the blocks' own bg-* and border-border utilities. Streamdown's
+ * inner code panel and its Shiki-coloured <pre> go clear so the card fill
+ * shows through.
  */
 .dark :is(
     [data-markdown] div:has(> table),
     [data-streamdown='table-wrapper']
   ) {
   background-color: var(--card-surface);
-  border-color: transparent;
 }
 /* Code keeps its own darker fill (--code), so it stands out inside a card too. */
 .dark :is([data-markdown] [data-slot='code-block'], [data-streamdown='code-block']) {
   background-color: var(--code);
-  border-color: transparent;
 }
-.dark :is([data-streamdown^='table'], [data-streamdown='code-block-body']) {
+.dark :is(
+    [data-streamdown^='table']:not([data-streamdown='table-wrapper']),
+    [data-streamdown='code-block-body']
+  ) {
   border-color: transparent;
 }
 .dark :is(

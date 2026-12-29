@@ -186,17 +186,19 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
       const progress = row.original.scanProgress;
       return (
         <div className="flex w-36 flex-col gap-1.5">
-          <JobStatusBadge status={value} className="w-32 justify-start pl-3" />
-          {progress && progress.total > 0 && (
-            <div className="flex items-center gap-2">
-              <Progress
-                value={progressPercent(progress.done, progress.total)}
-                className="h-1.5"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <JobStatusBadge status={value} />
+            {progress && progress.total > 0 && (
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {progress.done}/{progress.total}
               </span>
-            </div>
+            )}
+          </div>
+          {progress && progress.total > 0 && (
+            <Progress
+              value={progressPercent(progress.done, progress.total)}
+              className="h-1.5"
+            />
           )}
         </div>
       );

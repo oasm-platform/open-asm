@@ -18,8 +18,8 @@ export function AiChatPanelToggle() {
       label={t('components.askAi.label')}
       // Small screens keep only the icon, beside the search icon
       labelClassName="hidden md:inline"
-      // Dark mode: the icon takes the label's color, not the accent
-      className="shrink-0 dark:[&_svg]:text-current"
+      // The icon takes the label's color, not the accent
+      className="shrink-0 [&_svg]:text-current"
       aria-label={isOpen ? t('components.aiChat.close') : t('components.aiChat.open')}
       aria-pressed={isOpen}
       title={isOpen ? t('components.aiChat.close') : t('components.askAi.label')}
