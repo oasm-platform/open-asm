@@ -186,7 +186,7 @@ const getTargetColumns = (t: TFunction): ColumnDef<GetManyTargetResponseDto>[] =
       const progress = row.original.scanProgress;
       return (
         <div className="flex w-36 flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <JobStatusBadge status={value} />
             {progress && progress.total > 0 && (
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
