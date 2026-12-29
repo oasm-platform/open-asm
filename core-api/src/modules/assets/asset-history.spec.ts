@@ -207,6 +207,14 @@ describe('asset history: websites, certificates and IP addresses', () => {
     const services = [{ id: 'https', port: 443, createdAt: day(1) }];
     expect(summary({ services, probes: [probe(20)], probesSince: day(10) })).toEqual(['port_opened 443']);
   });
+
+  it('reports nothing from before the retention, but still compares with it', () => {
+    // The newest probe of each service is kept, however old it is.
+    const http = probe(3, { id: 'http-3', serviceId: 'http', port: 80, ips: ['192.0.2.9'] });
+    const old = [probe(2), http];
+    expect(summary({ probes: old, probesSince: day(10) })).toEqual([]);
+    expect(summary({ probes: [...old, probe(20, { title: 'New shop' })], probesSince: day(10) })).toEqual(['website_changed 443']);
+  });
 });
 
 describe('asset history: vulnerabilities', () => {

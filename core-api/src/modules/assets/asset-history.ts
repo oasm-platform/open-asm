@@ -537,12 +537,15 @@ export const isInfoFinding = ({ vulnerability }: AssetHistoryEventDto): boolean 
 
 /** The whole timeline of the host, newest first. */
 export function buildAssetHistory(input: AssetHistoryInput): AssetHistoryEventDto[] {
+  // The newest probe of a service outlives the retention. It is still what the next
+  // one is compared with, but what it showed itself is too old for the timeline.
+  const kept = ({ at }: AssetHistoryEventDto) => !input.probesSince || at >= input.probesSince;
   const ports = portEvents(input.portScans, input.services, input.probes, input.portScansTruncated);
   return [
     event(Kind.HOST_DISCOVERED, Category.HOST, input.asset.id, input.asset.createdAt),
     ...ports,
-    ...websiteEvents(input.probes, input.services, input.probesSince),
-    ...ipEvents(input.probes, input.asset, input.probesSince),
+    ...websiteEvents(input.probes, input.services, input.probesSince).filter(kept),
+    ...ipEvents(input.probes, input.asset, input.probesSince).filter(kept),
     ...findingEvents(input, ports),
     ...issueEvents(input.issues, input.issueComments),
   ].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : 1));

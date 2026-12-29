@@ -61,7 +61,8 @@ export class AssetHistoryService {
     });
   }
 
-  /** One statement after the other: they share the runner's connection. */
+  /** One statement after the other: they share the runner's connection. `timestamp`
+   *  columns hold UTC (pg-utc-timestamps.ts), whatever the zone of the session. */
   private async load(
     runner: QueryRunner,
     assetId: string,
@@ -71,7 +72,7 @@ export class AssetHistoryService {
       runner.query(sql, params) as Promise<T[]>;
 
     const [asset] = await q<AssetHistoryInput['asset']>(
-      `SELECT a.id, a."createdAt"::timestamptz AS "createdAt"
+      `SELECT a.id, a."createdAt" AT TIME ZONE 'UTC' AS "createdAt"
          FROM assets a JOIN targets t ON t.id = a."targetId"
         WHERE a.id = $1::uuid AND t."workspaceId" = $2`,
       [assetId, workspaceId],
@@ -79,13 +80,13 @@ export class AssetHistoryService {
     if (!asset) throw new NotFoundError('Asset not found');
 
     const services = await q<AssetHistoryInput['services'][number]>(
-      `SELECT id, port, "createdAt"::timestamptz AS "createdAt"
+      `SELECT id, port, "createdAt" AT TIME ZONE 'UTC' AS "createdAt"
          FROM asset_services WHERE "assetId" = $1::uuid`,
     );
     // Two scans are comparable when the same workflow ran the same tools with
     // the same config. Jobs are pruned after a while, then the workflow decides.
     const portScans = await q<PortScanRow>(
-      `SELECT p.id, p."createdAt"::timestamptz AS at, p."jobHistoryId" AS "runId", p.ports,
+      `SELECT p.id, p."createdAt" AT TIME ZONE 'UTC' AS at, p."jobHistoryId" AS "runId", p.ports,
               COALESCE(jh."workflowId"::text, jh."jobHistoryName") AS scope,
               (SELECT string_agg(md5(concat_ws('|', j."toolId", j.config, j."configProfileId", j.inputs)), ',' ORDER BY j."toolId", j.id)
                  FROM jobs j
@@ -113,7 +114,7 @@ export class AssetHistoryService {
           WHERE i."httpResponseId" IN (SELECT id FROM probe) AND i.source = 'httpx_a'
           GROUP BY i."httpResponseId"
        )
-       SELECT p.id, p."createdAt"::timestamptz AS at, p."jobHistoryId" AS "runId",
+       SELECT p.id, p."createdAt" AT TIME ZONE 'UTC' AS at, p."jobHistoryId" AS "runId",
               p."serviceId", p.port, p.failed, p.status_code AS "statusCode", p.title, p.webserver,
               COALESCE(tech.list, '[]'::json) AS technologies,
               COALESCE(ip.list, '{}') AS ips,
@@ -129,7 +130,7 @@ export class AssetHistoryService {
     );
     const findings = await q<FindingRow>(
       `SELECT v.id, v.name, v.severity, v."cveId" AS "cveIds", v.ports, v."fixedAt",
-              COALESCE(v."firstDetectedDate", v."createdAt"::timestamptz) AS "foundAt"
+              COALESCE(v."firstDetectedDate", v."createdAt" AT TIME ZONE 'UTC') AS "foundAt"
          FROM vulnerabilities v
         WHERE v."assetId" = $1::uuid AND ${confirmedFinding}`,
     );
@@ -139,8 +140,8 @@ export class AssetHistoryService {
         WHERE v."assetId" = $1::uuid AND ${confirmedFinding}`,
     );
     const issues = await q<IssueRow>(
-      `SELECT i.id, i.no, i.title, i."createdAt"::timestamptz AS "createdAt",
-              MIN(l."createdAt")::timestamptz AS "linkedAt"
+      `SELECT i.id, i.no, i.title, i."createdAt" AT TIME ZONE 'UTC' AS "createdAt",
+              MIN(l."createdAt") AT TIME ZONE 'UTC' AS "linkedAt"
          FROM issues i JOIN issue_links l ON l."issueId" = i.id
         WHERE i."workspaceId" = $2
           AND ((l."resourceType" = 'asset' AND l."resourceId" = $1::uuid)
@@ -151,7 +152,7 @@ export class AssetHistoryService {
     );
     const issueComments = issues.length
       ? await q<IssueCommentRow>(
-          `SELECT id, "issueId", content, "createdAt"::timestamptz AS at FROM comments
+          `SELECT id, "issueId", content, "createdAt" AT TIME ZONE 'UTC' AS at FROM comments
             WHERE "issueId" = ANY($1::uuid[]) AND type <> '${IssueCommentType.CONTENT}'
               AND "deletedAt" IS NULL`,
           [issues.map((issue) => issue.id)],
