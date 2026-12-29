@@ -587,6 +587,21 @@ describe('AuditService', () => {
       );
     });
 
+    it('leaves platform (admin) rows alone: a workspace removal cannot scrub them', async () => {
+      const query = jest.fn().mockResolvedValue(undefined);
+      mockDataSource.transaction.mockImplementation(
+        (cb: (m: EntityManager) => unknown) =>
+          cb({ query } as unknown as EntityManager),
+      );
+
+      await service.pseudonymizeActor('u-1');
+
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('"workspaceId" IS NOT NULL'),
+        ['u-1'],
+      );
+    });
+
     it('nulls metadata.targetUserId on a specific event when targetEventId is given', async () => {
       const query = jest.fn().mockResolvedValue(undefined);
       const manager = { query } as unknown as EntityManager;

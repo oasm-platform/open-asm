@@ -97,6 +97,17 @@ describe('AdminAuditInterceptor', () => {
     );
   });
 
+  it('does not record a failed request with no identity (public route spam)', async () => {
+    audit.buildActorContext.mockReturnValue({});
+    const ctx = context(SsoController, SsoController.prototype.update, 'POST');
+
+    await expect(
+      run(ctx, { handle: () => throwError(() => new Error('refused')) }),
+    ).rejects.toThrow('refused');
+
+    expect(audit.auditSafely).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a read', SsoController, SsoController.prototype.update, 'GET'],
     ['a non-admin route', PlainController, PlainController.prototype.update, 'POST'],

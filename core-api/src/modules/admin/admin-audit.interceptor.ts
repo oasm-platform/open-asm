@@ -71,6 +71,10 @@ export class AdminAuditInterceptor implements NestInterceptor {
     const params = (request.params ?? {}) as Record<string, string>;
     const { route } = request as { route?: { path?: string } };
     const actor = this.auditService.buildActorContext(request);
+    // `POST /admin/init` is public: anyone could flood the table with refusals.
+    if (!actor.actorId && outcome === AuditOutcome.Failure) {
+      return Promise.resolve();
+    }
 
     return this.auditService.auditSafely({
       ...actor,

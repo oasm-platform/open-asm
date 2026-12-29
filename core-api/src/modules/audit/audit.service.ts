@@ -270,6 +270,9 @@ export class AuditService {
    * set with is_local=true so it is scoped to this explicit transaction and
    * dies with it (the explicit reset is belt-and-suspenders).
    *
+   * Platform rows (no workspace) are kept: leaving a workspace must not let its
+   * owner scrub an admin's trail.
+   *
    * `targetEventId` optionally points at the member.removed event row that
    * carried the removed user's id in metadata.targetUserId (PII that survives
    * the actor sweep because that row's actorId is the *acting* user) — it is
@@ -286,7 +289,7 @@ export class AuditService {
       await manager.query(
         `UPDATE "audit_events"
          SET "actorName" = 'Deleted user', "actorEmail" = NULL, "sourceIp" = NULL, "userAgent" = NULL
-         WHERE "actorId" = $1`,
+         WHERE "actorId" = $1 AND "workspaceId" IS NOT NULL`,
         [actorId],
       );
       if (targetEventId) {

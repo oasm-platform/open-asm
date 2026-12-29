@@ -26,7 +26,7 @@ Workspace audit trail: the append-only `audit_events` table, its read/export API
 
 1. **Event bus (most actions).** Controllers carry `@PublishEvent(EVENT_CATALOG.x)`; `event-bridge/sinks/audit/audit.sink.ts` (`AuditSink`) materializes events with `EVENT_POLICY[name].persist === true` into `audit_events`, idempotent on `eventId` (`ON CONFLICT DO NOTHING`), as a single exclusive consumer under a Redis lock. This module does not own that code.
 2. **`AuditService.recordInTx(manager, input)`** for actions that must commit atomically with the change or need a before-state: `workspace.deleted`, `member.removed`, `member.permissions.updated`, the three `permission_group.*` actions (all in `WorkspacesService`), plus `audit.exported`. These handlers must **not** also carry `@PublishEvent`, or the action gets two rows with different `eventId`s. `auditSafely` wraps it in its own transaction and never throws (`targets.service.ts` uses it too).
-3. **`AdminAuditInterceptor`** (`modules/admin/admin-audit.interceptor.ts`, an `APP_INTERCEPTOR` of `AdminModule`): every `POST/PUT/PATCH/DELETE` on an `@Admin()` route (marker `ADMIN_ROUTE_KEY`) writes a row with NULL `workspaceId`, action `admin.<controller segment>.<handler>` (outside the catalog), outcome success or failure, metadata `method`, `route` and route params, never the body. Handlers with `@PublishEvent` are skipped. Guard rejections are not recorded. No API reads these rows: every list and export filters by workspace.
+3. **`AdminAuditInterceptor`** (`modules/admin/admin-audit.interceptor.ts`, an `APP_INTERCEPTOR` of `AdminModule`): every `POST/PUT/PATCH/DELETE` on an `@Admin()` route (marker `ADMIN_ROUTE_KEY`) writes a row with NULL `workspaceId`, action `admin.<controller segment>.<handler>` (outside the catalog), outcome success or failure, metadata `method`, `route` and route params, never the body. Handlers with `@PublishEvent` are skipped. Guard rejections are not recorded, nor are failures with no actor (the public `POST /admin/init`). No API reads these rows: every list and export filters by workspace.
 
 ## Data model
 
@@ -55,7 +55,7 @@ Add one entry to `AUDIT_ACTION_CATALOG` (action, label, controller, method), a m
 ## Coupling
 
 - Callers of `AuditService`: `workspaces.controller.ts` / `workspaces.service.ts` (`recordInTx`, `pseudonymizeActor` after member removal), `targets.controller.ts` / `targets.service.ts`.
-- `pseudonymizeActor(actorId)` updates rows by `actorId` with **no workspace filter**: removing a member from one workspace pseudonymizes their rows in every workspace. It runs after the removal commits and its failure is only logged.
+- `pseudonymizeActor(actorId)` updates rows by `actorId` across **every workspace** (not only the one the member was removed from), but never platform rows (NULL `workspaceId`, the admin trail). It runs after the removal commits and its failure is only logged.
 - `event-bridge` registers the `AuditEvent` repository and writes the table through `AuditSink`. `projects/project-results.service.ts` reads `audit_events` with raw SQL for project activity.
 
 ## Testing
