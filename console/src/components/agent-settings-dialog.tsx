@@ -117,7 +117,7 @@ export function AgentSettingsDialog() {
     <Dialog open={isOpen} onOpenChange={(next) => (next ? open(activeTab) : close())}>
       <DialogContent
         showCloseButton={false}
-        className="w-full max-w-none h-dvh rounded-none sm:rounded-none border-0 md:w-[calc(100%-2rem)] md:max-w-6xl md:h-[85vh] md:rounded-xl md:border flex flex-col gap-0 p-0 sm:p-0 overflow-hidden"
+        className="w-full max-w-none h-dvh rounded-none sm:rounded-none border-0 md:w-[calc(100%-2rem)] md:max-w-6xl md:h-[85vh] md:rounded-xl md:border md:border-border flex flex-col gap-0 p-0 sm:p-0 overflow-hidden"
       >
         <DialogTitle className="sr-only">
           {t('agents.settings.title')}
