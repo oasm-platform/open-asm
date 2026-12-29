@@ -52,6 +52,9 @@ export function pinTestEnv(): string {
    */
   process.env.AUTH_RATE_LIMIT_DISABLED = 'true';
 
+  /** Specs store probes of weeks ago; a retention from the developer's `.env` would hide them. */
+  process.env.HTTP_RESPONSE_RETENTION_DAYS = '';
+
   /**
    * Loopback is the only peer in e2e, so without this every password
    * confirmation shares one rate-limit bucket. Letting suites identify their

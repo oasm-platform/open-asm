@@ -91,6 +91,8 @@ export interface AssetHistoryInput {
   asset: { id: string; createdAt: Date };
   services: Array<{ id: string; port: number; createdAt: Date }>;
   portScans: PortScanRow[];
+  /** There are older port scans than the ones loaded. */
+  portScansTruncated: boolean;
   probes: HttpProbeRow[];
   /** Probes before this are not loaded (deleted or over the limit); null when all are. */
   probesSince: Date | null;
@@ -179,19 +181,31 @@ export function portEvents(
   rows: PortScanRow[],
   services: AssetHistoryInput['services'],
   probes: HttpProbeRow[],
+  truncated = false,
 ): AssetHistoryEventDto[] {
   const events: AssetHistoryEventDto[] = [];
   const answered = new Set(probes.filter((p) => !p.failed).map((p) => `${p.runId}:${p.port}`));
   const everSeen = new Set<number>();
   const open = new Set<number>();
-  const lastOfScope = new Map<string, PortScan>();
+  /** Per scope the newest scan of each make-up: an incomplete run must not
+   *  replace the complete one that the next complete run is compared with. */
+  const baselines = new Map<string, PortScan[]>();
   let silent = false;
 
   const scans = mergeRunScans(rows).sort((a, b) => a.at.getTime() - b.at.getTime());
+  // Ports older than the loaded scans were open already: their service has the date.
+  const known = new Set(
+    truncated && scans.length > 0
+      ? services.filter((s) => s.createdAt < scans[0].at).map((s) => s.port)
+      : [],
+  );
+  for (const port of known) open.add(port);
+
   for (const scan of scans) {
-    const prev = scan.scope === null ? undefined : lastOfScope.get(scan.scope);
+    const comparable = scan.scope === null ? [] : (baselines.get(scan.scope) ?? []);
+    const prev = comparable.find((baseline) => covers(baseline, scan));
     if (scan.ports.size === 0) {
-      const missing = prev && covers(prev, scan) ? [...prev.ports].filter((p) => open.has(p)) : [];
+      const missing = prev ? [...prev.ports].filter((p) => open.has(p)) : [];
       if (!silent && missing.length > 0) {
         silent = true;
         events.push(
@@ -212,13 +226,12 @@ export function portEvents(
     if (opened.length > 0) {
       events.push(event(Kind.PORT_OPENED, Category.PORT, scan.id, scan.at, { ports: sortedPorts(opened) }));
     }
-    const closed =
-      prev && covers(prev, scan)
-        ? [...prev.ports].filter(
-            (port) =>
-              open.has(port) && !scan.ports.has(port) && !answered.has(`${scan.runId}:${port}`),
-          )
-        : [];
+    const closed = prev
+      ? [...prev.ports].filter(
+          (port) =>
+            open.has(port) && !scan.ports.has(port) && !answered.has(`${scan.runId}:${port}`),
+        )
+      : [];
     if (closed.length > 0) {
       events.push(event(Kind.PORT_CLOSED, Category.PORT, scan.id, scan.at, { ports: sortedPorts(closed) }));
     }
@@ -227,12 +240,14 @@ export function portEvents(
       everSeen.add(port);
     }
     for (const port of closed) open.delete(port);
-    if (scan.scope !== null) lastOfScope.set(scan.scope, scan);
+    if (scan.scope !== null) {
+      baselines.set(scan.scope, [scan, ...comparable.filter((baseline) => baseline !== prev)]);
+    }
   }
 
-  // Services no port scan reported, e.g. imported from a cloud account.
+  // Services no loaded port scan opened, e.g. imported from a cloud account.
   for (const service of services) {
-    if (everSeen.has(service.port)) continue;
+    if (everSeen.has(service.port) && !known.has(service.port)) continue;
     events.push(
       event(Kind.PORT_OPENED, Category.PORT, service.id, service.createdAt, { ports: [service.port] }),
     );
@@ -406,11 +421,15 @@ function goneReason(
   portScans: PortScanRow[],
   probes: HttpProbeRow[],
 ): GoneReason {
-  const isClosed = (port: number) =>
-    portHistory
+  const isClosed = (port: number) => {
+    const last = portHistory
       .filter((e) => e.at <= at && e.ports.includes(port))
       .filter((e) => e.kind === Kind.PORT_OPENED || e.kind === Kind.PORT_CLOSED)
-      .sort((a, b) => b.at.getTime() - a.at.getTime())[0]?.kind === Kind.PORT_CLOSED;
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
+    if (last?.kind !== Kind.PORT_CLOSED) return false;
+    // A web scan can show that the port is back before the next port scan does.
+    return !probes.some((p) => p.port === port && !p.failed && p.at > last.at && p.at <= at);
+  };
   if (ports.length > 0 && ports.every(isClosed)) return GoneReason.PORT_CLOSED;
 
   const inWindow = <T extends { at: Date }>(row: T) =>
@@ -518,7 +537,7 @@ export const isInfoFinding = ({ vulnerability }: AssetHistoryEventDto): boolean 
 
 /** The whole timeline of the host, newest first. */
 export function buildAssetHistory(input: AssetHistoryInput): AssetHistoryEventDto[] {
-  const ports = portEvents(input.portScans, input.services, input.probes);
+  const ports = portEvents(input.portScans, input.services, input.probes, input.portScansTruncated);
   return [
     event(Kind.HOST_DISCOVERED, Category.HOST, input.asset.id, input.asset.createdAt),
     ...ports,

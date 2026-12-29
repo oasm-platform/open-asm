@@ -54,6 +54,7 @@ const build = (input: Partial<AssetHistoryInput>) =>
     asset: { id: 'host', createdAt: day(1) },
     services: [],
     portScans: [],
+    portScansTruncated: false,
     probes: [],
     probesSince: null,
     findings: [],
@@ -104,6 +105,31 @@ describe('asset history: ports', () => {
     expect(summary({ portScans: [scan(1, [80]), second, scan(2, [80]), later] })).toEqual(['port_opened 80,8443']);
     // One of the two scans of the second run did not finish.
     expect(summary({ portScans: [scan(1, [80]), second, scan(2, [80])] })).toEqual(['port_opened 80,8443']);
+  });
+
+  it('compares with the last complete scan after an incomplete one', () => {
+    const partial = scan(2, [80], { jobsKey: 'naabu-failed' });
+    expect(summary({ portScans: [scan(1, [80, 443]), partial, scan(3, [80])] })).toEqual([
+      'port_opened 80,443',
+      'port_closed 443',
+    ]);
+  });
+
+  it('dates ports that are older than the loaded scans by their service', () => {
+    const events = build({
+      portScans: [scan(10, [80, 443]), scan(11, [80, 443, 8443])],
+      portScansTruncated: true,
+      services: [
+        { id: 'http', port: 80, createdAt: day(2) },
+        { id: 'https', port: 443, createdAt: day(3) },
+        { id: 'alt', port: 8443, createdAt: day(11) },
+      ],
+    });
+    expect(events.filter((e) => e.kind === Kind.PORT_OPENED).map((e) => [e.at, e.ports])).toEqual([
+      [day(11), [8443]],
+      [day(3), [443]],
+      [day(2), [80]],
+    ]);
   });
 
   it('keeps a port open that answered a probe of the same run', () => {
@@ -226,6 +252,10 @@ describe('asset history: vulnerabilities', () => {
     expect(gone({ portScans })).toBe('port_closed');
     // Open again before the finding was gone.
     expect(gone({ portScans: [...portScans, scan(5, [80, 443])] })).toBe('host_answered');
+    // A web scan already got an answer on the port, no port scan ran since.
+    const back = probe(4, { at: new Date(day(4).getTime() + 3_600_000), runId: 'web' });
+    expect(gone({ portScans, probes: [back] })).toBe('host_answered');
+    expect(gone({ portScans, probes: [{ ...back, failed: true }] })).toBe('port_closed');
   });
 
   it('ignores an answer that is too old or came later', () => {
