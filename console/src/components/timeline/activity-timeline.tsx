@@ -105,6 +105,7 @@ export function ActivityTimeline({
           },
     ),
   ].sort((a, b) => a.at - b.at);
+  const loading = query.isLoading || eventsLoading;
   const complete = !query.hasNextPage && !query.isError && !eventsError;
 
   const refresh = () =>
@@ -145,9 +146,8 @@ export function ActivityTimeline({
       className="flex min-w-0 flex-col gap-5"
       data-testid="activity-timeline"
     >
-      {query.isLoading || eventsLoading ? (
-        <TimelineSkeleton />
-      ) : entries.length > 0 ? (
+      {loading && <TimelineSkeleton />}
+      {!loading && entries.length > 0 && (
         <Timeline aria-label={label}>
           {entries.map((entry, index) => {
             const joined = complete || index < entries.length - 1;
@@ -173,7 +173,7 @@ export function ActivityTimeline({
             );
           })}
         </Timeline>
-      ) : null}
+      )}
 
       {eventsError && (
         <p className="text-sm text-destructive">

@@ -31,18 +31,16 @@ function DueMetric({ issue }: { issue: IssueDetailDto }) {
     state === 'overdue' && 'text-red-600 dark:text-red-400',
     state === 'soon' && 'text-amber-600 dark:text-amber-400',
   );
+  let remark: string | undefined;
+  if (issue.dueAt && state === 'overdue') {
+    remark = t('issues.props.daysOverdue', { n: daysOverdue(issue.dueAt) });
+  } else if (state === 'soon') {
+    remark = t('issues.props.dueSoon');
+  }
   return (
     <HeroMetric
       label={t('issues.hero.due')}
-      sub={
-        issue.dueAt && state === 'overdue' ? (
-          <span className={tone}>
-            {t('issues.props.daysOverdue', { n: daysOverdue(issue.dueAt) })}
-          </span>
-        ) : state === 'soon' ? (
-          <span className={tone}>{t('issues.props.dueSoon')}</span>
-        ) : undefined
-      }
+      sub={remark && <span className={tone}>{remark}</span>}
     >
       {issue.dueAt ? (
         <span className={tone}>{formatDate(issue.dueAt, 'dd MMM yyyy')}</span>

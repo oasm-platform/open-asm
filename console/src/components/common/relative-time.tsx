@@ -3,20 +3,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { format, formatDistanceToNow } from 'date-fns';
+import { formatDate, fromNow } from '@/lib/date-locale';
 
 /** How long ago something happened; hovering it shows the full date and time. */
 export function RelativeTime({ value }: { value: string }) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <time dateTime={value}>
-          {formatDistanceToNow(date, { addSuffix: true })}
-        </time>
+        <time dateTime={value}>{fromNow(value)}</time>
       </TooltipTrigger>
-      <TooltipContent>{format(date, 'dd MMM yyyy HH:mm')}</TooltipContent>
+      <TooltipContent>{formatDate(value, 'dd MMM yyyy HH:mm')}</TooltipContent>
     </Tooltip>
   );
 }

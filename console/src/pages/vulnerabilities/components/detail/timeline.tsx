@@ -12,12 +12,12 @@ import {
   labelOf,
   SOURCE_CHANNEL_LABELS,
 } from '@/components/vulnerabilities/lifecycle';
+import { formatDate } from '@/lib/date-locale';
 import { t, useT } from '@/lib/i18n-dictionary';
 import type {
   DismissReason,
   VulnerabilityTimelineEventDto,
 } from '@/services/apis/gen/queries';
-import { format } from 'date-fns';
 import {
   Activity,
   ArrowRight,
@@ -111,7 +111,7 @@ export function describeEvent(
           reason: reason
             ? labelOf(DISMISS_REASON_LABELS, reason)
             : t('vulnerabilities.tl.unknownReason'),
-        })}${until ? t('vulnerabilities.hero.until', { date: format(new Date(until), 'dd MMM yyyy') }) : ''}`,
+        })}${until ? t('vulnerabilities.hero.until', { date: formatDate(until, 'dd MMM yyyy') }) : ''}`,
         detail: quote(data.comment),
       };
     }

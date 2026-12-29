@@ -69,7 +69,13 @@ export const fieldList =
   'divide-y divide-dashed sm:grid sm:grid-cols-[fit-content(14rem)_minmax(0,1fr)] sm:gap-x-6 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0';
 
 /** Label / value line of a definition list; goes in a `fieldList`. */
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <div className="grid grid-cols-1 gap-y-1 py-1.5 sm:col-span-full sm:grid-cols-subgrid sm:items-baseline">
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
