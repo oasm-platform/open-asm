@@ -92,7 +92,14 @@ export class AssetHistoryService {
                  FROM jobs j
                 WHERE j."jobHistoryId" = jh.id AND j."assetId" = $1::uuid
                   AND j.category = '${ToolCategory.PORTS_SCANNER}'
-                  AND j.status = '${JobStatus.COMPLETED}') AS "jobsKey"
+                  AND j.status = '${JobStatus.COMPLETED}') AS "jobsKey",
+              -- Ports are stored before the job completes. A pruned job (no row) had completed.
+              EXISTS (SELECT 1 FROM jobs j
+                       WHERE j."jobHistoryId" = jh.id AND j."assetId" = $1::uuid
+                         AND j.category = '${ToolCategory.PORTS_SCANNER}'
+                      HAVING count(*) > 0
+                         AND (bool_or(j.status IN ('${JobStatus.PENDING}', '${JobStatus.IN_PROGRESS}', '${JobStatus.CANCELLED}'))
+                              OR NOT bool_or(j.status = '${JobStatus.COMPLETED}'))) AS incomplete
          FROM (SELECT * FROM ports WHERE "assetId" = $1::text
                 ORDER BY "createdAt" DESC LIMIT ${HISTORY_PORT_SCAN_LIMIT}) p
          LEFT JOIN job_histories jh ON jh.id = p."jobHistoryId"`,

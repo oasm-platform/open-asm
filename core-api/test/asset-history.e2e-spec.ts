@@ -73,6 +73,7 @@ describe('Asset history (e2e)', () => {
           [runId, daysAgo],
         );
       }
+      return runId;
     };
     const site = (title: string, nginx: string, fingerprint: string, ip: string) => ({
       failed: false,
@@ -86,6 +87,11 @@ describe('Asset history (e2e)', () => {
     await run(30, [443], site('Shop', '1.24', 'aa', '192.0.2.1'));
     await run(20, [443, 8443], site('Shop', '1.26', 'aa', '192.0.2.1'));
     await run(10, [443], site('Shop', '1.26', 'bb', '192.0.2.9'));
+    // Cancelled after it had stored its first ports: it does not close 443.
+    await dataSource.query(
+      `INSERT INTO jobs ("assetId", "jobHistoryId", category, status) VALUES ($1, $2, 'ports_scanner', 'cancelled')`,
+      [assetId, await run(5, [8080])],
+    );
 
     const finding = (name: string, severity: string, cveId: string[] | null) =>
       one(
@@ -137,7 +143,7 @@ describe('Asset history (e2e)', () => {
         .reverse()
         .map((e) => [e.kind, ...e.ports, ...e.changes.map((c) => `${c.from} > ${c.to}`)]);
     expect(of('host')).toEqual([['host_discovered']]);
-    expect(of('port')).toEqual([['port_opened', 443], ['port_opened', 8443], ['port_closed', 8443]]);
+    expect(of('port')).toEqual([['port_opened', 443], ['port_opened', 8443], ['port_closed', 8443], ['port_opened', 8080]]);
     expect(of('website')).toEqual([
       ['website_found', 443, 'null > 200', 'null > Shop', 'null > nginx', 'null > Nginx 1.24'],
       ['website_changed', 443, 'Nginx 1.24 > Nginx 1.26'],
@@ -152,7 +158,7 @@ describe('Asset history (e2e)', () => {
   });
 
   it('filters, pages and shows informational findings on request', async () => {
-    expect((await events('&category=port')).map((e) => e.kind)).toHaveLength(3);
+    expect((await events('&category=port')).map((e) => e.kind)).toHaveLength(4);
     expect(await events('&category=vulnerability&includeInfo=true')).toHaveLength(3);
 
     const all = await events();

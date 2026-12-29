@@ -19,6 +19,7 @@ const scan = (n: number, ports: number[], extra: Partial<PortScanRow> = {}): Por
   ports,
   scope: 'workflow',
   jobsKey: 'naabu',
+  incomplete: false,
   ...extra,
 });
 
@@ -115,6 +116,13 @@ describe('asset history: ports', () => {
     ]);
   });
 
+  it('neither compares a cancelled run nor compares with it', () => {
+    const cancelled = scan(2, [80], { jobsKey: null, incomplete: true });
+    const portScans = [scan(1, [80, 443]), cancelled];
+    expect(summary({ portScans })).toEqual(['port_opened 80,443']);
+    expect(summary({ portScans: [...portScans, scan(3, [80])] })).toEqual(['port_opened 80,443', 'port_closed 443']);
+  });
+
   it('dates ports that are older than the loaded scans by their service', () => {
     const events = build({
       portScans: [scan(10, [80, 443]), scan(11, [80, 443, 8443])],
@@ -201,6 +209,14 @@ describe('asset history: websites, certificates and IP addresses', () => {
     const at = (n: number, ip: string) => probe(n, { ips: [ip] });
     const probes = [at(1, '192.0.2.1'), at(2, '192.0.2.2'), at(3, '192.0.2.1'), at(4, '192.0.2.2')];
     expect(changes(probes, Kind.IP_CHANGED).sort()).toEqual(['ip: 192.0.2.1 > 192.0.2.2', 'ip: null > 192.0.2.1']);
+  });
+
+  it('dates a new IP address from the probe that shows it, not from the start of its run', () => {
+    const run = [probe(9, { runId: 'long' }), probe(11, { runId: 'long', id: 'late', ips: ['192.0.2.9'] })];
+    const events = build({ probes: [probe(2), ...run], probesSince: day(10) }).filter((e) => e.kind === Kind.IP_CHANGED);
+    expect(events.map((e) => [e.at, e.changes[0].from, e.changes[0].to])).toEqual([
+      [day(11), '192.0.2.1', '192.0.2.1, 192.0.2.9'],
+    ]);
   });
 
   it('does not call the oldest kept probe the first one', () => {

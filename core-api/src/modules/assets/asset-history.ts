@@ -30,6 +30,8 @@ export interface PortScanRow {
   scope: string | null;
   /** Tools and config of the run's port scan jobs; null once the jobs are pruned. */
   jobsKey: string | null;
+  /** Its jobs still run, were cancelled or did not complete: it may have missed ports. */
+  incomplete: boolean;
 }
 
 /** One `http_responses` row with its facets. */
@@ -153,6 +155,7 @@ interface PortScan {
   rows: number;
   scope: string | null;
   jobsKey: string | null;
+  incomplete: boolean;
 }
 
 function mergeRunScans(rows: PortScanRow[]): PortScan[] {
@@ -164,6 +167,7 @@ function mergeRunScans(rows: PortScanRow[]): PortScan[] {
     rows: group.length,
     scope: group[0].scope,
     jobsKey: group[0].jobsKey,
+    incomplete: group.some((row) => row.incomplete),
   }));
 }
 
@@ -202,7 +206,7 @@ export function portEvents(
   for (const port of known) open.add(port);
 
   for (const scan of scans) {
-    const comparable = scan.scope === null ? [] : (baselines.get(scan.scope) ?? []);
+    const comparable = scan.scope === null || scan.incomplete ? [] : (baselines.get(scan.scope) ?? []);
     const prev = comparable.find((baseline) => covers(baseline, scan));
     if (scan.ports.size === 0) {
       const missing = prev ? [...prev.ports].filter((p) => open.has(p)) : [];
@@ -240,7 +244,7 @@ export function portEvents(
       everSeen.add(port);
     }
     for (const port of closed) open.delete(port);
-    if (scan.scope !== null) {
+    if (scan.scope !== null && !scan.incomplete) {
       baselines.set(scan.scope, [scan, ...comparable.filter((baseline) => baseline !== prev)]);
     }
   }
@@ -384,8 +388,10 @@ export function ipEvents(
     const known = new Set(recent.flat());
     const complete = !probesSince || asset.createdAt >= probesSince;
     if (previous ? ips.some((ip) => !known.has(ip)) : complete) {
+      // A long run reaches some websites later: the change dates from the probe that shows it.
+      const first = previous ? run.find((probe) => probe.ips.some((ip) => !known.has(ip)))! : run[0];
       events.push(
-        event(Kind.IP_CHANGED, Category.IP, run[0].id, run[0].at, {
+        event(Kind.IP_CHANGED, Category.IP, first.id, first.at, {
           changes: change(Field.IP, previous ? list(previous) : null, list(ips)),
         }),
       );
