@@ -165,21 +165,60 @@ const HTML_ENTITIES: Record<string, string> = {
   '&#x27;': "'",
 };
 
-const htmlToText = (html: string): string => {
-  // Repeat tag stripping until stable so nested markup (`<scr<script>ipt>`)
-  // cannot reassemble into a tag after one pass.
-  let text = html;
-  let previous: string;
-  do {
-    previous = text;
-    text = text
-      .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|h[1-6]|li|tr|blockquote)>/gi, '\n')
-      .replace(/<li[^>]*>/gi, '- ')
-      .replace(/<[^>]*>/g, '');
-  } while (text !== previous);
-  return text
+const BLOCK_TAGS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'li',
+  'tr',
+  'blockquote',
+]);
+
+/** Single-pass tag scanner: tags never survive, script/style contents are dropped. */
+const stripHtmlTags = (html: string): string => {
+  let out = '';
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      out += html.slice(i);
+      break;
+    }
+    out += html.slice(i, lt);
+    const gt = html.indexOf('>', lt + 1);
+    if (gt === -1) break;
+    const raw = html
+      .slice(lt + 1, gt)
+      .trim()
+      .toLowerCase();
+    const closing = raw.startsWith('/');
+    const name = raw
+      .replace(/^\/+/, '')
+      .split(/\s+/)[0]
+      .replace(/\/$/, '');
+    if (!closing && (name === 'script' || name === 'style')) {
+      const end = html.toLowerCase().indexOf(`</${name}`, gt + 1);
+      if (end === -1) break;
+      const endClose = html.indexOf('>', end + 1);
+      if (endClose === -1) break;
+      i = endClose + 1;
+      continue;
+    }
+    if (name === 'br') out += '\n';
+    else if (name === 'li' && !closing) out += '- ';
+    else if (closing && BLOCK_TAGS.has(name)) out += '\n';
+    i = gt + 1;
+  }
+  return out;
+};
+
+const htmlToText = (html: string): string =>
+  stripHtmlTags(html)
     .replace(
       /&(nbsp|amp|lt|gt|quot|#39|#x27);/gi,
       (entity) => HTML_ENTITIES[entity.toLowerCase()] ?? entity,
@@ -187,7 +226,6 @@ const htmlToText = (html: string): string => {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-};
 
 export interface CustomEmailInput {
   to: string;
