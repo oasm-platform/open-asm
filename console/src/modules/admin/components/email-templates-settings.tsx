@@ -184,15 +184,13 @@ export default function EmailTemplatesSettings() {
     [items, selectedEvent],
   );
 
-  const effective = useMemo(
-    () =>
-      override
-        ? { subject: override.subject, body: override.body }
-        : eventDef
-          ? { subject: eventDef.defaultSubject, body: eventDef.defaultBody }
-          : null,
-    [eventDef, override],
-  );
+  const effective = useMemo(() => {
+    if (override) {
+      return { subject: override.subject, body: override.body };
+    }
+    if (!eventDef) return null;
+    return { subject: eventDef.defaultSubject, body: eventDef.defaultBody };
+  }, [eventDef, override]);
 
   const sampleVariables = useMemo(
     () =>

@@ -181,7 +181,7 @@ export class SystemConfigsController {
 
   /**
    * Send a draft custom email template through the saved mail server
-   * @param dto Recipient, subject, HTML body and placeholder values
+   * @param dto Event, recipient, subject and HTML body; sample event values fill placeholders
    * @returns Success message
    */
   @Post('email-templates/test')
