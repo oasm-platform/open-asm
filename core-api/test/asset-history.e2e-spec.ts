@@ -16,6 +16,7 @@ import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
  *     A potential finding (version match only) is left out.
  *  2. Category filter, paging and the informational findings switch.
  *  3. Another workspace gets a 404.
+ *  4. A potential finding starts at the merge that confirms it, without its past as a version match.
  */
 describe('Asset history (e2e)', () => {
   jest.setTimeout(60_000);
@@ -208,6 +209,42 @@ describe('Asset history (e2e)', () => {
     expect(left.map((job) => job.id)).not.toContain(completed);
     expect(left.map((job) => job.status)).toEqual(['cancelled']);
     expect(await events('&category=port')).toEqual(before);
+  });
+
+  it('starts a potential finding at the merge that confirms it', async () => {
+    const insert = (name: string, reviewStatus: string, detectionStatus: string) =>
+      one(
+        `INSERT INTO vulnerabilities (name, severity, "assetId", fingerprint, "reviewStatus", "detectionStatus", "firstDetectedDate")
+         VALUES ($1, 'high', $2, $3, $4, $5, now() - interval '18 days') RETURNING id`,
+        [name, assetId, `${host}-${name}`, reviewStatus, detectionStatus],
+      );
+    const potential = await insert('Apache may be affected', 'approved', 'fixed');
+    const proposal = await insert('Apache is affected', 'pending_review', 'new');
+    await dataSource.query(
+      `INSERT INTO vulnerability_version_matches ("vulnerabilityId", "workspaceId", "cveId") VALUES ($1, $2, 'CVE-2021-41773')`,
+      [potential, owner.workspace.id],
+    );
+    await dataSource.query(
+      `INSERT INTO vulnerability_events ("vulnerabilityId", "workspaceId", type, "toStatus", "occurredAt")
+       VALUES ($1, $2, 'detected', 'new', now() - interval '18 days'),
+              ($1, $2, 'status_changed', 'fixed', now() - interval '8 days')`,
+      [potential, owner.workspace.id],
+    );
+    const shown = async () =>
+      (await events('&category=vulnerability')).filter((e) => e.vulnerability?.id === potential);
+    expect(await shown()).toEqual([]);
+
+    const before = Date.now();
+    await request(app.server)
+      .post(`/api/vulnerabilities/${proposal}/review/merge`)
+      .set(wsHeaders(owner.user.cookie, owner.workspace.id))
+      .send({ targetVulnerabilityId: potential })
+      .expect((res) => expect([200, 201]).toContain(res.status));
+
+    const [found, ...older] = await shown();
+    expect(older).toEqual([]);
+    expect(found.kind).toBe('vulnerability_found');
+    expect(new Date(found.at).getTime()).toBeGreaterThanOrEqual(before);
   });
 
   it('hides the host from another workspace', async () => {

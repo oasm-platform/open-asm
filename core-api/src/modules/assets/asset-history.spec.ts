@@ -361,6 +361,31 @@ describe('asset history: vulnerabilities', () => {
     expect(events[0].vulnerability?.cveIds).toEqual(['CVE-2021-44228']);
   });
 
+  const merged = (n: number) => ({ ...status(n, ''), id: `merged-${n}`, type: VulnerabilityEventType.MERGED, toStatus: null });
+  const timeline = (foundAt: Date, findingEvents: AssetHistoryInput['findingEvents']) =>
+    build({ findings: [finding({ foundAt })], findingEvents })
+      .filter((e) => e.vulnerability)
+      .reverse()
+      .map((e) => [e.kind, e.at.getUTCDate()]);
+
+  it('starts a confirmed potential finding at its confirmation', () => {
+    // Merging a proposal into it restarts the date it was found and opens it again.
+    const potential = [detected, { ...status(3, ''), type: VulnerabilityEventType.DISMISSED }, status(4, 'fixed')];
+    const confirmation = [status(6, 'resurfaced'), merged(6)];
+    expect(timeline(day(6), [...potential, ...confirmation, status(9, 'fixed'), merged(10)])).toEqual([
+      ['vulnerability_found', 6],
+      ['vulnerability_gone', 9],
+    ]);
+  });
+
+  it('keeps the past of a finding that was already confirmed when a proposal is merged into it', () => {
+    expect(timeline(day(2), [detected, status(4, 'fixed'), status(5, 'resurfaced'), merged(6)])).toEqual([
+      ['vulnerability_found', 2],
+      ['vulnerability_gone', 4],
+      ['vulnerability_resurfaced', 5],
+    ]);
+  });
+
   const gone = (input: Partial<AssetHistoryInput>) =>
     build({ findings: [finding()], findingEvents: [detected, status(5, 'fixed')], ...input }).find(
       (e) => e.kind === Kind.VULNERABILITY_GONE,

@@ -483,6 +483,20 @@ function goneReason(
   return answered ? GoneReason.HOST_ANSWERED : GoneReason.NO_ANSWER;
 }
 
+/**
+ * The events of a finding since it is a confirmed one. Merging a proposal into
+ * a potential finding confirms it and moves its `firstDetectedDate` to that
+ * moment (`VulnerabilityReviewService.confirmPotential`); before that it was
+ * only a version match, which the timeline leaves out. A merge into any other
+ * finding leaves the date alone.
+ */
+function sinceConfirmed(finding: FindingRow, rows: FindingEventRow[]): FindingEventRow[] {
+  const confirmed = rows.some(
+    ({ type, at }) => type === VulnerabilityEventType.MERGED && at.getTime() === finding.foundAt.getTime(),
+  );
+  return confirmed ? rows.filter(({ at }) => at > finding.foundAt) : rows;
+}
+
 export function findingEvents(
   input: Pick<AssetHistoryInput, 'findings' | 'findingEvents'>,
 ): AssetHistoryEventDto[] {
@@ -498,7 +512,7 @@ export function findingEvents(
     const make = (kind: Kind, key: string, at: Date, rest: Partial<AssetHistoryEventDto> = {}) =>
       event(kind, Category.VULNERABILITY, key, at, { vulnerability, ports, ...rest });
 
-    const rows = byFinding.get(finding.id) ?? [];
+    const rows = sinceConfirmed(finding, byFinding.get(finding.id) ?? []);
     const first = rows.find((row) => FOUND_TYPES.includes(row.type));
     const events = [make(Kind.VULNERABILITY_FOUND, finding.id, first?.at ?? finding.foundAt)];
     let hasGone = false;
