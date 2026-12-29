@@ -1,7 +1,8 @@
 import { ADMIN_ROUTE_KEY } from './admin.decorator';
+import { redactSecrets } from '@/modules/event-bridge/publishing/redact-secrets';
 import { PUBLISH_EVENT_KEY } from '@/modules/event-bridge/publishing/publish-event.decorator';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
-import { Controller, SetMetadata } from '@nestjs/common';
+import { Controller, Patch, Post, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { lastValueFrom, of, throwError } from 'rxjs';
 import { AdminAuditInterceptor } from './admin-audit.interceptor';
@@ -12,7 +13,11 @@ const ID = '0b8f6c2e-1111-4222-8333-944455556666';
 @SetMetadata(ADMIN_ROUTE_KEY, true)
 @Controller('admin/sso-providers')
 class SsoController {
+  @Patch(':id')
   update() {}
+
+  @Post('settings/mail-server/test')
+  test() {}
 
   @SetMetadata(PUBLISH_EVENT_KEY, {})
   published() {}
@@ -52,7 +57,6 @@ describe('AdminAuditInterceptor', () => {
         getRequest: () => ({
           method,
           params,
-          route: { path: '/api/admin/sso-providers/:id' },
           body: { clientSecret: 'do-not-store' },
         }),
       }),
@@ -76,7 +80,7 @@ describe('AdminAuditInterceptor', () => {
       outcome: 'success',
       metadata: {
         method: 'PATCH',
-        route: '/api/admin/sso-providers/:id',
+        route: 'PATCH /admin/sso-providers/:id',
         id: ID,
       },
     });
@@ -106,6 +110,35 @@ describe('AdminAuditInterceptor', () => {
     ).rejects.toThrow('refused');
 
     expect(audit.auditSafely).not.toHaveBeenCalled();
+  });
+
+  it('keeps a long static route readable (redaction masks bare 40+ char strings)', async () => {
+    const ctx = context(SsoController, SsoController.prototype.test, 'POST');
+
+    await run(ctx, { handle: () => of('ok') });
+
+    const [input] = audit.auditSafely.mock.calls[0] as [
+      { metadata: { route: string } },
+    ];
+    expect(redactSecrets(input.metadata).route).toBe(
+      'POST /admin/sso-providers/settings/mail-server/test',
+    );
+  });
+
+  it('records the failure of a bus-audited handler: the bus drops it without a workspace', async () => {
+    const ctx = context(
+      SsoController,
+      SsoController.prototype.published,
+      'PATCH',
+    );
+
+    await expect(
+      run(ctx, { handle: () => throwError(() => new Error('boom')) }),
+    ).rejects.toThrow('boom');
+
+    expect(audit.auditSafely).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'failure' }),
+    );
   });
 
   it.each([

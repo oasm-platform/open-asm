@@ -38,9 +38,8 @@ const SORT_COLUMNS: Record<string, string> = {
  * Global (cloud) workers, which run the jobs of every workspace. Admin routes
  * carry no workspace guard, so nothing here needs `X-Workspace-Id`.
  *
- * Global workers have no workspace, so these actions are not audit events
- * (the audit trail is per workspace); they are logged with the admin's id
- * instead, never with a key's value.
+ * Global workers have no workspace: `AdminAuditInterceptor` audits these
+ * actions as platform rows. They are also logged, never with a key's value.
  */
 @ApiTags('Admin')
 @Controller('admin/workers')

@@ -72,7 +72,7 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 - First admin: `bootstrapAdmin` runs under `@Lock('admin-init')` (Redis, shared across instances). It signs up through `AuthService.api.signUpEmail`, then sets `role = admin` and `emailVerified = true`. If that update fails, it deletes the half-created user. `createFirstAdmin` then calls `signInEmail` but throws the result away, so the response sets **no** session cookie.
 - `logo/confirm` rejects keys that contain `/`, `\` or `..`. The stored `ContentType` must equal the MIME type of the key's extension (allow-list in `allowedImageExtensions`), and the size must be 5 MB or less. The previous logo object is deleted best-effort.
 - The list endpoints map `sortBy` through a `SORT_COLUMNS` allow-list. Keep that when adding sort fields.
-- **Admin mutations are audited** by `admin-audit.interceptor.ts` (`APP_INTERCEPTOR` of `AdminModule`, writes through `AuditService`), keyed on the marker `@Admin()` sets (`ADMIN_ROUTE_KEY`): platform rows with no workspace, never on the bus, no request body. Global join keys and worker removal are also logged with `Logger`. Never log a join key's value.
+- **Admin mutations are audited** by `admin-audit.interceptor.ts` (`APP_INTERCEPTOR` of `AdminModule`, writes through `AuditService`), keyed on the marker `@Admin()` sets (`ADMIN_ROUTE_KEY`): platform rows with no workspace, no request body; a failed `@PublishEvent` handler is recorded here too. Global join keys and worker removal are also logged with `Logger`. Never log a join key's value.
 - `AdminUserDto` exposes email and ban fields. This is the one place where user data goes beyond `id/name/image`, and it is admin-only.
 
 ## Coupling

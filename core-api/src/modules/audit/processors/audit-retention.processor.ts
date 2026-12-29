@@ -22,8 +22,7 @@ export class AuditRetentionProcessor extends WorkerHost {
       await this.auditRetentionService.runRetention();
     } catch (error) {
       // Log and rethrow: the job fails and BullMQ applies its retry policy —
-      // a retention error must never crash the worker. Note the archive phase
-      // already aborted before any delete on write failure.
+      // a retention error must never crash the worker.
       this.logger.error(
         `Audit retention failed: ${
           error instanceof Error ? error.message : String(error)
