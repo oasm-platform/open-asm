@@ -3,7 +3,7 @@ import { renderWithProviders, screen, waitFor } from '@/test/utils';
 import type { CommentResponseDto } from '@/services/apis/gen/queries';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { CommentThread } from './comment-thread';
+import { ActivityTimeline } from './activity-timeline';
 
 vi.mock('@/utils/authClient', () => ({
   useSession: () => ({ data: { user: { id: 'me', name: 'Me' } } }),
@@ -35,15 +35,23 @@ const page = (data: CommentResponseDto[]) => ({
   pageCount: 1,
 });
 
-describe('CommentThread', () => {
-  it('shows an empty state', async () => {
+describe('ActivityTimeline', () => {
+  it('shows only the comment box when nothing happened yet', async () => {
     server.use(
       http.get('/api/issues/:id/comments', () => HttpResponse.json(page([]))),
     );
     renderWithProviders(
-      <CommentThread subject={{ type: 'issue', id: 'iss-1' }} />,
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
     );
-    expect(await screen.findByText(/No activity yet/)).toBeInTheDocument();
+    await screen.findByRole('textbox', { name: 'Comment' });
+    await waitFor(() =>
+      expect(screen.queryByTestId('timeline-loading')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.getByTestId('activity-timeline').children).toHaveLength(1);
   });
 
   it('renders comments oldest first with reply snippet and system activity lines', async () => {
@@ -73,11 +81,16 @@ describe('CommentThread', () => {
       ),
     );
     renderWithProviders(
-      <CommentThread subject={{ type: 'issue', id: 'iss-1' }} />,
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
     );
 
-    const activity = await screen.findByTestId('comment-activity');
-    expect(activity).toHaveTextContent('Status changed from open to in_progress');
+    const activity = await screen.findByTestId('timeline-event');
+    expect(activity).toHaveTextContent(
+      'Status changed from open to in_progress',
+    );
     // System activity lines carry no edit/delete controls.
     expect(activity.querySelector('button')).toBeNull();
 
@@ -101,12 +114,22 @@ describe('CommentThread', () => {
         ),
       ),
     );
-    renderWithProviders(
-      <CommentThread subject={{ type: 'issue', id: 'iss-1' }} />,
+    const { user } = renderWithProviders(
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
     );
     await screen.findByText('comment mine');
-    expect(screen.getAllByRole('button', { name: 'Edit comment' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Delete comment' })).toHaveLength(1);
+    const [mine, theirs] = screen.getAllByRole('button', { name: 'Actions' });
+    const items = () =>
+      screen.getAllByRole('menuitem').map((item) => item.textContent);
+
+    await user.click(mine);
+    expect(items()).toEqual(['Reply', 'Edit comment', 'Delete comment']);
+    await user.keyboard('{Escape}');
+    await user.click(theirs);
+    expect(items()).toEqual(['Reply']);
   });
 
   it('posts a comment and refetches', async () => {
@@ -123,10 +146,15 @@ describe('CommentThread', () => {
       }),
     );
     const { user } = renderWithProviders(
-      <CommentThread subject={{ type: 'vulnerability', id: 'v-1' }} />,
+      <ActivityTimeline
+        subject={{ type: 'vulnerability', id: 'v-1' }}
+        label="Activity"
+      />,
     );
-    await screen.findByText(/No activity yet/);
-    await user.type(screen.getByRole('textbox', { name: 'Comment' }), 'hello there');
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Comment' }),
+      'hello there',
+    );
     await user.click(screen.getByRole('button', { name: 'Comment' }));
 
     await waitFor(() => expect(posted).toEqual({ content: 'hello there' }));
@@ -145,15 +173,73 @@ describe('CommentThread', () => {
       }),
     );
     const { user } = renderWithProviders(
-      <CommentThread subject={{ type: 'issue', id: 'iss-1' }} />,
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
     );
-    await user.click(await screen.findByRole('button', { name: 'Edit comment' }));
+    await user.click(await screen.findByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit comment' }));
     const box = screen.getByRole('textbox', { name: 'Edit comment text' });
+    await waitFor(() => expect(box).toHaveFocus());
     await user.clear(box);
     await user.type(box, 'changed');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(patched).toEqual({ id: 'mine', body: { content: 'changed' } }),
     );
+  });
+
+  it('replies from the menu, with the comment box ready to type in', async () => {
+    let posted: unknown;
+    server.use(
+      http.get('/api/issues/:id/comments', () =>
+        HttpResponse.json(page([comment('mine')])),
+      ),
+      http.post('/api/issues/:id/comments', async ({ request }) => {
+        posted = await request.json();
+        return HttpResponse.json(comment('new'));
+      }),
+    );
+    const { user } = renderWithProviders(
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Reply' }));
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Comment' })).toHaveFocus(),
+    );
+    await user.keyboard('sure');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+    await waitFor(() =>
+      expect(posted).toEqual({ content: 'sure', repCommentId: 'mine' }),
+    );
+  });
+
+  it('deletes from the menu after a confirmation', async () => {
+    let deleted: unknown;
+    server.use(
+      http.get('/api/issues/:id/comments', () =>
+        HttpResponse.json(page([comment('mine')])),
+      ),
+      http.delete('/api/comments/:id', ({ params }) => {
+        deleted = params.id;
+        return HttpResponse.json({});
+      }),
+    );
+    const { user } = renderWithProviders(
+      <ActivityTimeline
+        subject={{ type: 'issue', id: 'iss-1' }}
+        label="Activity"
+      />,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete comment' }));
+    expect(deleted).toBeUndefined();
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted).toBe('mine'));
   });
 });
