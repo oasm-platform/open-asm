@@ -149,12 +149,6 @@ func Emit(events chan<- TuiEvent, event TuiEvent) {
 				line = line[:300] + "..."
 			}
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] %s\n", ts, eventLabel(event.Type), src, line)
-		case EventSessionOutput:
-			line := event.SessionOutput
-			if len(line) > 300 {
-				line = line[:300] + "..."
-			}
-			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] %s\n", ts, eventLabel(event.Type), src, line)
 		case EventConnected:
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] Connected: worker=%s host=%s:%d\n",
 				ts, eventLabel(event.Type), src, event.WorkerID, event.Host, event.Port)
@@ -181,9 +175,9 @@ func Emit(events chan<- TuiEvent, event TuiEvent) {
 		case EventSessionClosed:
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] Closed: session=%s\n",
 				ts, eventLabel(event.Type), src, event.SessionID)
-		case EventSessionCommand:
-			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] Exec: cmd=%q session=%s\n",
-				ts, eventLabel(event.Type), src, event.SessionCommand, event.SessionID)
+		case EventSessionCommand, EventSessionOutput:
+			// Agent commands and their output can hold credentials: the log
+			// gets their session, result and size only (logCommandEnd).
 		case EventError:
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] %s\n",
 				ts, eventLabel(event.Type), src, event.Message)

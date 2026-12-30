@@ -441,7 +441,11 @@ func isBrowserLine(command string) bool {
 
 func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool) {
 	log := NewTuiLogger(events, "RemoteExec")
-	log.Info("Executing in session %s: %s", sessionID, command)
+	if events == nil {
+		log.Info("Executing in session %s", sessionID)
+	} else {
+		log.Info("Executing in session %s: %s", sessionID, command)
+	}
 
 	if sandbox.container != nil {
 		executeSandboxedCommand(ctx, handler, sessionID, command, sandbox.container, events)
@@ -478,7 +482,8 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 		return
 	}
 
-	streamErr := streamCommandOutput(ctx, handler, sessionID, stdoutPipe, events)
+	startedAt := time.Now()
+	outputSize, streamErr := streamCommandOutput(ctx, handler, sessionID, stdoutPipe, events)
 	if streamErr != nil {
 		_ = killCommand(cmd.Process)
 	}
@@ -499,31 +504,50 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 			exitCode = int32(exitErr.ExitCode())
 		}
 		if err != nil {
-			log.ErrorE(fmt.Sprintf("Command failed: %s", command), err)
+			logCommandEnd(events, sessionID, command, startedAt, outputSize, 0, err)
 			_ = handler.SendError(ctx, fmt.Sprintf("command failed: %v", err))
 			return
 		}
 	}
 
-	if exitCode != 0 {
-		log.Warning("Command failed (code %d): %s", exitCode, command)
-	} else {
-		log.Success("Command completed: %s", command)
-	}
+	logCommandEnd(events, sessionID, command, startedAt, outputSize, exitCode, nil)
 	_ = handler.SendExit(ctx, exitCode)
 }
 
+// logCommandEnd logs how a command ended. Only the TUI shows its text: a
+// command can hold credentials, and a headless log is kept and shipped.
+func logCommandEnd(events chan<- TuiEvent, sessionID, command string, startedAt time.Time, outputSize int, exitCode int32, err error) {
+	log := NewTuiLogger(events, "RemoteExec")
+	if events == nil {
+		result := fmt.Sprintf("exit code %d", exitCode)
+		if err != nil {
+			result = err.Error()
+		}
+		log.Info("Command in session %s ended after %s with %d bytes of output: %s", sessionID, time.Since(startedAt).Round(time.Millisecond), outputSize, result)
+		return
+	}
+	switch {
+	case err != nil:
+		log.ErrorE("Command failed: "+command, err)
+	case exitCode != 0:
+		log.Warning("Command failed (code %d): %s", exitCode, command)
+	default:
+		log.Success("Command completed: %s", command)
+	}
+}
+
 // streamCommandOutput sends a command's output until its end, a read error or
-// a chunk that could not be sent.
-func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessionID string, output io.Reader, events chan<- TuiEvent) error {
+// a chunk that could not be sent, and returns how much it read.
+func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessionID string, output io.Reader, events chan<- TuiEvent) (size int, err error) {
 	buf := make([]byte, 32*1024)
 	for {
 		n, readErr := output.Read(buf)
+		size += n
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
 			if err := handler.SendStdout(ctx, chunk); err != nil {
-				return fmt.Errorf("stream output: %w", err)
+				return size, fmt.Errorf("stream output: %w", err)
 			}
 			Emit(events, TuiEvent{
 				Type:          EventSessionOutput,
@@ -533,10 +557,10 @@ func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessio
 			})
 		}
 		if readErr == io.EOF {
-			return nil
+			return size, nil
 		}
 		if readErr != nil {
-			return fmt.Errorf("read output: %w", readErr)
+			return size, fmt.Errorf("read output: %w", readErr)
 		}
 	}
 }
@@ -547,13 +571,15 @@ func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessio
 // (engine down, create/exec error, cancellation) is an ERROR result — never a
 // retry on the host.
 func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sb agentCommandSandbox, events chan<- TuiEvent) {
-	log := NewTuiLogger(events, "RemoteExec")
+	startedAt := time.Now()
+	outputSize := 0
 
 	// On timeout the sandbox removes the session container, which stops the
 	// command; the session's next command gets a fresh one
 	cmdCtx, cancel := context.WithTimeout(ctx, agentCommandTimeout)
 	defer cancel()
 	exitCode, err := sb.Exec(cmdCtx, sessionID, command, func(chunk []byte) error {
+		outputSize += len(chunk)
 		if sendErr := handler.SendStdout(ctx, chunk); sendErr != nil {
 			return fmt.Errorf("stream output: %w", sendErr)
 		}
@@ -569,15 +595,11 @@ func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, se
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			err = fmt.Errorf("timed out after %s", agentCommandTimeout)
 		}
-		log.ErrorE(fmt.Sprintf("Sandboxed command failed: %s", command), err)
+		logCommandEnd(events, sessionID, command, startedAt, outputSize, 0, err)
 		_ = handler.SendError(ctx, fmt.Sprintf("sandboxed command failed: %v", err))
 		return
 	}
 
-	if exitCode != 0 {
-		log.Warning("Command failed (code %d): %s", exitCode, command)
-	} else {
-		log.Success("Command completed: %s", command)
-	}
+	logCommandEnd(events, sessionID, command, startedAt, outputSize, int32(exitCode), nil)
 	_ = handler.SendExit(ctx, int32(exitCode))
 }
