@@ -128,7 +128,7 @@ var healthPollInterval = 5 * time.Second
 
 // poolWaitBudget is how long a job queued on a full container pool may wait
 // without the pool freeing a single slot before it is reported back to Core. It
-// does not count while the scans ahead are within their own time limits.
+// does not run while the slots are in use for good reason (Manager.SlotsInUse).
 var poolWaitBudget = 10 * time.Minute
 
 // poolWaitDeadline bounds a job's wait for a container slot by pool progress,
@@ -147,9 +147,9 @@ func newPoolWaitDeadline(now time.Time, budget time.Duration) *poolWaitDeadline 
 }
 
 // expired reports whether the budget ran out, given the pool's current
-// freed-slot count. A changed count restarts the budget.
-func (d *poolWaitDeadline) expired(now time.Time, freed uint64) bool {
-	if freed != d.freed {
+// freed-slot count. A changed count restarts the budget, and so do slots in use.
+func (d *poolWaitDeadline) expired(now time.Time, freed uint64, inUse bool) bool {
+	if freed != d.freed || inUse {
 		d.freed = freed
 		d.until = now.Add(d.budget)
 	}
@@ -707,10 +707,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				freed = nodeFreed
 			}
 			setImageWait(!nodeFull)
-			// A scan within its time limit holds its slot for good reason, however
-			// long it takes; the pool is stuck only if that limit freed nothing.
-			if poolWait.expired(time.Now(), freed) &&
-				time.Since(mgr.BusyUntil(spec, nodeFull)) > poolWaitBudget {
+			if poolWait.expired(time.Now(), freed, mgr.SlotsInUse(spec, nodeFull)) {
 				// Local scheduling gave up on this job: report it so Core can
 				// requeue it, and leave the image alone (a full pool is not an
 				// image defect).

@@ -529,6 +529,14 @@ func (p *PoolManager) pendingCountLocked(key string) int {
 	return n
 }
 
+// creating reports whether a container of the pool key, or any with node, is
+// being created.
+func (p *PoolManager) creating(key string, node bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.pendingCountLocked(key) > 0 || node && len(p.pendingReplicas) > 0
+}
+
 // busyResourcesLocked sums the declared limits of every busy container — the
 // capacity already reserved on the node (must hold mu).
 func (p *PoolManager) busyResourcesLocked() (cpuMillis, memBytes int) {

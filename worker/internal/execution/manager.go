@@ -692,20 +692,23 @@ func (m *Manager) FreedSlots(spec JobSpec) (image, node uint64) {
 	return m.pool.FreedSlots(poolKeyFor(spec))
 }
 
-// BusyUntil returns the latest time limit among the executions that hold a
-// container slot of spec's pool key, or any slot of the node. Zero when none of
-// them has a limit.
-func (m *Manager) BusyUntil(spec JobSpec, node bool) time.Time {
+// SlotsInUse reports whether the container slots of spec's pool key, or with
+// node those of any image, are held for good reason: a container is being
+// created, image pull included, or an execution is within its time limit.
+func (m *Manager) SlotsInUse(spec JobSpec, node bool) bool {
 	key := poolKeyFor(spec)
+	if m.pool != nil && m.pool.creating(key, node) {
+		return true
+	}
+	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var latest time.Time
 	for _, e := range m.execs {
-		if (node || poolKeyFor(e.Spec) == key) && e.deadline.After(latest) {
-			latest = e.deadline
+		if (node || poolKeyFor(e.Spec) == key) && e.deadline.After(now) {
+			return true
 		}
 	}
-	return latest
+	return false
 }
 
 // WaitForImage see PoolManager.WaitForImage.

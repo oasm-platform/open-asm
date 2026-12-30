@@ -114,19 +114,28 @@ func TestPoolWaitDeadlineRestartsOnFreedSlot(t *testing.T) {
 	d := newPoolWaitDeadline(start, budget)
 
 	// Third job in a cap-1 queue: two full-length scans finish ahead of it.
-	if d.expired(start.Add(budget-time.Second), 0) {
+	if d.expired(start.Add(budget-time.Second), 0, false) {
 		t.Fatal("expired before the budget")
 	}
-	if d.expired(start.Add(budget+time.Second), 1) {
+	if d.expired(start.Add(budget+time.Second), 1, false) {
 		t.Fatal("first scan freed a slot: budget must restart")
 	}
-	if d.expired(start.Add(2*budget), 2) {
+	if d.expired(start.Add(2*budget), 2, false) {
 		t.Fatal("second scan freed a slot: budget must restart")
 	}
 
 	// Wedged: nothing freed for a whole budget after the last progress.
-	if !d.expired(start.Add(3*budget+time.Second), 2) {
+	if !d.expired(start.Add(3*budget+time.Second), 2, false) {
 		t.Fatal("no slot freed for the whole budget: must expire")
+	}
+
+	// A scan holds the slot for five budgets, within its own limit.
+	d = newPoolWaitDeadline(start, budget)
+	if d.expired(start.Add(5*budget), 0, true) || d.expired(start.Add(6*budget-time.Second), 0, false) {
+		t.Fatal("a slot in use must restart the budget")
+	}
+	if !d.expired(start.Add(6*budget+time.Second), 0, false) {
+		t.Fatal("not in use for the whole budget: must expire")
 	}
 }
 
