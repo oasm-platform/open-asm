@@ -275,6 +275,11 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     const { plan, reopened } = await this.put({ workspaceId, ownerUserId, periodAnchor });
     // Deleted and reported meanwhile: the control plane has it again
     if (reopened) return;
+    // Its deletion may have been reported before this `PUT`, or be under way
+    if (!(await this.workspaceExists(workspaceId))) {
+      await this.client.deleteWorkspace(workspaceId);
+      return;
+    }
     await this.apply(plan);
     await this.dataSource
       .getRepository(WorkspacePlan)
@@ -334,7 +339,8 @@ export class WorkspacePlanService implements WorkspacePlanPort {
    * mark. A crash before that leaves the stored mark behind the plan's, so the
    * next sync repeats the revocation, even for the same version; revoked grants
    * are skipped. The mark is not stored either while the plan's anchor is still
-   * to be taken, so that taking it revokes once more.
+   * to be taken, that of a newer deferred one included, so that taking it
+   * revokes once more.
    */
   async apply(plan: WorkspacePlanSnapshot): Promise<void> {
     const { workspaceId } = plan;
@@ -359,6 +365,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
       `UPDATE ee_workspace_plans
           SET "creditsRevokedBefore" = $2, status = 'confirmed'
         WHERE "workspaceId" = $1 AND "version" = $3
+          AND "snapshot"->>'deferredVersion' IS NULL
           AND ("creditsRevokedBefore" IS NULL OR "creditsRevokedBefore" <= $2)`,
       [workspaceId, owed, version.toString()],
     );
@@ -366,12 +373,16 @@ export class WorkspacePlanService implements WorkspacePlanPort {
 
   /** The plan row of a workspace that still exists. */
   private async liveRow(workspaceId: string): Promise<WorkspacePlan | null> {
-    const workspace = await this.dataSource.query<unknown[]>(
+    if (!(await this.workspaceExists(workspaceId))) return null;
+    return this.dataSource.getRepository(WorkspacePlan).findOneBy({ workspaceId });
+  }
+
+  private async workspaceExists(workspaceId: string): Promise<boolean> {
+    const found = await this.dataSource.query<unknown[]>(
       `SELECT 1 FROM workspaces WHERE id = $1`,
       [workspaceId],
     );
-    if (workspace.length === 0) return null;
-    return this.dataSource.getRepository(WorkspacePlan).findOneBy({ workspaceId });
+    return found.length > 0;
   }
 
   /**

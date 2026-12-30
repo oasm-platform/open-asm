@@ -369,8 +369,8 @@ describe('workspace plans in control plane mode (e2e)', () => {
       const workspaceId = await newWorkspace();
       const before = (await row(workspaceId))!;
       const stored = (await account(workspaceId)).periodAnchor;
-      // Refused now, within the limit two seconds later
-      const anchor = await dbNow(5 * 60 * 1000 + 1_500);
+      // Refused now, within the limit six seconds later
+      const anchor = await dbNow(5 * 60 * 1000 + 5_000);
       const changed = controlPlane.change(workspaceId, {
         planCode: 'pro',
         periodAnchor: anchor.toISOString(),
@@ -392,7 +392,7 @@ describe('workspace plans in control plane mode (e2e)', () => {
       expect(await grants(workspaceId)).toHaveLength(1);
       expect(loggedErrors().join()).toContain('period anchor');
 
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
       await sync.syncPlans();
 
       expect(await row(workspaceId)).toMatchObject({
@@ -404,18 +404,18 @@ describe('workspace plans in control plane mode (e2e)', () => {
       expect((await grants(workspaceId)).map((grant) => grant.amount)).toEqual([1_000, 77]);
     });
 
-    it('does not let a late older answer replace a deferred newer one', async () => {
-      const workspaceId = await newWorkspace();
+    /** Answers for a workspace, numbered from its stored version. */
+    const answersFor = async (workspaceId: string) => {
       const { version, periodAnchor } = (await row(workspaceId))!;
       const answer = (
         step: number,
         planCode: string,
         monthlyCredits: number,
-        anchor = periodAnchor,
+        patch: Partial<WorkspacePlanSnapshot> = {},
       ): WorkspacePlanSnapshot => ({
         workspaceId,
         planCode,
-        periodAnchor: anchor,
+        periodAnchor,
         version: Number(version) + step,
         current: entitlements(monthlyCredits),
         nextPlanCode: null,
@@ -423,10 +423,18 @@ describe('workspace plans in control plane mode (e2e)', () => {
         nextEffectiveAt: null,
         revokePlanCreditsIssuedBefore: null,
         subscription: null,
+        ...patch,
       });
+      return { version, answer };
+    };
+
+    it('does not let a late older answer replace a deferred newer one', async () => {
+      const workspaceId = await newWorkspace();
+      const { version, answer } = await answersFor(workspaceId);
 
       // Too far ahead to be taken: stored, but its version is not
-      await plans.apply(answer(2, 'newer', 50_000, await dbNow(10 * 60 * 1000)));
+      const tooFarAhead = await dbNow(10 * 60 * 1000);
+      await plans.apply(answer(2, 'newer', 50_000, { periodAnchor: tooFarAhead }));
       await plans.apply(answer(1, 'older', 7_000));
 
       expect(await row(workspaceId)).toMatchObject({
@@ -435,6 +443,33 @@ describe('workspace plans in control plane mode (e2e)', () => {
         version,
       });
       expect((await account(workspaceId)).monthlyAllowance).toBe(50_000);
+    });
+
+    it('does not confirm a newer answer deferred while an older one stores its mark', async () => {
+      const workspaceId = await newWorkspace();
+      const { version, answer } = await answersFor(workspaceId);
+      const revokePlanCreditsIssuedBefore = await dbNow();
+      const newer = answer(2, 'newer', 50_000, {
+        periodAnchor: await dbNow(10 * 60 * 1000),
+        revokePlanCreditsIssuedBefore,
+      });
+      const query = dataSource.query.bind(dataSource);
+      const spy = jest.spyOn(dataSource, 'query').mockImplementation(async (sql, parameters) => {
+        if (sql.includes('SET "creditsRevokedBefore"')) {
+          spy.mockRestore();
+          await plans.apply(newer);
+        }
+        return query(sql, parameters);
+      });
+
+      await plans.apply(answer(1, 'older', 7_000, { revokePlanCreditsIssuedBefore }));
+
+      expect(await row(workspaceId)).toMatchObject({
+        planCode: 'newer',
+        status: 'pending',
+        version: String(Number(version) + 1),
+        creditsRevokedBefore: null,
+      });
     });
 
     it('accepts an anchor slightly ahead of the clock', async () => {
@@ -909,6 +944,23 @@ describe('workspace plans in control plane mode (e2e)', () => {
       expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
     });
 
+    it('takes back a registration that arrives after the workspace is gone', async () => {
+      const workspaceId = await unregistered(await newUser());
+      controlPlane.down = false;
+      controlPlane.requests.length = 0;
+      let release = (): void => undefined;
+      controlPlane.gate = new Promise<void>((resolve) => (release = resolve));
+
+      const registering = plans.register(workspaceId);
+      await until(() => controlPlane.requestsFor(workspaceId, 'PUT').length > 0);
+      await remove(workspaceId);
+      release();
+      await registering;
+
+      expect(methods(workspaceId)).toEqual(['PUT', 'DELETE']);
+      expect(controlPlane.owners.has(workspaceId)).toBe(false);
+    });
+
     it('reports the deletions of the owner before registering the next workspace', async () => {
       const user = await newUser();
       const first = await createFor(user);
@@ -1283,9 +1335,10 @@ describe('workspace plans in control plane mode (e2e)', () => {
     it('does not wait for the control plane', async () => {
       let release = (): void => undefined;
       controlPlane.gate = new Promise<void>((resolve) => (release = resolve));
+      const user = await newUser();
       const started = Date.now();
 
-      const workspaceId = await createFor(await newUser());
+      const workspaceId = await createFor(user);
 
       expect(Date.now() - started).toBeLessThan(4_000);
       expect((await row(workspaceId))?.status).toBe('pending');

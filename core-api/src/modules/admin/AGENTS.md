@@ -63,7 +63,7 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 
 ## Data model
 
-- `system_configs`: a single row. `findOrCreateConfig()` creates it lazily. Columns: `name`, `logoPath` (`<bucket>/<key>`), `settings` jsonb keyed by section.
+- `system_configs`: a single row (the oldest, should there be more). `findOrCreateConfig()` creates it lazily; `readStoredSettings()` reads the stored sections without creating it. Columns: `name`, `logoPath` (`<bucket>/<key>`), `settings` jsonb keyed by section.
 - `SystemConfigsService.DEFAULT_SETTINGS` fills in missing sections on read. Defaults: `auth.allowSignUp = false`, `adminAccess.allowedIps = []`, mail server off, `cveIntelligence.enabled = false`.
 - `settings.adminAccess.allowedIps`: IPs or CIDR ranges (validated by `isIpOrCidr`, max 100). `updateSettings` trims and de-duplicates them, and refuses (400) a non-empty list that does not cover the saving admin's own IP, so they can't lock themselves out. Recovery if locked out anyway: clear the list in the `system_configs.settings` row.
 - `updateSettings` merges per section with one SQL `jsonb` statement, so concurrent saves of different fields don't overwrite each other. Don't replace it with load-modify-save.
@@ -86,7 +86,7 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 
 - `AdminGuard` injects `SystemConfigsService`, so every module with an `@Admin()` controller imports `SystemConfigsModule` (including `AdminWorkspacesModule`). Controller specs that compile a `TestingModule` must provide it.
 - The IP allow-list does not cover better-auth's `/api/auth/admin/*` routes (ban, set-role, impersonate, create-user): they are served by the better-auth handler, not Nest controllers. Password confirmation does cover those routes through `PasswordConfirmationHook`.
-- `SystemConfigsModule` is imported by `CveIntelligenceModule`, `AdminCveIntelligenceModule`, `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule` and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
+- `SystemConfigsModule` is imported by `CveIntelligenceModule`, `AdminCveIntelligenceModule`, `AdminUsersModule`, `AdminWorkspacesModule`, `AdminWorkersModule`, `SsoProvidersModule`, `ControlPlaneModule` (`ee/`) and `RootModule` (`GET /metadata` uses `getConfig` and `isSignUpAllowed`). It is not global.
 - `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.
 - `AdminModule` imports `ToolsModule` (`POST /admin/tools`), and `SystemConfigsModule` imports `StorageModule` (logo upload). Module order in `combine.module.ts` does not matter (the old tools ↔ workers ↔ jobs-registry cycle is gone).
 - `AdminWorkspaceCreditsService` reaches credits only through `WORKSPACE_CREDITS_PORT` (global, from `modules/workspace-credits`) and reuses its DTOs and mappers; it reads `workspaces` to answer 404 and owns the transaction of `requestGrant`.
