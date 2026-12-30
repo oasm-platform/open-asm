@@ -23,7 +23,7 @@ const (
 	EventSessionOutput
 	// EventImagePullProgress reports container-image pull progress (bytes
 	// downloaded across layers) for a single job. High-volume by nature — it
-	// is dropped like job output when the channel is full.
+	// is dropped like job output when the channel is half full.
 	EventImagePullProgress
 	// EventStopped is the last event: the worker has ended.
 	EventStopped
@@ -117,7 +117,7 @@ func eventLabel(t TuiEventType) string {
 
 // Emit sends an event to the TUI channel.
 // Critical events (completion, connection, error) are always delivered.
-// High-volume events (output, activity) are dropped when the channel is full.
+// High-volume events (output, activity) are dropped when the channel is half full.
 // In headless mode (events == nil), important events are logged to stderr.
 func Emit(events chan<- TuiEvent, event TuiEvent) {
 	if events == nil {
@@ -189,6 +189,12 @@ func Emit(events chan<- TuiEvent, event TuiEvent) {
 		return
 	}
 	event.Timestamp = time.Now()
+	switch event.Type {
+	case EventActivity, EventJobOutput, EventSessionOutput, EventMetrics, EventImagePullProgress:
+		if len(events) > cap(events)/2 && !event.Done {
+			return // the rest is for the events the tables depend on
+		}
+	}
 	switch event.Type {
 	case EventJobCompleted, EventConnected, EventDisconnected, EventError:
 		select {
