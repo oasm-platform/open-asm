@@ -263,3 +263,11 @@ func TestCancelToolEndsTheSessionsCommands(t *testing.T) {
 		t.Fatalf("another session's command was hit: %q", out)
 	}
 }
+
+func TestHostCommandMayEndInAComment(t *testing.T) {
+	rec := &recordingSender{}
+	runHostCommand(t, context.Background(), rec, "echo hi # say hi")
+	if out := strings.TrimSpace(strings.Join(rec.stdout, "")); out != "hi" || len(rec.exits) != 1 || rec.exits[0] != 0 {
+		t.Errorf("output %q, exits %v", out, rec.exits)
+	}
+}
