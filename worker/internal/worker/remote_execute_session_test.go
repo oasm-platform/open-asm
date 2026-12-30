@@ -182,7 +182,7 @@ func runHostCommand(t *testing.T, ctx context.Context, send remoteResultSender, 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		executeRemoteCommand(ctx, send, "s1", command, sb, nil, t.TempDir(), nil, false)
+		executeRemoteCommand(ctx, send, "s1", command, sb, nil, t.TempDir(), nil, false, func() {})
 	}()
 	select {
 	case <-done:

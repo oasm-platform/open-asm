@@ -125,7 +125,7 @@ func TestExecuteRemoteCommandProxiedRevokesAtExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recordingSender{}
-	executeRemoteCommand(context.Background(), rec, "sess-p", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false)
+	executeRemoteCommand(context.Background(), rec, "sess-p", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false, func() {})
 
 	out := strings.Join(rec.stdout, "")
 	if !strings.HasPrefix(out, "http://") || !strings.HasSuffix(out, "@127.0.0.1:4000") {
@@ -191,7 +191,7 @@ func TestRemoteCommandFlushesBeforeExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &exitCheckingSender{runs: runs, rec: rec, delivered: &delivered}
-	executeRemoteCommand(context.Background(), s, "sess-f", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false)
+	executeRemoteCommand(context.Background(), s, "sess-f", `printf '%s' "$HTTP_PROXY"`, sb, nil, "/tools", p, false, func() {})
 
 	if len(s.exits) != 1 || s.exits[0] != 0 {
 		t.Fatalf("exits = %v, want [0]", s.exits)
@@ -366,7 +366,7 @@ func TestExecuteRemoteCommandRemovesWgetRC(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &recordingSender{}
-	executeRemoteCommand(context.Background(), rec, "sess-rc", `test -s "$WGET2RC" && printf '%s' "$WGET2RC"`, sb, nil, "/tools", p, false)
+	executeRemoteCommand(context.Background(), rec, "sess-rc", `test -s "$WGET2RC" && printf '%s' "$WGET2RC"`, sb, nil, "/tools", p, false, func() {})
 	path := strings.Join(rec.stdout, "")
 	if path == "" || len(rec.exits) != 1 || rec.exits[0] != 0 {
 		t.Fatalf("command must see a non-empty WGET2RC file, out=%q exits=%v", path, rec.exits)
@@ -528,7 +528,7 @@ func TestExecuteRemoteCommandInterceptReachesEnv(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := &recordingSender{}
-		executeRemoteCommand(context.Background(), rec, "sess-i", `printf '%s' "$OASM_TLS_INTERCEPTED"`, sb, nil, "/tools", interceptProxy(egress.NewRunCredentials()), intercept)
+		executeRemoteCommand(context.Background(), rec, "sess-i", `printf '%s' "$OASM_TLS_INTERCEPTED"`, sb, nil, "/tools", interceptProxy(egress.NewRunCredentials()), intercept, func() {})
 		want := map[bool]string{true: "1", false: ""}[intercept]
 		if got := strings.Join(rec.stdout, ""); got != want {
 			t.Fatalf("intercept=%v: OASM_TLS_INTERCEPTED = %q, want %q", intercept, got, want)

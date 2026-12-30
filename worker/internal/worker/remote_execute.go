@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	pb "oasm-worker/internal/gen/workers"
@@ -372,11 +373,14 @@ func (r *commandRunner) start(ctx context.Context, send remoteResultSender, sess
 	}
 	Emit(r.events, TuiEvent{Type: EventSessionCommand, SessionID: sessionID, SessionCommand: command})
 
+	ended := sync.OnceFunc(func() {
+		r.sessions.end(sessionID)
+		freeSlot()
+	})
 	go func() {
 		defer done()
-		defer freeSlot()
-		defer r.sessions.end(sessionID)
-		executeRemoteCommand(runCtx, send, sessionID, command, sb, r.events, r.toolPath, r.proxy, intercept)
+		defer ended()
+		executeRemoteCommand(runCtx, send, sessionID, command, sb, r.events, r.toolPath, r.proxy, intercept, ended)
 	}()
 }
 
@@ -439,7 +443,10 @@ func isBrowserLine(command string) bool {
 	return command == "browser" || strings.HasPrefix(command, "browser ")
 }
 
-func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool) {
+// executeRemoteCommand runs one command and reports its output and result. It
+// calls ended once the command is over and before the result is sent: core may
+// answer a result with the next command before the send returns.
+func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool, ended func()) {
 	log := NewTuiLogger(events, "RemoteExec")
 	if events == nil {
 		log.Info("Executing in session %s", sessionID)
@@ -448,7 +455,7 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 	}
 
 	if sandbox.container != nil {
-		executeSandboxedCommand(ctx, handler, sessionID, command, sandbox.container, events)
+		executeSandboxedCommand(ctx, handler, sessionID, command, sandbox.container, events, ended)
 		return
 	}
 
@@ -464,6 +471,7 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
+		ended()
 		log.ErrorE("Failed to create stdout pipe", err)
 		_ = handler.SendError(ctx, fmt.Sprintf("stdout pipe failed: %v", err))
 		return
@@ -477,6 +485,7 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 	}
 
 	if err := cmd.Start(); err != nil {
+		ended()
 		log.ErrorE("Failed to start command", err)
 		_ = handler.SendError(ctx, fmt.Sprintf("command start failed: %v", err))
 		return
@@ -488,6 +497,7 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 		_ = killCommand(cmd.Process)
 	}
 	waitErr := cmd.Wait()
+	ended()
 	// Before EXIT is reported: background children that outlive the shell
 	// must not keep egress under this command's identity.
 	release()
@@ -570,7 +580,7 @@ func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessio
 // stdout chunks, then EXIT with the real exit code. Any sandbox failure
 // (engine down, create/exec error, cancellation) is an ERROR result — never a
 // retry on the host.
-func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sb agentCommandSandbox, events chan<- TuiEvent) {
+func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sb agentCommandSandbox, events chan<- TuiEvent, ended func()) {
 	startedAt := time.Now()
 	outputSize := 0
 
@@ -591,6 +601,7 @@ func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, se
 		})
 		return nil
 	})
+	ended()
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			err = fmt.Errorf("timed out after %s", agentCommandTimeout)
