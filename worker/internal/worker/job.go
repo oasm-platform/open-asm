@@ -1025,7 +1025,7 @@ drain:
 			// Health monitor: a container that crashed (exit != 0), turned
 			// unhealthy, or exited before the connector delivered Done is a
 			// startup failure — cancel the container on a detached context,
-			// fail the job with the log tail attached, and drop the pending
+			// fail the job (the finalization attaches the log tail), and drop the pending
 			// ExecuteJob. Exit-0 after Done is not a failure (connector
 			// finished; the drain will break on channel close).
 			if mgr == nil {
@@ -1053,9 +1053,6 @@ drain:
 			default:
 				continue
 			}
-			if tail != nil && tail.String() != "" {
-				reason += "\n--- container logs (last " + fmt.Sprintf("%d lines) ---", tailMaxLines) + "\n" + tail.String()
-			}
 			log.Warning("[%s] connector startup failure: %s exec=%s", entry.jobID, reason, execID)
 			proxy.SetError(execID, reason)
 			cleanupCtx, cancel := newDetachedCleanupContext()
@@ -1080,9 +1077,6 @@ drain:
 			// already be cancelled (worker reconnect) and would abort
 			// Stop/Cleanup, orphaning the container.
 			timeoutMsg := fmt.Sprintf("connector did not connect within %s (check image, WORKER_GRPC_ADDR, WORKER_TOKEN)", connectTimeout)
-			if tail != nil && tail.String() != "" {
-				timeoutMsg += "\n--- container logs (last " + fmt.Sprintf("%d lines) ---", tailMaxLines) + "\n" + tail.String()
-			}
 			if mgr != nil {
 				cleanupCtx, cancel := newDetachedCleanupContext()
 				if err := mgr.Cancel(cleanupCtx, execID); err != nil {

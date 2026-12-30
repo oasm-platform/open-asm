@@ -144,6 +144,9 @@ func TestHandleConnectorResultEarlyExitFailsWithTailAndBackoff(t *testing.T) {
 	if !strings.Contains(last.raw, "nuclei: BOOM fatal error") {
 		t.Fatalf("error payload must include container log tail, got %q", last.raw)
 	}
+	if n := strings.Count(last.raw, "--- container logs"); n != 1 {
+		t.Fatalf("error payload has %d log blocks, want 1: %q", n, last.raw)
+	}
 }
 
 // TestHandleConnectorResultTimeoutBacksOff tests the connect-timeout path also
@@ -151,7 +154,8 @@ func TestHandleConnectorResultEarlyExitFailsWithTailAndBackoff(t *testing.T) {
 func TestHandleConnectorResultTimeoutBacksOff(t *testing.T) {
 	resetWorkerGlobals()
 
-	client, _, fakeRT := newWorkerTestSetup(t)
+	client, jobsSrv, fakeRT := newWorkerTestSetup(t)
+	fakeRT.SetLogLines([][]byte{[]byte("cannot reach the worker\n")})
 	events := make(chan TuiEvent, 64)
 	proxy := connector.NewProxy()
 
@@ -172,12 +176,9 @@ func TestHandleConnectorResultTimeoutBacksOff(t *testing.T) {
 	proxy.Register(execID, resultCh)
 	tail := &tailBuffer{}
 
-	sessionCtx, sessionCancel := context.WithCancel(context.Background())
-	sessionCancel() // reconnect cancelled the session
-
 	done := make(chan struct{})
 	go func() {
-		handleConnectorResult(sessionCtx, execID, client, events, proxy, resultCh, time.Now(), 50*time.Millisecond, mgr, tail)
+		handleConnectorResult(context.Background(), execID, client, events, proxy, resultCh, time.Now(), 200*time.Millisecond, mgr, tail)
 		close(done)
 	}()
 	select {
@@ -188,6 +189,13 @@ func TestHandleConnectorResultTimeoutBacksOff(t *testing.T) {
 
 	if ok, _ := backoff.Allow(image); ok {
 		t.Fatal("expected image backing off after connect timeout")
+	}
+	results := jobsSrv.getResults()
+	if len(results) != 1 {
+		t.Fatalf("got %d submissions, want 1", len(results))
+	}
+	if n := strings.Count(results[0].raw, "--- container logs"); n != 1 {
+		t.Fatalf("error payload has %d log blocks, want 1: %q", n, results[0].raw)
 	}
 }
 
