@@ -4,10 +4,10 @@ import { Test } from '@nestjs/testing';
 import { UnmeteredWorkspaceCredits } from './unmetered-workspace-credits';
 import { WorkspaceCreditsController } from './workspace-credits.controller';
 import { WorkspaceCreditsModule } from './workspace-credits.module';
-import { WORKSPACE_CREDITS_PORT } from './workspace-credits.port';
+import { WORKSPACE_CREDITS_PORT, type WorkspaceCreditsPort } from './workspace-credits.port';
 
 const METERED = Symbol('METERED');
-const metered = { isEnabled: () => true };
+const metered = { isEnabled: () => true } as WorkspaceCreditsPort;
 
 @Module({
   providers: [{ provide: METERED, useValue: metered }],

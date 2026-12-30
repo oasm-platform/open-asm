@@ -1,6 +1,7 @@
 import { NotFoundError } from '@/common/errors/domain.errors';
 import type { EntityManager } from 'typeorm';
 import { UnmeteredWorkspaceCredits } from './unmetered-workspace-credits';
+import type { WorkspaceCreditsPort } from './workspace-credits.port';
 
 const workspaceId = '0b7d3f0a-6f0e-4f4e-9d5a-1c2b3a4d5e6f';
 
@@ -17,7 +18,7 @@ const untouchableManager = () => {
 };
 
 describe('UnmeteredWorkspaceCredits', () => {
-  const credits = new UnmeteredWorkspaceCredits();
+  const credits: WorkspaceCreditsPort = new UnmeteredWorkspaceCredits();
 
   it('is not enabled', () => {
     expect(credits.isEnabled()).toBe(false);

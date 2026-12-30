@@ -4,10 +4,10 @@ import { Test } from '@nestjs/testing';
 import { DisabledWorkspacePlan } from './disabled-workspace-plan';
 import { WorkspacePlanController } from './workspace-plan.controller';
 import { WorkspacePlanModule } from './workspace-plan.module';
-import { WORKSPACE_PLAN_PORT } from './workspace-plan.port';
+import { WORKSPACE_PLAN_PORT, type WorkspacePlanPort } from './workspace-plan.port';
 
 const COMMERCIAL = Symbol('COMMERCIAL');
-const commercial = { isEnabled: () => true };
+const commercial = { isEnabled: () => true } as WorkspacePlanPort;
 
 @Module({
   providers: [{ provide: COMMERCIAL, useValue: commercial }],

@@ -43,7 +43,10 @@ interface PlanRow {
   workspaceId: string;
   ownerUserId: string;
   planCode: string;
-  snapshot: { current: { limits: { monthlyCredits: number } } };
+  snapshot: {
+    current: { limits: { monthlyCredits: number } };
+    nextEffectiveAt: string | null;
+  };
   periodAnchor: Date;
   version: string;
   creditsRevokedBefore: Date | null;

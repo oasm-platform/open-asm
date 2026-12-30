@@ -1,7 +1,7 @@
 import { WorkspacePermissions } from '@/common/decorators/workspace-permissions.decorator';
 import { WorkspacePermissionGuard } from '@/common/guards/workspace-permission.guard';
 import { NotFoundException, RequestMethod } from '@nestjs/common';
-import type { ExecutionContext } from '@nestjs/common';
+import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import {
   GUARDS_METADATA,
   METHOD_METADATA,
@@ -205,7 +205,7 @@ describe('WorkspaceCreditsController', () => {
 });
 
 describe('WorkspaceCreditsEnabledGuard', () => {
-  const guard = (enabled: boolean) =>
+  const guard = (enabled: boolean): CanActivate =>
     new WorkspaceCreditsEnabledGuard(
       fakePort(enabled) as unknown as WorkspaceCreditsPort,
     );
