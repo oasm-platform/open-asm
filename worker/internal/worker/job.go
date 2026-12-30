@@ -304,6 +304,8 @@ func dataRaw(log *TuiLogger, jobID string, items []json.RawMessage, mask *securi
 // submitCategoryResult submits the command output to the appropriate category-specific endpoint.
 // Falls back to the deprecated generic endpoint for unknown categories.
 func submitCategoryResult(ctx context.Context, grpcClient *grpcclient.Client, job grpcclient.JobRef, category string, isError bool, raw string) error {
+	// Tool output and cut log lines can hold bytes gRPC refuses to send.
+	raw = strings.ToValidUTF8(raw, "\uFFFD")
 	switch category {
 	case "subdomains":
 		return grpcClient.SubmitSubdomainsResult(ctx, job, isError, raw, nil)
@@ -1211,7 +1213,7 @@ drain:
 			reason = "connector disconnected before Done"
 		}
 		log.Warning("[%s] Connector stopped early (%s): submitting what it collected so far", entry.jobID, reason)
-		claim.PartialReason = reason
+		claim.PartialReason = strings.ToValidUTF8(reason, "\uFFFD")
 		succeeded, submit = true, submitCollected
 	case hasError && errMsg != "", !hadDone:
 		if errMsg == "" {

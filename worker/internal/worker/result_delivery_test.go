@@ -11,6 +11,7 @@ import (
 
 	"oasm-worker/internal/connector"
 	connectorpb "oasm-worker/internal/gen/connector"
+	"oasm-worker/internal/grpcclient"
 )
 
 // Set once: drains that outlive their test still read these.
@@ -139,5 +140,24 @@ func TestResultDeliveryOutlivesTheSessionBriefly(t *testing.T) {
 	_, completed, _ = finishedJob(t, ctx, func(int) error { return status.Error(codes.Unavailable, "") })
 	if e := waitCompleted(t, completed); e.Success {
 		t.Fatalf("got success: %+v", e)
+	}
+}
+
+// Tool output is bytes: gRPC refuses a string that is not UTF-8, and the job
+// would stay in progress without its error.
+func TestResultWithInvalidUTF8IsSent(t *testing.T) {
+	resetWorkerGlobals()
+	client, srv, _ := newWorkerTestSetup(t)
+	for _, category := range []string{"vulnerabilities", "subdomains", "custom"} {
+		submitCategoryError(context.Background(), client, make(chan TuiEvent, 16), grpcclient.JobRef{ID: category}, category, "server: caf\xe9")
+	}
+	results := srv.getResults()
+	if len(results) != 3 {
+		t.Fatalf("core got %d of 3 errors", len(results))
+	}
+	for _, r := range results {
+		if r.raw != "server: caf\uFFFD" {
+			t.Errorf("%s: raw = %q", r.jobID, r.raw)
+		}
 	}
 }
