@@ -36,6 +36,10 @@ import {
   UpdateTargetDto,
 } from './dto/targets.dto';
 import {
+  ImportKnownAssetsDto,
+  ImportKnownAssetsResponseDto,
+} from './dto/import-known-assets.dto';
+import {
   GetTargetChangesQueryDto,
   GetTargetRunsQueryDto,
   TargetChangeDto,
@@ -362,6 +366,34 @@ export class TargetsController {
     @WorkspaceId() workspaceId: string,
   ) {
     return this.targetsService.reScan(id, workspaceId);
+  }
+
+  @Doc({
+    summary: 'Import known hostnames into a DOMAIN target',
+    description:
+      'Adds known hostnames (with optional known IPs) to an existing DOMAIN target. Hosts outside the target domain are rejected per row; a hostname that is already its own target in the workspace is skipped with covered_by_target. Import never creates a target and starts resolve-only DNS.',
+    response: {
+      serialization: ImportKnownAssetsResponseDto,
+    },
+    request: {
+      getWorkspaceId: true,
+    },
+  })
+  @ApiKeyAccess()
+  @WorkspaceAccess('target.write', 'asset.write')
+  @Post(':id/assets/import')
+  importKnownAssets(
+    @Param() { id }: IdQueryParamDto,
+    @Body() dto: ImportKnownAssetsDto,
+    @WorkspaceId() workspaceId: string,
+    @UserContext() userContext: UserContextPayload,
+  ) {
+    return this.targetsService.importKnownAssets(
+      id,
+      dto,
+      workspaceId,
+      userContext,
+    );
   }
 
   @Doc({

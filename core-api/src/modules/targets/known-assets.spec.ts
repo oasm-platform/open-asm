@@ -1,0 +1,51 @@
+import {
+  isHostUnderApex,
+  normalizeKnownHostInput,
+  normalizeKnownHostValue,
+  normalizeKnownIp,
+} from './known-assets';
+
+describe('known-assets helpers', () => {
+  it('normalizes hostnames and URLs to a canonical hostname', () => {
+    expect(normalizeKnownHostInput('APP.Example.COM.')).toEqual({
+      host: 'app.example.com',
+    });
+    expect(
+      normalizeKnownHostInput('https://user:pass@App.Example.com/path?q=1'),
+    ).toEqual({ host: 'app.example.com' });
+    expect(
+      normalizeKnownHostInput('http://xn--bcher-kva.example'),
+    ).toEqual({ host: 'xn--bcher-kva.example' });
+    expect(normalizeKnownHostValue('Bücher.example')).toBe(
+      'xn--bcher-kva.example',
+    );
+  });
+
+  it('rejects bare IPs, wildcards, ports and malformed hosts', () => {
+    expect(normalizeKnownHostInput('203.0.113.7')).toEqual({
+      problem: 'ip_not_allowed',
+    });
+    expect(normalizeKnownHostInput('*.example.com')).toEqual({
+      problem: 'wildcard_not_allowed',
+    });
+    expect(normalizeKnownHostInput('https://[2001:db8::1]/')).toEqual({
+      problem: 'ip_not_allowed',
+    });
+    for (const bad of ['', 'app.example.com:443', 'a b.example.com', 'http://', 'bad_label.example.com']) {
+      expect(normalizeKnownHostInput(bad)).toEqual({ problem: 'invalid_host' });
+    }
+  });
+
+  it('accepts only the apex or names below it', () => {
+    expect(isHostUnderApex('example.com', 'example.com')).toBe(true);
+    expect(isHostUnderApex('app.example.com', 'example.com')).toBe(true);
+    expect(isHostUnderApex('evil-example.com', 'example.com')).toBe(false);
+    expect(isHostUnderApex('example.com.evil.test', 'example.com')).toBe(false);
+  });
+
+  it('canonicalizes optional known IPs', () => {
+    expect(normalizeKnownIp('203.0.113.10')).toBe('203.0.113.10');
+    expect(normalizeKnownIp('2001:0DB8:0:0:0:0:0:1')).toBe('2001:db8::1');
+    expect(normalizeKnownIp('not-an-ip')).toBeNull();
+  });
+});

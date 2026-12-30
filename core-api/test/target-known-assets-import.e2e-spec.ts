@@ -1,0 +1,284 @@
+import type { App } from 'supertest/types';
+import type { DataSource } from 'typeorm';
+import * as request from 'supertest';
+import { AssetQueryService } from '../src/modules/assets/asset-query.service';
+import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
+import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
+
+/**
+ * Known hostnames are imported into an existing DOMAIN target (never a new
+ * target), outside/covered/rejected rows are explained per row, known IPs are
+ * kept as observations, and the import starts a resolve-only dnsx run.
+ */
+describe('Known hostname import (e2e)', () => {
+  jest.setTimeout(60_000);
+
+  let app: TestApp;
+  let server: App;
+  let dataSource: DataSource;
+  let assets: AssetQueryService;
+  let cookie: string;
+  let workspaceId: string;
+  let userId: string;
+  let root: string;
+  let rootTargetId: string;
+  let appTargetId: string;
+
+  const KNOWN_IP = '8.8.4.4';
+
+  const listQuery = (extra: Record<string, unknown> = {}) =>
+    ({
+      page: 1,
+      limit: 50,
+      sortBy: 'ip',
+      sortOrder: 'ASC',
+      ...extra,
+    }) as never;
+
+  const waitForResolutionRun = async (): Promise<
+    Array<{
+      id: string;
+      steps: Record<string, unknown>;
+      scope: { targetIds?: string[]; assetIds?: string[] };
+    }>
+  > => {
+    for (let i = 0; i < 50; i++) {
+      const rows: Array<{
+        id: string;
+        steps: Record<string, unknown>;
+        scope: { targetIds?: string[]; assetIds?: string[] };
+      }> = await dataSource.query(
+        `SELECT jh.id, jh.steps, jh.scope
+           FROM job_histories jh
+           JOIN workflows w ON w.id = jh."workflowId"
+          WHERE w."filePath" = 'known_host_resolution.yaml'
+            AND w."workspaceId" = $1
+            AND jh.scope -> 'targetIds' ? $2
+          ORDER BY jh."createdAt" DESC
+          LIMIT 1`,
+        [workspaceId, rootTargetId],
+      );
+      if (rows.length > 0 && Object.keys(rows[0].steps ?? {}).length > 0) {
+        return rows;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return [];
+  };
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    server = app.server;
+    dataSource = app.dataSource;
+    assets = app.app.get(AssetQueryService);
+
+    const ctx = await createUserWithWorkspace(server, 'known-import');
+    cookie = ctx.user.cookie;
+    workspaceId = ctx.workspace.id;
+    userId = ctx.user.userId;
+    const stamp = Date.now();
+    root = `known-import-${stamp}.example.com`;
+
+    await dataSource.query(
+      'DELETE FROM ip_geolocations WHERE ip = $1::inet',
+      [KNOWN_IP],
+    );
+    await dataSource.query(
+      `INSERT INTO ip_geolocations (ip, status, "countryCode", "countryName", source, "geoUpdatedAt", "nextRefreshAt")
+       VALUES ($1::inet, 'RESOLVED', 'US', 'United States', 'e2e', now(), now() + interval '30 days')`,
+      [KNOWN_IP],
+    );
+
+    const created = await request(server)
+      .post('/api/targets/bulk')
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({
+        targets: [
+          { value: root, type: 'DOMAIN' },
+          { value: `app.${root}`, type: 'DOMAIN' },
+        ],
+      })
+      .expect(201);
+    rootTargetId = created.body.created.find(
+      (target: { value: string }) => target.value === root,
+    ).id;
+    appTargetId = created.body.created.find(
+      (target: { value: string }) => target.value === `app.${root}`,
+    ).id;
+  });
+
+  afterAll(async () => {
+    await dataSource.query(
+      'DELETE FROM ip_geolocations WHERE ip = $1::inet',
+      [KNOWN_IP],
+    );
+    await cleanupE2eData(dataSource, {
+      workspaceIds: [workspaceId],
+      userIds: [userId],
+    });
+    await closeTestApp(app.app);
+  });
+
+  it('imports into the existing DOMAIN target and reports per-row outcomes', async () => {
+    const api = `api.${root}`;
+    const web = `web.${root}`;
+    const known = `known.${root}`;
+    const res = await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({
+        items: [
+          { host: api },
+          { host: `https://${web}/login` },
+          { host: known, ip: KNOWN_IP },
+          { host: `app.${root}` },
+          { host: `evil-${root}` },
+          { host: '203.0.113.7' },
+          { host: `*.${root}` },
+          { host: `bad.${root}`, ip: 'not-an-ip' },
+          { host: api },
+        ],
+      })
+      .expect(201);
+
+    const results = res.body.results as Array<{
+      index: number;
+      status: string;
+      host?: string;
+      assetId?: string;
+      target?: { id: string; value: string };
+      reason?: string;
+    }>;
+    expect(results.map((row) => row.status)).toEqual([
+      'created',
+      'created',
+      'created',
+      'covered_by_target',
+      'rejected',
+      'rejected',
+      'rejected',
+      'rejected',
+      'existing',
+    ]);
+    expect(results[3].target).toEqual({ id: appTargetId, value: `app.${root}` });
+    expect(results[4].reason).toBe('outside_target_domain');
+    expect(results[5].reason).toBe('ip_not_allowed');
+    expect(results[6].reason).toBe('wildcard_not_allowed');
+    expect(results[7].reason).toBe('invalid_ip');
+    expect(res.body.summary).toEqual({
+      created: 3,
+      existing: 1,
+      coveredByTarget: 1,
+      rejected: 4,
+    });
+
+    // No target was created by the import.
+    const targetRows: Array<{ id: string; value: string }> =
+      await dataSource.query(
+        `SELECT id, value FROM targets WHERE "workspaceId" = $1 AND type = 'DOMAIN' ORDER BY value`,
+        [workspaceId],
+      );
+    expect(targetRows.map((row) => row.value).sort()).toEqual(
+      [root, `app.${root}`].sort(),
+    );
+
+    const assetRows: Array<{
+      value: string;
+      isPrimary: boolean;
+      isEnabled: boolean;
+      metadata: Record<string, unknown> | null;
+    }> = await dataSource.query(
+      `SELECT value, "isPrimary", "isEnabled", metadata
+         FROM assets WHERE "targetId" = $1 AND value = ANY($2::text[])
+        ORDER BY value`,
+      [rootTargetId, [api, web, known]],
+    );
+    expect(assetRows).toHaveLength(3);
+    for (const row of assetRows) {
+      expect(row.isPrimary).toBe(false);
+      expect(row.isEnabled).toBe(true);
+      expect((row.metadata as { knownImport?: unknown })?.knownImport).toBeTruthy();
+    }
+
+    const knownAsset = results[2].assetId as string;
+    const observations: Array<{ ip: string; source: string }> =
+      await dataSource.query(
+        `SELECT host(ip) AS ip, source FROM ip_observations
+          WHERE "assetId" = $1 AND source = 'known_ip'`,
+        [knownAsset],
+      );
+    expect(observations).toEqual([{ ip: KNOWN_IP, source: 'known_ip' }]);
+
+    // Give the known host a service so it enters the IP tab / geo facets.
+    await dataSource.query(
+      `INSERT INTO asset_services (value, port, "assetId") VALUES ($1, 443, $2)`,
+      [`known.${root}`, knownAsset],
+    );
+    const tab = await assets.getIpAssets(
+      listQuery({
+        filter: {
+          logic: 'and',
+          items: [{ field: 'country', op: 'eq', value: 'US' }],
+        },
+      }),
+      workspaceId,
+    );
+    expect(tab.data.map((row) => row.ip)).toContain(KNOWN_IP);
+
+    // The import starts the resolve-only workflow for the target's hosts.
+    // E2E has no node-mode worker, so connector jobs cannot dispatch; the run
+    // itself (and its target scope) proves the import event reached the runner.
+    const runs = await waitForResolutionRun();
+    expect(runs).toHaveLength(1);
+    expect(runs[0].scope.targetIds).toContain(rootTargetId);
+    // Only accepted host assets are resolved; the target's primary host and
+    // other existing assets are not part of this run.
+    expect(runs[0].scope.assetIds).toEqual([
+      results[0].assetId,
+      results[1].assetId,
+      results[2].assetId,
+    ]);
+    expect(Object.keys(runs[0].steps)).toContain('resolve_hosts');
+    const workflowRows: Array<{
+      name: string;
+      content: { jobs: Record<string, unknown> };
+    }> = await dataSource.query(
+      `SELECT name, content FROM workflows
+        WHERE "workspaceId" = $1 AND "filePath" = 'known_host_resolution.yaml'`,
+      [workspaceId],
+    );
+    expect(workflowRows).toHaveLength(1);
+    expect(workflowRows[0].content.jobs.resolve_hosts).toMatchObject({
+      run: 'dnsx',
+      input: ['host'],
+    });
+  });
+
+  it('is idempotent and only accepts DOMAIN targets', async () => {
+    const api = `api.${root}`;
+    const res = await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host: api }] })
+      .expect(201);
+    expect(res.body.results).toEqual([
+      expect.objectContaining({ status: 'existing', host: api }),
+    ]);
+
+    const ipTarget = await request(server)
+      .post('/api/targets/bulk')
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ targets: [{ value: '9.9.9.9', type: 'IP' }] })
+      .expect(201);
+    await request(server)
+      .post(`/api/targets/${ipTarget.body.created[0].id}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host: `x.${root}` }] })
+      .expect(400);
+  });
+});

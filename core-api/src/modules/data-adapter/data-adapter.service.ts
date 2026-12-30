@@ -536,6 +536,59 @@ export class DataAdapterService {
   }
 
   /**
+   * Resolve-only DNS ingest for the `dnsx` connector. Unlike subdomains(),
+   * this does not create assets and it refreshes the job's existing asset
+   * (including a non-primary imported host) so a re-resolve updates its DNS
+   * records. The DNS rows are replaced; known_ip / target_ip observations
+   * survive because syncDnsFacets only touches dns_a / dns_aaaa.
+   */
+  public async resolveKnownHosts({
+    data,
+    job,
+  }: DataAdapterInput<Asset[]>): Promise<void> {
+    const entries = Array.isArray(data) ? data : [];
+    if (entries.length === 0 || !job.asset?.id) return;
+    const normalize = (value: unknown): string =>
+      typeof value === 'string'
+        ? value.trim().toLowerCase().replace(/\.$/, '')
+        : '';
+    const wanted = normalize(job.asset.value);
+    const entry = entries.find((item) => normalize(item?.value) === wanted);
+    if (!entry || !job.asset.id) return;
+    const records = (entry.dnsRecords ?? {}) as Record<string, string[]>;
+    if (Object.keys(records).length === 0) return;
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const asset = await queryRunner.manager
+        .getRepository(Asset)
+        .findOne({ where: { id: job.asset.id } });
+      if (!asset) {
+        throw new Error(`Asset ${job.asset.id} not found for DNS resolve`);
+      }
+      await queryRunner.manager.update(
+        Asset,
+        { id: asset.id },
+        { dnsRecords: records, lastSeenAt: () => 'now()' },
+      );
+      const dnsIps = await this.syncDnsFacets(
+        queryRunner.manager,
+        new Map([[asset.id, records]]),
+        asset.workspaceId,
+      );
+      await queryRunner.commitTransaction();
+      void this.requestGeolocation(dnsIps);
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  /**
    * Upsert a batch of discovered assets under one target.
    *
  * - Deduplicates assets in memory by `value`.
@@ -1487,7 +1540,16 @@ export class DataAdapterService {
         throw new Error('Job category is undefined');
       }
 
-      const syncFunction = syncFunctions[job.category];
+      const syncFunction =
+        job.category === ToolCategory.SUBDOMAINS &&
+        job.tool?.name === 'dnsx'
+          ? {
+              handler: (input: DataAdapterInput<unknown>) =>
+                this.resolveKnownHosts(
+                  input as unknown as DataAdapterInput<Asset[]>,
+                ),
+            }
+          : syncFunctions[job.category];
 
       // Check if we have a function for this category
       if (!syncFunction) {

@@ -20,6 +20,7 @@ import { FastScanDialog } from '../vulnerabilities/components/fast-scan-dialog';
 import { VulnerabilitiesView } from '../vulnerabilities/vulnerabilities-view';
 import AssetsDiscovering from './assets-discovering';
 import { GitOrgDetail } from './git-org-detail';
+import { ImportKnownAssetsDialog } from './components/import-known-assets-dialog';
 import { TargetSwitcher } from './components/target-switcher';
 import { TargetActivityTab } from './tabs/activity-tab';
 import { TargetOverviewTab } from './tabs/overview-tab';
@@ -191,6 +192,14 @@ export function DetailTarget() {
           <p className="text-sm text-muted-foreground hidden md:block">
             {t('targets.detail.discovered', { time: fromNow(target.lastDiscoveredAt) })}
           </p>
+          {target.type === TargetType.DOMAIN && (
+            <ImportKnownAssetsDialog
+              target={{ id: target.id, value: target.value }}
+              onImported={() => {
+                void refetch();
+              }}
+            />
+          )}
         </div>
       }
     >

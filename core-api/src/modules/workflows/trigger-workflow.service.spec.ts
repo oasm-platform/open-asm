@@ -121,6 +121,22 @@ describe('TriggerWorkflowService', () => {
       });
     });
 
+    it('narrows the run to the accepted assets of a known-host import', async () => {
+      service.onModuleInit();
+      await invokeHandler('target.domain.known-assets-import', mockTarget, {
+        assetIds: ['asset-1', 'asset-2', ''],
+      });
+
+      expect(mockWorkflowRunner.startRun).toHaveBeenCalledWith({
+        workflow: mockWorkflow,
+        workspaceId: 'workspace-uuid',
+        jobName: 'domain_discovery - example.com',
+        jobRunType: JobRunType.MANUAL,
+        targetIds: ['target-uuid'],
+        assetIds: ['asset-1', 'asset-2'],
+      });
+    });
+
     it('starts nothing, quietly, when the workspace is banned', async () => {
       const mockQb = (mockDataSource.getRepository() as {
         createQueryBuilder: () => { getOne: jest.Mock };

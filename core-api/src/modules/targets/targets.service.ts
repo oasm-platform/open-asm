@@ -56,6 +56,18 @@ import { resolveTargetLogo } from './target-logo';
 import { STALE_DAYS } from './target-overview.service';
 import { EXPORT_CHUNK, type TargetExportRow } from './targets-export';
 import { TargetSourceDto, toTargetSourceDto } from './target-source.dto';
+import {
+  ImportKnownAssetResultDto,
+  ImportKnownAssetsDto,
+  ImportKnownAssetsResponseDto,
+} from './dto/import-known-assets.dto';
+import {
+  KNOWN_ASSETS_IMPORT_EVENT,
+  isHostUnderApex,
+  normalizeKnownHostInput,
+  normalizeKnownHostValue,
+  normalizeKnownIp,
+} from './known-assets';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
 /** Rows per INSERT — 4 bind params each, well under PostgreSQL's 65535 limit. */
@@ -814,6 +826,235 @@ export class TargetsService implements OnModuleInit {
     }
 
     return result;
+  }
+
+  /**
+   * Imports known hostnames (with optional known IPs) into an existing DOMAIN
+   * target. The target's apex is the only accepted scope; importing never
+   * creates a target. Existing assets are reused, and a hostname that is
+   * already its own DOMAIN target in this workspace is skipped with
+   * `covered_by_target`.
+   */
+  public async importKnownAssets(
+    targetId: string,
+    dto: ImportKnownAssetsDto,
+    workspaceId: string,
+    userContext: UserContextPayload,
+  ): Promise<ImportKnownAssetsResponseDto> {
+    const target = await this.findInWorkspace(targetId, workspaceId);
+    if (!target) throw new NotFoundError('Target not found in workspace');
+    if (target.type !== TargetType.DOMAIN) {
+      throw new InvalidInputError(
+        'Known hostnames can only be imported into a DOMAIN target',
+      );
+    }
+    const apex = normalizeKnownHostValue(target.value);
+    if (!apex) {
+      throw new InvalidInputError('Target is not a valid DOMAIN target');
+    }
+
+    const results: ImportKnownAssetResultDto[] = [];
+    const knownIps: string[] = [];
+    const acceptedIds = new Set<string>();
+    let accepted = 0;
+
+    await this.repo.manager.transaction(async (manager) => {
+      const domainTargets = await manager.getRepository(Target).find({
+        where: { workspaceId, type: TargetType.DOMAIN },
+      });
+      const targetByValue = new Map<string, Target>();
+      for (const row of domainTargets) {
+        const value = normalizeKnownHostValue(row.value);
+        if (value) targetByValue.set(value, row);
+      }
+
+      const existingAssets = await manager.getRepository(Asset).find({
+        where: { targetId: target.id },
+      });
+      const existingByValue = new Map<string, { id: string; value: string }>();
+      for (const asset of existingAssets) {
+        const value = normalizeKnownHostValue(asset.value);
+        if (value) existingByValue.set(value, asset);
+      }
+
+      const createdAssets: Array<{
+        id: string;
+        value: string;
+        target: { id: string };
+        isPrimary: boolean;
+        isEnabled: boolean;
+        workspaceId: string;
+        metadata: { knownImport: { importedAt: string; importedBy: string } };
+      }> = [];
+      const knownIpRows: Array<{
+        workspaceId: string;
+        assetId: string;
+        ip: string;
+        source: 'known_ip';
+      }> = [];
+
+      for (const [index, item] of dto.items.entries()) {
+        const value = item.host;
+        const normalized = normalizeKnownHostInput(value);
+        if ('problem' in normalized) {
+          results.push({
+            index,
+            value,
+            status: 'rejected',
+            reason: normalized.problem,
+          });
+          continue;
+        }
+        const host = normalized.host;
+        if (!isHostUnderApex(host, apex)) {
+          results.push({
+            index,
+            value,
+            host,
+            status: 'rejected',
+            reason: 'outside_target_domain',
+          });
+          continue;
+        }
+
+        const rawIp = item.ip?.trim();
+        let ip: string | undefined;
+        if (rawIp) {
+          const normalizedIp = normalizeKnownIp(rawIp);
+          if (!normalizedIp) {
+            results.push({
+              index,
+              value,
+              host,
+              status: 'rejected',
+              reason: 'invalid_ip',
+            });
+            continue;
+          }
+          ip = normalizedIp;
+        }
+
+        const existing = existingByValue.get(host);
+        if (existing) {
+          results.push({
+            index,
+            value,
+            host,
+            ...(ip ? { ip } : {}),
+            status: 'existing',
+            assetId: existing.id,
+          });
+          acceptedIds.add(existing.id);
+          accepted++;
+          if (ip) {
+            knownIpRows.push({
+              workspaceId,
+              assetId: existing.id,
+              ip,
+              source: 'known_ip',
+            });
+            knownIps.push(ip);
+          }
+          continue;
+        }
+
+        const covering = targetByValue.get(host);
+        if (covering) {
+          results.push({
+            index,
+            value,
+            host,
+            status: 'covered_by_target',
+            target: { id: covering.id, value: covering.value },
+          });
+          continue;
+        }
+
+        const id = randomUUID();
+        const asset = {
+          id,
+          value: host,
+          target: { id: target.id },
+          isPrimary: false,
+          isEnabled: true,
+          workspaceId,
+          metadata: {
+            knownImport: {
+              importedAt: new Date().toISOString(),
+              importedBy: userContext.id,
+            },
+          },
+        };
+        createdAssets.push(asset);
+        existingByValue.set(host, asset);
+        results.push({
+          index,
+          value,
+          host,
+          ...(ip ? { ip } : {}),
+          status: 'created',
+          assetId: id,
+        });
+        acceptedIds.add(id);
+        accepted++;
+        if (ip) {
+          knownIpRows.push({
+            workspaceId,
+            assetId: id,
+            ip,
+            source: 'known_ip',
+          });
+          knownIps.push(ip);
+        }
+      }
+
+      for (let i = 0; i < createdAssets.length; i += ASSET_INSERT_CHUNK) {
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(Asset)
+          .values(createdAssets.slice(i, i + ASSET_INSERT_CHUNK))
+          .orIgnore()
+          .execute();
+      }
+      for (let i = 0; i < knownIpRows.length; i += ASSET_INSERT_CHUNK) {
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(IpObservation)
+          .values(knownIpRows.slice(i, i + ASSET_INSERT_CHUNK))
+          .orIgnore()
+          .execute();
+      }
+    });
+
+    if (knownIps.length > 0) {
+      void this.ipGeolocation.requestLookup(knownIps).catch((error: unknown) => {
+        this.logger.warn(
+          `IP geolocation request failed for ${knownIps.length} known imported addresses: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    }
+
+    // Inventory-only: start resolve-only DNS for the target's hosts; do not
+    // publish asset.discovered (that event feeds project auto-add and can
+    // start project workflows).
+    if (accepted > 0) {
+      this.eventEmitter.emit(KNOWN_ASSETS_IMPORT_EVENT, target, {
+        assetIds: [...acceptedIds],
+      });
+    }
+
+    const summary = { created: 0, existing: 0, coveredByTarget: 0, rejected: 0 };
+    for (const result of results) {
+      if (result.status === 'created') summary.created++;
+      else if (result.status === 'existing') summary.existing++;
+      else if (result.status === 'covered_by_target') summary.coveredByTarget++;
+      else summary.rejected++;
+    }
+    return { targetId: target.id, results, summary };
   }
 
   /**

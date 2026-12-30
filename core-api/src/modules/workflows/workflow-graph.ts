@@ -521,9 +521,10 @@ export function withResolvedCategories(
 }
 
 /**
- * Drops every step that runs the SUBDOMAINS category when the workspace has
- * assets discovery disabled, and removes the edges pointing at them so their
- * dependents become roots instead of waiting forever. Expects a graph from
+ * Drops passive SUBDOMAINS discovery steps when the workspace has assets
+ * discovery disabled, and removes the edges pointing at them so their
+ * dependents become roots instead of waiting forever. `dnsx` shares the
+ * category but is resolve-only, so it stays runnable. Expects a graph from
  * withResolvedCategories.
  *
  * A step with an unknown category is kept — better to run it than to silently
@@ -537,7 +538,10 @@ export function filterGraphByAssetsDiscovery(
 
   const dropped = new Set(
     graph.steps
-      .filter((step) => step.category === ToolCategory.SUBDOMAINS)
+      .filter(
+        (step) =>
+          step.category === ToolCategory.SUBDOMAINS && step.run !== 'dnsx',
+      )
       .map((step) => step.id),
   );
   if (dropped.size === 0) return graph;

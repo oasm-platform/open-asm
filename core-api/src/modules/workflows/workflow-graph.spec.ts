@@ -417,6 +417,16 @@ describe('filterGraphByAssetsDiscovery', () => {
     expect(filtered.steps.map((step) => step.id)).toEqual(['vuln']);
     expect(filtered.byId.get('vuln')?.needs).toEqual([]);
   });
+
+  it('keeps the resolve-only dnsx step when assets discovery is disabled', () => {
+    const graph = resolved(
+      { resolve: { run: 'dnsx', category: 'subdomains', input: 'host' } },
+      { resolve: 'subdomains' },
+    );
+
+    const filtered = filterGraphByAssetsDiscovery(graph, false);
+    expect(filtered.steps.map((step) => step.id)).toEqual(['resolve']);
+  });
 });
 
 describe('step category', () => {

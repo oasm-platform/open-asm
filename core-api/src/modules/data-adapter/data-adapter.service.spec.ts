@@ -5,7 +5,7 @@ import * as crypto from 'crypto';
 import type { InsertResult } from 'typeorm';
 import { DataSource } from 'typeorm';
 import { Severity, ToolCategory } from '../../common/enums/enum';
-import type { Asset } from '../assets/entities/assets.entity';
+import { Asset } from '../assets/entities/assets.entity';
 import { AssetService } from '../assets/entities/asset-services.entity';
 import { DnsRecord } from '../assets/entities/dns-record.entity';
 import { HttpResponseTechnology } from '../assets/entities/http-response-technology.entity';
@@ -498,6 +498,69 @@ describe('DataAdapterService', () => {
 
       expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
       expect(mockQueryRunner.release).toHaveBeenCalled();
+    });
+  });
+
+  describe('resolveKnownHosts (dnsx connector)', () => {
+    it('updates the job asset and its DNS facets without creating assets', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockQueryRunner.manager.getRepository.mockReturnValueOnce({
+        findOne: jest.fn().mockResolvedValue({
+          id: 'asset-1',
+          value: 'app.example.com',
+          workspaceId: 'workspace-1',
+        }),
+      });
+      const job = {
+        id: 'job-1',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: {
+          id: 'asset-1',
+          value: 'app.example.com',
+          workspaceId: 'workspace-1',
+        },
+        jobHistory: { id: 'history-1' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [
+          {
+            value: 'APP.EXAMPLE.COM.',
+            dnsRecords: { A: ['8.8.8.8'] },
+          },
+        ] as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Asset,
+        { id: 'asset-1' },
+        expect.objectContaining({ dnsRecords: { A: ['8.8.8.8'] } }),
+      );
+      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+      expect(mockQueryRunner.rollbackTransaction).not.toHaveBeenCalled();
+      // Existing asset only: no Asset insert query is issued.
+      expect(mockQueryRunner.manager.insert).not.toHaveBeenCalledWith(Asset);
+    });
+
+    it('ignores results for a different host and leaves the asset untouched', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      const job = {
+        id: 'job-2',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: { id: 'asset-1', value: 'app.example.com' },
+        jobHistory: { id: 'history-2' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [{ value: 'other.example.com', dnsRecords: { A: ['8.8.8.8'] } }] as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.startTransaction).not.toHaveBeenCalled();
+      expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
     });
   });
 
