@@ -320,6 +320,33 @@ describe('Known hostname import (e2e)', () => {
     });
   });
 
+  it('matches a canonical hostname against an asset stored with target casing', async () => {
+    const mixed = `Mixed-${Date.now()}.Example.COM`;
+    const created = await request(server)
+      .post('/api/targets/bulk')
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ targets: [{ value: mixed, type: 'DOMAIN' }] })
+      .expect(201);
+    const mixedTargetId = created.body.created[0].id as string;
+    const lower = mixed.toLowerCase();
+    const res = await request(server)
+      .post(`/api/targets/${mixedTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host: lower }] })
+      .expect(201);
+    expect(res.body.results[0]).toMatchObject({
+      status: 'existing',
+      host: lower,
+    });
+    const rows: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM assets WHERE "targetId" = $1`,
+      [mixedTargetId],
+    );
+    expect(rows).toHaveLength(1);
+  });
+
   it('is idempotent and only accepts DOMAIN targets', async () => {
     const api = `api.${root}`;
     const res = await request(server)
@@ -355,18 +382,31 @@ describe('Known hostname import (e2e)', () => {
       .expect(400);
   });
 
-  it('does not queue another resolve run for an asset with a pending resolve job', async () => {
-    const [tool]: Array<{ id: string }> = await dataSource.query(
+  it('does not queue another resolve run for an asset with a pending resolve job, but ignores a pending port scan', async () => {
+    const [dnsx]: Array<{ id: string }> = await dataSource.query(
       `SELECT id FROM tools WHERE name = 'dnsx'`,
     );
-    const [asset]: Array<{ id: string }> = await dataSource.query(
+    const [naabu]: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM tools WHERE name = 'naabu'`,
+    );
+    const [apiAsset]: Array<{ id: string }> = await dataSource.query(
       `SELECT id FROM assets WHERE "targetId" = $1 AND value = $2`,
       [rootTargetId, `api.${root}`],
+    );
+    const [webAsset]: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM assets WHERE "targetId" = $1 AND value = $2`,
+      [rootTargetId, `web.${root}`],
     );
     await dataSource.query(
       `INSERT INTO jobs ("assetId", "toolId", category, status)
        VALUES ($1, $2, 'subdomains', 'pending')`,
-      [asset.id, tool.id],
+      [apiAsset.id, dnsx.id],
+    );
+    // A pending Naabu port scan also takes `host`, but it is not a resolver.
+    await dataSource.query(
+      `INSERT INTO jobs ("assetId", "toolId", category, status)
+       VALUES ($1, $2, 'ports_scanner', 'pending')`,
+      [webAsset.id, naabu.id],
     );
     const countRuns = async (): Promise<number> => {
       const rows: Array<{ n: number }> = await dataSource.query(
@@ -390,6 +430,22 @@ describe('Known hostname import (e2e)', () => {
     expect(res.body.results[0].status).toBe('existing');
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await countRuns()).toBe(before);
+
+    // web's pending Naabu job must not suppress its DNS resolution.
+    const webRes = await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host: `web.${root}` }] })
+      .expect(201);
+    expect(webRes.body.results[0].status).toBe('existing');
+    let latest: Array<{ steps: Record<string, unknown>; scope: { assetIds?: string[] } }> = [];
+    for (let i = 0; i < 30; i++) {
+      latest = await waitForResolutionRun();
+      if (latest[0]?.scope.assetIds?.includes(webAsset.id)) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(latest[0]?.scope.assetIds).toEqual([webAsset.id]);
   });
 
   it('reconciles concurrent imports of the same new hostname', async () => {

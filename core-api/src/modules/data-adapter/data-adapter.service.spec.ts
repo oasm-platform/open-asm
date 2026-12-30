@@ -71,6 +71,8 @@ describe('DataAdapterService', () => {
         getRepository: jest.fn().mockReturnValue({
           save: jest.fn().mockResolvedValue({ id: 'hr-1' }),
         }),
+        findOne: jest.fn(),
+        setLock: jest.fn().mockReturnThis(),
       },
       commitTransaction: jest.fn(),
       rollbackTransaction: jest.fn(),
@@ -504,12 +506,10 @@ describe('DataAdapterService', () => {
   describe('resolveKnownHosts (dnsx connector)', () => {
     it('updates the job asset and its DNS facets without creating assets', async () => {
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockQueryRunner.manager.getRepository.mockReturnValueOnce({
-        findOne: jest.fn().mockResolvedValue({
+      mockQueryRunner.manager.findOne.mockResolvedValueOnce({
           id: 'asset-1',
           value: 'app.example.com',
           workspaceId: 'workspace-1',
-        }),
       });
       const job = {
         id: 'job-1',
@@ -546,14 +546,12 @@ describe('DataAdapterService', () => {
 
     it('merges DNS records for a primary asset instead of replacing them', async () => {
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockQueryRunner.manager.getRepository.mockReturnValueOnce({
-        findOne: jest.fn().mockResolvedValue({
+      mockQueryRunner.manager.findOne.mockResolvedValueOnce({
           id: 'primary-1',
           value: 'example.com',
           isPrimary: true,
           dnsRecords: { CAA: ['0 issue "ca.example"'], A: ['8.8.4.4'] },
           workspaceId: 'workspace-1',
-        }),
       });
       const job = {
         id: 'job-primary',
@@ -573,6 +571,13 @@ describe('DataAdapterService', () => {
         job,
       });
 
+      expect(mockQueryRunner.manager.findOne).toHaveBeenCalledWith(
+        Asset,
+        expect.objectContaining({
+          where: { id: 'primary-1' },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
       expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
         Asset,
         { id: 'primary-1' },
@@ -607,13 +612,11 @@ describe('DataAdapterService', () => {
 
     it('clears stale DNS records and facets for an explicit NXDOMAIN negative', async () => {
       mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
-      mockQueryRunner.manager.getRepository.mockReturnValueOnce({
-        findOne: jest.fn().mockResolvedValue({
+      mockQueryRunner.manager.findOne.mockResolvedValueOnce({
           id: 'asset-neg',
           value: 'app.example.com',
           dnsRecords: { A: ['93.184.216.34'] },
           workspaceId: 'workspace-1',
-        }),
       });
       const job = {
         id: 'job-neg',
@@ -635,6 +638,17 @@ describe('DataAdapterService', () => {
         { id: 'asset-neg' },
         expect.objectContaining({ dnsRecords: null }),
       );
+      // The DNS facet cleanup actually ran: delete dns_records and the
+      // DNS-sourced observations for this asset, and do not insert replacements.
+      expect(mockQueryRunner.manager.delete).toHaveBeenCalledTimes(2);
+      expect(mockQueryRunner.manager.where).toHaveBeenCalledWith(
+        '"assetId" IN (:...assetIds)',
+        { assetIds: ['asset-neg'] },
+      );
+      expect(mockQueryRunner.manager.andWhere).toHaveBeenCalledWith(
+        "source IN ('dns_a', 'dns_aaaa')",
+      );
+      expect(mockQueryRunner.manager.values).not.toHaveBeenCalled();
       expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
     });
 
@@ -796,6 +810,9 @@ describe('DataAdapterService', () => {
       const setCall = mockQueryRunner.manager
         .createQueryBuilder()
         .set.mock.calls[0][0] as Record<string, unknown>;
+      expect(mockQueryRunner.manager.setLock).toHaveBeenCalledWith(
+        'pessimistic_write',
+      );
       expect(setCall).toEqual({
         isPrimary: true,
         dnsRecords: {

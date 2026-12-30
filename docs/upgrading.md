@@ -24,6 +24,12 @@ migration is needed.
   Imported hosts join project scope rules through `asset.discovered`; the
   resolve-only `known_host_resolution` workflow runs only the accepted hosts.
   A repeat import skips hosts whose resolve job is already pending/in progress.
+- **Stop every older core replica before starting the new core, and snapshot
+  the database before a rollback.** An older core's connector manifest does not
+  list `dnsx`; its tool sync deletes the `dnsx` tool row, its workspace links,
+  `dnsx` jobs (including pending resolve jobs) and `dnsx` config profiles.
+  Imported assets and `known_ip` observations remain. Restore the snapshot if
+  you roll back.
 - **Re-scan compatibility:** imported assets are ordinary non-primary host
   assets. The known `host,ip` pair is stored as a `known_ip` observation and is
   kept when later DNS refreshes replace the DNS-sourced rows.

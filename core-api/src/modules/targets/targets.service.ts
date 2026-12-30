@@ -1,6 +1,6 @@
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { GetManyBaseResponseDto } from '@/common/dtos/get-many-base.dto';
-import { AuditOutcome, BullMQName, CronSchedule, IntegrationType, JobRunType, JobStatus, Severity } from '@/common/enums/enum';
+import { AuditActorType, AuditOutcome, BullMQName, CronSchedule, IntegrationType, JobRunType, JobStatus, Severity, ToolCategory } from '@/common/enums/enum';
 import { TargetScopeType } from '@/modules/targets/enums/target.enums';
 import { openVulnerabilityCondition } from '@/modules/vulnerabilities/open-vulnerability';
 import { UserContextPayload } from '@/common/interfaces/app.interface';
@@ -870,7 +870,7 @@ export class TargetsService implements OnModuleInit {
 
     let results: ImportKnownAssetResultDto[] = [];
     let acceptedAssetIds: string[] = [];
-    let createdAssetIds: string[] = [];
+    let discoveryAssetIds: string[] = [];
     let knownIps: string[] = [];
 
     await this.repo.manager.transaction(async (manager) => {
@@ -884,12 +884,19 @@ export class TargetsService implements OnModuleInit {
       }
 
       // Only the requested hosts, and only id/value: no need to load the
-      // target's whole asset set (or dnsRecords) on every import.
+      // target's whole asset set (or dnsRecords) on every import. The stored
+      // value may keep the target's DOMAIN casing/trailing dot, so match its
+      // canonical form instead of the raw column.
       const existingAssets = candidateHosts.length
-        ? await manager.getRepository(Asset).find({
-            select: { id: true, value: true },
-            where: { targetId: target.id, value: In(candidateHosts) },
-          })
+        ? await manager
+            .getRepository(Asset)
+            .createQueryBuilder('asset')
+            .select(['asset.id', 'asset.value'])
+            .where('asset.targetId = :targetId', { targetId: target.id })
+            .andWhere("lower(rtrim(asset.value, '.')) IN (:...hosts)", {
+              hosts: candidateHosts,
+            })
+            .getMany()
         : [];
       const existingByValue = new Map<string, { id: string; value: string }>();
       for (const asset of existingAssets) {
@@ -1028,7 +1035,7 @@ export class TargetsService implements OnModuleInit {
         source: 'known_ip';
       }> = [];
       const acceptedIdSet = new Set<string>();
-      const createdIdSet = new Set<string>();
+      const discoveryIdSet = new Set<string>();
       const ips = new Set<string>();
       for (const result of results) {
         if (
@@ -1038,7 +1045,12 @@ export class TargetsService implements OnModuleInit {
           continue;
         }
         acceptedIdSet.add(result.assetId);
-        if (result.status === 'created') createdIdSet.add(result.assetId);
+        // Project scope rules may select an existing host by its CIDR/IP rule
+        // once a repeat import adds/changes a known_ip observation, so those
+        // assets are re-evaluated too (separate from the DNS scope below).
+        if (result.status === 'created' || (result.status === 'existing' && result.ip)) {
+          discoveryIdSet.add(result.assetId);
+        }
         if (result.ip) {
           ips.add(result.ip);
           knownIpRows.push({
@@ -1050,7 +1062,7 @@ export class TargetsService implements OnModuleInit {
         }
       }
       acceptedAssetIds = [...acceptedIdSet];
-      createdAssetIds = [...createdIdSet];
+      discoveryAssetIds = [...discoveryIdSet];
       knownIps = [...ips];
 
       for (let i = 0; i < knownIpRows.length; i += ASSET_INSERT_CHUNK) {
@@ -1072,14 +1084,21 @@ export class TargetsService implements OnModuleInit {
              FROM jobs j
              JOIN tools t ON t.id = j."toolId"
             WHERE j."assetId" = ANY($1::uuid[])
+              AND j.category = $4
               AND j.status IN ($2, $3)
               AND EXISTS (
                 SELECT 1
                   FROM jsonb_array_elements(t.categories) c
                  WHERE c->>'name' = j.category
                    AND c->'inputs' ? 'host'
+                   AND NOT (c->'inputs' ? 'target')
               )`,
-          [acceptedAssetIds, JobStatus.PENDING, JobStatus.IN_PROGRESS],
+          [
+            acceptedAssetIds,
+            JobStatus.PENDING,
+            JobStatus.IN_PROGRESS,
+            ToolCategory.SUBDOMAINS,
+          ],
         );
         const busy = new Set(busyRows.map((row) => row.assetId));
         acceptedAssetIds = acceptedAssetIds.filter((id) => !busy.has(id));
@@ -1096,16 +1115,19 @@ export class TargetsService implements OnModuleInit {
       });
     }
 
-    // New assets are inventory changes for project scope rules too; existing
-    // assets already had their chance to join (or be added manually).
-    if (createdAssetIds.length > 0) {
+    // New assets are inventory changes for project scope rules too; an
+    // existing asset that gained a known_ip is re-evaluated as well (a CIDR/
+    // IP project rule may now select it). Existing assets with no new known IP
+    // already had their chance to join (or be added manually).
+    if (discoveryAssetIds.length > 0) {
       await this.eventBridge.publishSafely(EVENT_CATALOG.asset.discovered, {
         workspaceId,
         outcome: 'success',
+        actor: { type: AuditActorType.User, id: userContext.id },
         resourceType: 'asset',
         payload: {
           targetId: target.id,
-          assetIds: createdAssetIds,
+          assetIds: discoveryAssetIds,
         } satisfies AssetDiscoveredPayload,
       });
     }

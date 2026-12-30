@@ -7,7 +7,6 @@ import * as crypto from 'crypto';
 import { isIP } from 'node:net';
 import { DataSource, EntityManager, InsertResult } from 'typeorm';
 import {
-  DataKind,
   Severity,
   TargetType,
   ToolCategory,
@@ -53,6 +52,7 @@ import { WorkspacesService } from '../workspaces/workspaces.service';
 import type { Job } from '../jobs-registry/entities/job.entity';
 import { DataAdapterInput } from './data-adapter.interface';
 import { resolveToolCategory } from '../tools/tool-categories';
+import { isResolveOnlyInputs } from '../tools/tool-io';
 
 /**
  * A SUBDOMAINS job is resolve-only when its category spec declares the `host`
@@ -67,8 +67,7 @@ function isResolveOnlySubdomainsJob(job: Job): boolean {
     return false;
   }
   const spec = resolveToolCategory(job.tool, job.category);
-  const inputs = spec.inputs ?? [];
-  return inputs.includes(DataKind.HOST) && !inputs.includes(DataKind.TARGET);
+  return isResolveOnlyInputs(spec.inputs);
 }
 
 /**
@@ -585,9 +584,13 @@ export class DataAdapterService {
     await queryRunner.connect();
     await queryRunner.startTransaction();
     try {
-      const asset = await queryRunner.manager
-        .getRepository(Asset)
-        .findOne({ where: { id: job.asset.id } });
+      // Serialize the read-merge-write on the row with the discovery writer,
+      // which takes the same lock below; otherwise concurrent merges can drop
+      // each other's record types.
+      const asset = await queryRunner.manager.findOne(Asset, {
+        where: { id: job.asset.id },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!asset) {
         throw new Error(`Asset ${job.asset.id} not found for DNS resolve`);
       }
@@ -682,6 +685,9 @@ export class DataAdapterService {
         .from(Asset, 'asset')
         .where('asset.targetId = :targetId', { targetId })
         .andWhere('asset.isPrimary = true')
+        // Same row lock as resolveKnownHosts's primary read: read-merge-write
+        // of dnsRecords must be serialized between discovery and DNS resolve.
+        .setLock('pessimistic_write')
         .getRawOne<{
           id: string;
           value: string;

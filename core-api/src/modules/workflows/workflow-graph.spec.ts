@@ -1,4 +1,4 @@
-import type { ToolCategory } from '@/common/enums/enum';
+import { DataKind, type ToolCategory } from '@/common/enums/enum';
 import {
   buildWorkflowGraph,
   filterGraphByAssetsDiscovery,
@@ -425,6 +425,18 @@ describe('filterGraphByAssetsDiscovery', () => {
     );
 
     const filtered = filterGraphByAssetsDiscovery(graph, false);
+    expect(filtered.steps.map((step) => step.id)).toEqual(['resolve']);
+  });
+
+  it('uses effective tool inputs when a resolve-only step omits input', () => {
+    const graph = resolved(
+      { resolve: { run: 'renamed-resolver', category: 'subdomains' } },
+      { resolve: 'subdomains' },
+    );
+
+    const filtered = filterGraphByAssetsDiscovery(graph, false, (step) =>
+      step.run === 'renamed-resolver' ? [DataKind.HOST] : undefined,
+    );
     expect(filtered.steps.map((step) => step.id)).toEqual(['resolve']);
   });
 });
