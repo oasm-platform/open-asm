@@ -3,7 +3,7 @@ import { UserAvatar } from '@/components/common/user-avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
-import type { LucideIcon } from 'lucide-react';
+import { CalendarDays, type LucideIcon } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 
 /*
@@ -14,7 +14,11 @@ import type { ComponentProps, ReactNode } from 'react';
  * - An event is text on the page: what happened, then who, where and when on
  *   the same line, and its note below. It never has a background.
  * - Only what people wrote (comments) has a box with a background.
- * - Times are relative; hovering one shows the full date.
+ * - Times are relative; hovering one shows the full date. The exception is a
+ *   timeline under day headings (the history of a host): it shows the time of
+ *   day instead.
+ * - A day heading (`TimelineDay`) is a rule across the content with a blue
+ *   calendar as its marker. The line runs through it.
  *
  * What an event says, its icon and its tone belong to the page that shows it.
  */
@@ -83,6 +87,42 @@ export function TimelineItem({
   );
 }
 
+/**
+ * A day: its heading, then its `Timeline`. Put the days in a `TimelineDays`;
+ * the last entry of a day is `joined` when another day follows.
+ */
+export function TimelineDay({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  /** Next to the date, such as how long ago it was */
+  note?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-5">
+      <div className="relative flex items-center gap-3">
+        <span
+          className="absolute top-10 -bottom-4 left-4.5 w-px bg-border"
+          aria-hidden
+        />
+        <TimelineMarker icon={CalendarDays} tone={TIMELINE_TONES.primary} />
+        <h3 className="text-[15px] font-semibold tabular-nums">{label}</h3>
+        {note && <span className="text-sm text-muted-foreground">{note}</span>}
+        <span className="h-px flex-1 bg-border" aria-hidden />
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** List of `TimelineDay`s; its gap is the one between the entries of a `Timeline`. */
+export function TimelineDays({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-5">{children}</div>;
+}
+
 /** Marker of what a person wrote. */
 export function TimelineAvatar({
   user,
@@ -95,6 +135,23 @@ export function TimelineAvatar({
   );
 }
 
+/** Marker of an event. */
+export function TimelineMarker({
+  icon: Icon,
+  tone,
+}: Pick<TimelineEventView, 'icon' | 'tone'>) {
+  return (
+    <span
+      className={cn(
+        'flex size-9 shrink-0 items-center justify-center rounded-full',
+        tone,
+      )}
+    >
+      <Icon className="size-4.5" />
+    </span>
+  );
+}
+
 export function TimelineEvent({
   event,
   joined,
@@ -102,22 +159,12 @@ export function TimelineEvent({
   event: TimelineEventData;
   joined: boolean;
 }) {
-  const Icon = event.icon;
   return (
     <TimelineItem
       joined={joined}
       data-event-type={event.type}
       data-testid="timeline-event"
-      marker={
-        <span
-          className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full',
-            event.tone,
-          )}
-        >
-          <Icon className="size-4.5" />
-        </span>
-      }
+      marker={<TimelineMarker icon={event.icon} tone={event.tone} />}
     >
       <div className="min-w-0 flex-1">
         <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">

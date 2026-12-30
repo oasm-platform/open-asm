@@ -78,6 +78,7 @@
   "route.target": "Target",
   "route.startDiscovery": "Avvia scoperta",
   "route.service": "Servizio",
+  "route.hostHistory": "Cronologia dell'host",
   "route.vulnerability": "Vulnerabilità",
   "route.issue": "Problema",
   "route.project": "Progetto",

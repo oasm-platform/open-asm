@@ -78,6 +78,7 @@
   "route.target": "대상",
   "route.startDiscovery": "탐색 시작",
   "route.service": "서비스",
+  "route.hostHistory": "호스트 기록",
   "route.vulnerability": "취약점",
   "route.issue": "이슈",
   "route.project": "프로젝트",

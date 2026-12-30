@@ -6,6 +6,7 @@ import {
 } from '@/components/ui/tabs';
 import { renderWithProviders, screen, waitFor } from '@/test/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNavigate } from '@tanstack/react-router';
 import { StrictMode, useState } from 'react';
 
 describe('Tabs URL synchronization', () => {
@@ -56,6 +57,43 @@ describe('Tabs URL synchronization', () => {
       ).toBe('monitoring');
     });
     expect(screen.getByText('Monitoring content')).toBeInTheDocument();
+  });
+
+  // The filter of a list inside a tab lives in the URL too.
+  function TabsWithFilter() {
+    const navigate = useNavigate();
+    const filter = (status?: string) =>
+      void navigate({ to: '.', search: ((prev: object) => ({ ...prev, status })) as never });
+    return (
+      <>
+        <button onClick={() => filter('open')}>Open only</button>
+        <button onClick={() => filter()}>All</button>
+        <Tabs defaultValue="overview" validValues={['overview', 'monitoring']}>
+          <TabsList>
+            <TabsTrigger value="overview">Overview</TabsTrigger>
+            <TabsTrigger value="monitoring">Monitoring</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </>
+    );
+  }
+
+  it.each([
+    ['keeps a parameter set after the first render', '/workers/worker-1', 'Open only', 'open'],
+    ['does not bring back a parameter removed since', '/workers/worker-1?status=open', 'All', undefined],
+  ])('%s', async (_name, url, button, status) => {
+    const { router, user } = renderWithProviders(<TabsWithFilter />, {
+      routePath: '/workers/$id',
+      initialEntries: [url],
+    });
+    const search = () => router.state.location.search as { tab?: string; status?: string };
+
+    await user.click(await screen.findByRole('button', { name: button }));
+    await waitFor(() => expect(search().status).toBe(status));
+    await user.click(screen.getByRole('tab', { name: 'Monitoring' }));
+
+    await waitFor(() => expect(search().tab).toBe('monitoring'));
+    expect(search().status).toBe(status);
   });
 });
 

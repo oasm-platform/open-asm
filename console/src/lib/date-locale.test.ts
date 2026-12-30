@@ -1,9 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/utils/languageState';
-import { formatDate, fromNow } from './date-locale';
+import { formatDate, fromNow, fromToday } from './date-locale';
 
 describe('date-locale', () => {
-  afterEach(() => setLanguage('en'));
+  afterEach(() => {
+    setLanguage('en');
+    vi.useRealTimers();
+  });
+
+  it('counts days by the calendar, not by 24 hours', () => {
+    vi.useFakeTimers({ now: new Date('2024-03-05T01:00:00') });
+    expect(fromToday('2024-03-05T00:10:00')).toBe('today');
+    expect(fromToday('2024-03-04T23:50:00')).toBe('yesterday');
+    expect(fromToday('2024-02-20T12:00:00')).toBe('14 days ago');
+    expect(fromToday('2024-01-04T12:00:00')).toBe('2 months ago');
+    setLanguage('es');
+    expect(fromToday('2024-03-04T12:00:00')).toBe('ayer');
+  });
 
   it('formats in the UI language', () => {
     expect(formatDate('2024-03-05T10:00:00', 'dd MMM yyyy')).toBe('05 Mar 2024');
@@ -15,5 +28,6 @@ describe('date-locale', () => {
     expect(formatDate(undefined, 'yyyy')).toBe('—');
     expect(fromNow(null)).toBe('—');
     expect(fromNow('not a date')).toBe('—');
+    expect(fromToday(null)).toBe('—');
   });
 });

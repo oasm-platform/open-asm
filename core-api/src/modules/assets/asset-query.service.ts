@@ -312,6 +312,7 @@ export class AssetQueryService {
     return items.map((item) => {
       const asset = new GetAssetsResponseDto();
       asset.id = item.id;
+      asset.assetId = item.asset?.id;
       asset.value = item.value;
       asset.targetId = item.asset?.targetId;
       asset.createdAt = item.createdAt;

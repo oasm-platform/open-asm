@@ -5,17 +5,19 @@ export default function BadgeList({
   list,
   Icon,
   maxDisplay = list.length,
+  badgeClassName,
 }: {
   list: string[] | number[];
   Icon?: LucideIcon;
   maxDisplay?: number;
+  badgeClassName?: string;
 }) {
   const displayList = list.slice(0, maxDisplay);
   const remainCount = list.length - maxDisplay;
   return (
     <div className="flex flex-wrap gap-1">
       {displayList?.map((item: string | number) => (
-        <Badge appearance="outline" key={item}>
+        <Badge appearance="outline" key={item} className={badgeClassName}>
           {Icon && <Icon />}
           {item}
         </Badge>

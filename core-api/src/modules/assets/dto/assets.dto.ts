@@ -31,6 +31,8 @@ export class GetAssetsResponseDto {
   @ApiProperty()
   @IsUUID()
   id: string;
+  @ApiProperty({ required: false, description: 'The host the service runs on (an asset id)' })
+  assetId?: string;
   @ApiProperty()
   value: string;
   @ApiProperty()

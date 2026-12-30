@@ -2,10 +2,11 @@ import { type GetHostAssetsDTO } from '@/services/apis/gen/queries';
 import { t, useT } from '@/lib/i18n-dictionary';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
-import { CloudCheck, ShieldPlus } from 'lucide-react';
+import { CloudCheck, History, ShieldPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { usePermission } from '@/hooks/usePermission';
 import BadgeList from './badge-list';
+import { HISTORY_PERMISSIONS } from '../history-permissions';
 import { NewBadge } from '@/components/common/new-badge';
 import SwitchEnableAsset from './switch-enable-asset';
 
@@ -24,6 +25,27 @@ function AddVulnerabilityLink({ assetId, host }: { assetId: string; host: string
         onClick={(event) => event.stopPropagation()}
       >
         <ShieldPlus className="size-4" />
+      </Link>
+    </Button>
+  );
+}
+
+/** Opens the timeline of the host; hidden without the permissions its API asks for. */
+function HostHistoryLink({ assetId, host }: { assetId: string; host: string }) {
+  const tr = useT();
+  const { hasPermission } = usePermission();
+  if (!HISTORY_PERMISSIONS.every(hasPermission)) return null;
+  const label = tr('assets.history.open', { host });
+  return (
+    <Button asChild variant="ghost" size="icon" className="size-8" title={label}>
+      <Link
+        to="/assets/hosts/$id"
+        params={{ id: assetId }}
+        search={{ host }}
+        aria-label={label}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <History className="size-4" />
       </Link>
     </Button>
   );
@@ -77,9 +99,12 @@ export const hostAssetsColumn: ColumnDef<GetHostAssetsDTO>[] = [
     id: 'actions',
     header: () => null,
     enableHiding: false,
-    size: 60,
+    size: 90,
     cell: ({ row }) => (
-      <AddVulnerabilityLink assetId={row.original.id} host={row.original.host} />
+      <div className="flex items-center">
+        <HostHistoryLink assetId={row.original.id} host={row.original.host} />
+        <AddVulnerabilityLink assetId={row.original.id} host={row.original.host} />
+      </div>
     ),
   },
 ];

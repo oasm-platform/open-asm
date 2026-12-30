@@ -57,6 +57,19 @@ describe('JobRetentionService', () => {
     ]);
   });
 
+  // Without its job row a cancelled port scan would look complete to the host history.
+  it('keeps a cancelled port scan job whose ports are stored', async () => {
+    await service.pruneExpiredJobs();
+
+    const [sql] = dataSource.query.mock.calls[0] as [string, unknown[]];
+    const doomed = sql.slice(0, sql.indexOf('DELETE FROM jobs')).replace(/\s+/g, ' ');
+    expect(doomed).toContain(
+      `AND NOT ( status = 'cancelled' AND category = 'ports_scanner' AND EXISTS (` +
+        `SELECT 1 FROM ports p WHERE p."jobHistoryId" = jobs."jobHistoryId" ` +
+        `AND p."assetId" = jobs."assetId"::text) ) LIMIT $3`,
+    );
+  });
+
   // The driver answers a DELETE with `[rows, rowCount]`: read as the rows,
   // its length was always 2, so the sweep stopped after one batch a day.
   it('keeps deleting while a batch comes back full', async () => {

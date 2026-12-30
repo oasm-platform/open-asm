@@ -44,6 +44,7 @@ const applyAuditExportResponsePatch = (doc: any) => {
  * operation a list (the audit CSV export takes one too).
  */
 const CURSOR_PAGINATED_OPERATIONS = new Set([
+  'AssetsController_getAssetHistory',
   'NotificationsController_getNotifications',
 ]);
 

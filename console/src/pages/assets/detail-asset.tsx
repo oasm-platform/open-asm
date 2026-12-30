@@ -27,6 +27,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useParams } from '@tanstack/react-router';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { usePermission } from '@/hooks/usePermission';
+import { AssetHistory } from './components/asset-history';
+import { HISTORY_PERMISSIONS } from './history-permissions';
 import ScreenshotCell from './components/screenshot-cell';
 import HTTPXStatusCode from './components/status-code';
 import { useScreenshotQueryOptions } from '@/hooks/use-screenshot-query-options';
@@ -146,6 +150,7 @@ export default function DetailAsset() {
     { query: { ...screenshotOptions } },
   );
 
+  const { hasPermission } = usePermission();
   const [faviconError, setFaviconError] = useState(false);
 
   if (!id) return null;
@@ -211,6 +216,9 @@ export default function DetailAsset() {
           ? 'text-yellow-500 border-yellow-500'
           : 'text-green-500 border-green-500';
 
+  // The history is of the whole host: a closed port can explain this service.
+  const showHistory = !!data.assetId && HISTORY_PERMISSIONS.every(hasPermission);
+
   const assetTitle = (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {httpResponses?.favicon_url && !faviconError ? (
@@ -252,7 +260,21 @@ export default function DetailAsset() {
      
       permission="asset.read"
     >
-      <div className="space-y-6">
+      <Tabs
+        defaultValue="details"
+        validValues={showHistory ? ['details', 'history'] : ['details']}
+      >
+        {showHistory && (
+          <TabsList className="w-fit rounded-none bg-transparent p-0">
+            <TabsTrigger value="details" className="h-9 flex-none hover:cursor-pointer">
+              {t('assets.history.details')}
+            </TabsTrigger>
+            <TabsTrigger value="history" className="h-9 flex-none hover:cursor-pointer">
+              {t('assets.history.title')}
+            </TabsTrigger>
+          </TabsList>
+        )}
+        <TabsContent value="details" className="space-y-6">
         <Card className="gap-0 overflow-hidden py-0" aria-label={t('assets.detail.ariaLabel')}>
 
           <section className="grid md:grid-cols-[1fr_auto]">
@@ -467,7 +489,13 @@ export default function DetailAsset() {
             </>
           )}
         </Card>
-      </div>
+        </TabsContent>
+        {showHistory && (
+          <TabsContent value="history">
+            <AssetHistory assetId={data.assetId!} />
+          </TabsContent>
+        )}
+      </Tabs>
     </Page>
   );
 }
