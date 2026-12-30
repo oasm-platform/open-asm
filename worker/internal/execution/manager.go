@@ -355,11 +355,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// poolLogs carries the Phase 3 acquire/create outcome as SEPARATE lines
 	// (one event per line, never overwriting each other); logged after
 	// mu.Unlock (logInfo takes mu itself — calling it here would deadlock).
-	// adoptEvicted/adoptErr record an adopt failure so it can be logged as its
-	// own ERROR line and the container Stop+Cleanup'd outside the lock.
 	var poolLogs []string
-	var adoptEvicted string
-	var adoptErr error
 	// Declared resources for admission: the manifest limits core-api attached to
 	// the job, as numbers. Fall back to conservative defaults if a job carries
 	// none (should not happen for connector jobs).
@@ -396,15 +392,22 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			// the adopt, the next SendExecute queues behind a Register that
 			// never arrives and the job deadlocks. A stream-less container
 			// (dead / boot race) is evicted and falls through to a fresh
-			// replica below — the evicted container is recorded so it is
-			// stopped+cleaned up after the critical section instead of
-			// leaking as an up-forever orphan.
+			// replica below.
 			if binder != nil {
 				if err := binder.AdoptStream(cid, id); err != nil {
 					poolLogs = append(poolLogs, fmt.Sprintf("pool evict: container %s removed (adopt failed)", cid))
-					adoptErr = err
-					adoptEvicted = cid
 					p.Evict(id)
+					// Out of the pool, no sweep ever sees it: it is removed
+					// however this Submit ends. Tracked from here on, so a
+					// Shutdown in between finds it too.
+					evicted := runtime.Handle{ID: cid}
+					m.beginRemoval(evicted)
+					defer func() {
+						m.logError(fmt.Sprintf("pool adopt failed: container=%s exec=%s", cid, id), err)
+						dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
+						defer dcancel()
+						m.endRemoval(evicted, m.removeContainer(dctx, evicted, true))
+					}()
 					if evictor != nil {
 						evictor.RemoveContainer(cid)
 					}
@@ -615,17 +618,6 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	delete(m.pending, id)
 	m.mu.Unlock()
 
-	// An adopt failure is its own ERROR line (never overwritten by the
-	// fallback "pool miss" line below), followed by a best-effort Stop+Cleanup
-	// of the evicted container on a detached context: it is already out of
-	// byID (Evict), so leaving it running makes it an invisible up-forever
-	// orphan the sweeper can never see.
-	if adoptEvicted != "" {
-		m.logError(fmt.Sprintf("pool adopt failed: container=%s exec=%s", adoptEvicted, id), adoptErr)
-		dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-		_ = m.removeContainer(dctx, runtime.Handle{ID: adoptEvicted}, true)
-		dcancel()
-	}
 	// Never log the token value — only that it was set. Logged outside the
 	// critical section (logInfo takes mu). Each phase-3 event is its own line.
 	for _, line := range poolLogs {
@@ -963,8 +955,16 @@ func (m *Manager) SweepLoop(ctx context.Context) {
 
 func (m *Manager) sweep(ctx context.Context, now time.Time) {
 	if m.pool != nil {
-		for _, e := range m.pool.Sweep(now) {
-			m.sweepContainer(e)
+		// Tracked as removals the moment they leave the pool: they are stopped
+		// one by one, and a Shutdown meanwhile must find the ones still waiting.
+		m.mu.Lock()
+		stale := m.pool.Sweep(now)
+		for _, e := range stale {
+			m.beginRemoval(runtime.Handle{ID: e.ID})
+		}
+		m.mu.Unlock()
+		for _, e := range stale {
+			m.endRemoval(runtime.Handle{ID: e.ID}, m.sweepContainer(e))
 		}
 	}
 	m.retryRemovals(ctx)
@@ -1018,7 +1018,7 @@ func (m *Manager) Shutdown(ctx context.Context) {
 
 // sweepContainer tears down one expired idle container (Stop+Cleanup) and
 // removes it from the proxy. Best-effort: failures are logged, never fatal.
-func (m *Manager) sweepContainer(e poolEntry) {
+func (m *Manager) sweepContainer(e poolEntry) error {
 	// A swept entry that still names an execution (defensive: released entries
 	// are cleared by ReleaseToIdle) drops that execution's single-use token
 	// with it — no token survives the container that carried it.
@@ -1038,6 +1038,7 @@ func (m *Manager) sweepContainer(e poolEntry) {
 	if err == nil {
 		m.logInfo("pool sweep: idle container %s removed (pool_key=%s)", e.ID, e.PoolKey)
 	}
+	return err
 }
 
 // ActiveCount returns the number of active executions.
