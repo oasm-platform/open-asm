@@ -12,6 +12,7 @@ import (
 	"oasm-worker/internal/execution"
 	connectorpb "oasm-worker/internal/gen/connector"
 	pb "oasm-worker/internal/gen/workers"
+	"oasm-worker/internal/security"
 )
 
 // toolResultSender streams one raw result event of an agent tool run to core.
@@ -99,6 +100,22 @@ func isImageSubmitFailure(ctx context.Context, err error) bool {
 		!errors.Is(err, execution.ErrMaxConcurrency)
 }
 
+// maskedSender hides the secrets of the run's config profile in what send
+// reports.
+func maskedSender(send toolResultSender, configJSON string) toolResultSender {
+	var config map[string]any
+	if json.Unmarshal([]byte(configJSON), &config) != nil {
+		return send // no profile
+	}
+	mask := security.NewSecretMasker(config, nil)
+	return func(t pb.RemoteExecuteResultEventType, data []byte, code int32) error {
+		if len(data) > 0 {
+			data = []byte(mask.Mask(string(data)))
+		}
+		return send(t, data, code)
+	}
+}
+
 // runAgentTool runs one connector tool against one target for an AI agent.
 // It is not a job: nothing goes to the job registry. Every result chunk is
 // streamed back raw as STDOUT, then EXIT 0 on Done or ERROR on failure.
@@ -108,6 +125,7 @@ func isImageSubmitFailure(ctx context.Context, err error) bool {
 // sizes it to how long it waits, so the container never outlives the call.
 func runAgentTool(ctx context.Context, sessionID, ownerID string, run *pb.ToolRun, events chan<- TuiEvent, mgr *execution.Manager, proxy *connector.Proxy, send toolResultSender) {
 	log := NewTuiLogger(events, "AgentTool")
+	send = maskedSender(send, run.GetConfigJson())
 	fail := func(msg string) {
 		log.Warning("[%s] %s: %s", sessionID, run.GetTool(), msg)
 		_ = send(pb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR, []byte(msg), 0)
@@ -261,7 +279,8 @@ func finishAgentTool(execID, image string, proxy *connector.Proxy, send toolResu
 		imageBackoff.RecordSuccess(image)
 		_ = send(pb.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_EXIT, nil, 0)
 	}
-	log.Info("[%s] tool run finished: exec=%s error=%q", sessionID, execID, errMsg)
+	// The connector's error text can hold secrets.
+	log.Info("[%s] tool run finished: exec=%s failed=%t", sessionID, execID, hasError || !hadDone)
 }
 
 // releaseAgentExec frees the execution on a detached context; cancel kills a
