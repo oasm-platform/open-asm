@@ -1066,8 +1066,10 @@ drain:
 			proxy.OnConnectorDown(execID)
 			break drain
 		case <-regCh:
-			// Connector connected: the connect timeout no longer applies. The
-			// stopped timer's channel (nil) disables this case permanently.
+			// Connector connected: the connect timeout no longer applies. Nil
+			// channels disable both cases; the closed regCh is always ready and
+			// would spin this loop until the job ends.
+			regCh = nil
 			timer.Stop()
 			timerC = nil
 		case <-timerC:
