@@ -114,8 +114,9 @@ type PoolManager struct {
 	// tell a draining queue from a wedged one.
 	freedByKey map[string]uint64
 	freedTotal uint64
-	// atCap counts the jobs waiting for a container of their own image.
-	atCap int
+	// imageWaits counts the jobs waiting for their own image: for a container
+	// of it (replica cap) or for the end of its backoff.
+	imageWaits int
 	// slotFreed is closed, and replaced, whenever capacity frees up.
 	slotFreed chan struct{}
 	// now is injectable for deterministic Sweep tests; defaults to time.Now.
@@ -562,20 +563,20 @@ func (p *PoolManager) SetResourceBudget(cpuMillis, memBytes int) {
 // may all wait for each other, while another worker could run them.
 const maxWaitingJobs = 16
 
-// WaitAtCap adds n to the number of jobs that wait for a container of their own
-// image, whatever resources are free.
-func (p *PoolManager) WaitAtCap(n int) {
+// WaitForImage adds n to the number of jobs that wait for their own image,
+// whatever resources are free.
+func (p *PoolManager) WaitForImage(n int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.atCap += n
+	p.imageWaits += n
 }
 
 // Available estimates how many more registry jobs the node budget has room for,
 // given the number the worker already claimed. What a job needs is known only
 // once it is claimed, so each is taken to need the default request. A claimed
 // job without a container (pulling, queued, delivering its result) holds no
-// resources yet and is counted at that estimate too, unless it waits for a
-// container of its own image: other images can use the room meanwhile.
+// resources yet and is counted at that estimate too, unless it waits for
+// its own image: other images can use the room meanwhile.
 func (p *PoolManager) Available(claimed int) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -600,7 +601,7 @@ func (p *PoolManager) Available(claimed int) int {
 		fits = min(fits, (p.memBudgetBytes-busyMem-pendMem)/defaultMemRequestBytes)
 	}
 	waiting = max(0, waiting)
-	return max(0, min(fits-max(0, waiting-p.atCap), maxWaitingJobs-waiting))
+	return max(0, min(fits-max(0, waiting-p.imageWaits), maxWaitingJobs-waiting))
 }
 
 // ReserveReplica atomically checks the per-image replica quota AND the node

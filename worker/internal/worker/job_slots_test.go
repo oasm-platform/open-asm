@@ -93,3 +93,25 @@ func TestWorkerClaimsPastJobsOfABusyImage(t *testing.T) {
 	startWorker(t, core, engine, func(c *config.Config) { c.MaxConcurrency = 0 })
 	waitFor(t, 20*time.Second, func() bool { return len(core.getResults()) == 8 })
 }
+
+// So do jobs that wait for a broken image to cool down.
+func TestWorkerClaimsPastJobsOfABrokenImage(t *testing.T) {
+	core := &startCore{}
+	engine := &startEngine{connector: fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, j *connectorpb.ExecuteJob) {
+		sendDone(s, j)
+	})}
+	for i := range 6 { // as many as the node has room for
+		core.queue = append(core.queue, &pb.Job{Id: fmt.Sprintf("broken%d", i), Tool: "t", Image: "ghcr.io/x/broken:1", Category: "vulnerabilities"})
+	}
+	core.queue = append(core.queue, &pb.Job{Id: "good", Tool: "t", Image: "ghcr.io/x/good:1", Category: "vulnerabilities"})
+	startWorker(t, core, engine, func(c *config.Config) {
+		c.MaxConcurrency = 0
+		for range 6 {
+			imageBackoff.RecordFailure("ghcr.io/x/broken:1", "exits at once")
+		}
+	})
+	waitFor(t, 10*time.Second, func() bool { return len(core.getResults()) == 1 })
+	if id := core.getResults()[0].jobID; id != "good" {
+		t.Errorf("job %s ended, want the good one", id)
+	}
+}

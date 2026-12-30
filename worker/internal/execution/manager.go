@@ -690,10 +690,10 @@ func (m *Manager) FreedSlots(spec JobSpec) (image, node uint64) {
 	return m.pool.FreedSlots(poolKeyFor(spec))
 }
 
-// WaitAtCap see PoolManager.WaitAtCap.
-func (m *Manager) WaitAtCap(n int) {
+// WaitForImage see PoolManager.WaitForImage.
+func (m *Manager) WaitForImage(n int) {
 	if m.pool != nil {
-		m.pool.WaitAtCap(n)
+		m.pool.WaitForImage(n)
 	}
 }
 

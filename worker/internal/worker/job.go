@@ -604,6 +604,19 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		}
 	}
 
+	// Tells the claim loop that this job waits for its image, not for CPU or RAM.
+	imageWait := false
+	setImageWait := func(now bool) {
+		if now != imageWait {
+			imageWait = now
+			n := -1
+			if now {
+				n = 1
+			}
+			mgr.WaitForImage(n)
+		}
+	}
+	defer setImageWait(false)
 	waitUntil := time.Now().Add(imageBackoffWaitBudget)
 	for {
 		ok, retryIn := imageBackoff.Allow(spec.Image)
@@ -613,6 +626,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		if time.Now().After(waitUntil) {
 			return failBackoff(fmt.Sprintf("image still backing off after %s (image=%s)", imageBackoffWaitBudget, spec.Image))
 		}
+		setImageWait(true)
 		wait := retryIn
 		if remaining := time.Until(waitUntil); remaining < wait {
 			wait = remaining
@@ -634,6 +648,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		case <-time.After(wait):
 		}
 	}
+	setImageWait(false)
 
 	// Phase 3 replica quota: when every pooled container of this image is
 	// busy at the replica cap, Manager refuses with ErrPoolExhausted instead
@@ -675,18 +690,6 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	var err error
 	var sendErr error
 	var resultCh chan connector.ResultMsg
-	atCap := false
-	setAtCap := func(now bool) {
-		if now != atCap {
-			atCap = now
-			n := -1
-			if now {
-				n = 1
-			}
-			mgr.WaitAtCap(n)
-		}
-	}
-	defer setAtCap(false)
 	for attempt := 0; attempt < 2; attempt++ {
 		if reason, cancelled := jobCancelReason(startCtx); cancelled {
 			return failCancelled(reason)
@@ -702,7 +705,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			if nodeFull {
 				freed = nodeFreed
 			}
-			setAtCap(!nodeFull)
+			setImageWait(!nodeFull)
 			if poolWait.expired(time.Now(), freed) {
 				// Local scheduling gave up on this job: report it so Core can
 				// requeue it, and leave the image alone (a full pool is not an
@@ -754,7 +757,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			slotFreed = mgr.SlotFreed()
 			execID, err = mgr.Submit(startCtx, spec)
 		}
-		setAtCap(false)
+		setImageWait(false)
 		if err != nil {
 			// The cancel aborted the create: no container, and nothing
 			// wrong with the image.
