@@ -13,6 +13,7 @@ import (
 	"oasm-worker/internal/runtime"
 	"oasm-worker/internal/sysresources"
 	"oasm-worker/internal/telemetry"
+	"oasm-worker/internal/transport"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,8 +79,15 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	log := NewTuiLogger(events, "System")
 
 	var dialOpts []grpc.DialOption
-	if cfg.TLS.Enabled {
-		dialOpts = append(dialOpts, grpcclient.WithTLS())
+	if t := cfg.TLS; t.Enabled {
+		creds, err := transport.LoadTLSCredentials(t.CAFile, t.CertFile, t.KeyFile, t.ServerName)
+		if err != nil {
+			log.ErrorE("Invalid WORKER_TLS_* settings", err)
+			return
+		}
+		dialOpts = append(dialOpts, grpcclient.WithTLS(creds))
+	} else if t != (config.TLSConfig{}) {
+		log.Warning("WORKER_TLS_* settings are ignored: TLS to core-api is off (WORKER_TLS_ENABLED)")
 	}
 	grpcClient, err := grpcclient.NewClient(cfg.ApiKey, fmt.Sprintf("%s:%d", cfg.GrpcHost, cfg.GrpcPort), log, dialOpts...)
 	if err != nil {

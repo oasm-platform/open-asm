@@ -1,7 +1,6 @@
 package grpcclient
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"os"
@@ -101,11 +100,10 @@ type Client struct {
 	onJoined           func(images []string)
 }
 
-// WithTLS makes NewClient dial core-api over TLS, verified against the system
-// CA pool (e.g. Cloudflare's edge certificate on :443). It overrides the
-// default plaintext credentials because later dial options win.
-func WithTLS() grpc.DialOption {
-	return grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}))
+// WithTLS makes NewClient dial core-api over TLS. It overrides the default
+// plaintext credentials because later dial options win.
+func WithTLS(creds credentials.TransportCredentials) grpc.DialOption {
+	return grpc.WithTransportCredentials(creds)
 }
 
 // maxRecvMsgBytes mirrors core-api's maxSendMessageLength (core-api/src/main.ts).

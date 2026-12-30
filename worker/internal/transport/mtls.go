@@ -4,28 +4,41 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"fmt"
 	"os"
 	"time"
 
 	"google.golang.org/grpc/credentials"
 )
 
+// LoadTLSCredentials builds the credentials to dial core-api over TLS. Every
+// setting is optional: without caFile the system's CAs verify the server,
+// without certFile and keyFile no client certificate is sent, and without
+// serverName the dialed host is the name to verify.
 func LoadTLSCredentials(caFile, certFile, keyFile, serverName string) (credentials.TransportCredentials, error) {
-	caPEM, err := os.ReadFile(caFile)
-	if err != nil {
-		return nil, err
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName}
+	if caFile != "" {
+		caPEM, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("read CA file: %w", err)
+		}
+		cfg.RootCAs = x509.NewCertPool()
+		if !cfg.RootCAs.AppendCertsFromPEM(caPEM) {
+			return nil, fmt.Errorf("CA file %s holds no PEM certificate", caFile)
+		}
 	}
-	pool := x509.NewCertPool()
-	pool.AppendCertsFromPEM(caPEM)
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-	if err != nil {
-		return nil, err
+	if (certFile == "") != (keyFile == "") {
+		return nil, errors.New("a client certificate needs both its certificate and its key file")
 	}
-	return credentials.NewTLS(&tls.Config{
-		RootCAs:      pool,
-		Certificates: []tls.Certificate{cert},
-		ServerName:   serverName,
-	}), nil
+	if certFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load client certificate: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{cert}
+	}
+	return credentials.NewTLS(cfg), nil
 }
 
 // WatchAndReload polls cert file mtimes every 30s and calls onReload when any file changes.
