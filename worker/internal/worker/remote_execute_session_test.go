@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,10 +265,30 @@ func TestCancelToolEndsTheSessionsCommands(t *testing.T) {
 	}
 }
 
-func TestHostCommandMayEndInAComment(t *testing.T) {
-	rec := &recordingSender{}
-	runHostCommand(t, context.Background(), rec, "echo hi # say hi")
-	if out := strings.TrimSpace(strings.Join(rec.stdout, "")); out != "hi" || len(rec.exits) != 1 || rec.exits[0] != 0 {
-		t.Errorf("output %q, exits %v", out, rec.exits)
+// The agent sees what its shell says about a command, also when that cannot be
+// parsed.
+func TestHostCommandSyntax(t *testing.T) {
+	for command, want := range map[string]struct {
+		out  string
+		exit int32
+	}{
+		"echo hi # say hi":           {"hi", 0},
+		"# nothing":                  {"", 0},
+		"echo err >&2":               {"err", 0},
+		"echo a; echo b >&2; exit 3": {"a\nb", 3},
+		"cat <<EOF\nhi\nEOF":         {"hi", 0},
+		"echo a )":                   {"syntax error", 2},
+		"echo 'open":                 {"nterminated|unexpected EOF", 2},
+	} {
+		rec := &recordingSender{}
+		runHostCommand(t, context.Background(), rec, command)
+		out := strings.TrimSpace(strings.Join(rec.stdout, ""))
+		ok := out == want.out
+		if want.exit == 2 { // the shell's own words
+			ok = regexp.MustCompile("(?i)"+want.out).MatchString(out) && !strings.HasPrefix(out, "a")
+		}
+		if !ok || len(rec.exits) != 1 || rec.exits[0] != want.exit {
+			t.Errorf("%q: output %q, exits %v, errors %v", command, out, rec.exits, rec.errs)
+		}
 	}
 }

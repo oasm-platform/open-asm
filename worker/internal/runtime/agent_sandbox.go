@@ -238,8 +238,9 @@ func agentSandboxEnv(toolsTarget string) []string {
 // image could bake anything), so the command sees only agentSandboxEnv.
 func agentSandboxExecCmd(toolsTarget, command string) []string {
 	cmd := append([]string{"env", "-i"}, agentSandboxEnv(toolsTarget)...)
-	// The newline keeps a trailing comment from swallowing the parenthesis.
-	return append(cmd, "sh", "-c", fmt.Sprintf("(%s\n) 2>&1", command))
+	// On a line of its own, so that the shell runs it before it parses the
+	// command: syntax errors reach the agent too.
+	return append(cmd, "sh", "-c", "exec 2>&1\n"+command)
 }
 
 // BuildAgentSandboxConfig is the full container definition of a session

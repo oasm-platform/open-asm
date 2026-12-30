@@ -461,8 +461,9 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 
 	cmdCtx, cancel := context.WithTimeout(ctx, agentCommandTimeout)
 	defer cancel()
-	// The newline keeps a trailing comment from swallowing the parenthesis.
-	wrappedCmd := fmt.Sprintf("(%s\n) 2>&1", command)
+	// On a line of its own, so that the shell runs it before it parses the
+	// command: syntax errors reach the agent too.
+	wrappedCmd := "exec 2>&1\n" + command
 	cmd := exec.CommandContext(cmdCtx, "sh", "-c", wrappedCmd)
 	cmd.Dir = sandbox.rootPath
 	cmd.SysProcAttr = newSysProcAttr()

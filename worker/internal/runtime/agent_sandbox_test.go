@@ -45,7 +45,7 @@ func TestAgentSandboxExecCmd(t *testing.T) {
 		"env", "-i",
 		"PATH=/app/oasm-tools:" + agentSandboxBasePath,
 		"HOME=/workspace",
-		"sh", "-c", "(ls -la\n) 2>&1",
+		"sh", "-c", "exec 2>&1\nls -la",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("exec cmd = %q, want %q", got, want)
