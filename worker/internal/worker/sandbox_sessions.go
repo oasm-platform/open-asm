@@ -11,15 +11,10 @@ import (
 // one behind until the worker restarts. A var (not const) so tests can shrink it.
 var sandboxIdleTTL = 30 * time.Second
 
-const (
-	// maxLiveSandboxes caps session containers alive at once (running plus
-	// idle) on a worker shared by many workspaces; over it a command fails
-	// instead of exhausting the host.
-	maxLiveSandboxes = 32
-	// sandboxCommandTimeout bounds one sandboxed command. Core stops waiting
-	// for a command after 60s, so a longer run only burns a shared host.
-	sandboxCommandTimeout = 90 * time.Second
-)
+// maxLiveSandboxes caps session containers alive at once (running plus idle)
+// on a worker shared by many workspaces; over it a command fails instead of
+// exhausting the host.
+const maxLiveSandboxes = 32
 
 // sandboxSessions tracks the sandbox containers, or host directories, of agent
 // sessions across remote execute stream reconnects (a reconnect must not kill

@@ -242,6 +242,9 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				if cancelTool(resp.SessionId) {
 					log.Info("Agent tool run cancelled: %s", resp.SessionId)
 				}
+				if commands.running.cancel(resp.SessionId) {
+					log.Info("Agent command cancelled: %s", resp.SessionId)
+				}
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL:
 				startBrowserCall(ctx, handler, resp, browser)
@@ -265,6 +268,17 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 
 // remoteCommandSlots is how many agent commands run at once.
 const remoteCommandSlots = 16
+
+// Vars (not const) so tests can shrink them.
+var (
+	// agentCommandTimeout bounds one agent command. Core stops waiting for a
+	// command after 60s and cancels it; this holds when that cancel is lost.
+	agentCommandTimeout = 90 * time.Second
+	// outputGrace is how long a killed host command's output stays open. A
+	// process that left the command's group survives the kill and would hold
+	// it, and with it the slot, for as long as it likes.
+	outputGrace = 2 * time.Second
+)
 
 // commandRunner runs the agents' shell commands. It outlives the stream: a
 // reconnect must neither kill a running command nor take away its session.
@@ -434,12 +448,12 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 		return
 	}
 
+	cmdCtx, cancel := context.WithTimeout(ctx, agentCommandTimeout)
+	defer cancel()
 	wrappedCmd := fmt.Sprintf("(%s) 2>&1", command)
-	cmd := exec.CommandContext(ctx, "sh", "-c", wrappedCmd)
+	cmd := exec.CommandContext(cmdCtx, "sh", "-c", wrappedCmd)
 	cmd.Dir = sandbox.rootPath
 	cmd.SysProcAttr = newSysProcAttr()
-	// The whole group: a child left with the output pipe would keep it open.
-	cmd.Cancel = func() error { return killCommand(cmd.Process) }
 	env, runID, release := proxy.commandEnv(toolPath, sessionID, intercept, log)
 	defer release()
 	cmd.Env = env
@@ -450,6 +464,13 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 		_ = handler.SendError(ctx, fmt.Sprintf("stdout pipe failed: %v", err))
 		return
 	}
+	// Runs when cmdCtx ends, also while the read below waits for a child that
+	// kept the output of an ended shell. cmd.WaitDelay would not cover that:
+	// it starts with Wait.
+	cmd.Cancel = func() error {
+		time.AfterFunc(outputGrace, func() { _ = stdoutPipe.Close() })
+		return killCommand(cmd.Process)
+	}
 
 	if err := cmd.Start(); err != nil {
 		log.ErrorE("Failed to start command", err)
@@ -457,15 +478,52 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 		return
 	}
 
+	streamErr := streamCommandOutput(ctx, handler, sessionID, stdoutPipe, events)
+	if streamErr != nil {
+		_ = killCommand(cmd.Process)
+	}
+	waitErr := cmd.Wait()
+	// Before EXIT is reported: background children that outlive the shell
+	// must not keep egress under this command's identity.
+	release()
+	proxy.flush(runID)
+
+	exitCode := int32(0)
+	if err := errors.Join(streamErr, waitErr); err != nil {
+		var exitErr *exec.ExitError
+		switch {
+		case cmdCtx.Err() != nil && ctx.Err() == nil:
+			err = fmt.Errorf("timed out after %s", agentCommandTimeout)
+		case streamErr == nil && errors.As(waitErr, &exitErr):
+			err = nil
+			exitCode = int32(exitErr.ExitCode())
+		}
+		if err != nil {
+			log.ErrorE(fmt.Sprintf("Command failed: %s", command), err)
+			_ = handler.SendError(ctx, fmt.Sprintf("command failed: %v", err))
+			return
+		}
+	}
+
+	if exitCode != 0 {
+		log.Warning("Command failed (code %d): %s", exitCode, command)
+	} else {
+		log.Success("Command completed: %s", command)
+	}
+	_ = handler.SendExit(ctx, exitCode)
+}
+
+// streamCommandOutput sends a command's output until its end, a read error or
+// a chunk that could not be sent.
+func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessionID string, output io.Reader, events chan<- TuiEvent) error {
 	buf := make([]byte, 32*1024)
 	for {
-		n, readErr := stdoutPipe.Read(buf)
+		n, readErr := output.Read(buf)
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
-			if sendErr := handler.SendStdout(ctx, chunk); sendErr != nil {
-				log.ErrorE("Failed to stream output", sendErr)
-				return
+			if err := handler.SendStdout(ctx, chunk); err != nil {
+				return fmt.Errorf("stream output: %w", err)
 			}
 			Emit(events, TuiEvent{
 				Type:          EventSessionOutput,
@@ -475,35 +533,12 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 			})
 		}
 		if readErr == io.EOF {
-			break
+			return nil
 		}
 		if readErr != nil {
-			log.ErrorE("Error reading from pipe", readErr)
-			break
+			return fmt.Errorf("read output: %w", readErr)
 		}
 	}
-
-	exitCode := int32(0)
-	waitErr := cmd.Wait()
-	// Before EXIT is reported: background children that outlive the shell
-	// must not keep egress under this command's identity.
-	release()
-	proxy.flush(runID)
-	if waitErr != nil {
-		if exitErr, ok := waitErr.(*exec.ExitError); ok {
-			exitCode = int32(exitErr.ExitCode())
-			log.Warning("Command failed (code %d): %s", exitCode, command)
-		} else {
-			log.ErrorE(fmt.Sprintf("Command failed: %s", command), waitErr)
-			_ = handler.SendError(ctx, fmt.Sprintf("command execution failed: %v", waitErr))
-			_ = handler.SendExit(ctx, 1)
-			return
-		}
-	} else {
-		log.Success("Command completed: %s", command)
-	}
-
-	_ = handler.SendExit(ctx, exitCode)
 }
 
 // executeSandboxedCommand runs one agent command in the session's sandbox
@@ -516,7 +551,7 @@ func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, se
 
 	// On timeout the sandbox removes the session container, which stops the
 	// command; the session's next command gets a fresh one
-	cmdCtx, cancel := context.WithTimeout(ctx, sandboxCommandTimeout)
+	cmdCtx, cancel := context.WithTimeout(ctx, agentCommandTimeout)
 	defer cancel()
 	exitCode, err := sb.Exec(cmdCtx, sessionID, command, func(chunk []byte) error {
 		if sendErr := handler.SendStdout(ctx, chunk); sendErr != nil {
@@ -532,7 +567,7 @@ func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, se
 	})
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			err = fmt.Errorf("timed out after %s", sandboxCommandTimeout)
+			err = fmt.Errorf("timed out after %s", agentCommandTimeout)
 		}
 		log.ErrorE(fmt.Sprintf("Sandboxed command failed: %s", command), err)
 		_ = handler.SendError(ctx, fmt.Sprintf("sandboxed command failed: %v", err))

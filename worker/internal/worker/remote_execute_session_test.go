@@ -4,10 +4,14 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -120,7 +124,7 @@ func TestHostSessionsAreNotCapped(t *testing.T) {
 	srv := newDrivenStreamServer()
 	startHostHandler(t, srv)
 	for i := range maxLiveSandboxes + 4 {
-		id := string(rune('A' + i))
+		id := "c" + strconv.Itoa(i)
 		srv.command(id, "s"+id, "true")
 		waitUntil(t, func() bool { return srv.ended(id) })
 		if rs := srv.resultsFor(id); rs[len(rs)-1].Type != resExit {
@@ -142,5 +146,120 @@ func TestHostHandlerShutdownEndsCommandsBeforeTheirDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err == nil {
 		t.Fatal("the directory was removed under a running command")
+	}
+}
+
+// groupIsGone reports whether no process of the group the command printed
+// ("pgid=N") is left.
+func groupIsGone(t *testing.T, out string) bool {
+	t.Helper()
+	_, rest, _ := strings.Cut(out, "pgid=")
+	id, _, _ := strings.Cut(rest, "\n")
+	pgid, err := strconv.Atoi(id)
+	if err != nil {
+		t.Fatalf("no process group in %q", out)
+	}
+	return errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH)
+}
+
+// failingSender refuses output after the first chunk.
+type failingSender struct{ recordingSender }
+
+func (s *failingSender) SendStdout(ctx context.Context, b []byte) error {
+	_ = s.recordingSender.SendStdout(ctx, b)
+	if len(s.stdout) > 1 {
+		return errors.New("nobody listens")
+	}
+	return nil
+}
+
+func runHostCommand(t *testing.T, ctx context.Context, send remoteResultSender, command string) {
+	t.Helper()
+	sb, err := newSessionSandbox(t.TempDir(), "s1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		executeRemoteCommand(ctx, send, "s1", command, sb, nil, t.TempDir(), nil, false)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the command was not ended")
+	}
+}
+
+func TestHostCommandIsKilledWhenItsOutputCannotBeSent(t *testing.T) {
+	s := &failingSender{}
+	runHostCommand(t, context.Background(), s, "echo pgid=$$; sleep 60 & while :; do echo x; done")
+	waitUntil(t, func() bool { return groupIsGone(t, s.stdout[0]) })
+}
+
+func TestHostCommandTimeLimit(t *testing.T) {
+	shrink(t, &agentCommandTimeout, 300*time.Millisecond)
+	for name, command := range map[string]string{
+		"still running":                  "echo pgid=$$; sleep 60",
+		"child of an ended shell":        "echo pgid=$$; sleep 60 &",
+		"background child, shell waits":  "echo pgid=$$; sleep 60 & wait",
+		"a command that ignores signals": "trap '' TERM INT HUP; echo pgid=$$; sleep 60",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := &recordingSender{}
+			runHostCommand(t, context.Background(), rec, command)
+			if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "timed out after 300ms") || len(rec.exits) != 0 {
+				t.Fatalf("errs = %q, exits = %v; want one timeout error", rec.errs, rec.exits)
+			}
+			waitUntil(t, func() bool { return groupIsGone(t, strings.Join(rec.stdout, "")) })
+		})
+	}
+}
+
+// A process that left the group cannot be killed with it, but must not hold
+// the slot through the output it still has open.
+func TestHostCommandTimeLimitWithADetachedChild(t *testing.T) {
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("no setsid")
+	}
+	shrink(t, &agentCommandTimeout, 300*time.Millisecond)
+	shrink(t, &outputGrace, 200*time.Millisecond)
+	rec := &recordingSender{}
+	runHostCommand(t, context.Background(), rec, "setsid sh -c 'echo $$; exec sleep 8' &")
+	if len(rec.errs) != 1 || !strings.Contains(rec.errs[0], "timed out") {
+		t.Fatalf("errs = %q, want a timeout", rec.errs)
+	}
+	if pid, err := strconv.Atoi(strings.TrimSpace(strings.Join(rec.stdout, ""))); err == nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+}
+
+// Work a command leaves behind with its output closed is not touched when
+// the command ends in time.
+func TestHostCommandKeepsItsBackgroundWork(t *testing.T) {
+	rec := &recordingSender{}
+	runHostCommand(t, context.Background(), rec, "echo pgid=$$; sleep 5 >/dev/null 2>&1 &")
+	out := strings.Join(rec.stdout, "")
+	if len(rec.exits) != 1 || groupIsGone(t, out) {
+		t.Fatalf("exits = %v, background work gone = %v", rec.exits, groupIsGone(t, out))
+	}
+	_, id, _ := strings.Cut(strings.TrimSpace(out), "pgid=")
+	pgid, _ := strconv.Atoi(id)
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+}
+
+func TestCancelToolEndsTheSessionsCommands(t *testing.T) {
+	srv := newDrivenStreamServer()
+	startHostHandler(t, srv)
+	srv.command("c1", "s1", "echo pgid=$$; sleep 60")
+	srv.command("c2", "s1", "echo pgid=$$; sleep 60")
+	srv.command("c3", "s2", "echo ready; sleep 1; echo untouched")
+	waitUntil(t, func() bool { return srv.stdout("c1") != "" && srv.stdout("c2") != "" && srv.stdout("c3") != "" })
+
+	srv.events <- &workerspb.RemoteExecuteSubscribeResponse{SessionId: "s1", Type: workerspb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_CANCEL_TOOL}
+	waitUntil(t, func() bool { return groupIsGone(t, srv.stdout("c1")) && groupIsGone(t, srv.stdout("c2")) })
+	waitUntil(t, func() bool { return srv.ended("c3") })
+	if out := srv.stdout("c3"); out != "ready\nuntouched\n" {
+		t.Fatalf("another session's command was hit: %q", out)
 	}
 }
