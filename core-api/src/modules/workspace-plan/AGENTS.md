@@ -11,7 +11,7 @@ The core side of workspace plans: the port, the CE default without plans and the
 
 ## Public surface
 
-- `POST /workspace-plan/refresh` (`@WorkspaceAccess('workspace.read')`, workspace from `X-Workspace-Id`): answers 200 with the refreshed plan, 404 while the port is disabled. No API key access.
+- `POST /workspace-plan/refresh` (`@WorkspaceAccess('workspace.read')`, workspace from `X-Workspace-Id`): answers 200 with the refreshed plan, 404 while the port is disabled. No API key access. The commercial port asks upstream at most once per 30 s per workspace and answers with the stored plan in between or when the control plane is down.
 - `WORKSPACE_PLAN_PORT`, exported by the module that `combine.module.ts` registers once. Not global: nothing outside this module injects it.
 
 ## Invariants
