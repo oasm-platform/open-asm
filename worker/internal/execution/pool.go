@@ -626,6 +626,15 @@ func (p *PoolManager) stalledJobsLocked() int {
 	return total
 }
 
+// roomFor returns how many jobs of the estimated size fit into free. The
+// smallest tools need half of it, so a rest of that size still counts as one.
+func roomFor(free, estimate int) int {
+	if free < estimate && free >= estimate/2 {
+		return 1
+	}
+	return free / estimate
+}
+
 // Available estimates how many more registry jobs the node budget has room for,
 // given the number the worker already claimed. What a job needs is known only
 // once it is claimed, so each is taken to need the default request. A claimed
@@ -650,10 +659,10 @@ func (p *PoolManager) Available(claimed int) int {
 	pendCPU, pendMem := p.pendingResourcesLocked()
 	fits := math.MaxInt
 	if p.cpuBudgetMillis > 0 {
-		fits = (p.cpuBudgetMillis - busyCPU - pendCPU) / defaultCPURequestMillis
+		fits = roomFor(p.cpuBudgetMillis-busyCPU-pendCPU, defaultCPURequestMillis)
 	}
 	if p.memBudgetBytes > 0 {
-		fits = min(fits, (p.memBudgetBytes-busyMem-pendMem)/defaultMemRequestBytes)
+		fits = min(fits, roomFor(p.memBudgetBytes-busyMem-pendMem, defaultMemRequestBytes))
 	}
 	waiting = max(0, waiting)
 	return max(0, min(

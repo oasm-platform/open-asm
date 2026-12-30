@@ -147,3 +147,28 @@ func TestPoolAvailableBoundsStalledJobs(t *testing.T) {
 		t.Errorf("Available = %d, want 0", got)
 	}
 }
+
+// The smallest tools declare half the estimate: what is left of a small node
+// may still take one.
+func TestPoolAvailableOffersTheRestToASmallJob(t *testing.T) {
+	const gib = 1 << 30
+	for name, tc := range map[string]struct {
+		cpu, mem int // in use, of 1600m and 4 GiB
+		claimed  int
+		want     int
+	}{
+		"half an estimate left":   {1250, gib, 1, 1},
+		"one already waits":       {1250, gib, 2, 0},
+		"less than half the CPU":  {1400, gib, 1, 0},
+		"less than half the RAM":  {1250, 4*gib - 1<<20, 1, 0},
+		"half an estimate of RAM": {500, 4*gib - 1<<28, 1, 1},
+		"over the budget":         {1700, 5 * gib, 1, 0},
+	} {
+		p := NewPoolManager(time.Minute, 1, 1)
+		p.SetResourceBudget(1600, 4*gib)
+		p.Add(poolEntry{ID: "c", PoolKey: "x", ExecID: "e", State: PoolStateBusy, CPURequestMillis: tc.cpu, MemRequestBytes: tc.mem})
+		if got := p.Available(tc.claimed); got != tc.want {
+			t.Errorf("%s: Available = %d, want %d", name, got, tc.want)
+		}
+	}
+}
