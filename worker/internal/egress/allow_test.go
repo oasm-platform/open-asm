@@ -12,10 +12,15 @@ func TestIsPublicAddrDenies(t *testing.T) {
 		"169.254.169.254", "169.254.10.20",
 		"0.0.0.5", "100.64.0.9",
 		"fc00::1", "fe80::1",
-		"::ffff:10.0.0.1", // NAT64/6to4-embedded private IPv4
+		"::ffff:10.0.0.1",                               // NAT64/6to4-embedded private IPv4
+		"::ffff:0:10.0.0.1", "::ffff:0:169.254.169.254", // IPv4-translated
+		"2001:0:a00:1::1", "fec0::1", // Teredo, site-local
 	}
 	for _, s := range denied {
 		ip := netip.MustParseAddr(s)
+		if zoned := ip.WithZone("1"); IsPublicAddr(zoned) {
+			t.Errorf("IsPublicAddr(%s) = true, want false", zoned)
+		}
 		if IsPublicAddr(ip) {
 			t.Errorf("IsPublicAddr(%s) = true, want false", s)
 		}
