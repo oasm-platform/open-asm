@@ -39,11 +39,17 @@ const CREDIT_REJECT_REASONS: CreditRejectReason[] = [
 export const DEFAULT_CREDIT_PAGE_SIZE = 50;
 export const MAX_CREDIT_PAGE_SIZE = 100;
 
-/** An ISO 8601 string becomes a Date; anything else stays and fails @IsDate. */
-export const toIsoDate = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' && isISO8601(value, { strict: true })
-    ? new Date(value)
-    : value;
+const HAS_TIME = /\d[Tt ]\d/;
+const HAS_ZONE = /([Zz]|[+-]\d{2}(:?\d{2})?)$/;
+
+/**
+ * An ISO 8601 string becomes a Date; anything else stays and fails @IsDate. A
+ * time without a zone is UTC, like in the database, not the server's own zone.
+ */
+export const toIsoDate = ({ value }: { value: unknown }): unknown => {
+  if (typeof value !== 'string' || !isISO8601(value, { strict: true })) return value;
+  return new Date(HAS_TIME.test(value) && !HAS_ZONE.test(value) ? `${value}Z` : value);
+};
 
 /**
  * Only `metered` is set while the workspace is not metered; the other fields

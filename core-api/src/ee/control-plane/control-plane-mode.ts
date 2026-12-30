@@ -48,6 +48,11 @@ async function resolveControlPlaneMode(
   const stored = (await systemConfigs.readStoredSettings())[CONTROL_PLANE_SETTINGS_SECTION];
 
   if (env) {
+    if (typeof stored?.apiUrl === 'string' && stored.apiUrl !== env.apiUrl) {
+      logger.error(
+        'The control plane URL changed since the last boot. The stored cursor and plan versions are those of the old one, and lower versions are ignored silently: unless it is the same server at a new address, follow "Changing the control plane" in ee/control-plane/AGENTS.md',
+      );
+    }
     await systemConfigs.mergeSettingsSection(CONTROL_PLANE_SETTINGS_SECTION, {
       enabled: true,
       apiUrl: env.apiUrl,

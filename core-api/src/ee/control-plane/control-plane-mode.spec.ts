@@ -90,6 +90,19 @@ describe('CONTROL_PLANE_MODE', () => {
     });
   });
 
+  it('logs an error when the URL is not the one of the last boot', async () => {
+    const store = fakeSystemConfigs();
+    await boot(CONFIGURED, store);
+    await boot(CONFIGURED, store);
+    expect(error).not.toHaveBeenCalled();
+
+    await boot({ ...CONFIGURED, CONTROL_PLANE_API_URL: 'https://cp2.example.com' }, store);
+
+    expect(error.mock.calls.flat()).toEqual([
+      expect.stringMatching(/URL changed.*Changing the control plane.*AGENTS\.md/),
+    ]);
+  });
+
   it('stays off without .env when it was never turned on', async () => {
     const store = fakeSystemConfigs();
 

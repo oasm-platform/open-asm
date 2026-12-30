@@ -110,7 +110,11 @@ export class CreateCreditGrantDto {
 }
 
 export class RevokeCreditGrantDto {
-  @ApiProperty({ required: false, maxLength: MAX_REASON_LENGTH })
+  @ApiProperty({
+    required: false,
+    maxLength: MAX_REASON_LENGTH,
+    description: 'Why the credits are taken back; members of the workspace see it',
+  })
   @IsOptional()
   @Transform(trim)
   @IsString()

@@ -3,6 +3,7 @@ import {
   CONTROL_PLANE_SECRET,
   entitlements,
   FakeControlPlane,
+  type FakePlan,
 } from './helpers/control-plane';
 
 import { AppModule } from '@/app.module';
@@ -564,6 +565,14 @@ describe('workspace plans in control plane mode (e2e)', () => {
 
       await plans.sync(workspaceId);
       await expectRevokedOnce(workspaceId, bonusId, mark);
+      // Members read it in their history
+      expect(
+        await dataSource.query(
+          `SELECT DISTINCT reason FROM ee_workspace_credit_transactions
+            WHERE "workspaceId" = $1 AND type = 'revoke'`,
+          [workspaceId],
+        ),
+      ).toEqual([{ reason: 'Plan changed' }]);
 
       // The mark stays on every later version
       controlPlane.change(workspaceId, { planCode: 'free' });
@@ -974,8 +983,12 @@ describe('workspace plans in control plane mode (e2e)', () => {
       expect(firstAt('DELETE', first)).toBeGreaterThanOrEqual(0);
       expect(firstAt('DELETE', first)).toBeLessThan(firstAt('PUT', second));
       expect(await row(first)).toMatchObject({ status: 'deleted' });
-      // The slot is free again for the control plane: granted at once
-      expect(await available(second)).toBe(1_000);
+      // It holds the allowance now, but this period was granted already
+      expect(await available(second)).toBe(0);
+      expect((await account(second)).monthlyAllowance).toBe(1_000);
+      await endPeriod(second);
+      await debit(second);
+      expect(await grants(second)).toMatchObject([{ amount: 1_000, remaining: 999 }]);
     });
 
     it('gives a confirmed allowance at once to a workspace provisioned with none', async () => {
@@ -1055,8 +1068,7 @@ describe('workspace plans in control plane mode (e2e)', () => {
 
     /** What another report of the deletion does while a `PUT` is in flight. */
     const reportedMeanwhile = async (workspaceId: string) => {
-      controlPlane.plans.delete(workspaceId);
-      controlPlane.owners.delete(workspaceId);
+      controlPlane.remove(workspaceId);
       await dataSource.query(
         `UPDATE ee_workspace_plans SET status = 'deleted', "syncedAt" = now()
           WHERE "workspaceId" = $1`,
@@ -1276,6 +1288,75 @@ describe('workspace plans in control plane mode (e2e)', () => {
     });
   });
 
+  describe('a version read after a reset, before the period was opened', () => {
+    const granted = async (workspaceId: string) =>
+      (await grants(workspaceId, 'plan')).map((grant) => grant.amount);
+
+    const allowance = async (workspaceId: string) =>
+      (await account(workspaceId)).monthlyAllowance;
+
+    /** Applies the version that says `patch`, once the period is over. */
+    const readAfterReset = async (workspaceId: string, patch: Partial<FakePlan>) => {
+      await endPeriod(workspaceId);
+      controlPlane.change(workspaceId, patch);
+      await plans.sync(workspaceId);
+    };
+
+    it('opens it with what applies now when the announced change was cancelled', async () => {
+      const workspaceId = await newWorkspace();
+      controlPlane.change(workspaceId, {
+        next: entitlements(300),
+        nextPlanCode: 'free',
+        nextEffectiveAt: (await account(workspaceId)).periodEnd.toISOString(),
+      });
+      await plans.sync(workspaceId);
+      expect(await allowance(workspaceId)).toBe(300);
+
+      await readAfterReset(workspaceId, { next: null, nextPlanCode: null, nextEffectiveAt: null });
+
+      expect(await granted(workspaceId)).toEqual([1_000, 1_000]);
+      expect(await allowance(workspaceId)).toBe(1_000);
+    });
+
+    it('opens it with a lower allowance that applies now', async () => {
+      const workspaceId = await newWorkspace();
+
+      await readAfterReset(workspaceId, { current: entitlements(300) });
+
+      expect(await granted(workspaceId)).toEqual([1_000, 300]);
+      expect(await allowance(workspaceId)).toBe(300);
+    });
+
+    it('opens it with a change that is due by now', async () => {
+      const workspaceId = await newWorkspace();
+
+      await readAfterReset(workspaceId, {
+        next: entitlements(300),
+        nextPlanCode: 'free',
+        nextEffectiveAt: (await dbNow(-1_000)).toISOString(),
+      });
+
+      expect(await granted(workspaceId)).toEqual([1_000, 300]);
+      expect(await allowance(workspaceId)).toBe(300);
+    });
+
+    it('does not open it with a change still to come', async () => {
+      const workspaceId = await newWorkspace();
+      const { periodEnd } = await account(workspaceId);
+
+      await readAfterReset(workspaceId, {
+        current: entitlements(500),
+        next: entitlements(200),
+        nextPlanCode: 'free',
+        nextEffectiveAt: periodEnd.toISOString(),
+      });
+
+      expect(await granted(workspaceId)).toEqual([1_000, 500]);
+      // For the reset which ends the running period
+      expect(await allowance(workspaceId)).toBe(200);
+    });
+  });
+
   describe('creating a workspace', () => {
     it('grants the default plan at once and registers after commit', async () => {
       const user = await newUser();
@@ -1463,6 +1544,22 @@ describe('workspace plans in control plane mode (e2e)', () => {
 
       controlPlane.defaultEntitlements = entitlements(1_000);
       await sync.syncPlans();
+    });
+
+    it('does not enrol a workspace without an owner', async () => {
+      const workspaceId = await newWorkspace();
+      await forgetCredits(dataSource, workspaceId);
+      await dataSource.query(`DELETE FROM ee_workspace_plans WHERE "workspaceId" = $1`, [
+        workspaceId,
+      ]);
+      await dataSource.query(`UPDATE workspaces SET "ownerId" = NULL WHERE id = $1`, [workspaceId]);
+      controlPlane.requests.length = 0;
+
+      await sync.syncPlans();
+
+      expect(await row(workspaceId)).toBeUndefined();
+      expect(controlPlane.requestsFor(workspaceId)).toEqual([]);
+      expect(loggedErrors().filter((line) => line.includes(workspaceId))).toEqual([]);
     });
 
     it('registers a workspace from before the mode, with a stable anchor', async () => {

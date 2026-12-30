@@ -19,6 +19,19 @@ Commercial. Control plane mode and the core's copy of each workspace's plan. The
 
 The same section also holds what the cron stores: `cursor` (plan changes) and `defaultPlan`.
 
+## Changing the control plane
+
+The cursor and the row versions belong to one server's data. Another server, or one restored from a backup, may number lower, and core then ignores it without a word. Boot logs an error when `CONTROL_PLANE_API_URL` differs from the recorded one, once; a restore behind the same URL is not detected. Unless it is the same server at a new address, run:
+
+```sql
+UPDATE system_configs SET settings = settings #- '{controlPlane,cursor}';
+UPDATE ee_workspace_plans
+   SET "version" = 0, "snapshot" = "snapshot" - 'deferredVersion', "status" = 'pending'
+ WHERE "status" <> 'deleted';
+```
+
+The next 5 minute runs register the rows again, 200 a run, each owner's oldest first. Stored anchors stay: an earlier one from the server is refused and logged.
+
 ## Contract v1 (core's side)
 
 `Authorization: Bearer <secret>`, JSON, 5 s timeout, 64 KB cap, no redirects.
@@ -28,7 +41,7 @@ The same section also holds what the cron stores: `cursor` (plan changes) and `d
 | `PUT /v1/workspaces/:id` `{ ownerUserId, periodAnchor }` | registration, `pending` retries, owner changes |
 | `GET /v1/workspaces/:id/plan?refresh=` | plan changes, hourly cron, refresh route (404: register) |
 | `GET /v1/plan-changes?cursor=&limit=` | 5 minute cron |
-| `DELETE /v1/workspaces/:id` | deleted workspaces: the cron, and a registration of the same owner (404 counts as done) |
+| `DELETE /v1/workspaces/:id` | deleted workspaces: the cron, and a registration of the same owner (404 counts as done). It does **not** free the owner's free allowance: the owner is blocked until the end of the period the holder was deleted in (or until the grant the holder still awaited). A workspace registered meanwhile holds the allowance but gets `current` = 0 credits, a revocation mark, and `next` = the default plan's credits at its first reset from then on |
 | `GET /v1/default-plan` | 5 minute cron |
 
 ## Flows
@@ -44,7 +57,8 @@ The same section also holds what the cron stores: `cursor` (plan changes) and `d
 ## Invariants
 
 - Only a `version` greater than the stored one is applied (`bigint`: compare with `BigInt`, never as text). A deferred snapshot (anchor too far ahead) keeps its version in `snapshot.deferredVersion`, and older answers are stale against it.
-- `current.limits.monthlyCredits` (or `next` once `nextEffectiveAt` has passed) goes to `setAllowance` with the anchor; the `next` allowance is a second call with the same anchor, so it counts from the next reset, and only when `nextEffectiveAt` is not later than the end of the running period.
+- `current.limits.monthlyCredits` (or `next` once `nextEffectiveAt` has passed) goes to `setAllowance` with the anchor; on an unchanged anchor that call passes `includeDuePeriod`, so a period due but not opened takes it. The `next` allowance is a second call with the same anchor, without it, so it counts from the next reset, and only when `nextEffectiveAt` is not later than the end of the running period.
+- **Known limit**: an opened period keeps its allowance. When a debit or the sweep opens it before core has read the version that changes it (a change cancelled or an allowance lowered just before the reset), it runs with the one set before. There is no top-up or take-back.
 - Lock order: plan row, workspace row (`FOR KEY SHARE`), credit account. Debits and revocations lock the account only. Never an HTTP call inside a transaction.
 - Credits only through `WORKSPACE_CREDITS_PORT`, never the ledger or its tables. `credit-period.ts` (a pure function) is the one import from `ee/workspace-credits`.
 - Anchors have millisecond precision. An anchor earlier than the stored one, or over 5 minutes ahead, is not taken: an error is logged, the stored one is kept and the rest of the snapshot applies. For one too far ahead the version is not advanced, the row stays `pending` and a revocation mark is not stored, so a later run takes it.

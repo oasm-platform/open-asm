@@ -61,6 +61,8 @@ describe('readControlPlaneConfig', () => {
     'https://user:pass@cp.example.com/api',
     'https://cp.example.com/api?tenant=1',
     'https://cp.example.com/api#top',
+    'https://cp.example.com/api?',
+    'https://cp.example.com/api/#',
   ])('refuses a URL with credentials, a query or a fragment: %p', (url) => {
     expect(messageOf(url, SECRET)).toMatch(/^CONTROL_PLANE_API_URL /);
   });

@@ -6,6 +6,7 @@
  * `AppModule` is being imported.
  */
 import { randomInt } from 'node:crypto';
+import { periodAt, periodStart } from '@/ee/workspace-credits/domain/credit-period';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 
 // Below Windows' dynamic range, where it reserves blocks that refuse `listen`
@@ -50,6 +51,10 @@ export const entitlements = (
   features: Record<string, boolean> = {},
 ): FakeEntitlements => ({ limits: { monthlyCredits }, features });
 
+/** The first reset of `anchor` after `at`. */
+const nextReset = (anchor: Date, at: Date): Date =>
+  at < anchor ? periodStart(anchor, 1) : periodAt(anchor, at).end;
+
 export class FakeControlPlane {
   readonly requests: FakeRequest[] = [];
   readonly plans = new Map<string, FakePlan>();
@@ -65,6 +70,10 @@ export class FakeControlPlane {
   gate: Promise<void> | null = null;
 
   private version = 0;
+  /** The workspaces which hold their owner's free allowance. */
+  private readonly holders = new Set<string>();
+  /** By owner: no new free credits before it. */
+  private readonly blockedUntil = new Map<string, Date>();
   private readonly changes: { version: number; workspaceId: string }[] = [];
   private readonly server = createServer((req, res) => {
     void this.handle(req, res);
@@ -110,6 +119,27 @@ export class FakeControlPlane {
     return String(this.version);
   }
 
+  /**
+   * A `DELETE`. One free grant per owner and period: deleting the holder keeps
+   * its owner from another one until the end of the period it was deleted in, or
+   * until the grant it was still waiting for. Unlike the real server, it hands
+   * the allowance to no other workspace.
+   */
+  remove(workspaceId: string): void {
+    const plan = this.plans.get(workspaceId);
+    const owner = this.owners.get(workspaceId);
+    if (plan && owner && this.holders.has(workspaceId)) {
+      const until = [
+        nextReset(new Date(plan.periodAnchor), new Date()),
+        ...(plan.nextEffectiveAt ? [new Date(plan.nextEffectiveAt)] : []),
+        this.blockedUntil.get(owner) ?? new Date(0),
+      ].reduce((latest, date) => (date > latest ? date : latest));
+      this.blockedUntil.set(owner, until);
+    }
+    this.plans.delete(workspaceId);
+    this.owners.delete(workspaceId);
+  }
+
   private blank(workspaceId: string, periodAnchor: string): FakePlan {
     return {
       workspaceId,
@@ -132,13 +162,30 @@ export class FakeControlPlane {
       this.owners.set(workspaceId, ownerUserId);
       return known;
     }
-    const holdsFreeAllowance = ![...this.owners.values()].includes(ownerUserId);
+    const holdsFreeAllowance = ![...this.owners].some(
+      ([id, owner]) => owner === ownerUserId && this.holders.has(id),
+    );
     this.owners.set(workspaceId, ownerUserId);
+    if (holdsFreeAllowance) this.holders.add(workspaceId);
+    else this.holders.delete(workspaceId);
+
+    const now = new Date();
+    const until = this.blockedUntil.get(ownerUserId);
+    // It holds the allowance, but the credits come with its first reset from `until`
+    const withheld = holdsFreeAllowance && until && until > now ? until : null;
     return this.change(workspaceId, {
       periodAnchor: String(body.periodAnchor),
-      ...(!holdsFreeAllowance && {
+      ...((!holdsFreeAllowance || withheld) && {
         current: entitlements(0),
-        revokePlanCreditsIssuedBefore: new Date().toISOString(),
+        revokePlanCreditsIssuedBefore: now.toISOString(),
+      }),
+      ...(withheld && {
+        nextPlanCode: 'free',
+        next: this.defaultEntitlements,
+        nextEffectiveAt: nextReset(
+          new Date(String(body.periodAnchor)),
+          new Date(Math.max(now.getTime(), withheld.getTime() - 1)),
+        ).toISOString(),
       }),
     });
   }
@@ -197,8 +244,7 @@ export class FakeControlPlane {
     const plan = this.plans.get(id);
     if (!plan) return send(404);
     if (request.method === 'DELETE') {
-      this.plans.delete(id);
-      this.owners.delete(id);
+      this.remove(id);
       return send(204);
     }
     return send(200, plan);

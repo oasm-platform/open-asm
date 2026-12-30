@@ -65,10 +65,13 @@ type Schema<T> = z.ZodType<T, z.ZodTypeDef, unknown>;
 const limit = z.number().int().min(0).max(MAX_LIMIT);
 const positiveInteger = z.number().int().positive().safe();
 const planCode = z.string().min(1).max(64);
+// Bounded: Postgres refuses some years (0 among them), and one stored date it
+// cannot read fails the queries over every snapshot
 const date = z
   .string()
   .datetime()
-  .transform((value) => new Date(value));
+  .transform((value) => new Date(value))
+  .pipe(z.date().min(new Date('1970-01-01T00:00:00Z')).max(new Date('2999-12-31T23:59:59.999Z')));
 
 // z.object drops unknown fields; catchall and record keep unknown keys
 const entitlements: Schema<Entitlements> = z.object({

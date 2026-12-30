@@ -37,7 +37,8 @@ export function readControlPlaneConfig(env: ControlPlaneEnv): ControlPlaneConfig
     throw new Error('CONTROL_PLANE_API_URL must use https outside localhost');
   }
   // The URL is stored in the database and paths are appended to it
-  if (url.username || url.password || url.search || url.hash) {
+  // In the text: `URL` reports a bare trailing `?` or `#` as empty
+  if (url.username || url.password || /[?#]/.test(apiUrl)) {
     throw new Error('CONTROL_PLANE_API_URL must not carry credentials, a query or a fragment');
   }
   if (secret.length < MIN_SECRET_LENGTH) {

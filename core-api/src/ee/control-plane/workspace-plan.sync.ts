@@ -210,7 +210,8 @@ export class WorkspacePlanSync {
   private async enrol(): Promise<{ workspaceId: string }[]> {
     const missing = await this.dataSource.query<{ workspaceId: string }[]>(
       `SELECT w.id AS "workspaceId" FROM workspaces w
-        WHERE NOT EXISTS (SELECT 1 FROM ee_workspace_plans p WHERE p."workspaceId" = w.id)
+        WHERE w."ownerId" IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM ee_workspace_plans p WHERE p."workspaceId" = w.id)
         ORDER BY w."createdAt", w.id
         LIMIT $1`,
       [BATCH],

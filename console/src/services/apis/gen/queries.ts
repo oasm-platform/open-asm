@@ -6878,7 +6878,10 @@ export type AdminCreditRevokeResultDto = {
 };
 
 export type RevokeCreditGrantDto = {
-  /** @maxLength 500 */
+  /**
+   * Why the credits are taken back; members of the workspace see it
+   * @maxLength 500
+   */
   reason?: string;
 };
 

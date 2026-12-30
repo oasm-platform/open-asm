@@ -34,7 +34,8 @@ import { WorkspacePlan } from './workspace-plan.entity';
 /** One upstream refresh per workspace in this window, across replicas. */
 const REFRESH_WINDOW_MS = 30_000;
 const MAX_REVOKE_ROUNDS = 5;
-const REVOKE_REASON = 'Revoked by the control plane';
+/** Members see it in their history. */
+const REVOKE_REASON = 'Plan changed';
 
 /**
  * The newest version a row has taken, applied in full or deferred: an answer
@@ -425,16 +426,19 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     }
     const snapshot = toSnapshot(plan);
     const received = { planCode: plan.planCode, snapshot };
-    const allow = (monthlyAllowance: number) =>
+    const allow = (monthlyAllowance: number, includeDuePeriod = false) =>
       this.credits.setAllowance({
         workspaceId,
         monthlyAllowance,
+        includeDuePeriod,
         periodAnchor: anchor,
         actorId: null,
         manager,
       });
     const { monthlyCredits } = effectivePlan(received, now).entitlements.limits;
-    await allow(monthlyCredits);
+    // On the same anchor, a period which is due but not opened takes what applies
+    // now. A new anchor opens its own period
+    await allow(monthlyCredits, !retry && anchor.getTime() === row.periodAnchor.getTime());
     // Same anchor, so it only counts from the next reset. A change further off
     // is left to `applySchedule`
     const upcoming = upcomingAllowance(received, anchor, now);

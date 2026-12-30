@@ -337,6 +337,12 @@ describe('ControlPlaneClient', () => {
       ['has a date that is not ISO', plan({ periodAnchor: '15/01/2027' })],
       ['has an impossible date', plan({ periodAnchor: '2027-02-30T00:00:00Z' })],
       ['has a numeric date', plan({ periodAnchor: 1 })],
+      ['has a year Postgres cannot store', plan({ periodAnchor: '0000-01-01T00:00:00Z' })],
+      ['has a date before 1970', plan({ periodAnchor: '1969-12-31T23:59:59Z' })],
+      [
+        'has a change too far ahead to store',
+        plan({ next: ENTITLEMENTS, nextPlanCode: 'pro', nextEffectiveAt: '3000-01-01T00:00:00Z' }),
+      ],
       ['has version 0', plan({ version: 0 })],
       ['has a fractional version', plan({ version: 1.5 })],
       ['has an unsafe version', plan({ version: 2 ** 53 })],
