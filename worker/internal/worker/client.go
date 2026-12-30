@@ -39,6 +39,9 @@ var (
 // (e.g. nuclei 4GiB) cannot exhaust RAM.
 const connectorResourceHeadroom = 0.8
 
+// detectResources is a var so tests do not depend on the size of their host.
+var detectResources = sysresources.Detect
+
 // egressHostOf splits the dial host out of a resolved host:port address for
 // the egress deny list (the own callback address is never a valid target).
 func egressHostOf(addr string) string {
@@ -160,7 +163,9 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		browserCall  browserCaller
 	)
 
-	semaphore := make(chan struct{}, cfg.MaxConcurrency)
+	// Without a container pool there is no resource budget to follow, so the
+	// ceiling is sized once; setting up the pool replaces it.
+	slots := &jobSlots{limit: config.ResolveMaxConcurrency(cfg.MaxConcurrency)}
 	// jobs counts claimed jobs until their outcome is delivered, pollers the
 	// loops that claim them, remote the handler of agent commands.
 	var jobs, pollers, remote sync.WaitGroup
@@ -184,30 +189,6 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			timer.Reset(d)
 		}
 
-		// releaseSlots gives back concurrency slots that were reserved for a
-		// claim but never filled (the queue ran dry mid-claim).
-		releaseSlots := func(n int) {
-			for i := 0; i < n; i++ {
-				<-semaphore
-			}
-		}
-
-		// reserveSlots takes up to n free concurrency slots and reports how many
-		// it actually got. Only the poller ever acquires, so this normally
-		// returns n; the default branch keeps it from ever blocking.
-		reserveSlots := func(n int) int {
-			reserved := 0
-			for reserved < n {
-				select {
-				case semaphore <- struct{}{}:
-					reserved++
-				default:
-					return reserved
-				}
-			}
-			return reserved
-		}
-
 		// dispatchBatch fills every free concurrency slot from ONE batched
 		// claim: one round-trip and one claim transaction per cycle instead of
 		// one per slot. Returns how many jobs it started.
@@ -217,12 +198,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// IN_PROGRESS on Core with nothing executing it, so the reservation is
 		// what makes the batch safe.
 		dispatchBatch := func() int {
-			free := cap(semaphore) - len(semaphore)
-			if free <= 0 {
-				return 0
-			}
-
-			reserved := reserveSlots(free)
+			reserved := slots.reserve()
 			if reserved == 0 {
 				return 0
 			}
@@ -231,7 +207,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			claimed, err := grpcClient.NextJobs(sessionCtx, reserved)
 			if err != nil {
 				NewTuiLogger(events, "Jobs").ErrorE("Failed to pull jobs", err)
-				releaseSlots(reserved)
+				slots.release(reserved)
 				return 0
 			}
 			// Core must never return more than the caller asked for. If it
@@ -251,7 +227,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					// to core on rejoin) are given back together.
 					releaseSem := func() {
 						grpcClient.ReleaseJob(j.GetId())
-						<-semaphore
+						slots.release(1)
 						jobs.Done()
 					}
 					hadJob, usedAsync := processJob(sc, j, grpcClient, events, mgr, proxy, releaseSem)
@@ -267,7 +243,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			}
 
 			// Slots reserved for jobs that never arrived go straight back.
-			releaseSlots(reserved - started)
+			slots.release(reserved - started)
 			return started
 		}
 
@@ -312,8 +288,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					resetTimer(pollMaxBackoff)
 					continue
 				}
-				if len(semaphore) == cap(semaphore) {
-					resetTimer(pollBusyDelay) // every slot is busy
+				if slots.Available() == 0 {
+					resetTimer(pollBusyDelay) // no room for another job
 					continue
 				}
 				if cfg.Mode == "node" && (engine == nil || !engine.check(sessionCtx)) {
@@ -372,7 +348,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			startPoller: func(sessionCtx context.Context) context.CancelFunc {
 				pollerCtx, pollerCancel := context.WithCancel(sessionCtx)
 				pollers.Go(func() { pollLoop(pollerCtx, sessionCtx) })
-				log.Success("Job poller started (concurrency: %d)", cfg.MaxConcurrency)
+				log.Success("Job poller started (room for %d jobs)", slots.Available())
 				return pollerCancel
 			},
 			onConnected: func() {
@@ -436,7 +412,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		}
 
 		// Construct Docker runtime + execution manager for connector (image-based) jobs.
-		// Manager maxConcurrency=0 (unlimited): the worker's job semaphore is the
+		// Manager maxConcurrency=0 (unlimited): the worker's jobSlots are the
 		// sole concurrency gate for registry jobs.
 		var mgrInit *execution.Manager
 		if proxy != nil {
@@ -545,12 +521,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					// reserve a headroom-adjusted share of the node's CPU/RAM
 					// and let each container's declared limit decide whether
 					// another one still fits.
-					cpus, memoryBytes := sysresources.Detect()
+					cpus, memoryBytes := detectResources()
 					pool.SetResourceBudget(
 						int(float64(cpus)*1000*connectorResourceHeadroom),
 						int(float64(memoryBytes)*connectorResourceHeadroom),
 					)
 					mgrInit.SetPool(pool)
+					slots.fits, slots.limit = pool.Available, max(0, cfg.MaxConcurrency)
 					// Proxy routing: BindExec/ReleaseExec map executions to
 					// pooled containers; RemoveContainer drops swept/dead ones.
 					mgrInit.SetStreamBinder(proxy)
@@ -639,12 +616,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	telemetryProvider, err = telemetry.NewProvider(
 		telemetryManager,
 		connectorState,
-		// In-flight jobs = concurrency-gate usage. A semaphore slot is taken the
+		// In-flight jobs = concurrency-gate usage. A slot is taken the
 		// moment a job is pulled and released only when it is finalized, so this
 		// matches the registry's IN_PROGRESS jobs shown by the job graph / list.
 		// The activeJobs map under-counts jobs queued behind the per-image pool,
 		// which made the worker telemetry box disagree with the job graph.
-		func() int { return len(semaphore) },
+		slots.Running,
+		slots.Available,
 		cfg.MaxConcurrency,
 		cfg.Mode,
 		buildinfo.Current(),
@@ -712,21 +690,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	ticker := time.NewTicker(time.Second)
 	go func() {
 		defer ticker.Stop()
-		var lastLogged int
 		for {
 			select {
 			case <-ticker.C:
-				running := len(semaphore)
-
-				if running != lastLogged {
-					lastLogged = running
-				}
-
-				Emit(events, TuiEvent{
-					Type:           EventMetrics,
-					ActiveJobs:     running,
-					MaxConcurrency: cfg.MaxConcurrency,
-				})
+				Emit(events, TuiEvent{Type: EventMetrics, ActiveJobs: slots.Running()})
 			case <-ctx.Done():
 				return
 			}

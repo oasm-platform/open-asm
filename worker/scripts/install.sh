@@ -21,7 +21,6 @@ REPOSITORY="oasm-platform/open-asm"
 DEFAULT_INSTALL_DIR="$HOME/.oasm-worker"
 DEFAULT_GRPC_HOST="localhost"
 DEFAULT_GRPC_PORT=16276
-DEFAULT_MAX_CONCURRENCY=10
 DOWNLOAD_TIMEOUT=300
 DOWNLOAD_RETRY=3
 
@@ -53,7 +52,7 @@ Options:
   --grpc-host HOST       gRPC server host (default: $DEFAULT_GRPC_HOST)
   --grpc-port PORT       gRPC server port (default: $DEFAULT_GRPC_PORT)
   --grpc-tls             Connect over TLS (required for cloud.oasm.io on port 443)
-  --max-concurrency N    Maximum concurrent tasks (default: $DEFAULT_MAX_CONCURRENCY)
+  --max-concurrency N    Ceiling on concurrent jobs (default: none, follows free CPU/RAM)
   --network NETWORK      Network ID for internal network (optional)
   --install-dir DIR      Installation directory (default: $DEFAULT_INSTALL_DIR)
   --run                  Start worker immediately after installation
@@ -76,7 +75,7 @@ parse_args() {
     GRPC_HOST="$DEFAULT_GRPC_HOST"
     GRPC_PORT="$DEFAULT_GRPC_PORT"
     GRPC_TLS=false
-    MAX_CONCURRENCY="$DEFAULT_MAX_CONCURRENCY"
+    MAX_CONCURRENCY=""
     NETWORK=""
     INSTALL_DIR="$DEFAULT_INSTALL_DIR"
     RUN=false
@@ -490,8 +489,11 @@ build_rerun_command() {
     local max_concurrency="$4"
     local network="$5"
 
-    local cmd="\"${binary_path}\" --api-key \"${API_KEY}\" --grpc-host \"${grpc_host}\" --grpc-port ${grpc_port} --max-concurrency ${max_concurrency}"
+    local cmd="\"${binary_path}\" --api-key \"${API_KEY}\" --grpc-host \"${grpc_host}\" --grpc-port ${grpc_port}"
 
+    if [[ -n "$max_concurrency" ]]; then
+        cmd="${cmd} --max-concurrency ${max_concurrency}"
+    fi
     if [[ "$GRPC_TLS" == true ]]; then
         cmd="${cmd} --grpc-tls"
     fi
@@ -511,7 +513,7 @@ start_worker() {
     info ""
     info "  Starting oasm-worker..."
     gray "  Endpoint    : ${GRPC_HOST}:${GRPC_PORT}"
-    gray "  Concurrency : ${MAX_CONCURRENCY}"
+    gray "  Concurrency : ${MAX_CONCURRENCY:-auto}"
     if [[ -n "$NETWORK" ]]; then
         gray "  Network     : ${NETWORK}"
     fi
@@ -521,9 +523,11 @@ start_worker() {
         "--api-key" "$API_KEY"
         "--grpc-host" "$GRPC_HOST"
         "--grpc-port" "$GRPC_PORT"
-        "--max-concurrency" "$MAX_CONCURRENCY"
     )
 
+    if [[ -n "$MAX_CONCURRENCY" ]]; then
+        args+=("--max-concurrency" "$MAX_CONCURRENCY")
+    fi
     if [[ "$GRPC_TLS" == true ]]; then
         args+=("--grpc-tls")
     fi

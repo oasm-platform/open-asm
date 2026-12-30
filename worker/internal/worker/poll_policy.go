@@ -12,7 +12,7 @@ const (
 	// pollRefillDelay is the short wait before refilling freed slots while jobs
 	// are flowing.
 	pollRefillDelay = 100 * time.Millisecond
-	// pollBusyDelay is the retry delay when every concurrency slot is busy.
+	// pollBusyDelay is the retry delay when there is no room for another job.
 	pollBusyDelay = 200 * time.Millisecond
 )
 

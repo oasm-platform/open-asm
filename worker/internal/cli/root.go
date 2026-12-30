@@ -199,7 +199,7 @@ The worker runs in one of two modes, reported to core-api when it joins:
 	rootCmd.Flags().String("api-key", "", "API key for authentication")
 	viper.BindPFlag("api_key", rootCmd.Flags().Lookup("api-key"))
 
-	rootCmd.Flags().Int("max-concurrency", 0, "Maximum number of concurrent jobs; 0 (default) auto-sizes from the CPU/RAM available to the worker")
+	rootCmd.Flags().Int("max-concurrency", 0, "Ceiling on concurrent jobs; 0 (default) = none, the worker follows its free CPU/RAM")
 	viper.BindPFlag("max_concurrency", rootCmd.Flags().Lookup("max-concurrency"))
 
 	rootCmd.Flags().String("grpc-host", "localhost", "gRPC server host")

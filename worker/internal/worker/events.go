@@ -56,8 +56,7 @@ type TuiEvent struct {
 	Message       string
 
 	// Metrics
-	ActiveJobs     int
-	MaxConcurrency int
+	ActiveJobs int
 
 	// Image pull progress
 	Image  string

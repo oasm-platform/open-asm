@@ -263,6 +263,10 @@ func startWorker(t *testing.T, core *startCore, engine *startEngine, configure f
 	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("WORKER_DOCKER_HOST", "tcp://"+docker.Listener.Addr().String())
 
+	detect := detectResources
+	t.Cleanup(func() { detectResources = detect })
+	detectResources = func() (int, uint64) { return 4, 16 << 30 } // room for 6 default jobs
+
 	cfg := &config.Config{
 		ApiKey: "key", GrpcHost: "127.0.0.1", GrpcPort: lis.Addr().(*net.TCPAddr).Port, Mode: "node", MaxConcurrency: 4,
 		WorkspaceRoot: filepath.Join(dir, "ws"), ToolPath: filepath.Join(dir, "tools"),

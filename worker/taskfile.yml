@@ -16,8 +16,8 @@ tasks:
         if [ "{{.replicas}}" = "1" ]; then
           # Dev-only: keep the legacy connector auto-detect chain (no pinned
           # WORKER_CONNECTOR_ADDR locally) instead of failing fast.
-          # maxJobs is optional: unset lets the worker auto-size concurrency
-          # from the available CPU/RAM.
+          # maxJobs is optional: unset = no ceiling, the worker follows
+          # its free CPU/RAM.
           export WORKER_CONNECTOR_ADDR_ALLOW_AUTODETECT=1; exec go run ./cmd/cli --api-key {{.apiKey}} --mode node{{if .maxJobs}} --max-concurrency {{.maxJobs}}{{end}}{{if .network}} --network {{.network}}{{end}}
         else
           trap 'wait; exit 0' INT TERM
@@ -41,7 +41,8 @@ tasks:
       - |
         if [ "{{.replicas}}" = "1" ]; then
           # Dev-only: connector auto-detect opt-in (see dev task above).
-          # maxJobs is optional: unset lets the worker auto-size concurrency.
+          # maxJobs is optional: unset = no ceiling, the worker follows its
+          # free CPU/RAM.
           ENV_VARS="WORKER_API_KEY={{.apiKey}} WORKER_CONNECTOR_ADDR_ALLOW_AUTODETECT=1{{if .maxJobs}} WORKER_MAX_CONCURRENCY={{.maxJobs}}{{end}}{{if .network}} WORKER_NETWORK={{.network}}{{end}}"
           export $ENV_VARS; exec go run ./cmd/app
         else

@@ -49,15 +49,13 @@ func TestResolveMaxConcurrency_AutoWhenUnset(t *testing.T) {
 	}
 }
 
-// The semaphore is built from MaxConcurrency; a non-positive value would produce
-// an unbuffered channel and stall every job, so LoadConfig must always resolve a
-// positive number.
-func TestLoadConfigMaxConcurrencyIsResolvedPositive(t *testing.T) {
+// Unset must stay 0: a number here would be a ceiling the operator never asked for.
+func TestLoadConfigLeavesMaxConcurrencyUnset(t *testing.T) {
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if cfg.MaxConcurrency < 1 {
-		t.Fatalf("max_concurrency must resolve to a positive value, got %d", cfg.MaxConcurrency)
+	if cfg.MaxConcurrency != 0 {
+		t.Fatalf("max_concurrency = %d, want 0", cfg.MaxConcurrency)
 	}
 }

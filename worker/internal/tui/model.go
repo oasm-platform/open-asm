@@ -67,8 +67,7 @@ type Model struct {
 
 	activities []activityEntry
 
-	activeJobs     int
-	maxConcurrency int
+	activeJobs int
 
 	focus focusTarget
 
@@ -92,10 +91,9 @@ type activityEntry struct {
 
 func NewModel(cfg *config.Config, events <-chan worker.TuiEvent) Model {
 	m := Model{
-		cfg:            cfg,
-		events:         events,
-		outputLines:    make(map[string][]string),
-		maxConcurrency: cfg.MaxConcurrency,
+		cfg:         cfg,
+		events:      events,
+		outputLines: make(map[string][]string),
 	}
 
 	m.headerComp = newHeaderModel()
@@ -207,7 +205,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 	case jobStartedMsg:
 		m.jobsTable.handleJobStarted(msg)
-		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs), maxConcurrency: m.maxConcurrency})
+		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs)})
 		m.eventsList.addEvent(activityEntry{
 			text:      fmt.Sprintf("Job %s started", msg.id[:min(len(msg.id), 8)]),
 			level:     "info",
@@ -218,7 +216,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case jobCompletedMsg:
 		m.jobsTable.handleJobCompleted(msg)
-		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs), maxConcurrency: m.maxConcurrency})
+		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs)})
 		level := "success"
 		status := "completed"
 		if !msg.success {
@@ -402,7 +400,7 @@ func eventToMsg(event worker.TuiEvent) tea.Msg {
 	case worker.EventError:
 		return errorMsg{source: event.Source, message: event.Message, timestamp: event.Timestamp}
 	case worker.EventMetrics:
-		return metricsMsg{activeJobs: event.ActiveJobs, maxConcurrency: event.MaxConcurrency}
+		return metricsMsg{activeJobs: event.ActiveJobs}
 	case worker.EventSessionCreated:
 		return sessionCreatedMsg{id: event.SessionID, createdAt: event.Timestamp}
 	case worker.EventSessionCommand:

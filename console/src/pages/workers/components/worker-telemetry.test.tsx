@@ -86,7 +86,9 @@ describe('WorkerTelemetry', () => {
     expect(screen.queryByText('1.4.2')).not.toBeInTheDocument();
     expect(screen.getByText('42.0%')).toBeInTheDocument();
     expect(screen.getAllByText('1.0 GiB').length).toBe(2);
-    expect(screen.getByText('1 / 10')).toBeInTheDocument();
+    // The count alone, also for older workers that report a limit.
+    expect(screen.getByTestId('telemetry-jobs')).toHaveTextContent('1');
+    expect(screen.queryByText(/1 \/ /)).not.toBeInTheDocument();
     expect(screen.queryByText('READY')).not.toBeInTheDocument();
     expect(screen.queryByText('Live snapshot')).not.toBeInTheDocument();
     expect(screen.queryByText('Report envelope')).not.toBeInTheDocument();

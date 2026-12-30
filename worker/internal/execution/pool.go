@@ -3,6 +3,7 @@ package execution
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -552,6 +553,41 @@ func (p *PoolManager) SetResourceBudget(cpuMillis, memBytes int) {
 	p.memBudgetBytes = memBytes
 }
 
+// maxWaitingJobs bounds the claimed jobs without a container: those of one image
+// may all wait for each other, while another worker could run them.
+const maxWaitingJobs = 16
+
+// Available estimates how many more registry jobs the node budget has room for,
+// given the number the worker already claimed. What a job needs is known only
+// once it is claimed, so each is taken to need the default request. A claimed
+// job without a container (pulling, queued, delivering its result) holds no
+// resources yet and is counted at that estimate too.
+func (p *PoolManager) Available(claimed int) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	waiting := claimed
+	for _, e := range p.byID {
+		if e.State == PoolStateBusy && !isAgentPoolKey(e.PoolKey) {
+			waiting--
+		}
+	}
+	for _, r := range p.pendingReplicas {
+		if !isAgentPoolKey(r.poolKey) {
+			waiting--
+		}
+	}
+	busyCPU, busyMem := p.busyResourcesLocked()
+	pendCPU, pendMem := p.pendingResourcesLocked()
+	fits := math.MaxInt
+	if p.cpuBudgetMillis > 0 {
+		fits = (p.cpuBudgetMillis - busyCPU - pendCPU) / defaultCPURequestMillis
+	}
+	if p.memBudgetBytes > 0 {
+		fits = min(fits, (p.memBudgetBytes-busyMem-pendMem)/defaultMemRequestBytes)
+	}
+	return max(0, min(fits, maxWaitingJobs)-max(0, waiting))
+}
+
 // ReserveReplica atomically checks the per-image replica quota AND the node
 // resource budget, then reserves a creation slot for token (the execution ID).
 //
@@ -578,6 +614,11 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 	}
 	busyCPU, busyMem := p.busyResourcesLocked()
 	pendCPU, pendMem := p.pendingResourcesLocked()
+	if busyCPU+pendCPU+busyMem+pendMem == 0 {
+		// Nothing to wait for: a job over the budget would never start.
+		p.pendingReplicas[token] = replicaRequest{poolKey: key, cpuMillis: cpuMillis, memBytes: memBytes}
+		return nil
+	}
 	if p.cpuBudgetMillis > 0 && busyCPU+pendCPU+cpuMillis > p.cpuBudgetMillis {
 		return ErrNodeBudgetExhausted
 	}
