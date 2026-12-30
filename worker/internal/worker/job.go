@@ -97,9 +97,16 @@ func upstreamRefusal(job *pb.Job) string {
 // reason instead of a broken connection.
 func wireTimeouts(mgr *execution.Manager, proxy *connector.Proxy) {
 	mgr.SetTimeoutHandler(func(execID string, limit time.Duration) {
-		proxy.SetError(execID, fmt.Sprintf("job time limit of %s reached", limit))
+		// A connector that is done stays done, also when its end is still being
+		// handled at the limit.
+		if !proxy.HasDone(execID) {
+			proxy.SetError(execID, fmt.Sprintf(timeLimitReason+"%s reached", limit))
+		}
 	})
 }
+
+// timeLimitReason starts the error of a job stopped at its time limit.
+const timeLimitReason = "job time limit of "
 
 // connectorConnectTimeout is execution.ConnectorConnectTimeout, a variable so
 // tests can shorten it. Its timer starts once Submit returns, and Submit
@@ -640,6 +647,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// budget, then attempt 1 would start a fresh one). It restarts only when the
 	// pool frees a slot (see poolWaitDeadline).
 	poolWait := newPoolWaitDeadline(time.Now(), poolWaitBudget)
+	engineWait := time.Now().Add(poolWaitBudget)
 
 	// The ExecuteJob payload is identical across retries, so build it once.
 	inputs := make(map[string]string, len(spec.Inputs))
@@ -737,9 +745,25 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			if reason, cancelled := jobCancelReason(startCtx); cancelled {
 				return failCancelled(reason)
 			}
+			// The engine went away under a queued job, which can still run once
+			// it is back.
+			down := mgr.EngineDown(startCtx)
+			if down && time.Now().Before(engineWait) {
+				log.Info("[%s] container engine does not answer, waiting for it", job.Id)
+				for down && time.Now().Before(engineWait) {
+					select {
+					case <-startCtx.Done():
+					case <-time.After(poolRetryDelay):
+					}
+					down = mgr.EngineDown(startCtx)
+				}
+				attempt--
+				continue
+			}
 			// A routing refusal is this worker's setup, not the image: backing
-			// the image off would delay every other job of it.
-			if !errors.Is(err, execution.ErrUpstreamUnroutable) {
+			// the image off would delay every other job of it. The same goes
+			// for a missing engine and a start that was called off.
+			if !down && startCtx.Err() == nil && !errors.Is(err, execution.ErrUpstreamUnroutable) {
 				imageBackoff.RecordFailure(spec.Image, err.Error())
 			}
 			log.ErrorE(fmt.Sprintf("[%s] Failed to submit connector job", job.Id), err)
@@ -1320,8 +1344,10 @@ drain:
 	// findings (partialOK) proved the image works — indicting it after a long
 	// legitimate scan would fail every future job for that image.
 	// Fail-fast jobs never reach this point (no exec). A scan core cancelled
-	// was killed before it could send Done: that says nothing about the image.
-	if entry.image != "" && !cancelledByCore && !cutOff {
+	// was killed before it could send Done: that says nothing about the image,
+	// and neither does one that ran until its time limit.
+	timedOut := !hadDone && strings.HasPrefix(errMsg, timeLimitReason)
+	if entry.image != "" && !cancelledByCore && !cutOff && !timedOut {
 		if !hadDone && !partialOK && !resultOversized {
 			reason := errMsg
 			if reason == "" {
