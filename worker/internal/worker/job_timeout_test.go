@@ -98,7 +98,7 @@ func TestJobStoppedAtItsTimeLimitReportsAPartialResult(t *testing.T) {
 	server.SetPoolNotifier(mgr)
 	server.SetTokenLookup(mgr)
 	wireTimeouts(mgr, proxy)
-	t.Cleanup(func() { mgr.DrainPool(); cancel(); <-served })
+	t.Cleanup(func() { mgr.Shutdown(ctx); cancel(); <-served })
 
 	runJob := func(jobID string, limit time.Duration) {
 		t.Helper()

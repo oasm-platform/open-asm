@@ -538,11 +538,15 @@ func (s *AgentSandbox) CloseAll(ctx context.Context) {
 		ids = append(ids, id)
 	}
 	s.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, id := range ids {
-		if err := s.Close(ctx, id); err != nil {
-			s.logWarning("agent sandbox: %v", err)
-		}
+		wg.Go(func() {
+			if err := s.Close(ctx, id); err != nil {
+				s.logWarning("agent sandbox: %v", err)
+			}
+		})
 	}
+	wg.Wait()
 }
 
 // ReconcileOrphans removes sandbox containers a previous run of this worker

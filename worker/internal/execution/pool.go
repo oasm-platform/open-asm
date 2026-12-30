@@ -329,6 +329,22 @@ func (p *PoolManager) Sweep(now time.Time) []poolEntry {
 	return stale
 }
 
+// TakeAll empties the pool and returns the IDs of the containers it held.
+func (p *PoolManager) TakeAll() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ids := make([]string, 0, len(p.byID))
+	for cid, e := range p.byID {
+		ids = append(ids, cid)
+		if e.State == PoolStateIdle {
+			p.unindexIdle(cid, e.PoolKey)
+		}
+		delete(p.byID, cid)
+		p.purgeOwnerByContainer(cid)
+	}
+	return ids
+}
+
 // purgeOwnerByContainer removes every owner[execID] mapping pointing at cid
 // (must hold p.mu). Deleting map entries during range is safe in Go.
 func (p *PoolManager) purgeOwnerByContainer(cid string) {

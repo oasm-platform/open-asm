@@ -332,10 +332,19 @@ func submitCategoryResult(ctx context.Context, grpcClient *grpcclient.Client, jo
 	}
 }
 
+// cutOffMessage is the outcome of a job the worker's own stop cut off. It is
+// not reported: core gives an unfinished job of a stopped worker out again,
+// while a failure would use up one of its attempts.
+const cutOffMessage = "the worker stopped before the job ended, core starts it again"
+
 // submitCategoryError reports a failed job to the category-specific endpoint
 // and returns once core has it (see deliverResult).
 func submitCategoryError(ctx context.Context, grpcClient *grpcclient.Client, events chan<- TuiEvent, job grpcclient.JobRef, category, errMsg string) {
 	log := NewTuiLogger(events, "Jobs")
+	if ctx.Err() != nil {
+		log.Info("[%s] %s", job.ID, cutOffMessage)
+		return
+	}
 	if err := deliverResult(ctx, log, job.ID, func(ctx context.Context) error {
 		return submitCategoryResult(ctx, grpcClient, job, category, true, errMsg)
 	}); err != nil {
@@ -862,8 +871,11 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	// exits so the docker read goroutine stops promptly. A nil channel
 	// disables the logs select case.
 	var logsCh <-chan []byte
+	// A stopping worker (ctx ended) leaves a job a moment to finish, and its
+	// container is watched until then.
+	watchCtx := context.WithoutCancel(ctx)
 	if mgr != nil {
-		logsCtx, logsCancel := context.WithCancel(ctx)
+		logsCtx, logsCancel := context.WithCancel(watchCtx)
 		defer logsCancel()
 		ch, err := mgr.Logs(logsCtx, execID)
 		if err != nil {
@@ -1046,7 +1058,7 @@ drain:
 			if mgr.IsIdle(execID) {
 				continue
 			}
-			res, err := mgr.Inspect(ctx, execID)
+			res, err := mgr.Inspect(watchCtx, execID)
 			if err != nil {
 				continue // transient inspect error — try next tick
 			}
@@ -1169,7 +1181,8 @@ drain:
 	// a success instead and record the reason in the log. With zero results
 	// the same stop stays a failure: nothing to preserve, reason still
 	// matters (e.g. "did not connect within 5m0s").
-	partialOK := (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0 || singleData != "")
+	cutOff := !hadDone && ctx.Err() != nil
+	partialOK := !cutOff && (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0 || singleData != "")
 
 	// collectedRaw is built once: it can be large and a delivery may repeat.
 	collectedRaw := sync.OnceValue(func() string {
@@ -1204,6 +1217,8 @@ drain:
 	succeeded := false
 	var submit func(context.Context) error
 	switch {
+	case cutOff:
+		errMsg = cutOffMessage
 	case partialOK:
 		// Platform stopped a scan that had already produced results: submit
 		// them as a success so Core persists them (its error path would drop
@@ -1282,7 +1297,7 @@ drain:
 	// legitimate scan would fail every future job for that image.
 	// Fail-fast jobs never reach this point (no exec). A scan core cancelled
 	// was killed before it could send Done: that says nothing about the image.
-	if entry.image != "" && !cancelledByCore {
+	if entry.image != "" && !cancelledByCore && !cutOff {
 		if !hadDone && !partialOK && !resultOversized {
 			reason := errMsg
 			if reason == "" {

@@ -150,7 +150,9 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	)
 
 	semaphore := make(chan struct{}, cfg.MaxConcurrency)
-	var wg sync.WaitGroup
+	// jobs counts claimed jobs until their outcome is delivered, pollers the
+	// loops that claim them.
+	var jobs, pollers sync.WaitGroup
 	toolRuns := newAgentToolRuns()
 
 	pollLoop := func(pollerCtx, sessionCtx context.Context) {
@@ -215,7 +217,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			}
 
 			claimedAt := time.Now()
-			jobs, err := grpcClient.NextJobs(sessionCtx, reserved)
+			claimed, err := grpcClient.NextJobs(sessionCtx, reserved)
 			if err != nil {
 				NewTuiLogger(events, "Jobs").ErrorE("Failed to pull jobs", err)
 				releaseSlots(reserved)
@@ -223,23 +225,23 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			}
 			// Core must never return more than the caller asked for. If it
 			// ever does, the surplus cannot be run without a slot.
-			if len(jobs) > reserved {
-				jobs = jobs[:reserved]
+			if len(claimed) > reserved {
+				claimed = claimed[:reserved]
 			}
-			tracked := trackClaimedJobs(jobs, claimedAt)
+			tracked := trackClaimedJobs(claimed, claimedAt)
 
 			started := 0
-			for _, job := range jobs {
+			for _, job := range claimed {
 				started++
-				wg.Add(1)
+				jobs.Add(1)
 				go func(sc context.Context, j *pb.Job) {
-					defer wg.Done()
 					defer untrackClaimedJob(j.GetId(), tracked[j.GetId()])
 					// The slot and the job's place in the running list (reported
 					// to core on rejoin) are given back together.
 					releaseSem := func() {
 						grpcClient.ReleaseJob(j.GetId())
 						<-semaphore
+						jobs.Done()
 					}
 					hadJob, usedAsync := processJob(sc, j, grpcClient, events, mgr, proxy, releaseSem)
 					if !usedAsync {
@@ -316,58 +318,62 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// The connection→poller lifecycle lives in runReadyConsumer so its state
 	// machine is unit-testable: a duplicate or coalesced ready notification must
 	// never leave the worker connected without a job poller.
-	go runReadyConsumer(ctx, ready, readyDeps{
-		setup: func(parent context.Context) (context.Context, context.CancelFunc) {
-			sessionCtx, sessionCancel := context.WithCancel(parent)
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		runReadyConsumer(ctx, ready, readyDeps{
+			setup: func(parent context.Context) (context.Context, context.CancelFunc) {
+				sessionCtx, sessionCancel := context.WithCancel(parent)
 
-			if cfg.Network != "" {
-				if err := connectInternalNetwork(sessionCtx, grpcClient, cfg.Network, events); err != nil {
-					log.ErrorE("Failed to connect internal network", err)
-					sessionCancel()
-					return nil, nil
+				if cfg.Network != "" {
+					if err := connectInternalNetwork(sessionCtx, grpcClient, cfg.Network, events); err != nil {
+						log.ErrorE("Failed to connect internal network", err)
+						sessionCancel()
+						return nil, nil
+					}
+					log.Success("Connected to internal network: %s", cfg.Network)
 				}
-				log.Success("Connected to internal network: %s", cfg.Network)
-			}
 
-			runTool := func(sessionID string, run *workers.ToolRun, send toolResultSender) {
-				runCtx, done, ok := toolRuns.start(sessionCtx, sessionID)
-				if !ok {
-					_ = send(workers.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR, []byte("worker is shutting down"), 0)
-					return
+				runTool := func(sessionID string, run *workers.ToolRun, send toolResultSender) {
+					runCtx, done, ok := toolRuns.start(sessionCtx, sessionID)
+					if !ok {
+						_ = send(workers.RemoteExecuteResultEventType_REMOTE_EXECUTE_RESULT_ERROR, []byte("worker is shutting down"), 0)
+						return
+					}
+					// mgr/proxy are read at call time: they are set after the
+					// connector server starts, which may be after this setup runs.
+					go func() {
+						defer done()
+						runAgentTool(runCtx, sessionID, grpcClient.OwnerID(), run, events, mgr, proxy, send)
+					}()
 				}
-				// mgr/proxy are read at call time: they are set after the
-				// connector server starts, which may be after this setup runs.
-				go func() {
-					defer done()
-					runAgentTool(runCtx, sessionID, grpcClient.OwnerID(), run, events, mgr, proxy, send)
-				}()
-			}
-			go startRemoteExecuteHandler(sessionCtx, grpcClient, workspaceRoot, toolPath, cmdSandbox, agentEgress, browserCall, events, runTool, toolRuns.cancel)
-			return sessionCtx, sessionCancel
-		},
-		startPoller: func(sessionCtx context.Context) context.CancelFunc {
-			pollerCtx, pollerCancel := context.WithCancel(sessionCtx)
-			go pollLoop(pollerCtx, sessionCtx)
-			log.Success("Job poller started (concurrency: %d)", cfg.MaxConcurrency)
-			return pollerCancel
-		},
-		onConnected: func() {
-			log.Success("Worker connected/reconnected")
-			Emit(events, TuiEvent{
-				Type:     EventConnected,
-				WorkerID: grpcClient.WorkerID(),
-				Host:     cfg.GrpcHost,
-				Port:     cfg.GrpcPort,
-			})
-		},
-		onDisconnected: func() {
-			log.Warning("Disconnected from core, suspending...")
-			Emit(events, TuiEvent{
-				Type:             EventDisconnected,
-				DisconnectReason: "Connection lost",
-			})
-		},
-	})
+				go startRemoteExecuteHandler(sessionCtx, grpcClient, workspaceRoot, toolPath, cmdSandbox, agentEgress, browserCall, events, runTool, toolRuns.cancel)
+				return sessionCtx, sessionCancel
+			},
+			startPoller: func(sessionCtx context.Context) context.CancelFunc {
+				pollerCtx, pollerCancel := context.WithCancel(sessionCtx)
+				pollers.Go(func() { pollLoop(pollerCtx, sessionCtx) })
+				log.Success("Job poller started (concurrency: %d)", cfg.MaxConcurrency)
+				return pollerCancel
+			},
+			onConnected: func() {
+				log.Success("Worker connected/reconnected")
+				Emit(events, TuiEvent{
+					Type:     EventConnected,
+					WorkerID: grpcClient.WorkerID(),
+					Host:     cfg.GrpcHost,
+					Port:     cfg.GrpcPort,
+				})
+			},
+			onDisconnected: func() {
+				log.Warning("Disconnected from core, suspending...")
+				Emit(events, TuiEvent{
+					Type:             EventDisconnected,
+					DisconnectReason: "Connection lost",
+				})
+			},
+		})
+	}()
 
 	// Connector machinery (gRPC server + Docker runtime) only for node mode.
 	// CLI workers may not have Docker installed — they run built-in tools only.
@@ -694,35 +700,26 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 
 	<-ctx.Done()
 	log.Info("Signal received, stopping...")
-	// runReadyConsumer stops the poller and cancels the session when this ctx is
-	// done, so no explicit cancel is needed here; in-flight jobs drain below.
-	log.Info("Poller stopped, waiting for jobs...")
-
-	wg.Wait()
-	toolRuns.stopAndWait()
+	stopCtx, cancelStop := context.WithTimeout(context.Background(), shutdownLimit)
+	defer cancelStop()
+	// The consumer stops the poller and ends the session. Only once both are
+	// gone can no more jobs start.
+	<-consumerDone
+	pollers.Wait()
+	work := []func(){jobs.Wait, toolRuns.stopAndWait}
 	if agentSandbox != nil {
 		// The stream-end cleanup normally removes them; this covers a
 		// shutdown racing that cleanup.
-		cleanupCtx, cancelCleanup := newDetachedCleanupContext()
-		agentSandbox.CloseAll(cleanupCtx)
-		cancelCleanup()
+		work = append(work, func() { agentSandbox.CloseAll(stopCtx) })
 	}
 	if agentBrowser != nil {
-		agentBrowser.Shutdown()
+		work = append(work, agentBrowser.Shutdown)
 	}
-	log.Info("All jobs finished")
+	stopWork(stopCtx, log, mgr, proxy, work...)
 
-	// Shutdown drain: workerCancel() below only stops the pool SweepLoop —
-	// without an explicit drain every idle pooled container would outlive the
-	// worker (up-forever orphans). All jobs are done (wg.Wait above), so drain
-	// stops+removes the idle containers first; busy containers carrying live
-	// executions are untouched.
-	if mgr != nil {
-		mgr.DrainPool()
-	}
 	if telemetryProvider != nil {
 		telemetryProvider.SetState(workers.WorkerRuntimeState_WORKER_RUNTIME_STATE_DRAINING)
-		reportCtx, cancelReport := context.WithTimeout(context.Background(), 2*time.Second)
+		reportCtx, cancelReport := context.WithTimeout(context.Background(), time.Second)
 		if _, reportErr := grpcClient.ReportTelemetry(reportCtx); reportErr != nil {
 			log.Warning("final worker telemetry report failed: %v", reportErr)
 		}

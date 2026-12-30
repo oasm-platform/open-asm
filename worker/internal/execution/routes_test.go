@@ -316,11 +316,11 @@ func TestRouteCannotSurviveTeardown(t *testing.T) {
 			m.mu.Unlock()
 			m.gcEgressTokens()
 		}},
-		{"drain-pool", true, func(m *Manager, id string) {
+		{"shutdown", true, func(m *Manager, id string) {
 			m.mu.Lock()
 			delete(m.execs, id)
 			m.mu.Unlock()
-			m.DrainPool()
+			m.Shutdown(context.Background())
 		}},
 	}
 	for _, tc := range cases {

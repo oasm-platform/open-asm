@@ -972,24 +972,47 @@ func (m *Manager) sweep(ctx context.Context, now time.Time) {
 	m.gcEgressTokens()
 }
 
-// DrainPool force-collects every IDLE pooled container regardless of idle age
-// and tears it down (Stop+Cleanup+proxy removal) via sweepContainer. Shutdown
-// drain: workerCancel() only stops the SweepLoop — without an explicit drain
-// every idle pooled container would outlive the worker as an up-forever
-// orphan. Busy containers (live executions) are never touched: job draining
-// (wait group) happens upstream before this runs. No-op when the pool is
-// disabled (legacy 1:1 model has nothing pooled).
-func (m *Manager) DrainPool() {
-	if m.pool == nil {
-		return
+// Shutdown removes every container of this worker at once, busy or idle, and
+// ends the executions in them. No graceful stop: work had its chance to finish
+// before this, and the container of a stopped worker is up forever. It returns
+// when all are gone or ctx ends.
+func (m *Manager) Shutdown(ctx context.Context) {
+	leaving := map[string]runtime.Handle{}
+	m.mu.Lock()
+	for id, e := range m.execs {
+		leaving[e.Handle.ID] = e.Handle
+		e.State = StateCancelled
+		m.untrackLocked(id)
+		m.deleteRoutes(id)
+		if m.binder != nil {
+			m.binder.ReleaseExec(id)
+		}
 	}
-	// A far-future "now": Sweep collects only entries idle past the timeout,
-	// and at shutdown EVERY idle entry is due — advance now past the idle
-	// timeout so age is irrelevant.
-	future := time.Now().Add(m.pool.idleTimeout + time.Minute)
-	for _, e := range m.pool.Sweep(future) {
-		m.sweepContainer(e)
+	if m.pool != nil {
+		for _, id := range m.pool.TakeAll() {
+			leaving[id] = runtime.Handle{ID: id}
+		}
 	}
+	evictor := m.evictor
+	m.mu.Unlock()
+	m.removeMu.Lock()
+	for id, r := range m.removing {
+		leaving[id] = r.handle
+	}
+	m.removeMu.Unlock()
+
+	var wg sync.WaitGroup
+	for id, h := range leaving {
+		wg.Go(func() {
+			if m.removeContainer(ctx, h, false) != nil && ctx.Err() == nil {
+				_ = m.removeContainer(ctx, h, false)
+			}
+			if evictor != nil {
+				evictor.RemoveContainer(id)
+			}
+		})
+	}
+	wg.Wait()
 	m.gcEgressTokens()
 }
 
@@ -1070,7 +1093,7 @@ func (m *Manager) ProxyAuth(token string) (string, bool) {
 
 // gcEgressTokens drops retained tokens no live execution or pooled creator
 // needs, and every route whose execution is gone (gcEgressRoutes). Runs each
-// SweepLoop tick and in DrainPool. mu is held throughout so a Submit cannot
+// SweepLoop tick and in Shutdown. mu is held throughout so a Submit cannot
 // mint a token or route between the snapshot and the deletes; in-flight
 // Submits (pending) are kept.
 func (m *Manager) gcEgressTokens() {
