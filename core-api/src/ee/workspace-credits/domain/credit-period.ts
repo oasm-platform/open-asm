@@ -6,6 +6,9 @@
  * a short month (31 Jan -> 28 Feb) returns to the anchor day afterwards.
  */
 
+/** How far ahead of the database clock a plan's anchor may be. */
+export const MAX_ANCHOR_SKEW_MS = 5 * 60 * 1000;
+
 export interface CreditPeriod {
   /** 0 for the period that starts at the anchor. */
   index: number;

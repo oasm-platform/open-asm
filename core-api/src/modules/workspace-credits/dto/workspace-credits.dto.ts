@@ -212,9 +212,10 @@ export class ListCreditGrantsQueryDto {
     description: 'Also spent, expired and revoked grants',
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    value === 'true' ? true : value === 'false' ? false : value,
-  )
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === 'true') return true;
+    return value === 'false' ? false : value;
+  })
   @IsBoolean()
   includeClosed?: boolean;
 }

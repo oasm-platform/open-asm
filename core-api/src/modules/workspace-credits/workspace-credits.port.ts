@@ -71,6 +71,12 @@ export interface RevokeGrantInput {
   actorId: string | null;
 }
 
+export interface RevokedGrant {
+  balance: CreditBalance;
+  /** What this call took: 0 when nothing was left or it was revoked already. */
+  creditsRevoked: number;
+}
+
 export interface SetAllowanceInput {
   workspaceId: string;
   /** Null stops metering the workspace; 0 meters it without a monthly grant. */
@@ -193,7 +199,7 @@ export interface WorkspaceCreditsPort {
   publish(workspaceId: string): void;
   /** Posts the pending requests now, waiting for the workspace's lock. */
   applyNow(workspaceId: string): Promise<CreditBalance>;
-  revokeGrant(input: RevokeGrantInput): Promise<CreditBalance>;
+  revokeGrant(input: RevokeGrantInput): Promise<RevokedGrant>;
   setAllowance(input: SetAllowanceInput): Promise<CreditBalance>;
   listGrants(workspaceId: string, query: ListGrantsQuery): Promise<CreditGrant[]>;
   listTransactions(

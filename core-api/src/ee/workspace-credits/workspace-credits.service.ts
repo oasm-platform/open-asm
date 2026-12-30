@@ -12,6 +12,7 @@ import type {
   ListGrantsQuery,
   ListTransactionsQuery,
   RefundInput,
+  RevokedGrant,
   RevokeGrantInput,
   SetAllowanceInput,
   WorkspaceCreditsPort,
@@ -23,15 +24,13 @@ import { CreditHistoryService } from './credit-history.service';
 import { CreditLedgerService, type LockedAccount } from './credit-ledger.service';
 import { toCreditGrant, toCreditTransaction } from './credit-mappers';
 import { CreditOutboxService } from './credit-outbox.service';
+import { MAX_ANCHOR_SKEW_MS } from './domain/credit-period';
 import { allocateDebit, compareDebitOrder } from './domain/debit-allocation';
 import { assertCreditAmount } from './domain/grant-window';
 import { WorkspaceCreditGrant } from './entities/workspace-credit-grant.entity';
 import { assertIdempotencyKey, reusedIdempotencyKey } from './idempotency-key';
 import { PENDING_POSTER, type PendingPoster } from './pending-poster';
 import { WorkspaceCreditsQueue } from './workspace-credits.queue';
-
-/** How far ahead of the database clock a plan's anchor may be. */
-const MAX_ANCHOR_SKEW_MS = 5 * 60 * 1000;
 
 /**
  * The metered port, used in control plane mode. Every change of a balance locks
@@ -134,7 +133,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
     return this.getBalance(workspaceId);
   }
 
-  revokeGrant(input: RevokeGrantInput): Promise<CreditBalance> {
+  revokeGrant(input: RevokeGrantInput): Promise<RevokedGrant> {
     const { workspaceId, grantId, reason, actorId } = input;
     return this.dataSource.transaction(async (manager) => {
       const locked = await this.ledger.lock(manager, workspaceId);
@@ -147,6 +146,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
       });
       if (!grant) throw new NotFoundError();
 
+      let creditsRevoked = 0;
       if (grant.revokedAt === null) {
         await manager.update(
           WorkspaceCreditGrant,
@@ -155,6 +155,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
         );
         // Settling emptied it already if it had expired
         if (grant.remaining > 0) {
+          creditsRevoked = grant.remaining;
           await this.ledger.emptyGrant(manager, locked, grant, {
             type: 'revoke',
             balanceAfter: await this.ledger.usableTotal(manager, locked),
@@ -163,7 +164,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
           });
         }
       }
-      return this.ledger.lockedBalance(manager, locked);
+      return { balance: await this.ledger.lockedBalance(manager, locked), creditsRevoked };
     });
   }
 

@@ -36,7 +36,12 @@ import {
   type TestApp,
 } from './helpers/app';
 import { wsHeaders } from './helpers/auth';
-import { brokenInvariants, removeControlPlaneMode, seedGrant } from './helpers/credits';
+import {
+  brokenInvariants,
+  forgetCredits,
+  removeControlPlaneMode,
+  seedGrant,
+} from './helpers/credits';
 import { cleanupE2eData, createUser, createWorkspace, type TestUser } from './helpers/workspace';
 
 interface PlanRow {
@@ -397,6 +402,39 @@ describe('workspace plans in control plane mode (e2e)', () => {
       });
       expect((await account(workspaceId)).periodAnchor).toEqual(anchor);
       expect((await grants(workspaceId)).map((grant) => grant.amount)).toEqual([1_000, 77]);
+    });
+
+    it('does not let a late older answer replace a deferred newer one', async () => {
+      const workspaceId = await newWorkspace();
+      const { version, periodAnchor } = (await row(workspaceId))!;
+      const answer = (
+        step: number,
+        planCode: string,
+        monthlyCredits: number,
+        anchor = periodAnchor,
+      ): WorkspacePlanSnapshot => ({
+        workspaceId,
+        planCode,
+        periodAnchor: anchor,
+        version: Number(version) + step,
+        current: entitlements(monthlyCredits),
+        nextPlanCode: null,
+        next: null,
+        nextEffectiveAt: null,
+        revokePlanCreditsIssuedBefore: null,
+        subscription: null,
+      });
+
+      // Too far ahead to be taken: stored, but its version is not
+      await plans.apply(answer(2, 'newer', 50_000, await dbNow(10 * 60 * 1000)));
+      await plans.apply(answer(1, 'older', 7_000));
+
+      expect(await row(workspaceId)).toMatchObject({
+        planCode: 'newer',
+        status: 'pending',
+        version,
+      });
+      expect((await account(workspaceId)).monthlyAllowance).toBe(50_000);
     });
 
     it('accepts an anchor slightly ahead of the clock', async () => {
@@ -961,6 +999,69 @@ describe('workspace plans in control plane mode (e2e)', () => {
       await sync.syncPlans();
       expect(controlPlane.requestsFor(workspaceId, 'DELETE')).toHaveLength(1);
       expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
+    });
+
+    /** What another report of the deletion does while a `PUT` is in flight. */
+    const reportedMeanwhile = async (workspaceId: string) => {
+      controlPlane.plans.delete(workspaceId);
+      controlPlane.owners.delete(workspaceId);
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET status = 'deleted', "syncedAt" = now()
+          WHERE "workspaceId" = $1`,
+        [workspaceId],
+      );
+    };
+
+    /** The `PUT` of `send` reaches the control plane after the deletion, and its answer is lost. */
+    const loseThePut = async (workspaceId: string, send: () => Promise<void>) => {
+      let release = (): void => undefined;
+      controlPlane.gate = new Promise<void>((resolve) => (release = resolve));
+      controlPlane.requests.length = 0;
+      const sending = send().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await until(() => controlPlane.requestsFor(workspaceId, 'PUT').length > 0);
+      await remove(workspaceId);
+      await reportedMeanwhile(workspaceId);
+      controlPlane.losingAnswers.add(workspaceId);
+      release();
+      expect(await sending).toBeInstanceOf(Error);
+    };
+
+    const reportedAgain = async (workspaceId: string) => {
+      expect(await row(workspaceId)).toMatchObject({ status: 'pending' });
+      controlPlane.losingAnswers.clear();
+      await sync.syncPlans();
+      expect(controlPlane.plans.has(workspaceId)).toBe(false);
+      expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
+    };
+
+    it('reports again when the answer to a late registration is lost', async () => {
+      const workspaceId = await newWorkspace();
+
+      await loseThePut(workspaceId, () => plans.register(workspaceId));
+
+      await reportedAgain(workspaceId);
+    });
+
+    it('reports again when the answer is lost while reporting an unregistered one', async () => {
+      const user = await newUser();
+      const workspaceId = await unregistered(user);
+      controlPlane.down = false;
+
+      // The row is read while the workspace still looks deleted to this report
+      await loseThePut(workspaceId, async () => {
+        const stored = (await row(workspaceId))!;
+        await plans.reportDeletion({
+          workspaceId,
+          ownerUserId: stored.ownerUserId,
+          periodAnchor: stored.periodAnchor,
+          version: stored.version,
+        });
+      });
+
+      await reportedAgain(workspaceId);
     });
 
     it('leaves a tombstone alone when its plan is listed as changed', async () => {
@@ -1666,6 +1767,62 @@ describe('workspace plans in control plane mode (e2e)', () => {
 
       expect(body).toMatchObject({ planCode: 'free', status: 'confirmed' });
       expect(await grants(workspaceId)).toHaveLength(1);
+    });
+
+    /** As if the workspace had been created before control plane mode. */
+    const fromBeforeTheMode = async (workspaceId: string) => {
+      await forgetCredits(dataSource, workspaceId);
+      await dataSource.query(`DELETE FROM ee_workspace_plans WHERE "workspaceId" = $1`, [
+        workspaceId,
+      ]);
+      controlPlane.plans.delete(workspaceId);
+      controlPlane.owners.delete(workspaceId);
+    };
+
+    /**
+     * The cron reaches it in a later run (200 a run): does nothing when the
+     * workspace was enrolled already.
+     */
+    const enrolledLater = async (workspaceId: string) => {
+      await dataSource.transaction((manager) =>
+        plans.provision(manager, workspaceId, { existing: true }),
+      );
+      await plans.register(workspaceId);
+    };
+
+    it('reports an older workspace that is not enrolled yet before a newer one', async () => {
+      const user = await newUser();
+      const older = await createFor(user);
+      await confirmed(older);
+      const newer = await createFor(user);
+      await confirmed(newer);
+      await fromBeforeTheMode(older);
+      await fromBeforeTheMode(newer);
+
+      await refresh(user, newer).expect(200);
+      await enrolledLater(older);
+
+      expect({ older: await available(older), newer: await available(newer) }).toEqual({
+        older: 1_000,
+        newer: 0,
+      });
+    });
+
+    it('gives a new workspace nothing while an older one is not enrolled yet', async () => {
+      const user = await newUser();
+      const older = await createFor(user);
+      await confirmed(older);
+      await fromBeforeTheMode(older);
+
+      const newer = await createFor(user);
+      expect(await grants(newer)).toEqual([]);
+      await confirmed(newer);
+      await enrolledLater(older);
+
+      expect({ older: await available(older), newer: await available(newer) }).toEqual({
+        older: 1_000,
+        newer: 0,
+      });
     });
 
     it('refuses a member of another workspace', async () => {

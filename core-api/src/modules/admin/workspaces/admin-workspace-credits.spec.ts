@@ -97,7 +97,7 @@ function setup({ exists = true }: { exists?: boolean } = {}) {
     listTransactions: jest
       .fn()
       .mockResolvedValue({ data: [TRANSACTION], nextCursor: null }),
-    revokeGrant: jest.fn().mockResolvedValue(BALANCE),
+    revokeGrant: jest.fn().mockResolvedValue({ balance: BALANCE, creditsRevoked: 400 }),
   };
   const workspaces = {
     existsBy: jest.fn().mockResolvedValue(exists),
@@ -331,11 +331,9 @@ describe('admin workspace credits', () => {
 
     it('revokes with the admin as actor and reports what was taken', async () => {
       const { controller, port } = setup();
-      port.listGrants
-        .mockResolvedValueOnce([{ ...GRANT, remaining: 400 }])
-        .mockResolvedValueOnce([
-          { ...GRANT, remaining: 0, revokedAt: NOW },
-        ]);
+      // Less than the grant held when read: a debit got in first
+      port.revokeGrant.mockResolvedValue({ balance: BALANCE, creditsRevoked: 250 });
+      port.listGrants.mockResolvedValue([{ ...GRANT, remaining: 0, revokedAt: NOW }]);
 
       const result = await controller.revokeCreditGrant(
         params,
@@ -351,17 +349,15 @@ describe('admin workspace credits', () => {
       });
       expect(result).toMatchObject({
         workspaceId: WORKSPACE_ID,
-        creditsRevoked: 400,
+        balance: BALANCE,
+        creditsRevoked: 250,
         grant: { id: 'grant-1', remaining: 0, revokedAt: NOW },
       });
     });
 
-    it.each([
-      ['already revoked', { revokedAt: NOW, remaining: 0 }],
-      ['expired', { expiresAt: NOW }],
-    ])('takes nothing from a grant that is %s', async (_, state) => {
+    it('reports 0 when the revocation took nothing', async () => {
       const { controller, port } = setup();
-      port.listGrants.mockResolvedValue([{ ...GRANT, ...state }]);
+      port.revokeGrant.mockResolvedValue({ balance: BALANCE, creditsRevoked: 0 });
 
       await expect(
         controller.revokeCreditGrant(params, {}, ADMIN_ID),

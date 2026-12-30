@@ -7,6 +7,7 @@ import type {
   CreditTransactionDetail,
   CreditTransactionPage,
   DebitResult,
+  RevokedGrant,
   WorkspaceCreditsPort,
 } from './workspace-credits.port';
 
@@ -43,8 +44,8 @@ export class UnmeteredWorkspaceCredits implements WorkspaceCreditsPort {
     return this.getBalance();
   }
 
-  revokeGrant(): Promise<CreditBalance> {
-    return this.getBalance();
+  async revokeGrant(): Promise<RevokedGrant> {
+    return { balance: await this.getBalance(), creditsRevoked: 0 };
   }
 
   setAllowance(): Promise<CreditBalance> {

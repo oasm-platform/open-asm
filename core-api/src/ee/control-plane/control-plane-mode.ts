@@ -44,7 +44,8 @@ async function resolveControlPlaneMode(
     CONTROL_PLANE_API_URL: config.get<string>('CONTROL_PLANE_API_URL'),
     CONTROL_PLANE_SECRET: config.get<string>('CONTROL_PLANE_SECRET'),
   });
-  const stored = (await systemConfigs.getSettings())[CONTROL_PLANE_SETTINGS_SECTION];
+  // Without creating the row: a CE install writes nothing here
+  const stored = (await systemConfigs.readStoredSettings())[CONTROL_PLANE_SETTINGS_SECTION];
 
   if (env) {
     await systemConfigs.mergeSettingsSection(CONTROL_PLANE_SETTINGS_SECTION, {

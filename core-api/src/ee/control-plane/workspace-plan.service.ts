@@ -36,6 +36,13 @@ const REFRESH_WINDOW_MS = 30_000;
 const MAX_REVOKE_ROUNDS = 5;
 const REVOKE_REASON = 'Revoked by the control plane';
 
+/**
+ * The newest version a row has taken, applied in full or deferred: an answer
+ * older than it is stale.
+ */
+const takenVersion = ({ version, snapshot }: WorkspacePlan): bigint =>
+  BigInt(snapshot.deferredVersion ?? version);
+
 /** What telling the control plane about a workspace takes. */
 export interface Registration {
   workspaceId: string;
@@ -176,9 +183,10 @@ export class WorkspacePlanService implements WorkspacePlanPort {
    * Reports the workspace and its owner, and applies the answer. Repeatable.
    *
    * The control plane gives the free allowance to whoever it hears of first, so
-   * it first hears of the owner's deletions and older unregistered workspaces;
-   * a failure there leaves this one unreported. No lock is needed: every caller
-   * does the same first, and every call is safe to repeat.
+   * it first hears of the owner's deletions and older unregistered workspaces,
+   * those not enrolled yet included; a failure there leaves this one unreported.
+   * No lock is needed: every caller does the same first, and every step is safe
+   * to repeat.
    */
   async register(workspaceId: string): Promise<void> {
     const [known] = await this.dataSource.query<Registration[]>(
@@ -193,6 +201,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     for (const gone of await this.unreportedDeletions(known.ownerUserId)) {
       await this.reportDeletion(gone);
     }
+    await this.enrolOlder(workspaceId);
     const older = await this.dataSource.query<Registration[]>(
       `SELECT p."workspaceId", w."ownerId" AS "ownerUserId", p."periodAnchor"
          FROM workspaces mine
@@ -204,6 +213,29 @@ export class WorkspacePlanService implements WorkspacePlanPort {
       [workspaceId],
     );
     for (const registration of [...older, known]) await this.report(registration);
+  }
+
+  /**
+   * Gives the owner's older workspaces without a plan row theirs, oldest first:
+   * from before the mode and not reached by the cron yet, so that the oldest
+   * still holds the free allowance and is the one reported first.
+   */
+  private async enrolOlder(workspaceId: string): Promise<void> {
+    const missing = await this.dataSource.query<{ workspaceId: string }[]>(
+      `SELECT w.id AS "workspaceId"
+         FROM workspaces mine
+         JOIN workspaces w ON w."ownerId" = mine."ownerId"
+          AND (w."createdAt", w.id) < (mine."createdAt", mine.id)
+        WHERE mine.id = $1
+          AND NOT EXISTS (SELECT 1 FROM ee_workspace_plans p WHERE p."workspaceId" = w.id)
+        ORDER BY w."createdAt", w.id`,
+      [workspaceId],
+    );
+    for (const older of missing) {
+      await this.dataSource.transaction((manager) =>
+        this.provision(manager, older.workspaceId, { existing: true }),
+      );
+    }
   }
 
   /**
@@ -229,10 +261,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
    */
   async reportDeletion(gone: Deletion): Promise<void> {
     const { workspaceId, ownerUserId, periodAnchor, version } = gone;
-    if (version === '0') {
-      await this.client.registerWorkspace(workspaceId, { ownerUserId, periodAnchor });
-      await this.reopen(workspaceId);
-    }
+    if (version === '0') await this.put({ workspaceId, ownerUserId, periodAnchor });
     await this.client.deleteWorkspace(workspaceId);
     // `syncedAt` dates the report, which the purge counts from
     await this.dataSource.query(
@@ -243,13 +272,32 @@ export class WorkspacePlanService implements WorkspacePlanPort {
   }
 
   private async report({ workspaceId, ownerUserId, periodAnchor }: Registration): Promise<void> {
-    const plan = await this.client.registerWorkspace(workspaceId, { ownerUserId, periodAnchor });
+    const { plan, reopened } = await this.put({ workspaceId, ownerUserId, periodAnchor });
     // Deleted and reported meanwhile: the control plane has it again
-    if (await this.reopen(workspaceId)) return;
+    if (reopened) return;
     await this.apply(plan);
     await this.dataSource
       .getRepository(WorkspacePlan)
       .update({ workspaceId }, { ownerUserId });
+  }
+
+  /**
+   * The `PUT` of a workspace. It reopens a tombstone even when the answer is
+   * lost: it may have arrived after the `DELETE`, which can be sent again.
+   */
+  private async put({
+    workspaceId,
+    ownerUserId,
+    periodAnchor,
+  }: Registration): Promise<{ plan: WorkspacePlanSnapshot; reopened: boolean }> {
+    let plan: WorkspacePlanSnapshot;
+    let reopened = false;
+    try {
+      plan = await this.client.registerWorkspace(workspaceId, { ownerUserId, periodAnchor });
+    } finally {
+      reopened = await this.reopen(workspaceId);
+    }
+    return { plan, reopened };
   }
 
   /**
@@ -293,7 +341,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     const version = BigInt(plan.version);
     // A deleted workspace has no credits left to move
     const known = await this.liveRow(workspaceId);
-    if (!known || version < BigInt(known.version)) return;
+    if (!known || version < takenVersion(known)) return;
 
     const mark = plan.revokePlanCreditsIssuedBefore;
     const owed =
@@ -329,7 +377,8 @@ export class WorkspacePlanService implements WorkspacePlanPort {
   /**
    * `stale` when nothing may be saved: the row moved on or the workspace is
    * gone. `deferred` when all but the anchor was taken, which leaves the row
-   * `pending` on its old version, so that a later sync applies this one again.
+   * `pending` on its old version, so that a later sync applies this one again;
+   * the snapshot keeps its version, which older answers are stale against.
    */
   private async save(
     manager: EntityManager,
@@ -342,7 +391,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
       where: { workspaceId },
       lock: { mode: 'for_no_key_update' },
     });
-    if (!row || version < BigInt(row.version)) return 'stale';
+    if (!row || version < takenVersion(row)) return 'stale';
     const workspace = await manager.query<unknown[]>(
       `SELECT 1 FROM workspaces WHERE id = $1 FOR KEY SHARE`,
       [workspaceId],
@@ -385,7 +434,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
       { workspaceId },
       {
         planCode: plan.planCode,
-        snapshot,
+        snapshot: retry ? { ...snapshot, deferredVersion: version.toString() } : snapshot,
         periodAnchor: anchor,
         ...(!retry && { version: version.toString() }),
         status: retry ? 'pending' : status,
@@ -445,7 +494,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
       // Read after the grants, so an anchor saved along with one of them is seen
       const row = await this.liveRow(workspaceId);
       // A newer version revokes for itself
-      if (!row || BigInt(row.version) > BigInt(plan.version)) return;
+      if (!row || takenVersion(row) > BigInt(plan.version)) return;
 
       const now = await databaseNow(this.dataSource.manager);
       const rule = {
@@ -538,7 +587,8 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     // Read on the caller's connection: it is inside a transaction
     const config = await manager.findOne(SystemConfig, {
       where: {},
-      select: { id: true, settings: true },
+      order: { createdAt: 'ASC', id: 'ASC' },
+      select: { id: true, createdAt: true, settings: true },
     });
     return config?.settings[CONTROL_PLANE_SETTINGS_SECTION]?.defaultPlan as
       | DefaultPlan

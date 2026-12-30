@@ -59,6 +59,8 @@ export class FakeControlPlane {
   down = false;
   /** Requests about these workspaces answer 500. */
   readonly failing = new Set<string>();
+  /** A `PUT` about these workspaces is applied, then its connection dropped. */
+  readonly losingAnswers = new Set<string>();
   /** When set, requests wait for it before being answered. */
   gate: Promise<void> | null = null;
 
@@ -82,6 +84,7 @@ export class FakeControlPlane {
     this.requests.length = 0;
     this.down = false;
     this.failing.clear();
+    this.losingAnswers.clear();
     this.gate = null;
     this.defaultEntitlements = entitlements(1_000);
   }
@@ -185,7 +188,12 @@ export class FakeControlPlane {
     }
     if (resource !== 'workspaces' || !id) return send(404);
     if (this.failing.has(id)) return send(500);
-    if (request.method === 'PUT') return send(200, this.register(id, request.body));
+    if (request.method === 'PUT') {
+      const registered = this.register(id, request.body);
+      if (!this.losingAnswers.has(id)) return send(200, registered);
+      req.socket.destroy();
+      return;
+    }
     const plan = this.plans.get(id);
     if (!plan) return send(404);
     if (request.method === 'DELETE') {

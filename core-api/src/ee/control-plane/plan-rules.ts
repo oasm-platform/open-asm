@@ -1,11 +1,8 @@
 /** Pure rules of a stored plan snapshot. */
-import { periodAt } from '../workspace-credits/domain/credit-period';
+import { MAX_ANCHOR_SKEW_MS, periodAt } from '../workspace-credits/domain/credit-period';
 import type { WorkspacePlan } from './workspace-plan.entity';
 
 type Snapshot = WorkspacePlan['snapshot'];
-
-/** How far ahead of the database clock the credits accept an anchor. */
-const MAX_ANCHOR_SKEW_MS = 5 * 60 * 1000;
 
 export interface EffectivePlan {
   planCode: string;

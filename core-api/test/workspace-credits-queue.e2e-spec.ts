@@ -562,6 +562,28 @@ describe('workspace credits: outbox, queue and crons (e2e)', () => {
       expect(await available(workspaceId)).toBe(2 * billion);
     });
 
+    it('counts grants that have not started against the refund limit', async () => {
+      const workspaceId = await metered();
+      const billion = 1_000_000_000;
+      for (const days of [10, 20]) {
+        await seedGrant(dataSource, workspaceId, {
+          amount: billion,
+          expiresAt: daysFromNow(days),
+        });
+      }
+      const debitId = await debited(workspaceId, billion);
+      const later = await requested(
+        grantInput(workspaceId, { amount: billion, startsAt: daysFromNow(5) }),
+      );
+      const refund = await refunded(refundInput(workspaceId, debitId, billion));
+
+      await credits.applyNow(workspaceId);
+
+      expect(await statusOf(later.id)).toEqual(posted);
+      expect(await statusOf(refund.id)).toEqual(rejected('balance-limit'));
+      expect(await available(workspaceId)).toBe(billion);
+    });
+
     it('records the share of an expired grant and closes it again', async () => {
       const { workspaceId, a, debitId, remaining } = await debitOverTwoGrants();
       await dataSource.query(

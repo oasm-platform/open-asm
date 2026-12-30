@@ -15,7 +15,9 @@ const EMPTY = { CONTROL_PLANE_API_URL: '', CONTROL_PLANE_SECRET: '' };
 /** Holds `system_configs.settings` and merges a section as the real one does. */
 const fakeSystemConfigs = (settings: SystemSettings = {}) => ({
   settings,
+  /** The real one creates the config row when there is none. */
   getSettings: jest.fn(() => Promise.resolve(settings)),
+  readStoredSettings: jest.fn(() => Promise.resolve(settings)),
   mergeSettingsSection: jest.fn((section: string, value: Record<string, unknown>) => {
     settings[section] = { ...settings[section], ...value };
     return Promise.resolve();
@@ -97,6 +99,8 @@ describe('CONTROL_PLANE_MODE', () => {
     expect(mode.apiUrl).toBeUndefined();
     expect(mode.secret).toBeUndefined();
     expect(store.mergeSettingsSection).not.toHaveBeenCalled();
+    // Not through `getSettings`, which would create the config row of a CE install
+    expect(store.getSettings).not.toHaveBeenCalled();
     expect(modeLines()).toEqual([expect.stringMatching(/off \(source: .*database\)/)]);
   });
 

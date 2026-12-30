@@ -85,7 +85,7 @@ describe('UnmeteredWorkspaceCredits', () => {
     ).resolves.toEqual({ metered: false });
     await expect(
       credits.revokeGrant({ workspaceId, grantId: workspaceId, actorId: null }),
-    ).resolves.toEqual({ metered: false });
+    ).resolves.toEqual({ balance: { metered: false }, creditsRevoked: 0 });
     expect(touched).toEqual([]);
   });
 

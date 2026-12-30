@@ -7,7 +7,12 @@ import type { CreditRejectReason } from '@/modules/workspace-credits/workspace-c
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource, LessThanOrEqual, type EntityManager } from 'typeorm';
-import { CreditLedgerService, type LockedAccount } from './credit-ledger.service';
+import {
+  CreditLedgerService,
+  liveRemaining,
+  sumRemaining,
+  type LockedAccount,
+} from './credit-ledger.service';
 import { isUsable } from './domain/grant-window';
 import { allocateRefund, type RefundableAllocation } from './domain/refund-allocation';
 import { WorkspaceCreditTransaction } from './entities/workspace-credit-transaction.entity';
@@ -95,19 +100,13 @@ export class CreditApplierService implements PendingPoster {
     }
 
     const grants = await this.ledger.openGrants(manager, row.workspaceId);
-    // Those not started yet count against the limit too
-    const live = grants.filter(
-      (grant) => grant.revokedAt === null && grant.expiresAt.getTime() > now.getTime(),
-    );
-    const sum = (list: { remaining: number }[]) =>
-      list.reduce((total, grant) => total + grant.remaining, 0);
-    if (sum(live) + amount > MAX_CREDIT_BALANCE) {
+    if (liveRemaining(grants, now) + amount > MAX_CREDIT_BALANCE) {
       return this.reject(manager, row, 'balance-limit');
     }
 
     const usableNow = isUsable({ startsAt, expiresAt, remaining: amount }, now);
     const balanceAfter =
-      sum(live.filter((grant) => isUsable(grant, now))) + (usableNow ? amount : 0);
+      sumRemaining(grants.filter((grant) => isUsable(grant, now))) + (usableNow ? amount : 0);
     await this.markPosted(manager, locked, row, balanceAfter);
     await this.ledger.createGrant(manager, locked, row);
   }
@@ -154,15 +153,19 @@ export class CreditApplierService implements PendingPoster {
         )
         .map((grant) => grant.grantId),
     );
-    const usable = await this.ledger.usableTotal(manager, locked);
-    const balanceAfter = split.allocations.reduce(
+    // What a closed grant gets back is taken out again below. The others have
+    // started, so their share is spendable at once
+    const returned = split.allocations.reduce(
       (total, { grantId, amount }) => (closed.has(grantId) ? total : total + amount),
-      usable,
+      0,
     );
     // Credits granted since the debit may leave no room to give these back
-    if (balanceAfter > MAX_CREDIT_BALANCE) {
+    const grants = await this.ledger.openGrants(manager, workspaceId);
+    if (liveRemaining(grants, locked.now) + returned > MAX_CREDIT_BALANCE) {
       return this.reject(manager, row, 'balance-limit');
     }
+    const balanceAfter =
+      sumRemaining(grants.filter((grant) => isUsable(grant, locked.now))) + returned;
 
     for (const { grantId, amount } of split.allocations) {
       await this.ledger.allocate(manager, locked, { transactionId: row.id, grantId, amount });

@@ -275,6 +275,27 @@ describe('SystemConfigsService', () => {
     });
   });
 
+  describe('readStoredSettings', () => {
+    it('gives what is stored, from the oldest row', async () => {
+      const settings = { controlPlane: { enabled: true } };
+      (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue({ id: 1, settings });
+
+      await expect(service.readStoredSettings()).resolves.toEqual(settings);
+      expect(mockSystemConfigRepository.findOne).toHaveBeenCalledWith({
+        where: {},
+        order: { createdAt: 'ASC', id: 'ASC' },
+      });
+    });
+
+    it('creates no row when there is none', async () => {
+      (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.readStoredSettings()).resolves.toEqual({});
+      expect(mockSystemConfigRepository.create).not.toHaveBeenCalled();
+      expect(mockSystemConfigRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getSettingsView', () => {
     it('leaves the mail server password out and says one is saved', async () => {
       (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue({

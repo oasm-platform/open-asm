@@ -12,7 +12,7 @@ Commercial. Control plane mode and the core's copy of each workspace's plan. The
 
 ## Turning the mode on and off
 
-- On: set both `CONTROL_PLANE_API_URL` (with the `/api` prefix; https except localhost) and `CONTROL_PLANE_SECRET` (32+ characters) and restart **every** replica. It is recorded in `system_configs.settings.controlPlane` (`enabled`, `apiUrl`, `activatedAt`); the secret is never stored.
+- On: set both `CONTROL_PLANE_API_URL` (with the `/api` prefix; https except localhost) and `CONTROL_PLANE_SECRET` (32+ characters) and restart **every** replica. It is recorded in `system_configs.settings.controlPlane` (`enabled`, `apiUrl`, `activatedAt`); the secret is never stored. Boot reads it without creating the config row, so a CE boot writes nothing.
 - Removing the variables does not turn it off: the mode stays on, logs an error at boot, calls nothing and still meters.
 - Off: delete that section (`UPDATE system_configs SET settings = settings - 'controlPlane'`) **and** restart with both variables empty. Plan and credit rows stay in the database. A dev or test database that once had the mode on keeps it until then.
 - Off means: listeners and crons return at once, no HTTP, no `ee_*` row, `POST /workspace-plan/refresh` is 404.
@@ -34,7 +34,7 @@ The same section also holds what the cron stores: `cursor` (plan changes) and `d
 ## Flows
 
 - **Creation** (`WorkspacesService.createWorkspace` is the only path): on `WORKSPACE_CREATING_EVENT`, in the creation transaction, a `pending` row and the default plan's allowance; 0 when the owner has another workspace (advisory lock per owner), a deleted one that still has its row, or no default plan was ever fetched. After commit (`WORKSPACE_INITIALIZING_EVENT`) the registration runs without being awaited.
-- **Registration** (`register`): the control plane gives the free allowance to whoever it hears of first, so it first gets the owner's unreported deletions, then the owner's older never-registered workspaces (`pending`, version 0), oldest first. A failure leaves this one `pending`.
+- **Registration** (`register`): the control plane gives the free allowance to whoever it hears of first, so it first gets the owner's unreported deletions, then the owner's older never-registered workspaces (`pending`, version 0), oldest first; those without a row yet (the mode was just turned on) are enrolled for that. A failure leaves this one `pending`.
 - **Every 5 minutes** (`@Lock`): default plan; enrol the 200 oldest workspaces without a row (allowance for an owner's oldest only, anchor = now, stored before the call); scheduled changes; purge tombstones; plan changes; deletions; `pending` rows; owner changes. Each upstream step starts no call after 40 s.
 - **Hourly** (`@Lock`): scheduled changes; plans whose period resets within 2 hours (read 500 at a time from a random one), plans not fetched for 6 days, then `logger.error` for snapshots older than 7 days.
 - Both crons check the mode before taking the lock, so without it Redis is not touched.
@@ -43,14 +43,14 @@ The same section also holds what the cron stores: `cursor` (plan changes) and `d
 
 ## Invariants
 
-- Only a `version` greater than the stored one is applied (`bigint`: compare with `BigInt`, never as text).
+- Only a `version` greater than the stored one is applied (`bigint`: compare with `BigInt`, never as text). A deferred snapshot (anchor too far ahead) keeps its version in `snapshot.deferredVersion`, and older answers are stale against it.
 - `current.limits.monthlyCredits` (or `next` once `nextEffectiveAt` has passed) goes to `setAllowance` with the anchor; the `next` allowance is a second call with the same anchor, so it counts from the next reset, and only when `nextEffectiveAt` is not later than the end of the running period.
 - Lock order: plan row, workspace row (`FOR KEY SHARE`), credit account. Debits and revocations lock the account only. Never an HTTP call inside a transaction.
 - Credits only through `WORKSPACE_CREDITS_PORT`, never the ledger or its tables. `credit-period.ts` (a pure function) is the one import from `ee/workspace-credits`.
 - Anchors have millisecond precision. An anchor earlier than the stored one, or over 5 minutes ahead, is not taken: an error is logged, the stored one is kept and the rest of the snapshot applies. For one too far ahead the version is not advanced, the row stays `pending` and a revocation mark is not stored, so a later run takes it.
 - A row provisioned with 0 credits has its credit account anchored 1 ms before the row: the confirmed plan echoes the row's anchor, and the credits then grant at once what it allows.
 - **Revocation** (`revokePlanCreditsIssuedBefore` later than `creditsRevokedBefore`): revoke every live plan grant that starts before the mark or off the period grid of the plan's anchor (a reset of the old one), and every one when the plan allows 0 now (`isRevocable`); save the snapshot (row `pending`), revoke again (saving may settle a period under the old allowance), then store the mark and confirm. `revokeGrant` commits on its own, so a crash at any point leaves the mark unstored and the next sync, even of the same version, repeats it without revoking anything twice.
-- A row outlives its workspace: until the deletion is reported, then a month as a tombstone (`status = 'deleted'`, `syncedAt` = the report) which keeps the owner from new free credits. A never-registered one is sent with `PUT` before its `DELETE`. A `PUT` answered after the report reopens the tombstone, so the deletion is reported again. Archived and soft-deleted workspaces still exist and are not deleted.
+- A row outlives its workspace: until the deletion is reported, then a month as a tombstone (`status = 'deleted'`, `syncedAt` = the report) which keeps the owner from new free credits. A never-registered one is sent with `PUT` before its `DELETE`. A `PUT` that ends after the report reopens the tombstone, answered or not (it may have arrived after the `DELETE`), so the deletion is reported again. Archived and soft-deleted workspaces still exist and are not deleted.
 
 ## Failure rules
 

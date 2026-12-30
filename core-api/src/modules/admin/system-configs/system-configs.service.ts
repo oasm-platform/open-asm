@@ -124,6 +124,15 @@ export class SystemConfigsService {
   }
 
   /**
+   * The stored sections as they are, without defaults and without creating the
+   * config row: reading must leave a fresh install untouched.
+   */
+  async readStoredSettings(): Promise<SystemSettings> {
+    const config = await this.findConfig();
+    return config?.settings ?? {};
+  }
+
+  /**
    * Get feature settings with each section's defaults filled in
    * @returns Settings keyed by section
    */
@@ -286,14 +295,20 @@ export class SystemConfigsService {
     return { allowedIps };
   }
 
+  /** The oldest row, so that every read and write agrees on one. */
+  private findConfig(): Promise<SystemConfig | null> {
+    return this.systemConfigRepository.findOne({
+      where: {},
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
+  }
+
   /**
    * Find existing config or create default if not exists
    * @returns System config entity
    */
   private async findOrCreateConfig(): Promise<SystemConfig> {
-    let config = await this.systemConfigRepository.findOne({
-      where: {},
-    });
+    let config = await this.findConfig();
 
     if (!config) {
       config = this.systemConfigRepository.create({

@@ -38,6 +38,11 @@ export class WorkspacePlan {
       cancelAtPeriodEnd: boolean;
       currentPeriodEnd: string | null;
     } | null;
+    /**
+     * Version of this snapshot while its anchor is still too far ahead to be
+     * taken, so that `version` has not advanced to it.
+     */
+    deferredVersion?: string;
   };
 
   /** Start of the monthly credit periods, with millisecond precision. */

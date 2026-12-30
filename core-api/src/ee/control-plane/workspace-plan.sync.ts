@@ -30,8 +30,10 @@ const FIRST_UUID = '00000000-0000-0000-0000-000000000000';
 const LAST_UUID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 const CHANGES_PAGE = 100;
 /**
- * A step starts no new call after this long, so a run is at most about five
- * steps of this plus one call each: well within the lock below.
+ * A step takes no new workspace after this long. One workspace can still be
+ * several calls (a registration first reports its owner's deletions and older
+ * workspaces), so a run has no strict bound; should one outlast the lock below,
+ * a second replica only repeats calls that are safe to repeat.
  */
 const STEP_BUDGET_MS = 40_000;
 const LOCK_TTL_MS = 15 * 60_000;

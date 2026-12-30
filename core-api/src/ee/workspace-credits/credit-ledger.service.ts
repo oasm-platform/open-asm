@@ -49,23 +49,21 @@ export interface PlanPeriodOptions {
   actorId: string | null;
 }
 
-const sumRemaining = (grants: readonly { remaining: number }[]) =>
+export const sumRemaining = (grants: readonly { remaining: number }[]) =>
   grants.reduce((total, grant) => total + grant.remaining, 0);
 
 /**
- * How many more credits a plan grant may add at `now`: live grants, those not
- * started included, stay within the limit that keeps the integer columns safe.
+ * What the live grants hold at `now`, those not started included. Every check
+ * against `MAX_CREDIT_BALANCE`, which keeps the integer columns safe, counts it.
  */
-const planRoom = (grants: readonly GrantWindow[], now: Date) =>
-  Math.max(
-    0,
-    MAX_CREDIT_BALANCE -
-      sumRemaining(
-        grants.filter(
-          (grant) => (grant.revokedAt ?? null) === null && grant.expiresAt > now,
-        ),
-      ),
+export const liveRemaining = (grants: readonly GrantWindow[], now: Date) =>
+  sumRemaining(
+    grants.filter((grant) => (grant.revokedAt ?? null) === null && grant.expiresAt > now),
   );
+
+/** How many more credits a plan grant may add at `now`. */
+const planRoom = (grants: readonly GrantWindow[], now: Date) =>
+  Math.max(0, MAX_CREDIT_BALANCE - liveRemaining(grants, now));
 
 /**
  * What the account can spend at `now`. A period that is due but not opened yet

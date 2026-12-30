@@ -1013,7 +1013,7 @@ describe('workspace credits (e2e)', () => {
     it('still revokes a grant', async () => {
       const { workspaceId, bonusIds } = await dueReset([billion, billion]);
 
-      const balance = await credits.revokeGrant({
+      const { balance } = await credits.revokeGrant({
         workspaceId,
         grantId: bonusIds[0],
         actorId: null,
@@ -1049,11 +1049,12 @@ describe('workspace credits (e2e)', () => {
       await debit(debitInput(workspaceId, 30));
       const input = { workspaceId, grantId: bonus, reason: 'granted by mistake', actorId: null };
 
-      const balance = await credits.revokeGrant(input);
+      const first = await credits.revokeGrant(input);
       const again = await credits.revokeGrant(input);
 
-      expect(balance).toMatchObject({ metered: true, available: 40 });
-      expect(again).toEqual(balance);
+      expect(first.balance).toMatchObject({ metered: true, available: 40 });
+      expect(first.creditsRevoked).toBe(70);
+      expect(again).toEqual({ balance: first.balance, creditsRevoked: 0 });
       const [grant] = await grantsOf(workspaceId);
       expect(grant.remaining).toBe(0);
       expect(grant.revokedAt).toBeInstanceOf(Date);
@@ -1071,6 +1072,23 @@ describe('workspace credits (e2e)', () => {
       );
       await debit(debitInput(workspaceId, 40));
       expect((await grantsOf(workspaceId)).find((row) => row.id === kept)?.remaining).toBe(0);
+    });
+
+    it('takes nothing from an expired grant', async () => {
+      const workspaceId = await meteredWorkspace();
+      const grantId = await seedGrant(dataSource, workspaceId, {
+        amount: 25,
+        startsAt: daysFromNow(-10),
+        expiresAt: daysFromNow(-1),
+      });
+
+      const { creditsRevoked } = await credits.revokeGrant({
+        workspaceId,
+        grantId,
+        actorId: null,
+      });
+
+      expect(creditsRevoked).toBe(0);
     });
 
     it('writes one revocation under concurrent calls', async () => {

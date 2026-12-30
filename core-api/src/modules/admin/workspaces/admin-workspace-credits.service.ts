@@ -131,14 +131,7 @@ export class AdminWorkspaceCreditsService {
   ): Promise<AdminCreditRevokeResultDto> {
     await this.assertWorkspace(workspaceId);
 
-    // Read first: the revoked grant no longer says how much it still held
-    const before = await this.findGrant(workspaceId, grantId);
-    const creditsRevoked =
-      before && !before.revokedAt && before.expiresAt.getTime() > Date.now()
-        ? before.remaining
-        : 0;
-
-    const balance = await this.credits.revokeGrant({
+    const { balance, creditsRevoked } = await this.credits.revokeGrant({
       workspaceId,
       grantId,
       reason,
