@@ -107,6 +107,7 @@ type engineContainer struct {
 	quota  int64
 	ctx    context.Context
 	kill   context.CancelFunc
+	exited bool // its process ended
 }
 
 func (e *startEngine) setDown(down bool) {
@@ -190,12 +191,17 @@ func (e *startEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case parts[0] == "containers" && parts[2] == "start":
 		if c := e.containers[parts[1]]; c.ctx == nil {
 			c.ctx, c.kill = context.WithCancel(context.Background())
-			go e.connector(c.ctx, c.env)
+			go func() {
+				e.connector(c.ctx, c.env)
+				e.mu.Lock()
+				defer e.mu.Unlock()
+				c.exited = true
+			}()
 		}
 		w.WriteHeader(http.StatusNoContent)
 	case parts[0] == "containers" && parts[2] == "json":
 		c := e.containers[parts[1]]
-		reply(http.StatusOK, map[string]any{"Id": parts[1], "State": map[string]any{"Running": c.ctx != nil}, "Config": map[string]any{"Labels": c.labels}})
+		reply(http.StatusOK, map[string]any{"Id": parts[1], "State": map[string]any{"Running": c.ctx != nil && !c.exited}, "Config": map[string]any{"Labels": c.labels}})
 	default: // logs, stop
 		w.WriteHeader(http.StatusOK)
 	}

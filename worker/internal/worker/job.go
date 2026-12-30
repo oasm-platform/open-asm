@@ -1111,11 +1111,16 @@ drain:
 				continue
 			}
 			res, err := mgr.Inspect(watchCtx, execID)
-			if err != nil {
+			gone := runtime.IsNotFound(err)
+			if err != nil && !gone {
 				continue // transient inspect error — try next tick
 			}
 			var reason string
 			switch {
+			case gone && proxy.HasDone(execID):
+				continue // removed after the job, whose results are still read
+			case gone:
+				reason = "container is gone"
 			case res.Health == "unhealthy":
 				reason = fmt.Sprintf("container unhealthy (health=%s)", res.Health)
 			case !res.Running && res.ExitCode != 0:
