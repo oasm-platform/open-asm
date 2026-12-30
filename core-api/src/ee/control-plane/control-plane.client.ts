@@ -262,7 +262,8 @@ export class ControlPlaneClient {
     await response.body?.cancel().catch(() => undefined);
     if (status === 404 && allowNotFound) return response;
 
-    const message = `The control plane answered ${status} to ${route}`;
+    const hint = status === 401 ? ' (check CONTROL_PLANE_SECRET)' : '';
+    const message = `The control plane answered ${status} to ${route}${hint}`;
     if (status >= 500) throw new ControlPlaneUnavailableError(message);
     throw new ControlPlaneResponseError(message, status);
   }

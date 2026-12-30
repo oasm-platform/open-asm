@@ -446,6 +446,15 @@ describe('ControlPlaneClient', () => {
   });
 
   describe('failures', () => {
+    it('names the variable to check when the secret is refused', async () => {
+      server.respond(json(401, { message: 'no' }));
+
+      const error = await client.getDefaultPlan().catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ControlPlaneResponseError);
+      expect((error as Error).message).toContain('CONTROL_PLANE_SECRET');
+    });
+
     it.each([400, 401, 403, 409])(
       'reports status %d as a rejected request',
       async (status) => {
