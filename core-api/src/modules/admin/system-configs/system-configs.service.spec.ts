@@ -22,6 +22,7 @@ describe('SystemConfigsService', () => {
       findOne: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
+      update: jest.fn(),
     };
 
     mockStorageService = {
@@ -125,16 +126,10 @@ describe('SystemConfigsService', () => {
       (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue(
         mockConfig,
       );
-      (mockSystemConfigRepository.save as jest.Mock).mockResolvedValue({
-        ...mockConfig,
-        logoPath: null,
-      });
-
       const result = await service.removeLogo();
 
       expect(mockSystemConfigRepository.findOne).toHaveBeenCalled();
-      expect(mockSystemConfigRepository.save).toHaveBeenCalledWith({
-        ...mockConfig,
+      expect(mockSystemConfigRepository.update).toHaveBeenCalledWith(1, {
         logoPath: null,
       });
       expect(result).toEqual({
@@ -166,6 +161,71 @@ describe('SystemConfigsService', () => {
       });
       expect(result).toEqual({
         message: 'No system logo to remove',
+      });
+    });
+  });
+
+  describe('writes only the columns it changes', () => {
+    let row: SystemConfig;
+
+    /** What another instance does with `mergeSettingsSection`. */
+    const mergeElsewhere = () => {
+      row.settings = { ...row.settings, controlPlane: { cursor: '7' } };
+    };
+
+    beforeEach(() => {
+      row = {
+        id: 'config',
+        name: 'OASM',
+        logoPath: 'system/logo.png',
+        settings: {},
+      } as unknown as SystemConfig;
+      (mockSystemConfigRepository.findOne as jest.Mock).mockImplementation(() =>
+        Promise.resolve(structuredClone(row)),
+      );
+      // `save` writes every column that differs from the stored row
+      (mockSystemConfigRepository.save as jest.Mock).mockImplementation(
+        (entity: SystemConfig) => Promise.resolve((row = { ...row, ...entity })),
+      );
+      (mockSystemConfigRepository.update as jest.Mock).mockImplementation(
+        (_id: string, patch: Partial<SystemConfig>) =>
+          Promise.resolve((row = { ...row, ...patch })),
+      );
+    });
+
+    it('keeps settings merged while the name and logo were being saved', async () => {
+      (mockSystemConfigRepository.findOne as jest.Mock).mockImplementationOnce(() => {
+        const read = structuredClone(row);
+        mergeElsewhere();
+        return Promise.resolve(read);
+      });
+
+      await service.updateConfig({ name: 'Renamed', logoPath: 'system/new.png' });
+
+      expect(row).toMatchObject({
+        name: 'Renamed',
+        logoPath: 'system/new.png',
+        settings: { controlPlane: { cursor: '7' } },
+      });
+    });
+
+    it('keeps the logo when none is sent', async () => {
+      await service.updateConfig({ name: '' });
+
+      expect(row).toMatchObject({ name: 'OASM', logoPath: 'system/logo.png' });
+    });
+
+    it('keeps settings merged while the logo file was being deleted', async () => {
+      (mockStorageService.deleteFile as jest.Mock).mockImplementation(() => {
+        mergeElsewhere();
+        return Promise.resolve();
+      });
+
+      await service.removeLogo();
+
+      expect(row).toMatchObject({
+        logoPath: null,
+        settings: { controlPlane: { cursor: '7' } },
       });
     });
   });

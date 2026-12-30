@@ -95,14 +95,14 @@ export class SystemConfigsService {
     dto: UpdateSystemConfigDto,
   ): Promise<DefaultMessageResponseDto> {
     const config = await this.findOrCreateConfig();
-    config.name = dto.name || SystemConfigsService.DEFAULT_SYSTEM_NAME;
 
-    // Handle logoPath update: allow null to clear the logo, and string values to update it
-    if (dto.logoPath !== undefined) {
-      config.logoPath = dto.logoPath; // Can be string or null
-    }
-
-    await this.systemConfigRepository.save(config);
+    // Only these columns: saving the entity read above would write back
+    // `settings` that may have been merged since
+    await this.systemConfigRepository.update(config.id, {
+      name: dto.name || SystemConfigsService.DEFAULT_SYSTEM_NAME,
+      // null clears the logo, undefined leaves it
+      ...(dto.logoPath !== undefined && { logoPath: dto.logoPath }),
+    });
 
     return { message: 'System configuration updated successfully' };
   }
@@ -117,8 +117,7 @@ export class SystemConfigsService {
     if (config.logoPath) {
       const [bucket, fileName] = config.logoPath.split('/');
       await this.storageService.deleteFile(fileName, bucket);
-      config.logoPath = null;
-      await this.systemConfigRepository.save(config);
+      await this.systemConfigRepository.update(config.id, { logoPath: null });
       return { message: 'System logo removed successfully' };
     }
     return { message: 'No system logo to remove' };
