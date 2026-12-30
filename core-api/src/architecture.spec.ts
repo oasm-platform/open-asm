@@ -244,6 +244,8 @@ const CROSS_MODULE_IMPORTS = [
   'common -> modules/workspaces',
   'ee -> modules/admin',
   'ee -> modules/workspace-credits',
+  'ee -> modules/workspaces',
+  'ee -> modules/workspace-plan',
   'mcp -> modules/agents',
   'mcp -> modules/workspaces',
   'modules/admin -> modules/artifacts',

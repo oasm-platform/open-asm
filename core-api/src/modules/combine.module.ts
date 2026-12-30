@@ -39,6 +39,7 @@ import { ReportsModule } from './reports/reports.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-query.module';
 import { WorkspaceCreditsModule } from './workspace-credits/workspace-credits.module';
+import { WorkspacePlanModule } from './workspace-plan/workspace-plan.module';
 
 @Module({
   imports: [
@@ -86,6 +87,7 @@ import { WorkspaceCreditsModule } from './workspace-credits/workspace-credits.mo
     EventsModule,
     AttackSurfaceQueryModule,
     WorkspaceCreditsModule.register(eeRegistration.workspaceCredits),
+    WorkspacePlanModule.register(eeRegistration.workspacePlan),
     ...eeRegistration.modules,
   ],
 })
