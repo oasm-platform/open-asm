@@ -426,6 +426,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			} else {
 				mgrInit = execution.NewManager(dockerRT, 0)
 				mgrInit.SetLogger(log)
+				wireTimeouts(mgrInit, proxy)
 				dockerRT.SetLogger(log)
 				dockerRT.ConfigureDNSResolvers(dnsresolver.Explicit(cfg.DNSResolvers))
 				// Per-execution single-use connector auth: the Manager mints a

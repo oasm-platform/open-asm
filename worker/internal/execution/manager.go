@@ -85,6 +85,9 @@ type Manager struct {
 	routeMu sync.RWMutex
 	routes  map[string]Route
 
+	// onTimeout hears of an execution's time limit just before the cancel.
+	onTimeout func(execID string, limit time.Duration)
+
 	// afterReleaseToIdle is a test seam: it runs in Release right after the
 	// container turns idle. Nil outside tests. It runs with mu held, so it
 	// must not take mu.
@@ -152,6 +155,14 @@ func (m *Manager) SetEvictor(e containerEvictor) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.evictor = e
+}
+
+// SetTimeoutHandler wires a callback for executions that reach their time limit,
+// run before they are cancelled. Call once at startup, before Submit.
+func (m *Manager) SetTimeoutHandler(fn func(execID string, limit time.Duration)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onTimeout = fn
 }
 
 // logError reports a container-engine operation failure via the injected
@@ -629,23 +640,48 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 }
 
 // armTimeout auto-cancels the execution when spec.Limits carries
-// timeoutSeconds > 0. The timer's only failure is "not found" (already
-// removed); per the terminal-logging mandate it is still reported.
+// timeoutSeconds > 0.
 func (m *Manager) armTimeout(id string, spec JobSpec) {
 	if secs := timeoutSeconds(spec.Limits); secs > 0 {
-		execID := id
-		time.AfterFunc(time.Duration(secs)*time.Second, func() {
-			m.cancelTimeout(execID)
-		})
+		m.armTimeoutAfter(id, time.Duration(secs)*time.Second)
 	}
 }
 
-// cancelTimeout best-effort cancels an execution when its timer fires. The
-// only failure is "not found" (already removed); per the terminal-logging
-// mandate it is still reported, never silently dropped.
-func (m *Manager) cancelTimeout(execID string) {
-	if err := m.Cancel(context.Background(), execID); err != nil {
+func (m *Manager) armTimeoutAfter(id string, limit time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.execs[id]; ok {
+		e.timeout = time.AfterFunc(limit, func() { m.cancelTimeout(id, limit) })
+	}
+}
+
+// cancelTimeout cancels an execution that reached its time limit. The handler
+// hears of it first: the cancel ends the connector stream, and with it the
+// drain that reports why.
+func (m *Manager) cancelTimeout(execID string, limit time.Duration) {
+	m.mu.Lock()
+	_, running := m.execs[execID]
+	onTimeout := m.onTimeout
+	m.mu.Unlock()
+	if !running {
+		return
+	}
+	if onTimeout != nil {
+		onTimeout(execID, limit)
+	}
+	if err := m.Cancel(context.Background(), execID); err != nil && !errors.Is(err, ErrNotFound) {
 		m.logError("timeout cancel failed", err)
+	}
+}
+
+// untrackLocked forgets an execution that ended, and its time limit (must hold
+// mu).
+func (m *Manager) untrackLocked(id string) {
+	if e, ok := m.execs[id]; ok {
+		if e.timeout != nil {
+			e.timeout.Stop()
+		}
+		delete(m.execs, id)
 	}
 }
 
@@ -677,10 +713,7 @@ func (m *Manager) SubmitWithTimeout(ctx context.Context, spec JobSpec, timeout t
 		if err != nil {
 			return "", err
 		}
-		execID := id
-		time.AfterFunc(timeout, func() {
-			m.cancelTimeout(execID)
-		})
+		m.armTimeoutAfter(id, timeout)
 		return id, nil
 	}
 	return m.Submit(ctx, spec)
@@ -711,7 +744,7 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	}
 	h := e.Handle
 	e.State = StateCancelled
-	delete(m.execs, id)
+	m.untrackLocked(id)
 	m.deleteRoutes(id)
 	// Single-use: the token dies with its execution, plus the pooled
 	// creator token of the container cancelled with it.
@@ -827,7 +860,7 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 	if ok {
 		h = e.Handle
 		e.State = StateDone
-		delete(m.execs, execID)
+		m.untrackLocked(execID)
 	}
 	// Unlike its token, the route goes now even when the container is kept,
 	// and before the container turns idle: an idle container's label (its

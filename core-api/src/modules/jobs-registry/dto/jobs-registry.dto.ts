@@ -7,7 +7,7 @@ import { HttpResponse } from '@/modules/assets/entities/http-response.entity';
 import { Tool } from '@/modules/tools/entities/tools.entity';
 import { Vulnerability } from '@/modules/vulnerabilities/entities/vulnerability.entity';
 import { Workflow } from '@/modules/workflows/entities/workflow.entity';
-import { ApiProperty, PickType } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty, PickType } from '@nestjs/swagger';
 import { Expose, Transform, Type } from 'class-transformer';
 import {
   IsArray,
@@ -17,6 +17,7 @@ import {
   IsNumber,
   IsObject,
   IsOptional,
+  IsString,
   IsUUID,
   Min,
 } from 'class-validator';
@@ -275,6 +276,16 @@ export class BaseResultDto {
   @Expose()
   @Transform(nullAsAbsent)
   runGeneration?: number;
+
+  /**
+   * Why the run stopped before it was done, on a result that covers only part
+   * of it; absent when complete. Workers send it over gRPC.
+   */
+  @ApiHideProperty()
+  @IsOptional()
+  @IsString()
+  @Expose()
+  partialReason?: string;
 }
 
 export class SubdomainResultDto extends BaseResultDto {

@@ -27,6 +27,8 @@ interface CategoryResultData {
   error?: boolean;
   raw?: string | null;
   payload?: unknown;
+  /** Why the run stopped early, on a result that covers only part of it. */
+  partialReason?: string | null;
 }
 
 /**
@@ -320,6 +322,11 @@ export class JobResultProcessor extends WorkerHost {
 
       const completedJob = { ...job, status: JobStatus.COMPLETED, completedAt };
 
+      const partialReason = normalizeFailureReason(rawResult.partialReason);
+      if (partialReason) {
+        await this.jobsRegistryService.recordPartialResult(job, partialReason);
+      }
+
       // A scan that really ran (its result was synced, even an empty one) is
       // announced; the vulnerabilities module closes the findings of the same
       // scope it no longer reports.
@@ -328,6 +335,7 @@ export class JobResultProcessor extends WorkerHost {
           await this.events.emitAsync(JOB_RESULT_SYNCED_EVENT, {
             job,
             syncStartedAt,
+            partial: partialReason !== undefined,
           } satisfies JobResultSyncedEvent);
         } catch (error) {
           this.logger.error(

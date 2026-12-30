@@ -104,6 +104,7 @@ type capturedResult struct {
 	ports   []int32
 	// runGeneration is what the result request carried; nil when absent.
 	runGeneration *int32
+	partialReason string
 }
 
 func (s *testJobsServer) intercept(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
@@ -162,7 +163,7 @@ func (s *testJobsServer) ResultSubdomains(_ context.Context, req *pb.SubdomainRe
 	if req.Raw != nil {
 		raw = *req.Raw
 	}
-	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, raw: raw, isError: req.Error})
+	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, partialReason: req.GetPartialReason(), raw: raw, isError: req.Error})
 	return &pb.JobResponse{Success: true}, nil
 }
 
@@ -173,7 +174,7 @@ func (s *testJobsServer) ResultHttpProbe(_ context.Context, req *pb.HttpProbeRes
 	if req.Raw != nil {
 		raw = *req.Raw
 	}
-	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, raw: raw, isError: req.Error})
+	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, partialReason: req.GetPartialReason(), raw: raw, isError: req.Error})
 	return &pb.JobResponse{Success: true}, nil
 }
 
@@ -184,7 +185,7 @@ func (s *testJobsServer) ResultPorts(_ context.Context, req *pb.PortsResultReque
 	if req.Raw != nil {
 		raw = *req.Raw
 	}
-	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, raw: raw, isError: req.Error, ports: req.GetNumbers().GetValues()})
+	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, partialReason: req.GetPartialReason(), raw: raw, isError: req.Error, ports: req.GetNumbers().GetValues()})
 	return &pb.JobResponse{Success: true}, nil
 }
 
@@ -195,7 +196,7 @@ func (s *testJobsServer) ResultVulnerabilities(_ context.Context, req *pb.Vulner
 	if req.Raw != nil {
 		raw = *req.Raw
 	}
-	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, raw: raw, isError: req.Error, vulns: req.GetVulnerabilities().GetValues()})
+	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, partialReason: req.GetPartialReason(), raw: raw, isError: req.Error, vulns: req.GetVulnerabilities().GetValues()})
 	return &pb.JobResponse{Success: true}, nil
 }
 
@@ -206,7 +207,7 @@ func (s *testJobsServer) ResultUrlDiscovery(_ context.Context, req *pb.UrlDiscov
 	if req.Raw != nil {
 		raw = *req.Raw
 	}
-	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, raw: raw, isError: req.Error, urls: req.GetUrls()})
+	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, partialReason: req.GetPartialReason(), raw: raw, isError: req.Error, urls: req.GetUrls()})
 	return &pb.JobResponse{Success: true}, nil
 }
 
@@ -217,7 +218,7 @@ func (s *testJobsServer) ResultScreenshot(_ context.Context, req *pb.ScreenshotR
 	if req.Raw != nil {
 		raw = *req.Raw
 	}
-	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, raw: raw, isError: req.Error})
+	s.results = append(s.results, capturedResult{jobID: req.JobId, runGeneration: req.RunGeneration, partialReason: req.GetPartialReason(), raw: raw, isError: req.Error})
 	return &pb.JobResponse{Success: true}, nil
 }
 

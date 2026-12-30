@@ -93,6 +93,14 @@ func upstreamRefusal(job *pb.Job) string {
 // reconnect cancelling the session would abort the docker Stop/Cleanup calls
 // immediately and orphan the container.
 
+// wireTimeouts makes an execution stopped at its time limit fail with that
+// reason instead of a broken connection.
+func wireTimeouts(mgr *execution.Manager, proxy *connector.Proxy) {
+	mgr.SetTimeoutHandler(func(execID string, limit time.Duration) {
+		proxy.SetError(execID, fmt.Sprintf("job time limit of %s reached", limit))
+	})
+}
+
 // connectorConnectTimeout is execution.ConnectorConnectTimeout, a variable so
 // tests can shorten it. Its timer starts once Submit returns, and Submit
 // creates the container, image pull included: a first-time pull, however
@@ -1173,18 +1181,19 @@ drain:
 			return ""
 		}
 	})
+	claim := entry.claim()
 	// submitCollected sends what the drain gathered as a successful result.
 	submitCollected := func(ctx context.Context) error {
 		switch entry.category {
 		case "vulnerabilities":
 			// raw is "" per contract: findings travel in the structured payload.
-			return grpcClient.SubmitVulnerabilitiesResult(ctx, entry.claim(), false, "", vulns)
+			return grpcClient.SubmitVulnerabilitiesResult(ctx, claim, false, "", vulns)
 		case "url_discovery":
-			return grpcClient.SubmitUrlDiscoveryResult(ctx, entry.claim(), false, "", urls)
+			return grpcClient.SubmitUrlDiscoveryResult(ctx, claim, false, "", urls)
 		case "ports_scanner":
-			return grpcClient.SubmitPortsResult(ctx, entry.claim(), false, "", ports)
+			return grpcClient.SubmitPortsResult(ctx, claim, false, "", ports)
 		default:
-			return submitCategoryResult(ctx, grpcClient, entry.claim(), entry.category, false, collectedRaw())
+			return submitCategoryResult(ctx, grpcClient, claim, entry.category, false, collectedRaw())
 		}
 	}
 
@@ -1202,6 +1211,7 @@ drain:
 			reason = "connector disconnected before Done"
 		}
 		log.Warning("[%s] Connector stopped early (%s): submitting what it collected so far", entry.jobID, reason)
+		claim.PartialReason = reason
 		succeeded, submit = true, submitCollected
 	case hasError && errMsg != "", !hadDone:
 		if errMsg == "" {

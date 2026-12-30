@@ -535,6 +535,9 @@ type SubdomainResultRequest struct {
 	// Job.run_generation of the claim that produced this report; a report of an
 	// earlier run is discarded. Absent from an older worker.
 	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	// Set on a successful report that covers only part of the run: why the run
+	// stopped early (its time limit, a killed container). Absent when complete.
+	PartialReason *string `protobuf:"bytes,7,opt,name=partial_reason,json=partialReason,proto3,oneof" json:"partial_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -611,6 +614,13 @@ func (x *SubdomainResultRequest) GetRunGeneration() int32 {
 	return 0
 }
 
+func (x *SubdomainResultRequest) GetPartialReason() string {
+	if x != nil && x.PartialReason != nil {
+		return *x.PartialReason
+	}
+	return ""
+}
+
 type HttpProbeResultRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId     string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
@@ -621,6 +631,9 @@ type HttpProbeResultRequest struct {
 	// Job.run_generation of the claim that produced this report; a report of an
 	// earlier run is discarded. Absent from an older worker.
 	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	// Set on a successful report that covers only part of the run: why the run
+	// stopped early (its time limit, a killed container). Absent when complete.
+	PartialReason *string `protobuf:"bytes,7,opt,name=partial_reason,json=partialReason,proto3,oneof" json:"partial_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -697,6 +710,13 @@ func (x *HttpProbeResultRequest) GetRunGeneration() int32 {
 	return 0
 }
 
+func (x *HttpProbeResultRequest) GetPartialReason() string {
+	if x != nil && x.PartialReason != nil {
+		return *x.PartialReason
+	}
+	return ""
+}
+
 type PortsResultRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
@@ -707,6 +727,9 @@ type PortsResultRequest struct {
 	// Job.run_generation of the claim that produced this report; a report of an
 	// earlier run is discarded. Absent from an older worker.
 	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	// Set on a successful report that covers only part of the run: why the run
+	// stopped early (its time limit, a killed container). Absent when complete.
+	PartialReason *string `protobuf:"bytes,7,opt,name=partial_reason,json=partialReason,proto3,oneof" json:"partial_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -783,6 +806,13 @@ func (x *PortsResultRequest) GetRunGeneration() int32 {
 	return 0
 }
 
+func (x *PortsResultRequest) GetPartialReason() string {
+	if x != nil && x.PartialReason != nil {
+		return *x.PartialReason
+	}
+	return ""
+}
+
 type VulnerabilitiesResultRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId        string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
@@ -793,6 +823,9 @@ type VulnerabilitiesResultRequest struct {
 	// Job.run_generation of the claim that produced this report; a report of an
 	// earlier run is discarded. Absent from an older worker.
 	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	// Set on a successful report that covers only part of the run: why the run
+	// stopped early (its time limit, a killed container). Absent when complete.
+	PartialReason *string `protobuf:"bytes,7,opt,name=partial_reason,json=partialReason,proto3,oneof" json:"partial_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -869,6 +902,13 @@ func (x *VulnerabilitiesResultRequest) GetRunGeneration() int32 {
 	return 0
 }
 
+func (x *VulnerabilitiesResultRequest) GetPartialReason() string {
+	if x != nil && x.PartialReason != nil {
+		return *x.PartialReason
+	}
+	return ""
+}
+
 type ScreenshotResultRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
@@ -878,6 +918,9 @@ type ScreenshotResultRequest struct {
 	// Job.run_generation of the claim that produced this report; a report of an
 	// earlier run is discarded. Absent from an older worker.
 	RunGeneration *int32 `protobuf:"varint,5,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	// Set on a successful report that covers only part of the run: why the run
+	// stopped early (its time limit, a killed container). Absent when complete.
+	PartialReason *string `protobuf:"bytes,6,opt,name=partial_reason,json=partialReason,proto3,oneof" json:"partial_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -945,6 +988,13 @@ func (x *ScreenshotResultRequest) GetRunGeneration() int32 {
 		return *x.RunGeneration
 	}
 	return 0
+}
+
+func (x *ScreenshotResultRequest) GetPartialReason() string {
+	if x != nil && x.PartialReason != nil {
+		return *x.PartialReason
+	}
+	return ""
 }
 
 type JobResultRequest struct {
@@ -2100,6 +2150,9 @@ type UrlDiscoveryResultRequest struct {
 	// Job.run_generation of the claim that produced this report; a report of an
 	// earlier run is discarded. Absent from an older worker.
 	RunGeneration *int32 `protobuf:"varint,6,opt,name=run_generation,json=runGeneration,proto3,oneof" json:"run_generation,omitempty"`
+	// Set on a successful report that covers only part of the run: why the run
+	// stopped early (its time limit, a killed container). Absent when complete.
+	PartialReason *string `protobuf:"bytes,7,opt,name=partial_reason,json=partialReason,proto3,oneof" json:"partial_reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2174,6 +2227,13 @@ func (x *UrlDiscoveryResultRequest) GetRunGeneration() int32 {
 		return *x.RunGeneration
 	}
 	return 0
+}
+
+func (x *UrlDiscoveryResultRequest) GetPartialReason() string {
+	if x != nil && x.PartialReason != nil {
+		return *x.PartialReason
+	}
+	return ""
 }
 
 type DiscoveredUrl struct {
@@ -2264,51 +2324,61 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\aJobList\x12*\n" +
 	"\x06values\x18\x01 \x03(\v2\x12.jobs_registry.JobR\x06values\"'\n" +
 	"\vJobResponse\x12\x18\n" +
-	"\asuccess\x18\x01 \x01(\bR\asuccess\"\xf2\x01\n" +
+	"\asuccess\x18\x01 \x01(\bR\asuccess\"\xb1\x02\n" +
 	"\x16SubdomainResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x120\n" +
 	"\x06assets\x18\x05 \x01(\v2\x18.jobs_registry.AssetListR\x06assets\x12*\n" +
-	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01\x12*\n" +
+	"\x0epartial_reason\x18\a \x01(\tH\x02R\rpartialReason\x88\x01\x01B\x06\n" +
 	"\x04_rawB\x11\n" +
-	"\x0f_run_generation\"\x82\x02\n" +
+	"\x0f_run_generationB\x11\n" +
+	"\x0f_partial_reason\"\xc1\x02\n" +
 	"\x16HttpProbeResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x12@\n" +
 	"\rhttp_response\x18\x05 \x01(\v2\x1b.jobs_registry.HttpResponseR\fhttpResponse\x12*\n" +
-	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01\x12*\n" +
+	"\x0epartial_reason\x18\a \x01(\tH\x02R\rpartialReason\x88\x01\x01B\x06\n" +
 	"\x04_rawB\x11\n" +
-	"\x0f_run_generation\"\xf1\x01\n" +
+	"\x0f_run_generationB\x11\n" +
+	"\x0f_partial_reason\"\xb0\x02\n" +
 	"\x12PortsResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x123\n" +
 	"\anumbers\x18\x05 \x01(\v2\x19.jobs_registry.NumberListR\anumbers\x12*\n" +
-	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01\x12*\n" +
+	"\x0epartial_reason\x18\a \x01(\tH\x02R\rpartialReason\x88\x01\x01B\x06\n" +
 	"\x04_rawB\x11\n" +
-	"\x0f_run_generation\"\x92\x02\n" +
+	"\x0f_run_generationB\x11\n" +
+	"\x0f_partial_reason\"\xd1\x02\n" +
 	"\x1cVulnerabilitiesResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x12J\n" +
 	"\x0fvulnerabilities\x18\x05 \x01(\v2 .jobs_registry.VulnerabilityListR\x0fvulnerabilities\x12*\n" +
-	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01\x12*\n" +
+	"\x0epartial_reason\x18\a \x01(\tH\x02R\rpartialReason\x88\x01\x01B\x06\n" +
 	"\x04_rawB\x11\n" +
-	"\x0f_run_generation\"\xc1\x01\n" +
+	"\x0f_run_generationB\x11\n" +
+	"\x0f_partial_reason\"\x80\x02\n" +
 	"\x17ScreenshotResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x12*\n" +
-	"\x0erun_generation\x18\x05 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x0erun_generation\x18\x05 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01\x12*\n" +
+	"\x0epartial_reason\x18\x06 \x01(\tH\x02R\rpartialReason\x88\x01\x01B\x06\n" +
 	"\x04_rawB\x11\n" +
-	"\x0f_run_generation\"c\n" +
+	"\x0f_run_generationB\x11\n" +
+	"\x0f_partial_reason\"c\n" +
 	"\x10JobResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x122\n" +
 	"\x04data\x18\x02 \x01(\v2\x1e.jobs_registry.UpdateResultDtoR\x04data\"\x9d\x01\n" +
@@ -2437,16 +2507,18 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\x06commit\x18% \x01(\tR\x06commit\x12!\n" +
 	"\fpackage_name\x18& \x01(\tR\vpackageName\x12+\n" +
 	"\x11installed_version\x18' \x01(\tR\x10installedVersion\x12#\n" +
-	"\rfixed_version\x18( \x01(\tR\ffixedVersion\"\xf5\x01\n" +
+	"\rfixed_version\x18( \x01(\tR\ffixedVersion\"\xb4\x02\n" +
 	"\x19UrlDiscoveryResultRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x15\n" +
 	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\bR\x05error\x12\x15\n" +
 	"\x03raw\x18\x04 \x01(\tH\x00R\x03raw\x88\x01\x01\x120\n" +
 	"\x04urls\x18\x05 \x03(\v2\x1c.jobs_registry.DiscoveredUrlR\x04urls\x12*\n" +
-	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01B\x06\n" +
+	"\x0erun_generation\x18\x06 \x01(\x05H\x01R\rrunGeneration\x88\x01\x01\x12*\n" +
+	"\x0epartial_reason\x18\a \x01(\tH\x02R\rpartialReason\x88\x01\x01B\x06\n" +
 	"\x04_rawB\x11\n" +
-	"\x0f_run_generation\"!\n" +
+	"\x0f_run_generationB\x11\n" +
+	"\x0f_partial_reason\"!\n" +
 	"\rDiscoveredUrl\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url*A\n" +
 	"\bSeverity\x12\b\n" +

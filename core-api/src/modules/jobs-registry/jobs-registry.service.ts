@@ -790,6 +790,24 @@ export class JobsRegistryService {
   }
 
   /**
+   * Notes on a completed job why its result is incomplete, where the console
+   * shows a job's errors. Never throws: the result itself is stored.
+   */
+  public async recordPartialResult(job: Job, reason: string): Promise<void> {
+    try {
+      await this.jobErrorLogRepo.save({
+        job,
+        logMessage: `Incomplete result: the scan stopped early (${reason})`,
+        payload: '',
+      });
+    } catch (error) {
+      this.logger.error(
+        `Could not note the incomplete result of job ${job.id} (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
    * Find job for update
    * @param workerId
    * @param jobId

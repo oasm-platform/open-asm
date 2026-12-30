@@ -354,7 +354,7 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 			}
 			s.logInfo("connector done: exec=%s error=%s", m.Done.ExecutionId, errDetail)
 			if m.Done.Error != "" {
-				s.proxy.SetError(m.Done.ExecutionId, m.Done.Error)
+				s.proxy.SetConnectorError(m.Done.ExecutionId, m.Done.Error)
 			}
 			s.proxy.MarkDone(m.Done.ExecutionId)
 			s.proxy.OnConnectorDown(m.Done.ExecutionId)

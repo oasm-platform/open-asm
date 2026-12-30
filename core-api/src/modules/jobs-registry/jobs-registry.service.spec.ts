@@ -1450,6 +1450,27 @@ describe('JobsRegistryService', () => {
     });
   });
 
+  describe('recordPartialResult', () => {
+    it('keeps the reason with the errors of the job', async () => {
+      await service.recordPartialResult({ id: 'j1' } as Job, 'time limit');
+
+      expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          job: { id: 'j1' },
+          logMessage: expect.stringContaining('time limit') as string,
+        }),
+      );
+    });
+
+    it('does not fail a stored result', async () => {
+      mockJobErrorLogRepository.save.mockRejectedValueOnce(new Error('db'));
+
+      await expect(
+        service.recordPartialResult({ id: 'j1' } as Job, 'time limit'),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe('handleJobError', () => {
     const failing = { id: 'j1', retryCount: 0 } as Job;
 

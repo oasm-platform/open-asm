@@ -32,4 +32,6 @@ type Execution struct {
 	CreatedAt      time.Time
 	StartedAt      time.Time
 	StateChangedAt time.Time
+	// timeout cancels the execution at its time limit; nil without one.
+	timeout *time.Timer
 }

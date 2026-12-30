@@ -107,6 +107,17 @@ func (c *Client) NextJobs(ctx context.Context, limit int) ([]*jobsRegistry.Job, 
 type JobRef struct {
 	ID            string
 	RunGeneration *int32
+	// PartialReason, set on a success, says why the run stopped before it was
+	// done: the result then covers only part of it.
+	PartialReason string
+}
+
+// partialReason is PartialReason as the requests carry it: nil when complete.
+func (j JobRef) partialReason() *string {
+	if j.PartialReason == "" {
+		return nil
+	}
+	return &j.PartialReason
 }
 
 // SubmitSubdomainsResult submits subdomain discovery results for a job.
@@ -115,6 +126,7 @@ func (c *Client) SubmitSubdomainsResult(ctx context.Context, job JobRef, isError
 		WorkerId:      c.WorkerID(),
 		JobId:         job.ID,
 		RunGeneration: job.RunGeneration,
+		PartialReason: job.partialReason(),
 		Error:         isError,
 		Assets:        &jobsRegistry.AssetList{Values: assets},
 	}
@@ -138,6 +150,7 @@ func (c *Client) SubmitHttpProbeResult(ctx context.Context, job JobRef, isError 
 		WorkerId:      c.WorkerID(),
 		JobId:         job.ID,
 		RunGeneration: job.RunGeneration,
+		PartialReason: job.partialReason(),
 		Error:         isError,
 		HttpResponse:  httpResponse,
 	}
@@ -161,6 +174,7 @@ func (c *Client) SubmitPortsResult(ctx context.Context, job JobRef, isError bool
 		WorkerId:      c.WorkerID(),
 		JobId:         job.ID,
 		RunGeneration: job.RunGeneration,
+		PartialReason: job.partialReason(),
 		Error:         isError,
 		Numbers:       &jobsRegistry.NumberList{Values: ports},
 	}
@@ -184,6 +198,7 @@ func (c *Client) SubmitVulnerabilitiesResult(ctx context.Context, job JobRef, is
 		WorkerId:        c.WorkerID(),
 		JobId:           job.ID,
 		RunGeneration:   job.RunGeneration,
+		PartialReason:   job.partialReason(),
 		Error:           isError,
 		Vulnerabilities: &jobsRegistry.VulnerabilityList{Values: vulns},
 	}
@@ -211,6 +226,7 @@ func (c *Client) SubmitUrlDiscoveryResult(ctx context.Context, job JobRef, isErr
 		WorkerId:      c.WorkerID(),
 		JobId:         job.ID,
 		RunGeneration: job.RunGeneration,
+		PartialReason: job.partialReason(),
 		Error:         isError,
 		Urls:          urls,
 	}
@@ -234,6 +250,7 @@ func (c *Client) SubmitScreenshotResult(ctx context.Context, job JobRef, isError
 		WorkerId:      c.WorkerID(),
 		JobId:         job.ID,
 		RunGeneration: job.RunGeneration,
+		PartialReason: job.partialReason(),
 		Error:         isError,
 	}
 	if raw != "" {
