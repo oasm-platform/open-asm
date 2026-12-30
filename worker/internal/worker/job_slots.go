@@ -12,10 +12,16 @@ type jobSlots struct {
 	// fits reports how many more jobs the free resources have room for, given
 	// the running ones; nil = only limit counts.
 	fits func(running int) int
+	// stalled reports the held jobs that have waited long for a container. They
+	// do not count against limit.
+	stalled func() int
 }
 
 func (s *jobSlots) availableLocked() int {
 	free := s.limit - s.running
+	if s.stalled != nil {
+		free += s.stalled()
+	}
 	if s.fits != nil {
 		n := s.fits(s.running)
 		if s.running == 0 {

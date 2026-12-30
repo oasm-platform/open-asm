@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -57,9 +58,15 @@ func (c *startCore) NextBatch(_ context.Context, r *pb.NextBatchRequest) (*pb.Jo
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.claims++
-	n := min(int(r.GetLimit()), len(c.queue))
-	jobs := c.queue[:n]
-	c.queue = c.queue[n:]
+	var jobs, rest []*pb.Job
+	for _, j := range c.queue {
+		if len(jobs) < int(r.GetLimit()) && !slices.Contains(r.GetSkipTools(), j.Tool) {
+			jobs = append(jobs, j)
+		} else {
+			rest = append(rest, j)
+		}
+	}
+	c.queue = rest
 	return &pb.JobList{Values: jobs}, nil
 }
 

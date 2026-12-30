@@ -618,6 +618,19 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		}
 	}
 	defer setImageWait(false)
+	// Tells it that the wait is a long one: a scan ahead may take a day.
+	stalled := false
+	setStalled := func(now bool) {
+		if now != stalled {
+			stalled = now
+			n := -1
+			if now {
+				n = 1
+			}
+			mgr.StallJob(job.Tool, n)
+		}
+	}
+	defer setStalled(false)
 	waitUntil := time.Now().Add(imageBackoffWaitBudget)
 	for {
 		ok, retryIn := imageBackoff.Allow(spec.Image)
@@ -664,6 +677,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// budget, then attempt 1 would start a fresh one). It restarts only when the
 	// pool frees a slot (see poolWaitDeadline).
 	poolWait := newPoolWaitDeadline(time.Now(), poolWaitBudget)
+	slotWait := newPoolWaitDeadline(time.Now(), poolWaitBudget)
 	requestCut := false
 
 	// The ExecuteJob payload is identical across retries, so build it once.
@@ -706,7 +720,9 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			if nodeFull {
 				freed = nodeFreed
 			}
-			setImageWait(!nodeFull)
+			setStalled(slotWait.expired(time.Now(), imageFreed, false))
+			// Other jobs may fit where a large one has not for long.
+			setImageWait(!nodeFull || stalled)
 			if poolWait.expired(time.Now(), freed, mgr.SlotsInUse(spec, nodeFull)) {
 				// Local scheduling gave up on this job: report it so Core can
 				// requeue it, and leave the image alone (a full pool is not an
@@ -758,6 +774,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			slotFreed = mgr.SlotFreed()
 			execID, err = mgr.Submit(startCtx, spec)
 		}
+		setStalled(false)
 		setImageWait(false)
 		if err != nil {
 			// The cancel aborted the create: no container, and nothing

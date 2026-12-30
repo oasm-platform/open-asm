@@ -64,3 +64,57 @@ func TestJobsWaitBehindASlowPull(t *testing.T) {
 		}
 	}
 }
+
+// Jobs that wait for a scan of a day do not keep the worker from the jobs of
+// other tools.
+func TestLongScanLeavesRoomForOthers(t *testing.T) {
+	defer func(d time.Duration) { poolWaitBudget = d }(poolWaitBudget)
+	poolWaitBudget = 3 * time.Second
+	job := func(id, tool, mem string) *pb.Job {
+		cpu, secs := "500m", int32(86400)
+		return &pb.Job{Id: id, Tool: tool, Image: "ghcr.io/open-asm/" + tool + ":1", Category: "vulnerabilities", Cpu: &cpu, Memory: &mem, TimeoutSeconds: &secs}
+	}
+	for name, tc := range map[string]struct {
+		ceiling   int
+		smallNode bool   // 2 CPUs, 4 GB
+		tool, mem string // of the 40 jobs behind the scan
+	}{
+		"same image":              {0, false, "nikto", "512Mi"},
+		"same image, ceiling":     {4, false, "nikto", "512Mi"},
+		"too large for the rest":  {0, true, "nuclei", "4096Mi"},
+		"too large, with ceiling": {3, true, "nuclei", "4096Mi"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			core := &startCore{queue: []*pb.Job{job("scan", "nikto", "512Mi")}}
+			engine := &startEngine{connector: fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, job *connectorpb.ExecuteJob) {
+				if job.Tool == "nikto" {
+					<-s.Context().Done()
+					return
+				}
+				instantScan(s, job)
+			})}
+			startWorker(t, core, engine, func(c *config.Config) {
+				c.MaxConcurrency = tc.ceiling
+				if tc.smallNode {
+					detectResources = func() (int, uint64) { return 2, 4 << 30 }
+				}
+			})
+			waitFor(t, 20*time.Second, func() bool { return len(engine.list()) == 1 })
+			core.mu.Lock()
+			for i := range 40 {
+				core.queue = append(core.queue, job(fmt.Sprintf("j%d", i), tc.tool, tc.mem))
+			}
+			core.queue = append(core.queue, job("h", "httpx", "512Mi"))
+			core.mu.Unlock()
+			waitFor(t, 30*time.Second, func() bool { return len(core.getResults()) > 0 })
+			if r := core.getResults()[0]; r.jobID != "h" || r.isError {
+				t.Errorf("first result: %+v", r)
+			}
+			core.mu.Lock()
+			defer core.mu.Unlock()
+			if len(core.queue) < 20 {
+				t.Errorf("the worker hoards the jobs: %d left for others", len(core.queue))
+			}
+		})
+	}
+}

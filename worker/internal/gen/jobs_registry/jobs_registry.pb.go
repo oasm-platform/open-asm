@@ -383,9 +383,12 @@ func (x *SealedSecrets) GetCiphertext() []byte {
 // concurrency slots on the caller, so the server never hands back more jobs
 // than the worker can start immediately.
 type NextBatchRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Limit int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Tools whose jobs the worker already holds and cannot start for a long time
+	// (their containers are busy). Core hands out other tools' jobs instead.
+	SkipTools     []string `protobuf:"bytes,3,rep,name=skip_tools,json=skipTools,proto3" json:"skip_tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -432,6 +435,13 @@ func (x *NextBatchRequest) GetLimit() int32 {
 		return x.Limit
 	}
 	return 0
+}
+
+func (x *NextBatchRequest) GetSkipTools() []string {
+	if x != nil {
+		return x.SkipTools
+	}
+	return nil
 }
 
 // Ordered list of claimed jobs, highest priority first. Empty when nothing is
@@ -2317,10 +2327,12 @@ const file_jobs_registry_proto_rawDesc = "" +
 	"\x03enc\x18\x02 \x01(\fR\x03enc\x12\x1e\n" +
 	"\n" +
 	"ciphertext\x18\x03 \x01(\fR\n" +
-	"ciphertext\"8\n" +
+	"ciphertext\"W\n" +
 	"\x10NextBatchRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05limit\x18\x02 \x01(\x05R\x05limit\"5\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x1d\n" +
+	"\n" +
+	"skip_tools\x18\x03 \x03(\tR\tskipTools\"5\n" +
 	"\aJobList\x12*\n" +
 	"\x06values\x18\x01 \x03(\v2\x12.jobs_registry.JobR\x06values\"'\n" +
 	"\vJobResponse\x12\x18\n" +

@@ -189,6 +189,13 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			timer.Reset(d)
 		}
 
+		stalledTools := func() []string {
+			if mgr == nil {
+				return nil
+			}
+			return mgr.StalledTools()
+		}
+
 		// dispatchBatch fills every free concurrency slot from ONE batched
 		// claim: one round-trip and one claim transaction per cycle instead of
 		// one per slot. Returns how many jobs it started.
@@ -199,7 +206,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// what makes the batch safe.
 		dispatchBatch := func(reserved int) int {
 			claimedAt := time.Now()
-			claimed, err := grpcClient.NextJobs(sessionCtx, reserved)
+			claimed, err := grpcClient.NextJobs(sessionCtx, reserved, stalledTools()...)
 			if err != nil {
 				NewTuiLogger(events, "Jobs").ErrorE("Failed to pull jobs", err)
 				slots.release(reserved)
@@ -527,7 +534,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						int(float64(memoryBytes)*connectorResourceHeadroom),
 					)
 					mgrInit.SetPool(pool)
-					slots.fits, slots.limit = pool.Available, max(0, cfg.MaxConcurrency)
+					slots.fits, slots.limit, slots.stalled = pool.Available, max(0, cfg.MaxConcurrency), pool.StalledJobs
 					// Proxy routing: BindExec/ReleaseExec map executions to
 					// pooled containers; RemoveContainer drops swept/dead ones.
 					mgrInit.SetStreamBinder(proxy)

@@ -42,6 +42,19 @@ func TestPoolAvailable(t *testing.T) {
 	p.WaitForImage(2)
 	want(3, 7, "two wait for a container of their image, not for resources")
 	want(3+maxWaitingJobs, 0, "no more than maxWaitingJobs wait")
+	for range 2 {
+		p.StallJob("nikto", 1)
+	}
+	p.WaitForImage(14)
+	want(1+maxWaitingJobs, 1, "stalled jobs leave their places")
+	p.WaitForImage(-14)
+	if got := p.StalledTools(); len(got) != 1 || got[0] != "nikto" {
+		t.Errorf("StalledTools = %v", got)
+	}
+	p.StallJob("nikto", -2)
+	if got := p.StalledTools(); len(got) != 0 {
+		t.Errorf("StalledTools = %v, want none", got)
+	}
 	p.WaitForImage(-2)
 	want(20, 0, "never negative")
 }
@@ -118,4 +131,19 @@ func TestPoolReuseStaysWithinTheLimits(t *testing.T) {
 			t.Fatal("the second job must run after the first")
 		}
 	})
+}
+
+// A core that hands out more of a stalled tool all the same cannot fill the
+// worker without end.
+func TestPoolAvailableBoundsStalledJobs(t *testing.T) {
+	p := NewPoolManager(time.Minute, 1, 1)
+	p.SetResourceBudget(51200, 200<<30)
+	p.WaitForImage(maxStalledJobs)
+	p.StallJob("nikto", maxStalledJobs)
+	if got := p.Available(maxStalledJobs - 1); got != 1 {
+		t.Errorf("Available = %d, want 1", got)
+	}
+	if got := p.Available(maxStalledJobs); got != 0 {
+		t.Errorf("Available = %d, want 0", got)
+	}
 }

@@ -22,6 +22,7 @@ func TestJobSlotsAvailable(t *testing.T) {
 		"resources below the ceiling":      {&jobSlots{fits: room(4), running: 3, limit: 50}, 1},
 		"resources used up":                {&jobSlots{fits: room(2), running: 3}, 0},
 		"ceiling reached":                  {&jobSlots{fits: room(40), running: 5, limit: 5}, 0},
+		"stalled jobs leave their places":  {&jobSlots{fits: room(40), running: 5, limit: 5, stalled: func() int { return 2 }}, 2},
 		"tiny node still takes one job":    {&jobSlots{fits: room(0)}, 1},
 		"and only one":                     {&jobSlots{fits: room(0), running: 1}, 0},
 		"no budget to follow":              {&jobSlots{limit: 4, running: 1}, 3},

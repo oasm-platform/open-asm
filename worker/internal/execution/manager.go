@@ -718,6 +718,21 @@ func (m *Manager) WaitForImage(n int) {
 	}
 }
 
+// StallJob see PoolManager.StallJob.
+func (m *Manager) StallJob(tool string, n int) {
+	if m.pool != nil {
+		m.pool.StallJob(tool, n)
+	}
+}
+
+// StalledTools see PoolManager.StalledTools.
+func (m *Manager) StalledTools() []string {
+	if m.pool == nil {
+		return nil
+	}
+	return m.pool.StalledTools()
+}
+
 // SlotFreed returns a channel that closes the next time a container slot frees
 // up (see PoolManager.SlotFreed). Nil, which never fires, without a pool.
 func (m *Manager) SlotFreed() <-chan struct{} {

@@ -3,7 +3,9 @@ package execution
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -119,6 +121,9 @@ type PoolManager struct {
 	// imageWaits counts the jobs waiting for their own image: for a container
 	// of it (replica cap) or for the end of its backoff.
 	imageWaits int
+	// stalled counts, per tool, the imageWaits that saw no slot free up for long
+	// (StallJob).
+	stalled map[string]int
 	// slotFreed is closed, and replaced, whenever capacity frees up.
 	slotFreed chan struct{}
 	// now is injectable for deterministic Sweep tests; defaults to time.Now.
@@ -144,6 +149,7 @@ func NewPoolManager(idleTimeout time.Duration, maxReplicasPerImage, maxJobsPerCo
 		idleByKey:           map[string][]string{},
 		owner:               map[string]string{},
 		pendingReplicas:     map[string]replicaRequest{},
+		stalled:             map[string]int{},
 		freedByKey:          map[string]uint64{},
 		slotFreed:           make(chan struct{}),
 		now:                 time.Now,
@@ -574,12 +580,50 @@ func (p *PoolManager) SetResourceBudget(cpuMillis, memBytes int) {
 // may all wait for each other, while another worker could run them.
 const maxWaitingJobs = 16
 
+// maxStalledJobs bounds them with the stalled ones, for a core that does not
+// know skip_tools and keeps handing out more.
+const maxStalledJobs = 4 * maxWaitingJobs
+
 // WaitForImage adds n to the number of jobs that wait for their own image,
 // whatever resources are free.
 func (p *PoolManager) WaitForImage(n int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.imageWaits += n
+}
+
+// StallJob adds n to the number of tool's jobs that saw no slot of their image
+// free up for long, or found no room on the node for long. They leave their
+// places to other tools' jobs, and the worker claims no more of that tool. Call
+// WaitForImage for them too.
+func (p *PoolManager) StallJob(tool string, n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stalled[tool] += n; p.stalled[tool] == 0 {
+		delete(p.stalled, tool)
+	}
+}
+
+// StalledTools returns the tools with stalled jobs.
+func (p *PoolManager) StalledTools() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Collect(maps.Keys(p.stalled))
+}
+
+// StalledJobs returns how many jobs are stalled.
+func (p *PoolManager) StalledJobs() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stalledJobsLocked()
+}
+
+func (p *PoolManager) stalledJobsLocked() int {
+	total := 0
+	for _, n := range p.stalled {
+		total += n
+	}
+	return total
 }
 
 // Available estimates how many more registry jobs the node budget has room for,
@@ -612,7 +656,11 @@ func (p *PoolManager) Available(claimed int) int {
 		fits = min(fits, (p.memBudgetBytes-busyMem-pendMem)/defaultMemRequestBytes)
 	}
 	waiting = max(0, waiting)
-	return max(0, min(fits-max(0, waiting-p.imageWaits), maxWaitingJobs-waiting))
+	return max(0, min(
+		fits-max(0, waiting-p.imageWaits),
+		maxWaitingJobs-max(0, waiting-p.stalledJobsLocked()),
+		maxStalledJobs-waiting,
+	))
 }
 
 // ReserveReplica atomically checks the per-image replica quota AND the node

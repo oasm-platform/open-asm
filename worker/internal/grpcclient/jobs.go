@@ -64,8 +64,8 @@ func (c *Client) runningJobIDs() []string {
 // one round-trip and costs Core one claim transaction, instead of paying both N
 // times. Returns an empty slice (never nil-with-error) when nothing is
 // claimable, so callers can treat "empty" as "no work" exactly like NextJob
-// returns nil.
-func (c *Client) NextJobs(ctx context.Context, limit int) ([]*jobsRegistry.Job, error) {
+// returns nil. Jobs of skipTools are left to others.
+func (c *Client) NextJobs(ctx context.Context, limit int, skipTools ...string) ([]*jobsRegistry.Job, error) {
 	if limit < 1 {
 		return nil, nil
 	}
@@ -77,8 +77,9 @@ func (c *Client) NextJobs(ctx context.Context, limit int) ([]*jobsRegistry.Job, 
 	defer cancel()
 
 	resp, err := c.jobs.NextBatch(ctx, &jobsRegistry.NextBatchRequest{
-		Id:    c.WorkerID(),
-		Limit: int32(limit),
+		Id:        c.WorkerID(),
+		Limit:     int32(limit),
+		SkipTools: skipTools,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch next jobs: %w", err)

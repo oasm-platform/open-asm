@@ -160,13 +160,14 @@ export class JobsRegistryGrpcController {
   @UseGuards(GrpcWorkerTokenGuard)
   @GrpcMethod('JobsRegistryService', 'NextBatch')
   async nextBatch(
-    request: { id: string; limit: number },
+    request: { id: string; limit: number; skipTools?: string[] },
     metadata: Metadata,
   ): Promise<{ values: Record<string, unknown>[] }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
     const jobs = await this.jobDispatch.getNextJobs(
       authenticatedWorkerId(this.logger, worker, request.id),
       Number(request.limit) || 1,
+      { skipTools: request.skipTools },
     );
 
     // Jobs of one step share their config: resolve (and decrypt) each

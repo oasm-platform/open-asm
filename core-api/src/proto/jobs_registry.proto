@@ -92,6 +92,9 @@ message SealedSecrets {
 message NextBatchRequest {
   string id = 1;
   int32 limit = 2;
+  // Tools whose jobs the worker already holds and cannot start for a long time
+  // (their containers are busy). Core hands out other tools' jobs instead.
+  repeated string skip_tools = 3;
 }
 
 // Ordered list of claimed jobs, highest priority first. Empty when nothing is

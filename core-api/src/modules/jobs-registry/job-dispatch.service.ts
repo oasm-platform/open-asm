@@ -74,7 +74,10 @@ export class JobDispatchService {
   public async getNextJobs(
     workerId: string,
     limit: number,
-    { allowUpstream = true }: { allowUpstream?: boolean } = {},
+    {
+      allowUpstream = true,
+      skipTools = [],
+    }: { allowUpstream?: boolean; skipTools?: string[] } = {},
   ): Promise<GetNextJobResult[]> {
     // A worker controls how many slots it asks to fill, but never how much of
     // the queue one claim may drain.
@@ -151,6 +154,12 @@ export class JobDispatchService {
         queryBuilder.andWhere('tool.name IN (:...names)', {
           names: allowedToolNames,
         });
+        // `IN ()` is invalid SQL.
+        if (skipTools.length > 0) {
+          queryBuilder.andWhere('tool.name NOT IN (:...skipTools)', {
+            skipTools,
+          });
+        }
 
         // [OPT-6] Eligibility moved into the WHERE clause. It used to be a
         // post-query check that rolled the whole claim back, so one ineligible
