@@ -47,6 +47,8 @@ func egressHostOf(addr string) string {
 	return addr
 }
 
+const internalNetworkTimeout = 30 * time.Second
+
 func connectInternalNetwork(ctx context.Context, grpcClient *grpcclient.Client, network string, events chan<- TuiEvent) error {
 	log := NewTuiLogger(events, "Network")
 
@@ -66,11 +68,10 @@ func connectInternalNetwork(ctx context.Context, grpcClient *grpcclient.Client, 
 		})
 	}
 
-	if err := grpcClient.ConnectInternalNetwork(ctx, network, networkInterfaces); err != nil {
-		return err
-	}
-
-	return nil
+	// Bounded: a call that hangs would block the retry too.
+	ctx, cancel := context.WithTimeout(ctx, internalNetworkTimeout)
+	defer cancel()
+	return grpcClient.ConnectInternalNetwork(ctx, network, networkInterfaces)
 }
 
 func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
@@ -333,7 +334,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 
 				if cfg.Network != "" {
 					if err := connectInternalNetwork(sessionCtx, grpcClient, cfg.Network, events); err != nil {
-						log.ErrorE("Failed to connect internal network", err)
+						log.ErrorE("Failed to connect internal network, trying again while connected", err)
 						sessionCancel()
 						return nil, nil
 					}
