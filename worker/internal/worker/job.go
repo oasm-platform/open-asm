@@ -955,6 +955,12 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 
 	// Health poll: nil channel disables the case when no manager (unit tests).
 	var healthC <-chan time.Time
+	type inspectAnswer struct {
+		res runtime.InspectResult
+		err error
+	}
+	inspected := make(chan inspectAnswer, 1)
+	inspecting := false // one check at a time
 	if mgr != nil {
 		h := time.NewTicker(healthPollInterval)
 		defer h.Stop()
@@ -1125,13 +1131,20 @@ drain:
 			// idle (its prior job finished, the next has not been sent yet) —
 			// the container is NOT doing anything, so skip health checks until
 			// an execution is in flight.
-			if mgr.IsIdle(execID) {
+			if inspecting || mgr.IsIdle(execID) {
 				continue
 			}
-			res, err := mgr.Inspect(watchCtx, execID)
-			gone := runtime.IsNotFound(err)
-			if err != nil && !gone {
-				continue // transient inspect error — try next tick
+			inspecting = true
+			// The engine can take long, and the results must be read meanwhile.
+			go func() {
+				res, err := mgr.Inspect(watchCtx, execID)
+				inspected <- inspectAnswer{res, err}
+			}()
+		case a := <-inspected:
+			inspecting = false
+			res, gone := a.res, runtime.IsNotFound(a.err)
+			if a.err != nil && !gone || mgr.IsIdle(execID) {
+				continue // transient inspect error, or the job ended: next tick
 			}
 			var reason string
 			switch {

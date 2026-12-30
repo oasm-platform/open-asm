@@ -53,36 +53,51 @@ func TestConnectorThatDiesAtOnceFailsTheJobSoon(t *testing.T) {
 	waitFor(t, 15*time.Second, func() bool { return len(core.getResults()) == 40 })
 }
 
-// The container can go while a slow engine still answers a health check: the
-// findings that came before must not be thrown away.
+// The container can end while a slow engine still answers a health check: the
+// findings that came meanwhile, more than resultCh holds, must not be lost.
 func TestResultsSurviveAContainerThatIsGone(t *testing.T) {
 	defer func(h time.Duration) { healthPollInterval = h }(healthPollInterval)
 	healthPollInterval = 300 * time.Millisecond
-	core := &startCore{queue: []*pb.Job{{Id: "j", Tool: "n", Image: "ghcr.io/open-asm/n:1", Category: "vulnerabilities"}}}
-	inspecting := make(chan struct{})
-	var running, once atomic.Bool
-	engine := &startEngine{}
-	engine.connector = fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, j *connectorpb.ExecuteJob) {
-		running.Store(true)
-		<-inspecting
-		for range 5 {
-			sendFinding(s, j)
-		}
-		time.Sleep(50 * time.Millisecond)
-		for _, c := range engine.list() {
-			c.kill()
-		}
-	})
-	engine.before = func(r *http.Request) {
-		if running.Load() && strings.HasSuffix(r.URL.Path, "/json") && strings.Contains(r.URL.Path, "/containers/c") && once.CompareAndSwap(false, true) {
-			close(inspecting)
-			time.Sleep(time.Second)
-		}
-	}
-	startWorker(t, core, engine, nil)
-	waitFor(t, 20*time.Second, func() bool { return len(core.getResults()) == 1 })
-	if r := core.getResults()[0]; r.isError || len(r.vulns) != 5 || r.partialReason == "" {
-		t.Errorf("isError=%v findings=%d partial=%q raw=%q", r.isError, len(r.vulns), r.partialReason, r.raw)
+	const findings = 40
+	for _, how := range []string{"removed", "exited", "exited after Done"} {
+		t.Run(how, func(t *testing.T) {
+			core := &startCore{queue: []*pb.Job{{Id: "j", Tool: "n", Image: "ghcr.io/open-asm/n:1", Category: "vulnerabilities"}}}
+			inspecting := make(chan struct{})
+			var running, once atomic.Bool
+			engine := &startEngine{}
+			engine.connector = fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, j *connectorpb.ExecuteJob) {
+				running.Store(true)
+				<-inspecting
+				for range findings {
+					sendFinding(s, j)
+				}
+				if how == "exited after Done" {
+					sendDone(s, j)
+				}
+				time.Sleep(100 * time.Millisecond)
+				engine.mu.Lock()
+				defer engine.mu.Unlock()
+				for id, c := range engine.containers {
+					c.kill()
+					c.exited = true
+					if how == "removed" {
+						delete(engine.containers, id)
+					}
+				}
+			})
+			engine.before = func(r *http.Request) {
+				if running.Load() && strings.HasSuffix(r.URL.Path, "/json") && strings.Contains(r.URL.Path, "/containers/c") && once.CompareAndSwap(false, true) {
+					close(inspecting)
+					time.Sleep(time.Second)
+				}
+			}
+			startWorker(t, core, engine, nil)
+			waitFor(t, 20*time.Second, func() bool { return len(core.getResults()) == 1 })
+			r := core.getResults()[0]
+			if partial := how != "exited after Done"; r.isError || len(r.vulns) != findings || (r.partialReason != "") != partial {
+				t.Errorf("isError=%v findings=%d partial=%q raw=%q", r.isError, len(r.vulns), r.partialReason, r.raw)
+			}
+		})
 	}
 }
 
