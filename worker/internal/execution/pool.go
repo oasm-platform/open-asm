@@ -255,6 +255,9 @@ func (p *PoolManager) AcquireHandle(execID, image, tenant, route string) (runtim
 			i++
 			continue
 		}
+		if p.admitLocked(key, e.CPURequestMillis, e.MemRequestBytes) != nil {
+			return runtime.Handle{}, false // the caller's reservation is refused too and waits
+		}
 		e.State = PoolStateBusy
 		e.ExecID = execID
 		e.LastUsedAt = p.now()
@@ -608,6 +611,16 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := normalizePoolKey(poolKey)
+	if err := p.admitLocked(key, cpuMillis, memBytes); err != nil {
+		return err
+	}
+	p.pendingReplicas[token] = replicaRequest{poolKey: key, cpuMillis: cpuMillis, memBytes: memBytes}
+	return nil
+}
+
+// admitLocked reports whether one more running container of key stays within the
+// per-image cap and the node budget (must hold mu).
+func (p *PoolManager) admitLocked(key string, cpuMillis, memBytes int) error {
 	if !isAgentPoolKey(key) && p.maxReplicasPerImage > 0 &&
 		p.busyCountLocked(key)+p.pendingCountLocked(key) >= p.maxReplicasPerImage {
 		return ErrPoolExhausted
@@ -615,9 +628,7 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 	busyCPU, busyMem := p.busyResourcesLocked()
 	pendCPU, pendMem := p.pendingResourcesLocked()
 	if busyCPU+pendCPU+busyMem+pendMem == 0 {
-		// Nothing to wait for: a job over the budget would never start.
-		p.pendingReplicas[token] = replicaRequest{poolKey: key, cpuMillis: cpuMillis, memBytes: memBytes}
-		return nil
+		return nil // nothing to wait for: a job over the budget would never start
 	}
 	if p.cpuBudgetMillis > 0 && busyCPU+pendCPU+cpuMillis > p.cpuBudgetMillis {
 		return ErrNodeBudgetExhausted
@@ -625,7 +636,6 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 	if p.memBudgetBytes > 0 && busyMem+pendMem+memBytes > p.memBudgetBytes {
 		return ErrNodeBudgetExhausted
 	}
-	p.pendingReplicas[token] = replicaRequest{poolKey: key, cpuMillis: cpuMillis, memBytes: memBytes}
 	return nil
 }
 

@@ -74,3 +74,44 @@ func TestPoolAdmitsAnOversizedJobAlone(t *testing.T) {
 		t.Fatalf("next to a small one: %v", err)
 	}
 }
+
+// Taking a warm container counts against the same limits as creating one.
+func TestPoolReuseStaysWithinTheLimits(t *testing.T) {
+	const gib = 1 << 30
+	idle := func(p *PoolManager, id, key string) {
+		p.Add(poolEntry{ID: id, PoolKey: key, ExecID: id, State: PoolStateBusy, CPURequestMillis: 500, MemRequestBytes: 2 * gib})
+		p.ReleaseToIdle(id)
+	}
+	t.Run("replica cap", func(t *testing.T) {
+		p := NewPoolManager(time.Minute, 1, 1)
+		p.SetResourceBudget(8000, 16*gib)
+		// e1 found nothing idle and is creating a container when c1 frees up.
+		if err := p.reserveReplica("e1", "nuclei", 500, gib); err != nil {
+			t.Fatal(err)
+		}
+		idle(p, "c1", "nuclei")
+		if _, ok := p.Acquire("e2", "nuclei"); ok {
+			t.Fatal("two jobs run at a cap of one")
+		}
+		p.ReleaseReplica("e1")
+		if _, ok := p.Acquire("e2", "nuclei"); !ok {
+			t.Fatal("the warm container is not used")
+		}
+	})
+	t.Run("node budget", func(t *testing.T) {
+		p := NewPoolManager(time.Minute, 1, 1)
+		p.SetResourceBudget(8000, 3*gib)
+		idle(p, "c1", "nuclei")
+		idle(p, "c2", "httpx")
+		if _, ok := p.Acquire("e1", "nuclei"); !ok {
+			t.Fatal("the first job must run")
+		}
+		if _, ok := p.Acquire("e2", "httpx"); ok {
+			t.Fatal("4 GiB of containers run on a budget of 3 GiB")
+		}
+		p.ReleaseToIdle("e1")
+		if _, ok := p.Acquire("e2", "httpx"); !ok {
+			t.Fatal("the second job must run after the first")
+		}
+	})
+}
