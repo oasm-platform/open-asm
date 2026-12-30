@@ -1,9 +1,11 @@
+import { WorkspacePermissionGuard } from '@/common/guards/workspace-permission.guard';
 import { UnmeteredWorkspaceCredits } from '@/modules/workspace-credits/unmetered-workspace-credits';
 import { WorkspaceCreditsModule } from '@/modules/workspace-credits/workspace-credits.module';
 import type { WorkspaceCreditsPort } from '@/modules/workspace-credits/workspace-credits.port';
 import { WORKSPACE_CREDITS_PORT } from '@/modules/workspace-credits/workspace-credits.port';
 import { Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { DataSource } from 'typeorm';
 import { CONTROL_PLANE_MODE, ControlPlaneMode } from '../control-plane/control-plane-mode';
 import { ControlPlaneModule } from '../control-plane/control-plane.module';
 import { workspaceCreditsBinding } from './workspace-credits.binding';
@@ -25,6 +27,11 @@ const resolvePort = async (enabled: boolean): Promise<WorkspaceCreditsPort> => {
   const moduleRef = await Test.createTestingModule({
     imports: [WorkspaceCreditsModule.register(workspaceCreditsBinding)],
   })
+    // Resolving the port queries nothing, and the app gets it from TypeORM
+    .useMocker((token) => (token === DataSource ? {} : undefined))
+    // Global in the app; the guard of the credit routes is not under test
+    .overrideGuard(WorkspacePermissionGuard)
+    .useValue({ canActivate: () => true })
     .overrideModule(ControlPlaneModule)
     .useModule(FixedModeModule)
     .compile();
