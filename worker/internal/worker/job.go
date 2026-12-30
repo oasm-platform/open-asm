@@ -1131,14 +1131,19 @@ drain:
 				continue
 			}
 			log.Warning("[%s] connector startup failure: %s exec=%s", entry.jobID, reason, execID)
-			proxy.SetError(execID, reason)
+			if gone {
+				proxy.SetConnectorError(execID, reason) // the time limit may have removed it
+			} else {
+				proxy.SetError(execID, reason)
+			}
 			cleanupCtx, cancel := newDetachedCleanupContext()
 			if err := mgr.Cancel(cleanupCtx, execID); err != nil {
 				log.ErrorE(fmt.Sprintf("[%s] Failed to cancel connector execution %s", entry.jobID, execID), err)
 			}
 			cancel()
+			// Closes resultCh; the drain still reads what came before.
 			proxy.OnConnectorDown(execID)
-			break drain
+			healthC = nil
 		case <-regCh:
 			// Connector connected: the connect timeout no longer applies. Nil
 			// channels disable both cases; the closed regCh is always ready and
