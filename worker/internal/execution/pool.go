@@ -114,6 +114,8 @@ type PoolManager struct {
 	// tell a draining queue from a wedged one.
 	freedByKey map[string]uint64
 	freedTotal uint64
+	// atCap counts the jobs waiting for a container of their own image.
+	atCap int
 	// slotFreed is closed, and replaced, whenever capacity frees up.
 	slotFreed chan struct{}
 	// now is injectable for deterministic Sweep tests; defaults to time.Now.
@@ -560,11 +562,20 @@ func (p *PoolManager) SetResourceBudget(cpuMillis, memBytes int) {
 // may all wait for each other, while another worker could run them.
 const maxWaitingJobs = 16
 
+// WaitAtCap adds n to the number of jobs that wait for a container of their own
+// image, whatever resources are free.
+func (p *PoolManager) WaitAtCap(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.atCap += n
+}
+
 // Available estimates how many more registry jobs the node budget has room for,
 // given the number the worker already claimed. What a job needs is known only
 // once it is claimed, so each is taken to need the default request. A claimed
 // job without a container (pulling, queued, delivering its result) holds no
-// resources yet and is counted at that estimate too.
+// resources yet and is counted at that estimate too, unless it waits for a
+// container of its own image: other images can use the room meanwhile.
 func (p *PoolManager) Available(claimed int) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -588,7 +599,8 @@ func (p *PoolManager) Available(claimed int) int {
 	if p.memBudgetBytes > 0 {
 		fits = min(fits, (p.memBudgetBytes-busyMem-pendMem)/defaultMemRequestBytes)
 	}
-	return max(0, min(fits, maxWaitingJobs)-max(0, waiting))
+	waiting = max(0, waiting)
+	return max(0, min(fits-max(0, waiting-p.atCap), maxWaitingJobs-waiting))
 }
 
 // ReserveReplica atomically checks the per-image replica quota AND the node

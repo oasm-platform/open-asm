@@ -675,6 +675,18 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	var err error
 	var sendErr error
 	var resultCh chan connector.ResultMsg
+	atCap := false
+	setAtCap := func(now bool) {
+		if now != atCap {
+			atCap = now
+			n := -1
+			if now {
+				n = 1
+			}
+			mgr.WaitAtCap(n)
+		}
+	}
+	defer setAtCap(false)
 	for attempt := 0; attempt < 2; attempt++ {
 		if reason, cancelled := jobCancelReason(startCtx); cancelled {
 			return failCancelled(reason)
@@ -686,9 +698,11 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			// budget drains when any image does.
 			imageFreed, nodeFreed := mgr.FreedSlots(spec)
 			freed := imageFreed
-			if errors.Is(err, execution.ErrNodeBudgetExhausted) {
+			nodeFull := errors.Is(err, execution.ErrNodeBudgetExhausted)
+			if nodeFull {
 				freed = nodeFreed
 			}
+			setAtCap(!nodeFull)
 			if poolWait.expired(time.Now(), freed) {
 				// Local scheduling gave up on this job: report it so Core can
 				// requeue it, and leave the image alone (a full pool is not an
@@ -740,6 +754,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			slotFreed = mgr.SlotFreed()
 			execID, err = mgr.Submit(startCtx, spec)
 		}
+		setAtCap(false)
 		if err != nil {
 			// The cancel aborted the create: no container, and nothing
 			// wrong with the image.

@@ -197,12 +197,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		// start immediately. A claimed job with no slot to run in would sit
 		// IN_PROGRESS on Core with nothing executing it, so the reservation is
 		// what makes the batch safe.
-		dispatchBatch := func() int {
-			reserved := slots.reserve()
-			if reserved == 0 {
-				return 0
-			}
-
+		dispatchBatch := func(reserved int) int {
 			claimedAt := time.Now()
 			claimed, err := grpcClient.NextJobs(sessionCtx, reserved)
 			if err != nil {
@@ -301,7 +296,12 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				// configured concurrency idle while jobs sat pending in the
 				// registry — and cost one round-trip plus one claim
 				// transaction per slot to do it.
-				resetTimer(policy.nextDelay(dispatchBatch()))
+				reserved := slots.reserve()
+				if reserved == 0 {
+					resetTimer(pollBusyDelay) // taken since the check above
+					continue
+				}
+				resetTimer(policy.nextDelay(dispatchBatch(reserved)))
 			}
 		}
 	}

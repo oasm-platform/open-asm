@@ -382,6 +382,8 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 		}
 		if ok {
 			h = acquired
+			// shortcut: the worker's clock. An engine whose clock runs behind
+			// hides the job's first log lines; ask it for its time if that shows.
 			h.LogsSince = time.Now()
 			cid := h.ID
 			poolLogs = append(poolLogs, fmt.Sprintf("pool reuse: container %s pool_key=%s", cid, poolKey))
@@ -686,6 +688,13 @@ func (m *Manager) FreedSlots(spec JobSpec) (image, node uint64) {
 		return 0, 0
 	}
 	return m.pool.FreedSlots(poolKeyFor(spec))
+}
+
+// WaitAtCap see PoolManager.WaitAtCap.
+func (m *Manager) WaitAtCap(n int) {
+	if m.pool != nil {
+		m.pool.WaitAtCap(n)
+	}
 }
 
 // SlotFreed returns a channel that closes the next time a container slot frees

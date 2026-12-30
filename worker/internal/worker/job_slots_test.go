@@ -2,6 +2,7 @@ package worker
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,4 +67,29 @@ func TestWorkerClaimsByFreeResources(t *testing.T) {
 	}
 	close(release)
 	waitFor(t, 20*time.Second, func() bool { return len(core.getResults()) == total })
+}
+
+// Jobs that wait for a container of their own image leave the node free: jobs
+// of other images must not stay in core because of them.
+func TestWorkerClaimsPastJobsOfABusyImage(t *testing.T) {
+	core := &startCore{}
+	block := make(chan struct{})
+	engine := &startEngine{connector: fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, j *connectorpb.ExecuteJob) {
+		if strings.HasPrefix(j.JobId, "slow") {
+			<-block
+		}
+		sendDone(s, j)
+	})}
+	add := func(id, image string) {
+		core.queue = append(core.queue, &pb.Job{Id: id, Tool: "t", Image: "ghcr.io/x/" + image + ":1", Category: "vulnerabilities"})
+	}
+	for i := range 6 { // as many as the node has room for
+		add(fmt.Sprintf("slow%d", i), "slow")
+	}
+	for i := range 8 {
+		add(fmt.Sprintf("quick%d", i), fmt.Sprintf("q%d", i))
+	}
+	defer close(block)
+	startWorker(t, core, engine, func(c *config.Config) { c.MaxConcurrency = 0 })
+	waitFor(t, 20*time.Second, func() bool { return len(core.getResults()) == 8 })
 }

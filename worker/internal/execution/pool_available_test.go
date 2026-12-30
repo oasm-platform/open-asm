@@ -39,6 +39,10 @@ func TestPoolAvailable(t *testing.T) {
 
 	p.ReleaseToIdle("e1")
 	want(0, 8, "an idle container holds nothing")
+	p.WaitAtCap(2)
+	want(3, 7, "two wait for a container of their image, not for resources")
+	want(3+maxWaitingJobs, 0, "no more than maxWaitingJobs wait")
+	p.WaitAtCap(-2)
 	want(20, 0, "never negative")
 }
 
