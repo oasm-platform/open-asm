@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,20 +61,28 @@ func TestTUIWaitsForTheWorkerToStop(t *testing.T) {
 	}
 }
 
-// A worker that stops by itself (invalid settings) ends the TUI.
+// A worker that stops by itself (invalid settings) ends the TUI, which shows
+// first why it stopped.
 func TestTUIEndsWithTheWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	start := func(_ context.Context, events chan<- worker.TuiEvent) {
+		worker.NewTuiLogger(events, "Worker").Error("invalid-setting")
+	}
+	var screen bytes.Buffer
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = runTUI(ctx, cancel, func(context.Context, chan<- worker.TuiEvent) {}, io.Discard, func(events <-chan worker.TuiEvent) *tea.Program {
-			return tea.NewProgram(tui.NewModel(&config.Config{}, events), tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutSignalHandler())
+		_ = runTUI(ctx, cancel, start, io.Discard, func(events <-chan worker.TuiEvent) *tea.Program {
+			return tea.NewProgram(tui.NewModel(&config.Config{}, events), tea.WithInput(nil), tea.WithOutput(&screen), tea.WithoutSignalHandler(), tea.WithWindowSize(120, 40))
 		})
 	}()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the TUI stayed open without a worker")
+	}
+	if !strings.Contains(screen.String(), "invalid-setting") {
+		t.Errorf("the reason was not shown: %q", screen.String())
 	}
 }

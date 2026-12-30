@@ -112,6 +112,13 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Only a worker event asks for the next one: with several waiting, events
+	// would overtake each other.
+	if event, ok := msg.(eventMsg); ok {
+		next, cmd := m.Update(event.msg)
+		return next, tea.Batch(cmd, waitForEvent(m.events))
+	}
+
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
@@ -282,7 +289,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pulls.update(msg.id, msg.image, msg.pulled, msg.done)
 	}
 
-	cmds = append(cmds, waitForEvent(m.events))
 	return m, tea.Batch(cmds...)
 }
 
@@ -359,13 +365,16 @@ func (m Model) View() tea.View {
 	return tea.NewView(strings.Join(parts, "\n"))
 }
 
+// eventMsg is a message that came from the worker.
+type eventMsg struct{ msg tea.Msg }
+
 func waitForEvent(events <-chan worker.TuiEvent) tea.Cmd {
 	return func() tea.Msg {
 		event, ok := <-events
-		if !ok {
+		if !ok || event.Type == worker.EventStopped {
 			return tea.QuitMsg{}
 		}
-		return eventToMsg(event)
+		return eventMsg{eventToMsg(event)}
 	}
 }
 

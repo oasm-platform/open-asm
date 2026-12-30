@@ -25,6 +25,8 @@ const (
 	// downloaded across layers) for a single job. High-volume by nature — it
 	// is dropped like job output when the channel is full.
 	EventImagePullProgress
+	// EventStopped is the last event: the worker has ended.
+	EventStopped
 )
 
 type TuiEvent struct {

@@ -87,9 +87,11 @@ func runTUI(ctx context.Context, stop func(), start func(context.Context, chan<-
 	go func() {
 		select {
 		case <-ctx.Done():
+			p.Quit()
 		case <-stopped:
+			// Queued behind the last log lines, which say why it stopped.
+			events <- worker.TuiEvent{Type: worker.EventStopped}
 		}
-		p.Quit()
 	}()
 	_, err := p.Run()
 
