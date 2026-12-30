@@ -280,28 +280,12 @@ func (l *TuiLogger) emit(level, msg string, args ...any) {
 // operator reads for job outcomes. The TUI renders it as a dedicated progress
 // bar; headless mode overwrites a single stderr line.
 func (l *TuiLogger) ImagePullProgress(jobID, image string, pulled float64, done bool) {
-	if l.events == nil {
-		Emit(nil, TuiEvent{
-			Type:   EventImagePullProgress,
-			Source: l.source,
-			JobID:  jobID,
-			Image:  image,
-			Pulled: pulled,
-			Done:   done,
-		})
-		return
-	}
-	select {
-	case l.events <- TuiEvent{
-		Type:      EventImagePullProgress,
-		Timestamp: time.Now(),
-		Source:    l.source,
-		JobID:     jobID,
-		Image:     image,
-		Pulled:    pulled,
-		Done:      done,
-	}:
-	default:
-		// A dropped tick is invisible: the next one carries the running total.
-	}
+	Emit(l.events, TuiEvent{
+		Type:   EventImagePullProgress,
+		Source: l.source,
+		JobID:  jobID,
+		Image:  image,
+		Pulled: pulled,
+		Done:   done,
+	})
 }
