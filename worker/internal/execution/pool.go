@@ -382,6 +382,14 @@ func (p *PoolManager) Evict(execID string) string {
 	return cid
 }
 
+// handedBack reports whether container cid is pooled but no longer execID's.
+func (p *PoolManager) handedBack(cid, execID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.byID[cid]
+	return ok && e.ExecID != execID
+}
+
 // Tracks reports whether the pool still holds container cid, idle or busy.
 func (p *PoolManager) Tracks(cid string) bool {
 	p.mu.Lock()

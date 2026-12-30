@@ -889,6 +889,15 @@ func (m *Manager) IsIdle(execID string) bool {
 	return m.pool.IsIdle(execID)
 }
 
+// HandedBack reports whether the container of a still tracked execution went
+// back to the pool, where the next job may be running in it by now.
+func (m *Manager) HandedBack(execID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.execs[execID]
+	return ok && m.pool != nil && m.pool.handedBack(e.Handle.ID, execID)
+}
+
 // ReleaseToIdle implements connector.IdleNotifier: the connector server calls
 // it after a clean Done so the pooled container goes back to the idle queue
 // for reuse. No-op when the pool is disabled.

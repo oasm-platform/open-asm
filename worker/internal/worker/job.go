@@ -1069,7 +1069,9 @@ drain:
 				log.Info("[%s] connector result submitted: exec=%s bytes=%d", entry.jobID, execID, len(msg.Data))
 			}
 		case chunk, ok := <-logsCh:
-			if !ok {
+			// Checked after the read: what the next job logs in this container
+			// must not end up in this job's log or error.
+			if !ok || mgr.HandedBack(execID) {
 				logsCh = nil
 				continue
 			}
@@ -1163,6 +1165,31 @@ drain:
 
 	proxy.Unregister(execID)
 
+	// Drain the connector's last log lines before finalizing: the terminal
+	// trace (execution identity, progress, the adapter error) is written to
+	// stderr immediately before Done and reaches Docker just after the result
+	// stream closes. Bounded by tailGrace. Before the Release below: from then on
+	// the container's log is the next job's.
+	if tail != nil && logsCh != nil && !mgr.HandedBack(execID) {
+		grace := time.NewTimer(tailGrace)
+		graceC := grace.C
+	finalTail:
+		for {
+			select {
+			case chunk, ok := <-logsCh:
+				if !ok || mgr.HandedBack(execID) {
+					break finalTail
+				}
+				for _, line := range splitLogChunk(chunk) {
+					tail.append(entry.mask.Mask(line))
+				}
+			case <-graceC:
+				break finalTail
+			}
+		}
+		grace.Stop()
+	}
+
 	// Best-effort container cleanup on a detached context (see
 	// newDetachedCleanupContext): the connector already finished or dropped,
 	// so the container must be removed even when the session ctx was
@@ -1182,31 +1209,6 @@ drain:
 	// registered before finishing/dropping). Idempotent when the server-side
 	// OnConnectorDown already ran.
 	proxy.OnConnectorDown(execID)
-
-	// Drain the connector's last log lines before finalizing: the terminal
-	// trace (execution identity, progress, the adapter error) is written to
-	// stderr immediately before Done and reaches Docker just after the result
-	// stream closes. Bounded by tailGrace; a pooled container whose log stream
-	// never ends costs that grace once per job.
-	if tail != nil && logsCh != nil {
-		grace := time.NewTimer(tailGrace)
-		graceC := grace.C
-	finalTail:
-		for {
-			select {
-			case chunk, ok := <-logsCh:
-				if !ok {
-					break finalTail
-				}
-				for _, line := range splitLogChunk(chunk) {
-					tail.append(entry.mask.Mask(line))
-				}
-			case <-graceC:
-				break finalTail
-			}
-		}
-		grace.Stop()
-	}
 
 	// Check if connector reported an error via Done message.
 	errMsg, hasError := proxy.PopError(execID)

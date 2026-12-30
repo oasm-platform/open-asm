@@ -361,7 +361,11 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 			// Keep the stream OPEN: the container goes back to the pool idle
 			// and must be ready for the next ExecuteJob. The connector SDK
 			// loops on Recv after its Done.
-			s.notifyReleaseToIdle(m.Done.ExecutionId)
+			// After an error the job's drain hands it back instead, once it has
+			// read the last log lines for the error report.
+			if m.Done.Error == "" {
+				s.notifyReleaseToIdle(m.Done.ExecutionId)
+			}
 		}
 	}
 }

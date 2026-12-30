@@ -91,6 +91,7 @@ func (c *startCore) lastState() workerspb.WorkerRuntimeState {
 type startEngine struct {
 	connector func(ctx context.Context, env map[string]string)
 
+	logs       http.HandlerFunc // answers container log requests; nil = default
 	mu         sync.Mutex
 	down       bool
 	noQuota    bool
@@ -124,6 +125,10 @@ func (e *startEngine) list() []*engineContainer {
 }
 
 func (e *startEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if e.logs != nil && strings.HasSuffix(r.URL.Path, "/logs") {
+		e.logs(w, r)
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.down {
