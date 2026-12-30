@@ -17,8 +17,11 @@ import { Job } from './entities/job.entity';
 import { JobsRegistryService } from './jobs-registry.service';
 import { canRouteUpstream } from './upstream-dispatch.policy';
 
-/** Long enough to outlast the worker's local wait for a container slot. */
-const CUSTOM_TEMPLATE_URL_TTL_SECONDS = 3600;
+/**
+ * Long enough to outlast the worker's local wait for a container slot: a scan
+ * ahead may take a day (nikto).
+ */
+const CUSTOM_TEMPLATE_URL_TTL_SECONDS = 48 * 3600;
 
 /** What the nuclei connector downloads for one saved template. */
 interface CustomTemplateRef {
