@@ -280,6 +280,18 @@ func pullJob(t *testing.T, c *grpcclient.Client) *pb.Job {
 	return job
 }
 
+// endDrain ends the drain a test leaves running and waits until it released its
+// slot: the globals it uses are reset for the next test.
+func endDrain(t *testing.T, proxy *connector.Proxy, jobID string, released <-chan struct{}) {
+	t.Helper()
+	t.Cleanup(func() {
+		if execID, ok := findExecutionByJob(jobID); ok {
+			proxy.OnConnectorDown(execID)
+			<-released
+		}
+	})
+}
+
 // --- tests ---
 
 func TestProcessJobConnectorBranch(t *testing.T) {
@@ -312,6 +324,7 @@ func TestProcessJobConnectorBranch(t *testing.T) {
 	releaseSem := func() { releaseCh <- struct{}{} }
 
 	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
+	endDrain(t, proxy, "job-conn-1", releaseCh)
 
 	if !hadJob {
 		t.Fatal("expected hadJob=true")
@@ -394,6 +407,7 @@ func TestProcessConnectorJobSendsExecuteJob(t *testing.T) {
 	releaseSem := func() { releaseCh <- struct{}{} }
 
 	hadJob, usedAsync := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
+	endDrain(t, proxy, "job-exec-1", releaseCh)
 	if !hadJob || !usedAsync {
 		t.Fatalf("expected (true, true), got (%v, %v)", hadJob, usedAsync)
 	}

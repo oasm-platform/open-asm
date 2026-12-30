@@ -138,6 +138,8 @@ func TestProcessConnectorJobStartsWhenASlotFrees(t *testing.T) {
 	mgr := execution.NewManager(fakeRT, 0)
 	mgr.SetPool(execution.NewPoolManager(time.Minute, 1, 1))
 	proxy := connector.NewProxy()
+	released := make(chan struct{}, 1)
+	endDrain(t, proxy, "job-queued", released)
 
 	const image = "ghcr.io/oasm-platform/connector-nmap:7.97"
 	occupier, err := mgr.Submit(context.Background(), execution.JobSpec{Tool: "nmap", Image: image, JobID: "job-occupier"})
@@ -149,7 +151,7 @@ func TestProcessConnectorJobStartsWhenASlotFrees(t *testing.T) {
 	defer cancel()
 	started := make(chan struct{})
 	go func() {
-		processConnectorJob(ctx, &pb.Job{Id: "job-queued", Tool: "nmap", Image: image}, client, make(chan TuiEvent, 256), mgr, proxy, func() {}, time.Now(), "ports_scanner")
+		processConnectorJob(ctx, &pb.Job{Id: "job-queued", Tool: "nmap", Image: image}, client, make(chan TuiEvent, 256), mgr, proxy, func() { released <- struct{}{} }, time.Now(), "ports_scanner")
 		close(started)
 	}()
 	time.Sleep(200 * time.Millisecond) // let it find the pool full
