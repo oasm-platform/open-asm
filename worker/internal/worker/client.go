@@ -144,9 +144,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		telemetryProvider *telemetry.Provider
 		// agentSandbox/cmdSandbox decide where agent shell commands run; set
 		// before Connect, read by the remote execute handler after it.
-		agentSandbox    *runtime.AgentSandbox
-		agentSandboxErr error
-		cmdSandbox      agentCommandSandbox
+		agentSandbox *runtime.AgentSandbox
+		cmdSandbox   agentCommandSandbox
 		// agentEgress routes host agent commands through the egress proxy;
 		// nil (no egress server) keeps them on direct egress.
 		agentEgress *agentProxy
@@ -556,9 +555,6 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				engine.start(workerCtx)
 				log.Success("execution manager ready (Docker runtime, unlimited concurrency, %s)", poolMode)
 
-				if cfg.AgentSandbox {
-					agentSandbox, agentSandboxErr = initAgentSandbox(workerCtx, dockerRT, cfg, toolPath, grpcClient, log)
-				}
 				// Every join (re)starts the background pull of the images core
 				// lists, so the first job after an install or upgrade does not
 				// wait on it. Never blocks the join loop or job handling.
@@ -571,15 +567,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		mgr = mgrInit
 	}
 
-	if cfg.AgentSandbox {
-		if agentSandbox == nil && agentSandboxErr == nil {
-			agentSandboxErr = fmt.Errorf("docker runtime unavailable (WORKER_MODE=%q)", cfg.Mode)
-		}
-		if agentSandboxErr != nil {
-			log.Error("agent sandbox unavailable — agent shell commands will FAIL (no host fallback): %v", agentSandboxErr)
-		}
-	}
-	cmdSandbox = selectCommandSandbox(cfg.AgentSandbox, agentSandbox, agentSandboxErr)
+	agentSandbox, cmdSandbox = setupAgentSandbox(workerCtx, cfg, toolPath, grpcClient, log)
 	// Advertise only a sandbox that actually works: core lets a shared global
 	// worker serve every workspace's agents on the strength of this header.
 	grpcClient.SetAgentSandbox(agentSandbox != nil)
@@ -599,7 +587,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	}
 	// Before Connect: Join advertises it and no browser call arrives earlier.
 	if ok, why := agentBrowserCapable(mgr != nil, upstreamRT != nil && upstreamRT.CanRouteUpstream()); ok {
-		agentBrowser = newBrowserMCP(mgr, grpcClient.OwnerID, cfg.AgentSandbox)
+		agentBrowser = newBrowserMCP(mgr, grpcClient.OwnerID, cfg.AgentSandbox == config.AgentSandboxOn)
+		agentBrowser.sharedPublicOnly = cmdSandbox != nil
 		agentBrowser.log = log
 		agentBrowser.imagePresent = upstreamRT.ImagePresent
 		if prePull != nil {

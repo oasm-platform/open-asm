@@ -960,3 +960,19 @@ func TestTimeoutDuringCallKeepsSession(t *testing.T) {
 		t.Fatalf("submitted %d containers, want the same session reused", n)
 	}
 }
+
+// With the sandbox as the default, only another workspace's sessions are kept
+// off the private addresses the operator allowed.
+func TestDefaultSandboxKeepsPrivateTargetsForTheOwnWorkspace(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		srv := newFakeMCP(t)
+		b, exec, _ := newTestBrowserMCP(t, srv, false)
+		b.sharedPublicOnly = true
+		if _, _, err := b.Call(context.Background(), "ws-1", own, "b-a", testBrowserImage, toolCall("browser_navigate"), false); err != nil {
+			t.Fatal(err)
+		}
+		if spec := exec.submitted()[0]; spec.PublicOnly == own {
+			t.Errorf("own worker = %v: PublicOnly = %v", own, spec.PublicOnly)
+		}
+	}
+}

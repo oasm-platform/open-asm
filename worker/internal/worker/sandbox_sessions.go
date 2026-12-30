@@ -45,9 +45,9 @@ func newSandboxSessions(idleTTL time.Duration, max int, release func(sessionID s
 	}
 }
 
-// begin marks a command of the session as running. It returns false when a
-// new session would exceed the cap; isNew is true for a session's first
-// command.
+// begin marks a command of the session as running. At the cap an idle session
+// makes room for a new one; it returns false when every session is running.
+// isNew is true for a session's first command.
 func (s *sandboxSessions) begin(sessionID string) (ok, isNew bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -59,11 +59,24 @@ func (s *sandboxSessions) begin(sessionID string) (ok, isNew bool) {
 		}
 		return true, false
 	}
-	if len(s.live) >= s.max {
+	if len(s.live) >= s.max && !s.dropIdleLocked() {
 		return false, false
 	}
 	s.live[sessionID] = &sandboxSessionState{inFlight: 1}
 	return true, true
+}
+
+// dropIdleLocked forgets one idle session and releases it in the background.
+func (s *sandboxSessions) dropIdleLocked() bool {
+	for id, st := range s.live {
+		if st.inFlight == 0 {
+			st.timer.Stop()
+			delete(s.live, id)
+			go s.release(id)
+			return true
+		}
+	}
+	return false
 }
 
 // end marks a command of the session as finished; the session's container

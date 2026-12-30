@@ -111,8 +111,11 @@ type browserExecutor interface {
 type browserMCP struct {
 	exec    browserExecutor
 	ownerID func() string // read per session: Join may mint the identity late
-	// publicOnly keeps sessions on public addresses (sandboxed worker).
-	publicOnly bool
+	// publicOnly keeps sessions on public addresses (WORKER_AGENT_SANDBOX=true,
+	// a worker meant to be shared). sharedPublicOnly does so only for sessions
+	// of a workspace that does not own this worker (sandboxed by default).
+	publicOnly       bool
+	sharedPublicOnly bool
 	// imagePresent (nil = assume present) and pullImage keep a cold pull
 	// out of a call's budget: the call fails as retryable instead.
 	imagePresent func(ctx context.Context, ref string) (bool, error)
@@ -136,6 +139,8 @@ type browserSession struct {
 	// counts in that bucket, and only that workspace's calls and closes reach
 	// it. Guarded by browserMCP.mu.
 	workspace string
+	// publicOnly keeps this session on public addresses.
+	publicOnly bool
 	// lock is held by the call using the session (one at a time: Obscura
 	// has one page state) and by the removal of its container.
 	lock chan struct{}
@@ -290,7 +295,7 @@ func (b *browserMCP) acquire(ctx context.Context, workspace string, ownWorker bo
 		return nil, errBrowserWorkspaceLimit
 	}
 	sctx, cancel := context.WithCancel(context.Background())
-	s := &browserSession{key: key, workspace: workspace, tag: browserSessionTag(key), lock: make(chan struct{}, 1), ctx: sctx, cancel: cancel, users: 1}
+	s := &browserSession{key: key, workspace: workspace, publicOnly: b.publicOnly || b.sharedPublicOnly && !ownWorker, tag: browserSessionTag(key), lock: make(chan struct{}, 1), ctx: sctx, cancel: cancel, users: 1}
 	b.sessions[key] = s
 	return s, nil
 }
@@ -413,7 +418,7 @@ func (b *browserMCP) open(ctx context.Context, s *browserSession, image string, 
 		Exclusive: true,
 		// Pages are untrusted: nothing to reach or log in to the gateway.
 		NoConnector: true,
-		PublicOnly:  b.publicOnly,
+		PublicOnly:  s.publicOnly,
 		Limits:      map[string]any{execution.JobCPUKey: browserSessionCPU, execution.JobMemoryKey: browserSessionMemory},
 		Env:         []string{"OASM_OBSCURA_MODE=session", "OBSCURA_MCP_TOKEN=" + token},
 		ProxyEnv:    browserProxyEnv,

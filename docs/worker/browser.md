@@ -51,8 +51,8 @@ A session belongs to the workspace that opened it: a call naming its session key
 The container sits on the internal connector network with no route out except the worker egress proxy. The adapter in the container holds the egress credential and gives Obscura a credential-free SOCKS relay, so neither Obscura nor page JavaScript can read it. The MCP endpoint needs a per-session bearer token (32 random bytes) that only the worker knows.
 
 - Every request of the page (document, subresources, `fetch`/XHR, iframes, redirects) goes through the egress proxy and its policy. Page WebSockets open no connection in Obscura 0.2.9.
-- On a sandboxed worker (`WORKER_AGENT_SANDBOX`) sessions reach public addresses only, whatever `WORKER_EGRESS_ALLOW` says.
-- On other workers private targets follow `WORKER_EGRESS_ALLOW`, like connectors. The worker's own addresses (connector address host, `WORKER_GRPC_HOST`) stay denied.
+- With `WORKER_AGENT_SANDBOX=true` sessions reach public addresses only, whatever `WORKER_EGRESS_ALLOW` says. Where the sandbox is on by default (variable unset), that holds only for workspaces that do not own the worker.
+- Otherwise private targets follow `WORKER_EGRESS_ALLOW`, like connectors. The worker's own addresses (connector address host, `WORKER_GRPC_HOST`) stay denied.
 - Workspace upstream proxies are not used: core refuses the browser tools in such a workspace (above).
 
 ## Live view

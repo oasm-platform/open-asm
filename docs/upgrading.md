@@ -2,6 +2,24 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## Agent shell commands run in a sandbox by default
+
+A node-mode worker that reaches a Docker engine now runs agent shell commands in a container per session, as `WORKER_AGENT_SANDBOX=true` did. Before, a worker without that setting ran them on its host, as the worker's own user. The shipped `docker-compose.yml` already set it, so nothing changes there. CLI-mode workers and workers without Docker keep running commands on the host and log a warning at start.
+
+**What changes on a worker that had no `WORKER_AGENT_SANDBOX`**
+
+- Commands no longer see the host's files, programs and `localhost`. They have the tools of the sandbox image (`WORKER_AGENT_SANDBOX_IMAGE`, default the worker's own image, or `oasm/oasm-worker:latest` for a host binary), 1 CPU, 1 GiB of memory and a network of their own.
+- Their HTTP requests are not in the agent's HTTP request log, and the "Decrypt HTTPS from agent commands" setting has no effect: both cover host commands only.
+- A global worker starts to serve the agents of every workspace, which core allows only for sandboxed workers.
+- A host binary pulls the sandbox image at its first start. Until it is there, commands answer `the agent sandbox image is downloading, retry in a minute`.
+- If the engine's socket is there but does not work (the engine is stopped, or the worker's user may not use it), commands fail; they never move to the host on their own. No socket, or on Windows no reachable engine, counts as no Docker: some engines remove the socket when they stop. Only `WORKER_AGENT_SANDBOX=true` guarantees the sandbox.
+
+**Choose yourself**
+
+- `WORKER_AGENT_SANDBOX=false` keeps commands on the host. Read the note on agent commands in [SECURITY.md](../SECURITY.md) first.
+- `WORKER_AGENT_SANDBOX=true` never uses the host, also when Docker is down at start.
+- Any other value stops the worker at start.
+
 ## Audit log is kept in the database for two years
 
 Audit rows stay in Postgres for two years (was 90 days) and are no longer archived to files. `AUDIT_ARCHIVE_DIR` is not read any more. There is no migration.
