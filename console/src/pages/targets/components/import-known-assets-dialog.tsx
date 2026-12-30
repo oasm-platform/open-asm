@@ -66,7 +66,27 @@ export function ImportKnownAssetsDialog({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportKnownAssetsResponseDto | null>(null);
   const sessionRef = useRef(0);
-  const { mutate: importAssets, isPending } = useTargetsControllerImportKnownAssets();
+  const { mutate: importAssets, isPending } = useTargetsControllerImportKnownAssets({
+    mutation: {
+      // Hook-level callbacks also run when the keyed dialog unmounts during a
+      // pending request; mutate() callbacks are skipped on an unmounted hook.
+      onSuccess: (res) => {
+        toast.success(
+          t('targets.importKnown.success', {
+            created: res.summary.created,
+            existing: res.summary.existing,
+            covered: res.summary.coveredByTarget,
+            rejected: res.summary.rejected,
+          }),
+        );
+        onImported?.();
+        void queryClient.invalidateQueries();
+      },
+      onError: (err) => {
+        toast.error(apiErrorMessage(err, t('targets.importKnown.failed')));
+      },
+    },
+  });
 
   const handleOpenChange = (next: boolean) => {
     // Increment before closing so a request from this dialog session cannot
@@ -101,21 +121,11 @@ export function ImportKnownAssetsDialog({
       {
         onSuccess: (res) => {
           if (sessionRef.current === session) setResult(res);
-          toast.success(
-            t('targets.importKnown.success', {
-              created: res.summary.created,
-              existing: res.summary.existing,
-              covered: res.summary.coveredByTarget,
-              rejected: res.summary.rejected,
-            }),
-          );
-          onImported?.();
-          void queryClient.invalidateQueries();
         },
         onError: (err) => {
-          const message = apiErrorMessage(err, t('targets.importKnown.failed'));
-          if (sessionRef.current === session) setError(message);
-          toast.error(message);
+          if (sessionRef.current === session) {
+            setError(apiErrorMessage(err, t('targets.importKnown.failed')));
+          }
         },
       },
     );

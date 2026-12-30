@@ -194,6 +194,7 @@ export function DetailTarget() {
           </p>
           {target.type === TargetType.DOMAIN && (
             <ImportKnownAssetsDialog
+              key={target.id}
               target={{ id: target.id, value: target.value }}
               onImported={() => {
                 void refetch();
