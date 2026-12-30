@@ -1,0 +1,48 @@
+import { UnmeteredWorkspaceCredits } from '@/modules/workspace-credits/unmetered-workspace-credits';
+import { WorkspaceCreditsModule } from '@/modules/workspace-credits/workspace-credits.module';
+import type { WorkspaceCreditsPort } from '@/modules/workspace-credits/workspace-credits.port';
+import { WORKSPACE_CREDITS_PORT } from '@/modules/workspace-credits/workspace-credits.port';
+import { Module } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { CONTROL_PLANE_MODE, ControlPlaneMode } from '../control-plane/control-plane-mode';
+import { ControlPlaneModule } from '../control-plane/control-plane.module';
+import { workspaceCreditsBinding } from './workspace-credits.binding';
+import { WorkspaceCreditsService } from './workspace-credits.service';
+
+// Replaced below, and its real import graph (better-auth) does not load in jest
+jest.mock('@/modules/admin/system-configs/system-configs.module', () => ({
+  SystemConfigsModule: class {},
+}));
+
+/** The port as the app wires it, with the mode decided by the test. */
+const resolvePort = async (enabled: boolean): Promise<WorkspaceCreditsPort> => {
+  @Module({
+    providers: [{ provide: CONTROL_PLANE_MODE, useValue: new ControlPlaneMode(enabled) }],
+    exports: [CONTROL_PLANE_MODE],
+  })
+  class FixedModeModule {}
+
+  const moduleRef = await Test.createTestingModule({
+    imports: [WorkspaceCreditsModule.register(workspaceCreditsBinding)],
+  })
+    .overrideModule(ControlPlaneModule)
+    .useModule(FixedModeModule)
+    .compile();
+  return moduleRef.get<WorkspaceCreditsPort>(WORKSPACE_CREDITS_PORT);
+};
+
+describe('workspaceCreditsBinding', () => {
+  it('provides the CE default while control plane mode is off', async () => {
+    const port = await resolvePort(false);
+
+    expect(port).toBeInstanceOf(UnmeteredWorkspaceCredits);
+    expect(port.isEnabled()).toBe(false);
+  });
+
+  it('provides the metered service in control plane mode', async () => {
+    const port = await resolvePort(true);
+
+    expect(port).toBeInstanceOf(WorkspaceCreditsService);
+    expect(port.isEnabled()).toBe(true);
+  });
+});

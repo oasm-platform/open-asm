@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { eeRegistration } from '../ee-registration';
 import { AdminModule } from './admin/admin.module';
 import { ApiKeysModule } from './apikeys/apikeys.module';
 import { PlatformDocsModule } from './platform-docs/platform-docs.module';
@@ -37,6 +38,7 @@ import { RemoteExecuteModule } from './remote-execute/remote-execute.module';
 import { ReportsModule } from './reports/reports.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-query.module';
+import { WorkspaceCreditsModule } from './workspace-credits/workspace-credits.module';
 
 @Module({
   imports: [
@@ -83,6 +85,8 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     ConnectorsModule,
     EventsModule,
     AttackSurfaceQueryModule,
+    WorkspaceCreditsModule.register(eeRegistration.workspaceCredits),
+    ...eeRegistration.modules,
   ],
 })
 export class CombineModule {}

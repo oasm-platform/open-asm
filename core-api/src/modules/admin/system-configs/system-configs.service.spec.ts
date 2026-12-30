@@ -1,11 +1,12 @@
 import { decrypt } from '@/common/utils/encryption.util';
 
+import { ValidationPipe } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { StorageService } from '@/modules/storage/storage.service';
-import type { SystemSettingsDto } from './dto/system-configs.dto';
+import { SystemSettingsDto } from './dto/system-configs.dto';
 import type { SystemSettings } from './entities/system-config.entity';
 import { SystemConfig } from './entities/system-config.entity';
 import { SystemConfigsService } from './system-configs.service';
@@ -346,6 +347,34 @@ describe('SystemConfigsService', () => {
       expect(result).toEqual({
         message: 'System settings updated successfully',
       });
+    });
+
+    it('writes one internal section with the same merge', async () => {
+      await service.mergeSettingsSection('controlPlane', { enabled: true });
+
+      expect(queryBuilder.setParameter).toHaveBeenCalledWith(
+        'sections',
+        JSON.stringify({ controlPlane: { enabled: true } }),
+      );
+      expect(queryBuilder.where).toHaveBeenCalledWith('id = :id', {
+        id: 'config-id',
+      });
+      expect(queryBuilder.execute).toHaveBeenCalledTimes(1);
+      expect(mockSystemConfigRepository.save).not.toHaveBeenCalled();
+    });
+
+    // The admin API's pipe is what keeps internal sections out of reach
+    it('drops an internal section from an admin request', async () => {
+      const pipe = new ValidationPipe({ whitelist: true, transform: true });
+
+      const dto = (await pipe.transform(
+        { controlPlane: { enabled: false } },
+        { type: 'body', metatype: SystemSettingsDto },
+      )) as SystemSettingsDto;
+      await service.updateSettings(dto);
+
+      expect(dto).not.toHaveProperty('controlPlane');
+      expect(queryBuilder.execute).not.toHaveBeenCalled();
     });
 
     it('skips the update when no section is given', async () => {

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { dirname, join, relative, resolve, sep } from 'path';
 
 /**
@@ -118,7 +118,27 @@ describe('architecture ratchet', () => {
       }),
     );
 
-    expect(sorted(edges)).toEqual(CROSS_MODULE_IMPORTS);
+    // Edges out of `ee/` go away with the folder, which a build may leave out
+    const expected = CROSS_MODULE_IMPORTS.filter(
+      (edge) => existsSync(join(SRC, 'ee')) || !edge.startsWith('ee -> '),
+    );
+    expect(sorted(edges)).toEqual(expected);
+  });
+
+  it('lets only ee-registration.ts import the commercial ee/ folder', () => {
+    // Also `import('..')`, `require('..')` and side-effect imports
+    const specifier = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)'([^']+)'/g;
+    const importers = files
+      .filter(({ area, path }) => area !== 'ee' && toPosix(path) !== 'ee-registration.ts')
+      .filter(({ path, code }) =>
+        [...code.matchAll(specifier)].some(([, from]) => {
+          const target = resolveSpecifier(path, from);
+          return target !== undefined && toPosix(target).split('/')[0] === 'ee';
+        }),
+      )
+      .map(({ path }) => toPosix(path));
+
+    expect(sorted(importers)).toEqual([]);
   });
 });
 
@@ -129,6 +149,8 @@ const GLOBAL_MODULES = [
   'modules/audit/audit.module.ts',
   'modules/auth/auth.module.ts',
   'modules/event-bridge/event-bridge.module.ts',
+  // Registered once with the binding of the running edition
+  'modules/workspace-credits/workspace-credits.module.ts',
   'modules/workspaces/workspaces.module.ts',
   'services/services.module.ts',
 ];
@@ -220,6 +242,8 @@ const CROSS_MODULE_IMPORTS = [
   'common -> modules/vulnerabilities',
   'common -> modules/workers',
   'common -> modules/workspaces',
+  'ee -> modules/admin',
+  'ee -> modules/workspace-credits',
   'mcp -> modules/agents',
   'mcp -> modules/workspaces',
   'modules/admin -> modules/artifacts',

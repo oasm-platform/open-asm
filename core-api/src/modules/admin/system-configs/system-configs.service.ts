@@ -215,20 +215,37 @@ export class SystemConfigsService {
     );
 
     if (sections.length > 0) {
-      const config = await this.findOrCreateConfig();
-      await this.systemConfigRepository
-        .createQueryBuilder()
-        .update()
-        .set({
-          settings: () =>
-            `settings || (SELECT jsonb_object_agg(s.key, COALESCE(settings -> s.key, '{}'::jsonb) || s.value) FROM jsonb_each(CAST(:sections AS jsonb)) s)`,
-        })
-        .setParameter('sections', JSON.stringify(Object.fromEntries(sections)))
-        .where('id = :id', { id: config.id })
-        .execute();
+      await this.mergeSections(Object.fromEntries(sections));
     }
 
     return { message: 'System settings updated successfully' };
+  }
+
+  /**
+   * Merge one section that the admin API does not own (it is in no DTO). Not
+   * for request input: nothing is validated.
+   * @param section Key in `settings`
+   * @param value Fields to set; the others keep their stored value
+   */
+  async mergeSettingsSection(
+    section: string,
+    value: Record<string, unknown>,
+  ): Promise<void> {
+    await this.mergeSections({ [section]: value });
+  }
+
+  private async mergeSections(sections: Record<string, unknown>): Promise<void> {
+    const config = await this.findOrCreateConfig();
+    await this.systemConfigRepository
+      .createQueryBuilder()
+      .update()
+      .set({
+        settings: () =>
+          `settings || (SELECT jsonb_object_agg(s.key, COALESCE(settings -> s.key, '{}'::jsonb) || s.value) FROM jsonb_each(CAST(:sections AS jsonb)) s)`,
+      })
+      .setParameter('sections', JSON.stringify(sections))
+      .where('id = :id', { id: config.id })
+      .execute();
   }
 
   /**
