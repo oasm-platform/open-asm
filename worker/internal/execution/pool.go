@@ -113,6 +113,8 @@ type PoolManager struct {
 	// tell a draining queue from a wedged one.
 	freedByKey map[string]uint64
 	freedTotal uint64
+	// slotFreed is closed, and replaced, whenever capacity frees up.
+	slotFreed chan struct{}
 	// now is injectable for deterministic Sweep tests; defaults to time.Now.
 	now func() time.Time
 }
@@ -137,6 +139,7 @@ func NewPoolManager(idleTimeout time.Duration, maxReplicasPerImage, maxJobsPerCo
 		owner:               map[string]string{},
 		pendingReplicas:     map[string]replicaRequest{},
 		freedByKey:          map[string]uint64{},
+		slotFreed:           make(chan struct{}),
 		now:                 time.Now,
 	}
 }
@@ -436,6 +439,22 @@ func (p *PoolManager) IsIdle(execID string) bool {
 func (p *PoolManager) markFreedLocked(key string) {
 	p.freedByKey[key]++
 	p.freedTotal++
+	p.wakeWaitersLocked()
+}
+
+// wakeWaitersLocked wakes every queued job, of any image: a slot of one image
+// can also be the node budget another one waits for (must hold mu).
+func (p *PoolManager) wakeWaitersLocked() {
+	close(p.slotFreed)
+	p.slotFreed = make(chan struct{})
+}
+
+// SlotFreed returns a channel that closes the next time capacity frees up. Take
+// it before asking for a slot, so one freed right after a refusal is not missed.
+func (p *PoolManager) SlotFreed() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.slotFreed
 }
 
 // FreedSlots reports how many busy slots have been freed for poolKey and
@@ -550,5 +569,10 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 func (p *PoolManager) ReleaseReplica(token string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if _, ok := p.pendingReplicas[token]; !ok {
+		return
+	}
 	delete(p.pendingReplicas, token)
+	// Add may have taken the reservation over; a woken job then just asks again.
+	p.wakeWaitersLocked()
 }

@@ -595,7 +595,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// of creating another replica. Back off and retry — the job is NOT
 	// failed to Core, the semaphore slot stays held, and imageBackoff is NOT
 	// penalized (quota pressure is not an image failure).
-	// poolRetryDelay is how often a queued job re-asks for a container slot.
+	// A freed slot wakes the job; poolRetryDelay is the fallback.
 	const poolRetryDelay = 2 * time.Second
 
 	// The pool wait deadline is armed once per job — re-arming it per submit
@@ -633,6 +633,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		if reason, cancelled := jobCancelReason(startCtx); cancelled {
 			return failCancelled(reason)
 		}
+		slotFreed := mgr.SlotFreed()
 		execID, err = mgr.Submit(startCtx, spec)
 		for err != nil && errors.Is(err, execution.ErrPoolExhausted) {
 			// A per-image cap drains only when this image frees a slot; the node
@@ -699,8 +700,10 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 				submitCategoryError(cleanupCtx, grpcClient, events, claimOf(job), category, msg)
 				cleanupCancel()
 				return true, false // hadJob=true (job was pulled), caller releases semaphore
+			case <-slotFreed:
 			case <-time.After(poolRetryDelay):
 			}
+			slotFreed = mgr.SlotFreed()
 			execID, err = mgr.Submit(startCtx, spec)
 		}
 		if err != nil {

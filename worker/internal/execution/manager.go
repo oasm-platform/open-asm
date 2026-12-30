@@ -659,6 +659,15 @@ func (m *Manager) FreedSlots(spec JobSpec) (image, node uint64) {
 	return m.pool.FreedSlots(poolKeyFor(spec))
 }
 
+// SlotFreed returns a channel that closes the next time a container slot frees
+// up (see PoolManager.SlotFreed). Nil, which never fires, without a pool.
+func (m *Manager) SlotFreed() <-chan struct{} {
+	if m.pool == nil {
+		return nil
+	}
+	return m.pool.SlotFreed()
+}
+
 // SubmitWithTimeout submits and auto-cancels after timeout (0 disables).
 // Arms its own timer only when spec.Limits does NOT already carry timeoutSeconds,
 // otherwise Submit's built-in timer would fire too — avoid double-arm duplicate cancels.

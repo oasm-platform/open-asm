@@ -129,3 +129,46 @@ func TestPoolWaitDeadlineRestartsOnFreedSlot(t *testing.T) {
 		t.Fatal("no slot freed for the whole budget: must expire")
 	}
 }
+
+// A job queued on a full pool starts when a slot frees up, not at the next
+// poll.
+func TestProcessConnectorJobStartsWhenASlotFrees(t *testing.T) {
+	resetWorkerGlobals()
+	client, _, fakeRT := newWorkerTestSetup(t)
+	mgr := execution.NewManager(fakeRT, 0)
+	mgr.SetPool(execution.NewPoolManager(time.Minute, 1, 1))
+	proxy := connector.NewProxy()
+
+	const image = "ghcr.io/oasm-platform/connector-nmap:7.97"
+	occupier, err := mgr.Submit(context.Background(), execution.JobSpec{Tool: "nmap", Image: image, JobID: "job-occupier"})
+	if err != nil {
+		t.Fatalf("Submit (occupier): %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	go func() {
+		processConnectorJob(ctx, &pb.Job{Id: "job-queued", Tool: "nmap", Image: image}, client, make(chan TuiEvent, 256), mgr, proxy, func() {}, time.Now(), "ports_scanner")
+		close(started)
+	}()
+	time.Sleep(200 * time.Millisecond) // let it find the pool full
+	select {
+	case <-started:
+		t.Fatal("the job did not wait for a slot")
+	default:
+	}
+
+	freedAt := time.Now()
+	if err := mgr.Release(context.Background(), occupier); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the job never started")
+	}
+	if waited := time.Since(freedAt); waited > 500*time.Millisecond {
+		t.Fatalf("the job started %s after the slot was freed", waited)
+	}
+}
