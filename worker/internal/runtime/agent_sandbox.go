@@ -464,13 +464,19 @@ func (s *AgentSandbox) create(ctx context.Context, sessionID string) (string, er
 	name := agentSandboxName(sessionID)
 	resp, err := s.cli.ContainerCreate(ctx, cfg, hc, nil, nil, name)
 	if err != nil && errdefs.IsConflict(err) {
-		resp, err = s.cli.ContainerCreate(ctx, cfg, hc, nil, nil, agentSandboxName(sessionID))
+		name = agentSandboxName(sessionID)
+		resp, err = s.cli.ContainerCreate(ctx, cfg, hc, nil, nil, name)
 	}
 	if err != nil {
+		if !createRefused(err) {
+			s.removeFailedCreate(ctx, name)
+		}
 		return "", fmt.Errorf("sandbox create: %w", err)
 	}
 	if err := s.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
-		_ = s.cli.ContainerRemove(context.Background(), resp.ID, container.RemoveOptions{Force: true})
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sandboxRemoveTimeout)
+		defer cancel()
+		_ = s.remove(rctx, resp.ID)
 		return "", fmt.Errorf("sandbox start: %w", err)
 	}
 	s.logInfo("agent sandbox: started %s for session %s (image %s)", shortID(resp.ID), sessionID, s.image)
@@ -523,11 +529,59 @@ func (s *AgentSandbox) Close(ctx context.Context, sessionID string) error {
 	}
 	id := sess.containerID
 	sess.containerID = ""
-	if err := s.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
-		return fmt.Errorf("sandbox remove %s: %w", shortID(id), err)
+	if err := s.remove(ctx, id); err != nil {
+		return err
 	}
 	s.logInfo("agent sandbox: removed %s for session %s", shortID(id), sessionID)
 	return nil
+}
+
+const sandboxRemoveTimeout = 30 * time.Second
+
+// sandboxRemoveRetry is a var (not const) so tests can shrink it.
+var sandboxRemoveRetry = 10 * time.Second
+
+// remove force-removes a container. Its command would run on, so a removal the
+// engine refuses is tried again until it works: no session names it any more.
+func (s *AgentSandbox) remove(ctx context.Context, id string) error {
+	err := s.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	if err == nil || errdefs.IsNotFound(err) {
+		return nil
+	}
+	s.logWarning("agent sandbox: %s could not be removed, trying again until it is: %v", shortID(id), err)
+	go func() {
+		for {
+			time.Sleep(sandboxRemoveRetry)
+			ctx, cancel := context.WithTimeout(context.Background(), sandboxRemoveTimeout)
+			err := s.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+			cancel()
+			if err == nil || errdefs.IsNotFound(err) {
+				s.logInfo("agent sandbox: removed %s after a failed attempt", shortID(id))
+				return
+			}
+		}
+	}()
+	return fmt.Errorf("sandbox remove %s: %w", shortID(id), err)
+}
+
+// removeFailedCreate removes the container the engine may still make after a
+// create that was called off, looking for it a few times.
+func (s *AgentSandbox) removeFailedCreate(ctx context.Context, name string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedCreateTimeout)
+	defer cancel()
+	for attempt := range failedCreateChecks {
+		if attempt > 0 {
+			time.Sleep(failedCreateRetryDelay)
+		}
+		err := s.cli.ContainerRemove(ctx, name, container.RemoveOptions{Force: true})
+		if err == nil {
+			return
+		}
+		if !errdefs.IsNotFound(err) {
+			_ = s.remove(ctx, name)
+			return
+		}
+	}
 }
 
 // CloseAll removes every session container (worker shutdown).

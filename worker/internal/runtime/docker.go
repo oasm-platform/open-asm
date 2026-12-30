@@ -963,6 +963,9 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 			name = buildContainerName(spec.Tool, poolRef)
 			resp, err = d.cli.ContainerCreate(ctx, config, hostConfig, nil, nil, name)
 		}
+		if createRefused(err) {
+			return Handle{}, fmt.Errorf("container create: %w", err)
+		}
 		if err != nil {
 			return d.removeFailedCreate(ctx, name, createID), fmt.Errorf("container create: %w", err)
 		}
@@ -1026,6 +1029,13 @@ func (d *DockerRuntime) removeUnstarted(ctx context.Context, id string) Handle {
 		return Handle{ID: id}
 	}
 	return Handle{}
+}
+
+// createRefused reports an answer that says no container was made. After any
+// other failure there may be one.
+func createRefused(err error) bool {
+	return errdefs.IsInvalidParameter(err) || errdefs.IsNotFound(err) || errdefs.IsConflict(err) ||
+		errdefs.IsForbidden(err) || errdefs.IsUnauthorized(err)
 }
 
 // removeFailedCreate removes the container a failed ContainerCreate may have
