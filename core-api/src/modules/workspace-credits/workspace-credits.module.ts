@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import type { DynamicModule, FactoryProvider, ModuleMetadata, Provider } from '@nestjs/common';
 import { UnmeteredWorkspaceCredits } from './unmetered-workspace-credits';
+import { WorkspaceCreditsController } from './workspace-credits.controller';
 import { WORKSPACE_CREDITS_PORT } from './workspace-credits.port';
 import type { WorkspaceCreditsPort } from './workspace-credits.port';
 
@@ -27,6 +28,7 @@ export class WorkspaceCreditsModule {
     return {
       module: WorkspaceCreditsModule,
       imports: binding?.imports ?? [],
+      controllers: [WorkspaceCreditsController],
       providers: [provider],
       exports: [WORKSPACE_CREDITS_PORT],
     };

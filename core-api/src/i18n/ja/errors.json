@@ -379,5 +379,20 @@
   "cveSourceUnreachable": "CVE ソースに接続できないか、アドレスが公開されていません",
   "cveSourceTokenRejected": "CVE ソースがトークンを拒否しました",
   "cveSourceError": "CVE ソースがエラーを返しました",
-  "cveSourceNoRecord": "CVE ソースはこの形式でテスト用 CVE のレコードを返しませんでした"
+  "cveSourceNoRecord": "CVE ソースはこの形式でテスト用 CVE のレコードを返しませんでした",
+  "insufficientCredits": "クレジットが不足しています（必要: {required}、利用可能: {available}）",
+  "creditAmountOutOfRange": "amount は 1 から {MAX_CREDIT_AMOUNT} までの整数にする必要があります",
+  "creditStartsAtInvalid": "startsAt には有効な日付を指定してください",
+  "creditExpiresAtInvalid": "expiresAt には有効な日付を指定してください",
+  "creditExpiresInDaysInvalid": "expiresInDays には正の整数を指定してください",
+  "creditExpiryExactlyOne": "expiresAt と expiresInDays のどちらか一方だけを指定してください",
+  "creditExpiryTooFar": "expiresAt は startsAt から {MAX_GRANT_LIFETIME_YEARS} 年以内にする必要があります",
+  "creditExpiryNotAfterStart": "expiresAt は startsAt より後にする必要があります",
+  "creditIdempotencyKeyLength": "idempotencyKey は 1～{MAX_IDEMPOTENCY_KEY_LENGTH} 文字にする必要があります",
+  "creditIdempotencyKeyReused": "この idempotencyKey は別の取引ですでに使用されています",
+  "creditPeriodAnchorInvalid": "periodAnchor には有効な日付を指定してください",
+  "creditPeriodAnchorEarlier": "periodAnchor は保存済みの値より前にできません",
+  "creditPeriodAnchorFuture": "periodAnchor は現在より 5 分を超えて先の日時にできません",
+  "creditGrantRejected": "クレジットの付与は拒否されました: {rejectReason}",
+  "creditGrantNotPosted": "クレジットの付与はまだ記帳されていません。同じ idempotencyKey でもう一度リクエストしてください"
 }

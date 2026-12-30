@@ -379,5 +379,20 @@
   "cveSourceUnreachable": "The CVE source could not be reached, or its address is not public",
   "cveSourceTokenRejected": "The CVE source rejected the token",
   "cveSourceError": "The CVE source answered with an error",
-  "cveSourceNoRecord": "The CVE source returned no record of the test CVE in this format"
+  "cveSourceNoRecord": "The CVE source returned no record of the test CVE in this format",
+  "insufficientCredits": "Not enough credits: {required} required, {available} available",
+  "creditAmountOutOfRange": "amount must be an integer from 1 to {MAX_CREDIT_AMOUNT}",
+  "creditStartsAtInvalid": "startsAt must be a valid date",
+  "creditExpiresAtInvalid": "expiresAt must be a valid date",
+  "creditExpiresInDaysInvalid": "expiresInDays must be a positive integer",
+  "creditExpiryExactlyOne": "Provide exactly one of expiresAt or expiresInDays",
+  "creditExpiryTooFar": "expiresAt must be within {MAX_GRANT_LIFETIME_YEARS} years of startsAt",
+  "creditExpiryNotAfterStart": "expiresAt must be after startsAt",
+  "creditIdempotencyKeyLength": "idempotencyKey must be 1 to {MAX_IDEMPOTENCY_KEY_LENGTH} characters",
+  "creditIdempotencyKeyReused": "idempotencyKey was already used for another transaction",
+  "creditPeriodAnchorInvalid": "periodAnchor must be a valid date",
+  "creditPeriodAnchorEarlier": "periodAnchor must not be earlier than the stored one",
+  "creditPeriodAnchorFuture": "periodAnchor must not be more than 5 minutes in the future",
+  "creditGrantRejected": "The credit grant was rejected: {rejectReason}",
+  "creditGrantNotPosted": "The credit grant is not posted yet; send the request again with the same idempotencyKey"
 }

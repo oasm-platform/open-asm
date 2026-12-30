@@ -379,5 +379,20 @@
   "cveSourceUnreachable": "Không kết nối được tới nguồn CVE, hoặc địa chỉ không công khai",
   "cveSourceTokenRejected": "Nguồn CVE từ chối token",
   "cveSourceError": "Nguồn CVE trả về lỗi",
-  "cveSourceNoRecord": "Nguồn CVE không trả về bản ghi của CVE thử theo định dạng này"
+  "cveSourceNoRecord": "Nguồn CVE không trả về bản ghi của CVE thử theo định dạng này",
+  "insufficientCredits": "Không đủ credit: cần {required}, hiện có {available}",
+  "creditAmountOutOfRange": "amount phải là số nguyên từ 1 đến {MAX_CREDIT_AMOUNT}",
+  "creditStartsAtInvalid": "startsAt phải là ngày hợp lệ",
+  "creditExpiresAtInvalid": "expiresAt phải là ngày hợp lệ",
+  "creditExpiresInDaysInvalid": "expiresInDays phải là số nguyên dương",
+  "creditExpiryExactlyOne": "Chỉ cung cấp đúng một trong expiresAt hoặc expiresInDays",
+  "creditExpiryTooFar": "expiresAt phải trong vòng {MAX_GRANT_LIFETIME_YEARS} năm kể từ startsAt",
+  "creditExpiryNotAfterStart": "expiresAt phải sau startsAt",
+  "creditIdempotencyKeyLength": "idempotencyKey phải dài từ 1 đến {MAX_IDEMPOTENCY_KEY_LENGTH} ký tự",
+  "creditIdempotencyKeyReused": "idempotencyKey đã được dùng cho một giao dịch khác",
+  "creditPeriodAnchorInvalid": "periodAnchor phải là ngày hợp lệ",
+  "creditPeriodAnchorEarlier": "periodAnchor không được sớm hơn giá trị đã lưu",
+  "creditPeriodAnchorFuture": "periodAnchor không được ở tương lai quá 5 phút",
+  "creditGrantRejected": "Yêu cầu cấp credit đã bị từ chối: {rejectReason}",
+  "creditGrantNotPosted": "Khoản cấp credit chưa được ghi sổ; hãy gửi lại yêu cầu với cùng idempotencyKey"
 }

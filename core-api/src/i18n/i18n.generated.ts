@@ -2639,6 +2639,21 @@ export type I18nTranslations = {
         "cveSourceTokenRejected": string;
         "cveSourceError": string;
         "cveSourceNoRecord": string;
+        "insufficientCredits": string;
+        "creditAmountOutOfRange": string;
+        "creditStartsAtInvalid": string;
+        "creditExpiresAtInvalid": string;
+        "creditExpiresInDaysInvalid": string;
+        "creditExpiryExactlyOne": string;
+        "creditExpiryTooFar": string;
+        "creditExpiryNotAfterStart": string;
+        "creditIdempotencyKeyLength": string;
+        "creditIdempotencyKeyReused": string;
+        "creditPeriodAnchorInvalid": string;
+        "creditPeriodAnchorEarlier": string;
+        "creditPeriodAnchorFuture": string;
+        "creditGrantRejected": string;
+        "creditGrantNotPosted": string;
     };
     "files": {
         "grid.folders": string;

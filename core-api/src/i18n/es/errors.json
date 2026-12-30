@@ -379,5 +379,20 @@
   "cveSourceUnreachable": "No se pudo conectar con la fuente de CVE o su dirección no es pública",
   "cveSourceTokenRejected": "La fuente de CVE rechazó el token",
   "cveSourceError": "La fuente de CVE respondió con un error",
-  "cveSourceNoRecord": "La fuente de CVE no devolvió ningún registro del CVE de prueba en este formato"
+  "cveSourceNoRecord": "La fuente de CVE no devolvió ningún registro del CVE de prueba en este formato",
+  "insufficientCredits": "Créditos insuficientes: se necesitan {required} y hay {available} disponibles",
+  "creditAmountOutOfRange": "amount debe ser un número entero entre 1 y {MAX_CREDIT_AMOUNT}",
+  "creditStartsAtInvalid": "startsAt debe ser una fecha válida",
+  "creditExpiresAtInvalid": "expiresAt debe ser una fecha válida",
+  "creditExpiresInDaysInvalid": "expiresInDays debe ser un número entero positivo",
+  "creditExpiryExactlyOne": "Indique solo uno de expiresAt o expiresInDays",
+  "creditExpiryTooFar": "expiresAt no puede superar en más de {MAX_GRANT_LIFETIME_YEARS} años a startsAt",
+  "creditExpiryNotAfterStart": "expiresAt debe ser posterior a startsAt",
+  "creditIdempotencyKeyLength": "idempotencyKey debe tener entre 1 y {MAX_IDEMPOTENCY_KEY_LENGTH} caracteres",
+  "creditIdempotencyKeyReused": "idempotencyKey ya se usó en otra transacción",
+  "creditPeriodAnchorInvalid": "periodAnchor debe ser una fecha válida",
+  "creditPeriodAnchorEarlier": "periodAnchor no puede ser anterior al guardado",
+  "creditPeriodAnchorFuture": "periodAnchor no puede estar más de 5 minutos en el futuro",
+  "creditGrantRejected": "Se rechazó la concesión de créditos: {rejectReason}",
+  "creditGrantNotPosted": "La concesión de créditos aún no se ha registrado; vuelva a enviar la solicitud con el mismo idempotencyKey"
 }
