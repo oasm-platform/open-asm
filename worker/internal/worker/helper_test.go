@@ -15,6 +15,8 @@ func TestSetupCmdEnv_DropsSecretEnv(t *testing.T) {
 	t.Setenv("Worker_Token_File", "/app/state/.worker-token")
 	t.Setenv("OASM_CLOUD_APIKEY", "cloud-key")
 	t.Setenv("oasm_lower", "x")
+	t.Setenv("DOCKER_AUTH_CONFIG", `{"auths":{}}`)
+	t.Setenv("DOCKER_HOST", "tcp://engine:2376")
 	t.Setenv("SANDBOX_KEEP_ME", "kept")
 	t.Setenv("MYWORKER_API", "kept-too") // prefix match only, not substring
 
@@ -22,7 +24,7 @@ func TestSetupCmdEnv_DropsSecretEnv(t *testing.T) {
 
 	for _, e := range env {
 		u := strings.ToUpper(e)
-		if strings.HasPrefix(u, "WORKER_") || strings.HasPrefix(u, "OASM_") {
+		if strings.HasPrefix(u, "WORKER_") || strings.HasPrefix(u, "OASM_") || strings.HasPrefix(u, "DOCKER_") {
 			t.Errorf("secret env leaked to command: %q", e)
 		}
 	}
@@ -54,6 +56,7 @@ func TestIsSecretEnv(t *testing.T) {
 		"worker_x=y":       true,
 		"OASM_CONFIG={}":   true,
 		"Oasm_A=b":         true,
+		"DOCKER_CONFIG=/x": true,
 		"WORKER=x":         false,
 		"OASM=x":           false,
 		"HOME=/root":       false,

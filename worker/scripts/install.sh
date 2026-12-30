@@ -489,7 +489,7 @@ build_rerun_command() {
     local max_concurrency="$4"
     local network="$5"
 
-    local cmd="\"${binary_path}\" --api-key \"${API_KEY}\" --grpc-host \"${grpc_host}\" --grpc-port ${grpc_port}"
+    local cmd="WORKER_API_KEY=\"${API_KEY}\" \"${binary_path}\" --grpc-host \"${grpc_host}\" --grpc-port ${grpc_port}"
 
     if [[ -n "$max_concurrency" ]]; then
         cmd="${cmd} --max-concurrency ${max_concurrency}"
@@ -519,8 +519,9 @@ start_worker() {
     fi
     info ""
 
+    # Not as an argument: every user of the machine can read those.
+    export WORKER_API_KEY="$API_KEY"
     local args=(
-        "--api-key" "$API_KEY"
         "--grpc-host" "$GRPC_HOST"
         "--grpc-port" "$GRPC_PORT"
     )
@@ -619,7 +620,7 @@ main() {
     else
         gray "Run with --run flag to start the worker immediately."
         gray "Example:"
-        gray "  \"${binary_path}\" --api-key \"${API_KEY}\""
+        gray "  WORKER_API_KEY=\"${API_KEY}\" \"${binary_path}\""
         echo ""
     fi
 }
