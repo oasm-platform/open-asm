@@ -1,0 +1,143 @@
+package worker
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"oasm-worker/internal/connector"
+	connectorpb "oasm-worker/internal/gen/connector"
+)
+
+// Set once: drains that outlive their test still read these.
+func TestMain(m *testing.M) {
+	resultRetryBase, resultRetryMax = 5*time.Millisecond, 20*time.Millisecond
+	resultRetryBudget, resultShutdownGrace = 300*time.Millisecond, 300*time.Millisecond
+	os.Exit(m.Run())
+}
+
+// finishedJob runs the drain of a job whose connector reported one finding and
+// finished. It returns the job's completion event and the drain's end; released
+// closes when the job gives its slot back.
+func finishedJob(t *testing.T, ctx context.Context, refuse func(n int) error) (srv *testJobsServer, completed <-chan TuiEvent, released <-chan struct{}) {
+	t.Helper()
+	resetWorkerGlobals()
+	client, srv, _ := newWorkerTestSetup(t)
+	srv.refuseCalls(refuse)
+	proxy := connector.NewProxy()
+	events := make(chan TuiEvent, 256)
+
+	const execID = "exec-deliver"
+	slot := make(chan struct{})
+	bridgeMu.Lock()
+	bridge[execID] = &bridgeEntry{jobID: "job-deliver", category: "vulnerabilities", release: func() { close(slot) }}
+	bridgeMu.Unlock()
+	resultCh := make(chan connector.ResultMsg, 4)
+	proxy.Register(execID, resultCh)
+	proxy.ForwardResult(execID, nil, []*connectorpb.Finding{{Name: "CVE-2024-0001"}})
+	proxy.MarkDone(execID)
+	proxy.OnConnectorDown(execID)
+
+	done := make(chan TuiEvent, 1)
+	go func() {
+		handleConnectorResult(ctx, execID, client, events, proxy, resultCh, time.Now(), time.Minute, nil, nil)
+		close(events)
+		for e := range events {
+			if e.Type == EventJobCompleted {
+				done <- e
+			}
+		}
+	}()
+	return srv, done, slot
+}
+
+func waitCompleted(t *testing.T, completed <-chan TuiEvent) TuiEvent {
+	t.Helper()
+	select {
+	case e := <-completed:
+		return e
+	case <-time.After(5 * time.Second):
+		t.Fatal("the job never completed")
+		return TuiEvent{}
+	}
+}
+
+// A result core cannot take right now is kept, with the job's slot, until core
+// takes it: once and whole.
+func TestResultIsSentAgainUntilCoreHasIt(t *testing.T) {
+	var released <-chan struct{}
+	ready := make(chan struct{})
+	srv, completed, slot := finishedJob(t, context.Background(), func(n int) error {
+		<-ready
+		select {
+		case <-released:
+			t.Error("the slot was released before core had the result")
+		default:
+		}
+		switch n {
+		case 1:
+			return status.Error(codes.Unavailable, "core is restarting")
+		case 2:
+			return status.Error(codes.Unknown, "storage is down")
+		case 3:
+			return status.Error(codes.Unauthenticated, "token rotated")
+		}
+		return nil
+	})
+	released = slot
+	close(ready)
+
+	if e := waitCompleted(t, completed); !e.Success {
+		t.Fatalf("job reported as failed: %+v", e)
+	}
+	<-released
+	results := srv.getResults()
+	if len(results) != 1 || results[0].isError || len(results[0].vulns) != 1 {
+		t.Fatalf("core got %+v, want the finding exactly once", results)
+	}
+}
+
+func TestResultCoreRefusesForGoodIsNotRepeated(t *testing.T) {
+	srv, completed, _ := finishedJob(t, context.Background(), func(int) error {
+		return status.Error(codes.InvalidArgument, "bad result")
+	})
+	if e := waitCompleted(t, completed); e.Success || e.ErrorMsg == "" {
+		t.Fatalf("a result core refused must not count as a success: %+v", e)
+	}
+	if n := srv.callCount(); n != 1 {
+		t.Fatalf("sent %d times, want 1", n)
+	}
+}
+
+func TestResultRetriesAreBoundedWhileCoreFails(t *testing.T) {
+	_, completed, _ := finishedJob(t, context.Background(), func(int) error {
+		return status.Error(codes.Internal, "always")
+	})
+	if e := waitCompleted(t, completed); e.Success {
+		t.Fatalf("got success: %+v", e)
+	}
+}
+
+// Stopping the worker cancels the session: the result still gets a short time.
+func TestResultDeliveryOutlivesTheSessionBriefly(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	srv, completed, _ := finishedJob(t, ctx, func(n int) error {
+		if n < 3 {
+			return status.Error(codes.Unavailable, "")
+		}
+		return nil
+	})
+	if e := waitCompleted(t, completed); !e.Success || len(srv.getResults()) != 1 {
+		t.Fatalf("event %+v, results %+v", e, srv.getResults())
+	}
+
+	_, completed, _ = finishedJob(t, ctx, func(int) error { return status.Error(codes.Unavailable, "") })
+	if e := waitCompleted(t, completed); e.Success {
+		t.Fatalf("got success: %+v", e)
+	}
+}

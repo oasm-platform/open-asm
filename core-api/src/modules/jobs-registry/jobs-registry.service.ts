@@ -697,6 +697,11 @@ export class JobsRegistryService {
         runGeneration: dto.runGeneration,
       },
       {
+        // A worker whose call timed out sends the same report again. While the
+        // first is still queued or being stored, BullMQ ignores the second.
+        ...(typeof dto.runGeneration === 'number' && {
+          jobId: `${dto.jobId}-${dto.runGeneration}-${workerId}`,
+        }),
         attempts: 3,
         backoff: {
           type: 'exponential',

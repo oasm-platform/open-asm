@@ -1411,6 +1411,30 @@ describe('JobsRegistryService', () => {
       );
     });
 
+    it('gives a repeated report of a run the same queue id', async () => {
+      const report = { jobId: 'j1', error: false, runGeneration: 2 };
+      const ids: unknown[] = [];
+      for (const [worker, dto] of [
+        ['worker-1', report],
+        ['worker-1', report],
+        ['worker-2', report],
+        ['worker-1', { ...report, runGeneration: 3 }],
+        ['worker-1', { jobId: 'j1', error: false }],
+      ] as const) {
+        await service.updateResultByCategory(
+          worker,
+          dto,
+          ToolCategory.PORTS_SCANNER,
+        );
+        ids.push((queueAdd().mock.lastCall as [string, unknown, { jobId?: string }])[2].jobId);
+      }
+
+      expect(ids[1]).toBe(ids[0]);
+      expect(new Set(ids.slice(1, 4)).size).toBe(3);
+      // An older worker names no run: nothing tells its reports apart.
+      expect(ids[4]).toBeUndefined();
+    });
+
     it('queues the run a deprecated result names', async () => {
       await service.updateResult('worker-1', {
         jobId: 'j1',

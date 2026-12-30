@@ -86,8 +86,12 @@ func (s *testWorkerServer) Join(_ context.Context, _ *workerspb.JoinRequest) (*w
 type testJobsServer struct {
 	pb.UnimplementedJobsRegistryServiceServer
 
-	mu      sync.Mutex
-	nextFn  func() (*pb.Job, error)
+	mu     sync.Mutex
+	nextFn func() (*pb.Job, error)
+	// refuse, when set, answers the n-th call (from 1) of the server with an
+	// error; nil lets it through.
+	refuse  func(n int) error
+	calls   int
 	results []capturedResult
 }
 
@@ -100,6 +104,35 @@ type capturedResult struct {
 	ports   []int32
 	// runGeneration is what the result request carried; nil when absent.
 	runGeneration *int32
+}
+
+func (s *testJobsServer) intercept(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	s.mu.Lock()
+	refuse := s.refuse
+	if refuse != nil {
+		s.calls++
+	}
+	n := s.calls
+	s.mu.Unlock()
+	if refuse != nil {
+		if err := refuse(n); err != nil {
+			return nil, err
+		}
+	}
+	return handler(ctx, req)
+}
+
+// refuseCalls counts calls from now on and answers them through fn first.
+func (s *testJobsServer) refuseCalls(fn func(n int) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls, s.refuse = 0, fn
+}
+
+func (s *testJobsServer) callCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
 }
 
 func (s *testJobsServer) Next(_ context.Context, _ *pb.Worker) (*pb.Job, error) {
@@ -203,9 +236,9 @@ func newWorkerTestSetup(t *testing.T) (*grpcclient.Client, *testJobsServer, *run
 	// Not every test resets the globals first: leave no image backing off.
 	t.Cleanup(func() { imageBackoff = execution.NewImageBackoff() })
 	lis := bufconn.Listen(64 * 1024)
-	grpcSrv := grpc.NewServer()
 	workerSrv := &testWorkerServer{}
 	jobsSrv := &testJobsServer{}
+	grpcSrv := grpc.NewServer(grpc.UnaryInterceptor(jobsSrv.intercept))
 	workerspb.RegisterWorkersServiceServer(grpcSrv, workerSrv)
 	pb.RegisterJobsRegistryServiceServer(grpcSrv, jobsSrv)
 	go func() { _ = grpcSrv.Serve(lis) }()
