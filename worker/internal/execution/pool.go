@@ -58,6 +58,8 @@ type poolEntry struct {
 	// Direct: created for an egress: direct job, so attached to the bridge
 	// and outside the egress proxy; never reused by a routed job.
 	Direct bool
+	// EnvConfig: created with a config profile in its env (OASM_CONFIG).
+	EnvConfig bool
 	// route is routeFingerprint of the creating job's upstream route ("" =
 	// direct), suffixed "+public-only" for a public-only job; only a job with
 	// the same route reuses the container. A digest, but still never log it.
@@ -227,7 +229,7 @@ func (p *PoolManager) unindexIdle(cid, key string) {
 // caller then creates a fresh container). MaxJobsPerContainer=1 is enforced
 // structurally: busy entries are not in the idle queue.
 func (p *PoolManager) Acquire(execID, image string) (string, bool) {
-	handle, ok := p.AcquireHandle(execID, image, "", "")
+	handle, ok := p.AcquireHandle(execID, image, "", "", true)
 	return handle.ID, ok
 }
 
@@ -239,8 +241,9 @@ func (p *PoolManager) Acquire(execID, image string) (string, bool) {
 // job's routeFingerprint: the container's connector may still hold tunnels
 // dialled under its last route, so only a job with the same route gets it. A
 // routed job never gets a direct container either: it would go around the
-// egress proxy that enforces the route.
-func (p *PoolManager) AcquireHandle(execID, image, tenant, route string) (runtime.Handle, bool) {
+// egress proxy that enforces the route. Nor does a job without config get a
+// container with config in its env, which the connector would fall back to.
+func (p *PoolManager) AcquireHandle(execID, image, tenant, route string, hasConfig bool) (runtime.Handle, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := normalizePoolKey(image)
@@ -254,7 +257,7 @@ func (p *PoolManager) AcquireHandle(execID, image, tenant, route string) (runtim
 			p.idleByKey[key] = q
 			continue
 		}
-		if e.Tenant != tenant || e.route != route || (route != "" && e.Direct) {
+		if e.Tenant != tenant || e.route != route || (route != "" && e.Direct) || (e.EnvConfig && !hasConfig) {
 			i++
 			continue
 		}
