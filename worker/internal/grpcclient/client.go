@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"oasm-worker/internal/config"
@@ -125,12 +126,17 @@ func NewClient(apiKey, grpcHost string, logger Logger, dialOpts ...grpc.DialOpti
 	}
 
 	auth := &tokenAuth{}
+	// The default grows to 2 min. A core that is back sweeps the workers it has
+	// not heard from after 60 s and starts their jobs over.
+	redial := backoff.DefaultConfig
+	redial.MaxDelay = 5 * time.Second
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithPerRPCCredentials(auth),
 		// Match core-api's 64 MB send limit: a claimed batch of custom-template
 		// jobs (presigned URLs per job) outgrows gRPC's 4 MB default.
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxRecvMsgBytes)),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: redial, MinConnectTimeout: 20 * time.Second}),
 	}
 	opts = append(opts, dialOpts...)
 
