@@ -272,28 +272,44 @@ func processJob(ctx context.Context, job *pb.Job, grpcClient *grpcclient.Client,
 // concatenated, not re-marshalled. Masking works on text, so a secret holding
 // quotes or backslashes can break the array: then each item is masked on its
 // own and the ones that stop being valid JSON are dropped (counted in dropped).
-func dataItemsRaw(items []json.RawMessage, mask *security.SecretMasker) (raw string, dropped int) {
-	join := func(parts []string) string { return "[" + strings.Join(parts, ",") + "]" }
-	parts := make([]string, len(items))
-	for i, it := range items {
-		parts[i] = string(it)
-	}
-	if masked := mask.Mask(join(parts)); json.Valid([]byte(masked)) {
+func dataItemsRaw(items []string, mask *security.SecretMasker) (raw string, dropped int) {
+	joined := joinArray(items)
+	masked := mask.Mask(joined)
+	if masked == joined || json.Valid([]byte(masked)) {
 		return masked, 0
 	}
-	kept := parts[:0]
-	for _, p := range parts {
-		if m := mask.Mask(p); json.Valid([]byte(m)) {
+	var kept []string
+	for _, it := range items {
+		if m := mask.Mask(it); json.Valid([]byte(m)) {
 			kept = append(kept, m)
 		} else {
 			dropped++
 		}
 	}
-	return join(kept), dropped
+	return joinArray(kept), dropped
+}
+
+// joinArray builds the JSON array in one allocation: it can be many MiB.
+func joinArray(items []string) string {
+	size := len("[]") + len(items)
+	for _, it := range items {
+		size += len(it)
+	}
+	var b strings.Builder
+	b.Grow(size)
+	b.WriteByte('[')
+	for i, it := range items {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(it)
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 // dataRaw is dataItemsRaw plus the drop warning.
-func dataRaw(log *TuiLogger, jobID string, items []json.RawMessage, mask *security.SecretMasker) string {
+func dataRaw(log *TuiLogger, jobID string, items []string, mask *security.SecretMasker) string {
 	raw, dropped := dataItemsRaw(items, mask)
 	if dropped > 0 {
 		log.Warning("[%s] dropped %d item(s) that were not valid JSON after masking", jobID, dropped)
@@ -913,7 +929,7 @@ func handleConnectorResult(ctx context.Context, execID string, grpcClient *grpcc
 	var ports []int32
 	// Structured subdomains / http_probe items (Finding.Data, one JSON object
 	// each), submitted once at drain end as a JSON array in raw.
-	var dataItems []json.RawMessage
+	var dataItems []string
 	// dataBytes is the length of dataItems joined as a JSON array ("[" plus
 	// each item and its trailing "," or "]").
 	dataBytes := 1
@@ -1004,7 +1020,7 @@ drain:
 					case dataBytes+len(d)+1 > maxDataRawBytes:
 						resultOversized = true
 					default:
-						dataItems = append(dataItems, json.RawMessage(d))
+						dataItems = append(dataItems, d)
 						dataBytes += len(d) + 1
 					}
 				}
@@ -1184,6 +1200,7 @@ drain:
 	cutOff := !hadDone && ctx.Err() != nil
 	partialOK := !cutOff && (hasError || !hadDone) && (len(vulns) > 0 || len(urls) > 0 || len(ports) > 0 || len(dataItems) > 0 || singleData != "")
 
+	results := len(vulns) + len(urls) + len(ports) + len(dataItems)
 	// collectedRaw is built once: it can be large and a delivery may repeat.
 	collectedRaw := sync.OnceValue(func() string {
 		switch mode {
@@ -1191,7 +1208,9 @@ drain:
 			// The last non-empty payload; "" when the connector sent none.
 			return maskSingleData(entry.mask, singleData)
 		case resultDataArray:
-			return dataRaw(log, entry.jobID, dataItems, entry.mask)
+			raw := dataRaw(log, entry.jobID, dataItems, entry.mask)
+			dataItems = nil // its text is in raw now: free it before the send
+			return raw
 		default:
 			return ""
 		}
@@ -1273,7 +1292,7 @@ drain:
 		errDetail = "-"
 	}
 	finishedMsg := fmt.Sprintf("[%s] connector job finished: exec=%s success=%t error=%s duration=%s results=%d",
-		entry.jobID, execID, succeeded, errDetail, time.Since(startTime), len(vulns)+len(urls)+len(ports)+len(dataItems))
+		entry.jobID, execID, succeeded, errDetail, time.Since(startTime), results)
 	if succeeded {
 		log.Success("%s", finishedMsg)
 	} else {

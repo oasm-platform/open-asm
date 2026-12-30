@@ -244,7 +244,7 @@ func startWorker(t *testing.T, core *startCore, engine *startEngine, configure f
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.MaxRecvMsgSize(64 << 20)) // as core-api
 	workerspb.RegisterWorkersServiceServer(srv, core)
 	pb.RegisterJobsRegistryServiceServer(srv, core)
 	go func() { _ = srv.Serve(lis) }()
