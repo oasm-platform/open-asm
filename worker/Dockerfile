@@ -35,15 +35,21 @@ ENV APP_VERSION=$APP_VERSION
 
 WORKDIR /app
 
-# ca-certificates for TLS, bash and network tools for agent commands. No
-# browser: screenshots and the agent browser run in the Obscura connector.
+# ca-certificates for TLS, bash and network tools for agent commands, tini to
+# reap what those commands leave in the background. No browser: screenshots and
+# the agent browser run in the Obscura connector.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     bash \
     curl \
     iputils-ping \
     dnsutils \
+    tini \
     && rm -rf /var/lib/apt/lists/*
+
+# tini holds the worker's environment. Without read permission on its binary the
+# kernel makes the process non-dumpable, as the worker makes itself.
+RUN chmod 0711 /usr/bin/tini
 
 # Create tool directory and persistent state directory (worker token file —
 # survives container recreation so the join identity, and therefore orphan
@@ -81,5 +87,7 @@ LABEL org.opencontainers.image.description="Attack Surface Management worker age
 LABEL org.opencontainers.image.vendor="OASM Platform"
 LABEL org.opencontainers.image.version=$APP_VERSION
 
-# Entrypoint
-ENTRYPOINT ["/app/oasm-worker"]
+# Entrypoint. tini forwards signals to the worker and exits with its status. It
+# is started through env because the runtime still has the capability to read
+# every file when it starts PID 1, which would defeat the chmod above.
+ENTRYPOINT ["/usr/bin/env", "/usr/bin/tini", "--", "/app/oasm-worker"]
