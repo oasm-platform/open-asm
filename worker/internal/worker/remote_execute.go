@@ -181,29 +181,24 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 		defer sbSessions.closeAll()
 	}
 
-	for {
+	var backoff streamBackoff
+	for wait := time.Duration(0); ; {
 		select {
 		case <-ctx.Done():
 			log.Info("Remote execute handler shutting down")
 			return
-		default:
+		case <-time.After(wait):
 		}
 
 		log.Info("Subscribing to remote execute stream...")
 
 		handler, err := grpcClient.RemoteExecuteSubscribe(ctx)
 		if err != nil {
-			log.ErrorE("Failed to subscribe, retrying in 5s", err)
-
-			timer := time.NewTimer(5 * time.Second)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-				continue
-			}
+			wait = backoff.next(0)
+			log.ErrorE(fmt.Sprintf("Failed to subscribe, retrying in %s", wait.Round(time.Millisecond)), err)
+			continue
 		}
+		openedAt := time.Now()
 
 		log.Success("Remote execute stream connected (worker: %s)", grpcClient.WorkerID())
 
@@ -364,6 +359,7 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 			delete(activeSessions, sessionID)
 		}
 		sessionsMu.Unlock()
+		wait = backoff.next(time.Since(openedAt))
 	}
 }
 
