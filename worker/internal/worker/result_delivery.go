@@ -17,7 +17,8 @@ var (
 	// resultAttemptTimeout covers a result of the maximum size (64 MiB) on a
 	// slow link.
 	resultAttemptTimeout = 2 * time.Minute
-	// resultRetryBudget bounds the retries while core answers with an error.
+	// resultRetryBudget bounds the retries while core answers with an error,
+	// counted from the last attempt that found it unreachable.
 	// An unreachable core is not bounded: the worker can claim nothing else
 	// until it is back.
 	resultRetryBudget = 10 * time.Minute
@@ -47,7 +48,10 @@ func deliverResult(ctx context.Context, log *TuiLogger, jobID string, send func(
 			return nil
 		}
 		unreachable, retryable := classifySubmitError(err)
-		if !retryable || dctx.Err() != nil || (!unreachable && time.Since(start) > resultRetryBudget) {
+		if unreachable {
+			start = time.Now()
+		}
+		if !retryable || dctx.Err() != nil || time.Since(start) > resultRetryBudget {
 			return err
 		}
 		if attempt == 1 {
@@ -72,7 +76,7 @@ func classifySubmitError(err error) (unreachable, retryable bool) {
 		return false, false
 	}
 	switch st.Code() {
-	case codes.Unavailable:
+	case codes.Unavailable, codes.DeadlineExceeded: // the network may swallow the packets
 		return true, true
 	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.PermissionDenied,
 		codes.FailedPrecondition, codes.OutOfRange, codes.Unimplemented,

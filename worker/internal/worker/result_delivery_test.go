@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,5 +165,28 @@ func TestResultWithInvalidUTF8IsSent(t *testing.T) {
 		if r.raw != "server: caf\uFFFD" {
 			t.Errorf("%s: raw = %q", r.jobID, r.raw)
 		}
+	}
+}
+
+// The time core was unreachable does not use up the time it may answer with
+// errors, however the outage shows.
+func TestResultOutlivesAnOutageAndAnErrorAfterIt(t *testing.T) {
+	for _, outage := range []codes.Code{codes.Unavailable, codes.DeadlineExceeded} {
+		t.Run(outage.String(), func(t *testing.T) {
+			start := time.Now()
+			var failed atomic.Bool
+			_, completed, _ := finishedJob(t, context.Background(), func(int) error {
+				if time.Since(start) < 2*resultRetryBudget {
+					return status.Error(outage, "core is down")
+				}
+				if !failed.Swap(true) {
+					return status.Error(codes.Unknown, "redis is loading")
+				}
+				return nil
+			})
+			if e := waitCompleted(t, completed); !e.Success {
+				t.Errorf("the finished scan is lost: %s", e.ErrorMsg)
+			}
+		})
 	}
 }
