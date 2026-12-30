@@ -4,7 +4,7 @@
  * takes the `EntityManager` of a transaction that holds the account lock.
  */
 import type { CreditBalance } from '@/modules/workspace-credits/workspace-credits.port';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { MoreThan, type EntityManager } from 'typeorm';
 import { periodAt } from './domain/credit-period';
@@ -13,6 +13,7 @@ import { WorkspaceCreditAccount } from './entities/workspace-credit-account.enti
 import { WorkspaceCreditAllocation } from './entities/workspace-credit-allocation.entity';
 import { WorkspaceCreditGrant } from './entities/workspace-credit-grant.entity';
 import { WorkspaceCreditTransaction } from './entities/workspace-credit-transaction.entity';
+import { MAX_CREDIT_BALANCE } from './workspace-credits.constants';
 
 export interface LockedAccount {
   account: WorkspaceCreditAccount;
@@ -52,6 +53,21 @@ const sumRemaining = (grants: readonly { remaining: number }[]) =>
   grants.reduce((total, grant) => total + grant.remaining, 0);
 
 /**
+ * How many more credits a plan grant may add at `now`: live grants, those not
+ * started included, stay within the limit that keeps the integer columns safe.
+ */
+const planRoom = (grants: readonly GrantWindow[], now: Date) =>
+  Math.max(
+    0,
+    MAX_CREDIT_BALANCE -
+      sumRemaining(
+        grants.filter(
+          (grant) => (grant.revokedAt ?? null) === null && grant.expiresAt > now,
+        ),
+      ),
+  );
+
+/**
  * What the account can spend at `now`. A period that is due but not opened yet
  * counts with its allowance, so reading never has to write.
  */
@@ -70,7 +86,7 @@ function balanceFrom(
   let available = sumRemaining(grants.filter((grant) => isUsable(grant, now)));
   if (now.getTime() >= periodEnd.getTime()) {
     ({ start: periodStart, end: periodEnd } = periodAt(periodAnchor, now));
-    available += monthlyAllowance;
+    available += Math.min(monthlyAllowance, planRoom(grants, now));
   }
 
   return {
@@ -85,6 +101,8 @@ function balanceFrom(
 
 @Injectable()
 export class CreditLedgerService {
+  private readonly logger = new Logger(CreditLedgerService.name);
+
   /** The database clock, with millisecond precision. */
   async readNow(manager: EntityManager): Promise<Date> {
     const [row] = await manager.query<{ now: Date }[]>('SELECT clock_timestamp() AS "now"');
@@ -182,8 +200,8 @@ export class CreditLedgerService {
     account.periodEnd = period.end;
     await this.saveAccount(manager, locked);
 
-    const amount = account.monthlyAllowance ?? 0;
-    if (amount <= 0) return;
+    const allowance = account.monthlyAllowance ?? 0;
+    if (allowance <= 0) return;
 
     let idempotencyKey = `plan:${period.start.toISOString()}`;
     const taken = await this.findTransaction(manager, account.workspaceId, idempotencyKey);
@@ -191,6 +209,15 @@ export class CreditLedgerService {
       // Settling never grants one period twice
       if (!options.newAnchor && taken.grantCategory === 'plan') return;
       idempotencyKey += `:${account.periodAnchor.toISOString()}`;
+    }
+
+    const open = await this.openGrants(manager, account.workspaceId);
+    const amount = Math.min(allowance, planRoom(open, now));
+    if (amount < allowance) {
+      this.logger.warn(
+        `Plan grant of workspace ${account.workspaceId} cut from ${allowance} to ${amount} credits by the balance limit`,
+      );
+      if (amount === 0) return;
     }
 
     const window = {

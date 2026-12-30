@@ -168,7 +168,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
   }
 
   async setAllowance(input: SetAllowanceInput): Promise<CreditBalance> {
-    const { workspaceId, monthlyAllowance, periodAnchor, actorId } = input;
+    const { workspaceId, monthlyAllowance, periodAnchor, includeDuePeriod, actorId } = input;
     if (monthlyAllowance !== null && monthlyAllowance !== 0) {
       assertCreditAmount(monthlyAllowance);
     }
@@ -185,7 +185,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
       if (!locked) return { metered: false };
       const { account, now } = locked;
       // Under the old allowance, so a new one starts with the next period
-      if (!created) await this.ledger.settle(manager, locked);
+      if (!created && !includeDuePeriod) await this.ledger.settle(manager, locked);
 
       account.monthlyAllowance = monthlyAllowance;
       // A new account starts now unless the plan says otherwise
@@ -194,6 +194,8 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
         anchor !== undefined &&
         (created || anchor.getTime() !== account.periodAnchor.getTime());
       if (!anchor || !newAnchor) {
+        // Under the new one: a due period opens with it
+        if (includeDuePeriod) await this.ledger.settle(manager, locked);
         await this.ledger.saveAccount(manager, locked);
         return this.ledger.lockedBalance(manager, locked);
       }

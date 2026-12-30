@@ -862,6 +862,89 @@ describe('workspace credits: outbox, queue and crons (e2e)', () => {
       expect(report?.crowdedWorkspaces).not.toContain(workspaceId);
     });
 
+    const age = async (workspaceId: string) => {
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_transactions
+            SET "createdAt" = now() - interval '10 days', "postedAt" = now() - interval '10 days'
+          WHERE "workspaceId" = $1`,
+        [workspaceId],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_grants SET "createdAt" = now() - interval '10 days'
+          WHERE "workspaceId" = $1`,
+        [workspaceId],
+      );
+    };
+
+    it('reads only open or recently changed books', async () => {
+      const workspaceId = await metered();
+      const spent = await seedGrant(dataSource, workspaceId, { amount: 100 });
+      const debitId = await debited(workspaceId, 100);
+      await age(workspaceId);
+      const open = await seedGrant(dataSource, workspaceId, { amount: 50 });
+      await age(workspaceId);
+      const recent = await seedGrant(dataSource, workspaceId, { amount: 10 });
+      const [{ transactionId }] = await dataSource.query<{ transactionId: string }[]>(
+        `SELECT "transactionId" FROM ee_workspace_credit_grants WHERE id = $1`,
+        [recent],
+      );
+      const spendBy = (amount: number) =>
+        dataSource.query(
+          `UPDATE ee_workspace_credit_allocations SET amount = $2 WHERE "transactionId" = $1`,
+          [debitId, amount],
+        );
+      const setRemaining = (id: string, remaining: number) =>
+        dataSource.query(
+          `UPDATE ee_workspace_credit_grants SET remaining = $2 WHERE id = $1`,
+          [id, remaining],
+        );
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      await spendBy(-99);
+      await setRemaining(open, 49);
+      await setRemaining(recent, 9);
+
+      const report = await crons.reconcile();
+
+      await spendBy(-100);
+      await setRemaining(open, 50);
+      await setRemaining(recent, 10);
+      expect(report?.unbalancedGrants).not.toContain(spent);
+      expect(report?.unbalancedTransactions).not.toContain(debitId);
+      expect(report?.unbalancedGrants).toEqual(expect.arrayContaining([open, recent]));
+      expect(report?.unbalancedTransactions).not.toContain(transactionId);
+    });
+
+    it('reaches every page of the books', async () => {
+      const workspaceId = await metered();
+      let last = '';
+      for (let i = 0; i < 501; i++) {
+        last = await seedGrant(dataSource, workspaceId, { amount: 2 });
+      }
+      const [{ transactionId }] = await dataSource.query<{ transactionId: string }[]>(
+        `SELECT "transactionId" FROM ee_workspace_credit_grants WHERE id = $1`,
+        [last],
+      );
+      const set = (remaining: number, amount: number) =>
+        Promise.all([
+          dataSource.query(
+            `UPDATE ee_workspace_credit_grants SET remaining = $2 WHERE id = $1`,
+            [last, remaining],
+          ),
+          dataSource.query(
+            `UPDATE ee_workspace_credit_transactions SET amount = $2 WHERE id = $1`,
+            [transactionId, amount],
+          ),
+        ]);
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      await set(1, 3);
+
+      const report = await crons.reconcile();
+
+      await set(2, 2);
+      expect(report?.unbalancedGrants).toContain(last);
+      expect(report?.unbalancedTransactions).toContain(transactionId);
+    }, 120_000);
+
     it('reports broken invariants, stale requests and crowded plans', async () => {
       const workspaceId = await metered(100);
       const [grant] = await books.grantsOf(workspaceId);

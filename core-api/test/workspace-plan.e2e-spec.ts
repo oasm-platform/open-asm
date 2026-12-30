@@ -11,6 +11,8 @@ import { CONTROL_PLANE_MODE, ControlPlaneMode } from '@/ee/control-plane/control
 import type { WorkspacePlanSnapshot } from '@/ee/control-plane/control-plane.client';
 import { WorkspacePlanService } from '@/ee/control-plane/workspace-plan.service';
 import { WorkspacePlanSync } from '@/ee/control-plane/workspace-plan.sync';
+import { periodAt, periodStart } from '@/ee/workspace-credits/domain/credit-period';
+import { WorkspaceCreditsCrons } from '@/ee/workspace-credits/workspace-credits.crons';
 import {
   WORKSPACE_CREDITS_PORT,
   type WorkspaceCreditsPort,
@@ -19,6 +21,7 @@ import {
   WORKSPACE_CREATING_EVENT,
   type WorkspaceCreatingEvent,
 } from '@/modules/workspaces/workspace.events';
+import { RedisLockService } from '@/services/redis/distributed-lock.service';
 import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { NestNodeApplication } from '@nestjs/platform-node';
@@ -331,14 +334,11 @@ describe('workspace plans in control plane mode (e2e)', () => {
       expect((await account(workspaceId)).monthlyAllowance).toBe(10);
     });
 
-    it.each([
-      ['earlier than the stored one', -40 * 24 * 60 * 60 * 1000],
-      ['more than 5 minutes ahead of the clock', 60 * 60 * 1000],
-    ])('keeps the stored anchor when the new one is %s, and logs it', async (_case, offset) => {
+    it('keeps the stored anchor when the new one is earlier, and logs it', async () => {
       const workspaceId = await newWorkspace();
       const stored = (await account(workspaceId)).periodAnchor;
       const changed = controlPlane.change(workspaceId, {
-        periodAnchor: (await dbNow(offset)).toISOString(),
+        periodAnchor: (await dbNow(-40 * 24 * 60 * 60 * 1000)).toISOString(),
         current: entitlements(77),
       });
 
@@ -355,6 +355,45 @@ describe('workspace plans in control plane mode (e2e)', () => {
       });
       expect(await grants(workspaceId)).toHaveLength(1);
       expect(loggedErrors().join()).toContain('period anchor');
+    });
+
+    it('takes an anchor over 5 minutes ahead once the clock allows, not before', async () => {
+      const workspaceId = await newWorkspace();
+      const before = (await row(workspaceId))!;
+      const stored = (await account(workspaceId)).periodAnchor;
+      // Refused now, within the limit two seconds later
+      const anchor = await dbNow(5 * 60 * 1000 + 1_500);
+      const changed = controlPlane.change(workspaceId, {
+        planCode: 'pro',
+        periodAnchor: anchor.toISOString(),
+        current: entitlements(77),
+      });
+
+      await plans.sync(workspaceId);
+
+      expect(await account(workspaceId)).toMatchObject({
+        monthlyAllowance: 77,
+        periodAnchor: stored,
+      });
+      expect(await row(workspaceId)).toMatchObject({
+        planCode: 'pro',
+        version: before.version,
+        periodAnchor: stored,
+        status: 'pending',
+      });
+      expect(await grants(workspaceId)).toHaveLength(1);
+      expect(loggedErrors().join()).toContain('period anchor');
+
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await sync.syncPlans();
+
+      expect(await row(workspaceId)).toMatchObject({
+        version: String(changed.version),
+        periodAnchor: anchor,
+        status: 'confirmed',
+      });
+      expect((await account(workspaceId)).periodAnchor).toEqual(anchor);
+      expect((await grants(workspaceId)).map((grant) => grant.amount)).toEqual([1_000, 77]);
     });
 
     it('accepts an anchor slightly ahead of the clock', async () => {
@@ -532,6 +571,552 @@ describe('workspace plans in control plane mode (e2e)', () => {
 
       expect(await available(workspaceId)).toBe(0);
       expect(await revocations(workspaceId)).toBe(1);
+    });
+  });
+
+  describe('revoking plan credits that a reset brought back', () => {
+    const livePlanGrants = async (workspaceId: string): Promise<number[]> => {
+      const rows = await dataSource.query<{ amount: number }[]>(
+        `SELECT amount FROM ee_workspace_credit_grants
+          WHERE "workspaceId" = $1 AND category = 'plan' AND "revokedAt" IS NULL
+            AND "expiresAt" > clock_timestamp() ORDER BY seq`,
+        [workspaceId],
+      );
+      return rows.map((grant) => grant.amount);
+    };
+
+    /** Grants with more than one `revoke` row. */
+    const revokedTwice = async (workspaceId: string): Promise<string[]> => {
+      const rows = await dataSource.query<{ grantId: string }[]>(
+        `SELECT a."grantId" FROM ee_workspace_credit_allocations a
+           JOIN ee_workspace_credit_transactions t ON t.id = a."transactionId"
+          WHERE t."workspaceId" = $1 AND t.type = 'revoke'
+          GROUP BY a."grantId" HAVING COUNT(*) > 1`,
+        [workspaceId],
+      );
+      return rows.map((found) => found.grantId);
+    };
+
+    /**
+     * The running period of the latest plan grant now ends in `inMs`, as if its
+     * anchor were a year old.
+     */
+    const resetSoon = async (workspaceId: string, inMs = 300) => {
+      const end = await dbNow(inMs);
+      const anchor = new Date(end);
+      anchor.setUTCFullYear(anchor.getUTCFullYear() - 1);
+      const start = periodStart(anchor, 11);
+      await dataSource.query(
+        `UPDATE ee_workspace_credits
+            SET "periodAnchor" = $2, "periodStart" = $3, "periodEnd" = $4
+          WHERE "workspaceId" = $1`,
+        [workspaceId, anchor, start, end],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET "periodAnchor" = $2 WHERE "workspaceId" = $1`,
+        [workspaceId, anchor],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_grants SET "startsAt" = $2, "expiresAt" = $3
+          WHERE id = (SELECT id FROM ee_workspace_credit_grants
+                       WHERE "workspaceId" = $1 AND category = 'plan'
+                       ORDER BY seq DESC LIMIT 1)`,
+        [workspaceId, start, end],
+      );
+      const passed = async () => {
+        while ((await dbNow()) <= end) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      };
+      return { anchor, end, passed };
+    };
+
+    const sweep = () => testApp.app.get(WorkspaceCreditsCrons, { strict: false }).sweep();
+
+    /** A bought plan of 500 which ends at the mark; its old period then resets. */
+    const endedBeforeReset = async () => {
+      const workspaceId = await newWorkspace();
+      await purchase(workspaceId, 500);
+      await plans.sync(workspaceId);
+      const reset = await resetSoon(workspaceId);
+      const mark = await dbNow();
+      controlPlane.change(workspaceId, {
+        planCode: 'free',
+        periodAnchor: mark.toISOString(),
+        current: entitlements(200),
+        revokePlanCreditsIssuedBefore: mark.toISOString(),
+      });
+      await reset.passed();
+      return { workspaceId, mark };
+    };
+
+    const expectOnlyNewPlan = async (workspaceId: string, mark: Date, amounts = [200]) => {
+      expect(await livePlanGrants(workspaceId)).toEqual(amounts);
+      expect(await revokedTwice(workspaceId)).toEqual([]);
+      expect(await row(workspaceId)).toMatchObject({
+        creditsRevokedBefore: mark,
+        status: 'confirmed',
+      });
+    };
+
+    it.each([
+      ['a debit opened it', async (workspaceId: string) => void (await debit(workspaceId))],
+      ['the sweep opened it', async () => sweep()],
+      ['revoking opens it', () => Promise.resolve()],
+    ])('takes a period of the old anchor after the mark when %s', async (_case, settle) => {
+      const { workspaceId, mark } = await endedBeforeReset();
+      await settle(workspaceId);
+
+      await plans.sync(workspaceId);
+
+      await expectOnlyNewPlan(workspaceId, mark);
+      expect(await available(workspaceId)).toBe(200);
+    });
+
+    it('takes it after an outage that spanned several resets', async () => {
+      const workspaceId = await newWorkspace();
+      await purchase(workspaceId, 500);
+      await plans.sync(workspaceId);
+      const anchor = await dbNow(-400 * 24 * 60 * 60 * 1000);
+      const start = periodStart(anchor, 8);
+      const end = periodStart(anchor, 9);
+      await dataSource.query(
+        `UPDATE ee_workspace_credits
+            SET "periodAnchor" = $2, "periodStart" = $3, "periodEnd" = $4
+          WHERE "workspaceId" = $1`,
+        [workspaceId, anchor, start, end],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_grants SET "startsAt" = $2, "expiresAt" = $3
+          WHERE "workspaceId" = $1`,
+        [workspaceId, start, end],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET "periodAnchor" = $2 WHERE "workspaceId" = $1`,
+        [workspaceId, anchor],
+      );
+      const mark = await dbNow(-60 * 24 * 60 * 60 * 1000);
+      controlPlane.change(workspaceId, {
+        planCode: 'free',
+        periodAnchor: mark.toISOString(),
+        current: entitlements(200),
+        revokePlanCreditsIssuedBefore: mark.toISOString(),
+      });
+
+      await plans.sync(workspaceId);
+
+      await expectOnlyNewPlan(workspaceId, mark);
+    });
+
+    it('takes it when the plan ended and was bought again before the sync', async () => {
+      const { workspaceId, mark } = await endedBeforeReset();
+      await debit(workspaceId);
+      await purchase(workspaceId, 900);
+
+      await plans.sync(workspaceId);
+
+      await expectOnlyNewPlan(workspaceId, mark, [900]);
+      expect(await available(workspaceId)).toBe(900);
+    });
+
+    it('takes every plan grant of a blocked workspace, on the grid too', async () => {
+      const workspaceId = await newWorkspace();
+      const { anchor, passed } = await resetSoon(workspaceId);
+      const mark = await dbNow();
+      controlPlane.change(workspaceId, {
+        periodAnchor: anchor.toISOString(),
+        current: entitlements(0),
+        next: entitlements(1_000),
+        nextPlanCode: 'free',
+        nextEffectiveAt: periodStart(anchor, 13).toISOString(),
+        revokePlanCreditsIssuedBefore: mark.toISOString(),
+      });
+      await passed();
+      await debit(workspaceId);
+
+      await plans.sync(workspaceId);
+
+      await expectOnlyNewPlan(workspaceId, mark, []);
+      expect(await available(workspaceId)).toBe(0);
+      expect((await account(workspaceId)).monthlyAllowance).toBe(1_000);
+    });
+
+    it('takes the free grant when the mark is before the local anchor', async () => {
+      const workspaceId = await newWorkspace();
+      const local = (await row(workspaceId))!.periodAnchor;
+      const mark = new Date(local.getTime() - 1_000);
+      controlPlane.change(workspaceId, {
+        current: entitlements(0),
+        revokePlanCreditsIssuedBefore: mark.toISOString(),
+      });
+
+      await plans.sync(workspaceId);
+
+      await expectOnlyNewPlan(workspaceId, mark, []);
+      expect(await available(workspaceId)).toBe(0);
+    });
+
+    it.each([
+      [
+        'during the first revocation',
+        () => {
+          jest.spyOn(credits, 'revokeGrant').mockRejectedValueOnce(new Error('crash'));
+        },
+      ],
+      [
+        'before the snapshot is saved',
+        () => {
+          jest.spyOn(credits, 'setAllowance').mockRejectedValueOnce(new Error('crash'));
+        },
+      ],
+      [
+        'during the second revocation',
+        () => {
+          const setAllowance = credits.setAllowance.bind(credits);
+          jest.spyOn(credits, 'setAllowance').mockImplementation(async (input) => {
+            const balance = await setAllowance(input);
+            jest.spyOn(credits, 'listGrants').mockRejectedValue(new Error('crash'));
+            return balance;
+          });
+        },
+      ],
+      [
+        'before the mark is stored',
+        () => {
+          const query = dataSource.query.bind(dataSource);
+          jest.spyOn(dataSource, 'query').mockImplementation((sql: string, parameters) =>
+            sql.includes('SET "creditsRevokedBefore"')
+              ? Promise.reject(new Error('crash'))
+              : query(sql, parameters),
+          );
+        },
+      ],
+    ])('is repaired after a crash %s', async (_case, crash) => {
+      const { workspaceId, mark } = await endedBeforeReset();
+      crash();
+
+      await expect(plans.sync(workspaceId)).rejects.toThrow('crash');
+      jest.restoreAllMocks();
+      expect((await row(workspaceId))?.creditsRevokedBefore).toBeNull();
+      await plans.sync(workspaceId);
+      await plans.sync(workspaceId);
+
+      await expectOnlyNewPlan(workspaceId, mark);
+      expect(await available(workspaceId)).toBe(200);
+    });
+  });
+
+  describe('deleted workspaces and the free allowance', () => {
+    const remove = (workspaceId: string) =>
+      dataSource.query('DELETE FROM workspaces WHERE id = $1', [workspaceId]);
+
+    const methods = (workspaceId: string) =>
+      controlPlane.requestsFor(workspaceId).map((r) => r.method);
+
+    /** The position of the first such request in the log. */
+    const firstAt = (method: string, workspaceId: string) =>
+      controlPlane.requests.indexOf(controlPlane.requestsFor(workspaceId, method)[0]);
+
+    /** Created while the control plane is down, so never registered. */
+    const unregistered = async (user: TestUser): Promise<string> => {
+      controlPlane.down = true;
+      const workspaceId = await createFor(user);
+      await until(() => controlPlane.requestsFor(workspaceId, 'PUT').length > 0);
+      return workspaceId;
+    };
+
+    // Reports whatever earlier tests left behind
+    beforeAll(async () => {
+      await sync.syncPlans();
+    });
+
+    it('keeps a tombstone for a month, with no free credits for a new workspace', async () => {
+      const user = await newUser();
+      const first = await createFor(user);
+      await confirmed(first);
+      await remove(first);
+      await sync.syncPlans();
+      expect(await row(first)).toMatchObject({ status: 'deleted' });
+      controlPlane.down = true;
+
+      const second = await createFor(user);
+
+      expect(await available(second)).toBe(0);
+      const reportedDaysAgo = (days: number) =>
+        dataSource.query(
+          `UPDATE ee_workspace_plans SET "syncedAt" = now() - make_interval(days => $2)
+            WHERE "workspaceId" = $1`,
+          [first, days],
+        );
+      await reportedDaysAgo(27);
+      await sync.syncPlans();
+      expect(await row(first)).toMatchObject({ status: 'deleted' });
+      await reportedDaysAgo(32);
+      await sync.syncPlans();
+      expect(await row(first)).toBeUndefined();
+    });
+
+    it('tells the control plane about a workspace deleted before it was registered', async () => {
+      const workspaceId = await unregistered(await newUser());
+      await remove(workspaceId);
+      controlPlane.down = false;
+      controlPlane.requests.length = 0;
+
+      await sync.syncPlans();
+
+      expect(methods(workspaceId)).toEqual(['PUT', 'DELETE']);
+      expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
+    });
+
+    it('reports the deletions of the owner before registering the next workspace', async () => {
+      const user = await newUser();
+      const first = await createFor(user);
+      await confirmed(first);
+      await remove(first);
+      controlPlane.requests.length = 0;
+
+      const second = await createFor(user);
+      await confirmed(second);
+
+      expect(firstAt('DELETE', first)).toBeGreaterThanOrEqual(0);
+      expect(firstAt('DELETE', first)).toBeLessThan(firstAt('PUT', second));
+      expect(await row(first)).toMatchObject({ status: 'deleted' });
+      // The slot is free again for the control plane: granted at once
+      expect(await available(second)).toBe(1_000);
+    });
+
+    it('gives a confirmed allowance at once to a workspace provisioned with none', async () => {
+      const user = await newUser();
+      const first = await createFor(user);
+      await confirmed(first);
+      // The control plane counts the first one no longer: the next holds the allowance
+      controlPlane.owners.delete(first);
+
+      const second = await createFor(user);
+      await confirmed(second);
+
+      expect(await available(second)).toBe(1_000);
+    });
+
+    it('registers the older pending workspace of an owner first', async () => {
+      const user = await newUser();
+      const first = await unregistered(user);
+      controlPlane.down = false;
+      controlPlane.failing.add(first);
+      controlPlane.requests.length = 0;
+
+      const second = await createFor(user);
+      await until(() => controlPlane.requestsFor(first, 'PUT').length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect(controlPlane.requestsFor(second)).toEqual([]);
+      expect(await row(second)).toMatchObject({ status: 'pending', version: '0' });
+
+      controlPlane.failing.clear();
+      controlPlane.requests.length = 0;
+      await sync.syncPlans();
+
+      expect(firstAt('PUT', first)).toBeLessThan(firstAt('PUT', second));
+      expect(await available(first)).toBe(1_000);
+      expect(await available(second)).toBe(0);
+    });
+
+    it('keeps that order when one owner registers concurrently', async () => {
+      const user = await newUser();
+      const first = await unregistered(user);
+      const second = await createFor(user);
+      // Its registration starts with the older one, which still fails
+      await until(() => controlPlane.requestsFor(first, 'PUT').length > 1);
+      controlPlane.down = false;
+      controlPlane.requests.length = 0;
+
+      await Promise.all([plans.register(second), plans.register(first), plans.register(second)]);
+
+      expect(firstAt('PUT', first)).toBeLessThan(firstAt('PUT', second));
+      expect(await available(first)).toBe(1_000);
+      expect(await available(second)).toBe(0);
+    });
+
+    it('reports again a workspace registered after its deletion was reported', async () => {
+      const workspaceId = await newWorkspace();
+      let release = (): void => undefined;
+      controlPlane.gate = new Promise<void>((resolve) => (release = resolve));
+      controlPlane.requests.length = 0;
+      const registering = plans.register(workspaceId);
+      await until(() => controlPlane.requestsFor(workspaceId, 'PUT').length > 0);
+      // What a concurrent report of the deletion does meanwhile
+      await remove(workspaceId);
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET status = 'deleted', "syncedAt" = now()
+          WHERE "workspaceId" = $1`,
+        [workspaceId],
+      );
+      release();
+      await registering;
+
+      expect(await row(workspaceId)).toMatchObject({ status: 'pending' });
+      await sync.syncPlans();
+      expect(controlPlane.requestsFor(workspaceId, 'DELETE')).toHaveLength(1);
+      expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
+    });
+
+    it('leaves a tombstone alone when its plan is listed as changed', async () => {
+      const workspaceId = await newWorkspace();
+      await remove(workspaceId);
+      await sync.syncPlans();
+      controlPlane.change(workspaceId, {});
+      controlPlane.requests.length = 0;
+
+      await sync.syncPlans();
+      await plans.markPending(workspaceId);
+
+      expect(controlPlane.requestsFor(workspaceId)).toEqual([]);
+      expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
+    });
+  });
+
+  describe('a change announced for a later reset', () => {
+    const monthBack = (date: Date) => {
+      const moved = new Date(date);
+      moved.setUTCMonth(moved.getUTCMonth() - 1);
+      return moved;
+    };
+
+    /**
+     * A month passes: everything stored moves one back. The anchors are on the
+     * 10th, so the grid of resets stays the same.
+     */
+    const passMonth = async (workspaceId: string): Promise<void> => {
+      const back = (column: string) =>
+        `"${column}" = ("${column}" AT TIME ZONE 'UTC' - interval '1 month') AT TIME ZONE 'UTC'`;
+      await dataSource.query(
+        `UPDATE ee_workspace_credits
+            SET ${back('periodAnchor')}, ${back('periodStart')}, ${back('periodEnd')}
+          WHERE "workspaceId" = $1`,
+        [workspaceId],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_grants SET ${back('startsAt')}, ${back('expiresAt')}
+          WHERE "workspaceId" = $1 AND category = 'plan'`,
+        [workspaceId],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_transactions SET "idempotencyKey" = 'past:' || id
+          WHERE "workspaceId" = $1 AND "grantCategory" = 'plan'`,
+        [workspaceId],
+      );
+      const stored = (await row(workspaceId))!;
+      const { nextEffectiveAt } = stored.snapshot;
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET ${back('periodAnchor')}, "snapshot" = $2
+          WHERE "workspaceId" = $1`,
+        [
+          workspaceId,
+          JSON.stringify({
+            ...stored.snapshot,
+            nextEffectiveAt:
+              nextEffectiveAt && monthBack(new Date(nextEffectiveAt)).toISOString(),
+          }),
+        ],
+      );
+    };
+
+    /** Allows 1000 now, and 300 from the reset after the next one. */
+    const announced = async (): Promise<string> => {
+      const workspaceId = await newWorkspace();
+      const anchor = await dbNow(-45 * 24 * 60 * 60 * 1000);
+      anchor.setUTCDate(10);
+      const { index, start, end } = periodAt(anchor, await dbNow());
+      await dataSource.query(
+        `UPDATE ee_workspace_credits
+            SET "periodAnchor" = $2, "periodStart" = $3, "periodEnd" = $4
+          WHERE "workspaceId" = $1`,
+        [workspaceId, anchor, start, end],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_credit_grants SET "startsAt" = $2, "expiresAt" = $3
+          WHERE "workspaceId" = $1`,
+        [workspaceId, start, end],
+      );
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET "periodAnchor" = $2 WHERE "workspaceId" = $1`,
+        [workspaceId, anchor],
+      );
+      controlPlane.change(workspaceId, {
+        periodAnchor: anchor.toISOString(),
+        next: entitlements(300),
+        nextPlanCode: 'free',
+        nextEffectiveAt: periodStart(anchor, index + 2).toISOString(),
+      });
+      await plans.sync(workspaceId);
+      return workspaceId;
+    };
+
+    const bothCrons = async () => {
+      for (let run = 0; run < 2; run++) {
+        await sync.syncPlans();
+        await sync.refreshBeforeReset();
+      }
+    };
+
+    const granted = async (workspaceId: string) =>
+      (await grants(workspaceId, 'plan')).map((grant) => grant.amount);
+
+    const allowance = async (workspaceId: string) =>
+      (await account(workspaceId)).monthlyAllowance;
+
+    it('grants the current allowance at the next reset and the new one after it', async () => {
+      const workspaceId = await announced();
+      expect(await allowance(workspaceId)).toBe(1_000);
+      controlPlane.down = true;
+
+      await passMonth(workspaceId);
+      await bothCrons();
+      await debit(workspaceId);
+
+      expect(await granted(workspaceId)).toEqual([1_000, 1_000]);
+      // Already set for the reset which ends the running period
+      expect(await allowance(workspaceId)).toBe(300);
+
+      await passMonth(workspaceId);
+      await debit(workspaceId);
+      await bothCrons();
+
+      expect(await granted(workspaceId)).toEqual([1_000, 1_000, 300]);
+      expect(await allowance(workspaceId)).toBe(300);
+    });
+
+    it('opens the period of the switch with the new allowance when the cron is late', async () => {
+      const workspaceId = await announced();
+      controlPlane.down = true;
+      await passMonth(workspaceId);
+      await passMonth(workspaceId);
+
+      await bothCrons();
+
+      expect(await granted(workspaceId)).toEqual([1_000, 300]);
+      expect(await allowance(workspaceId)).toBe(300);
+    });
+
+    it('drops the change when a newer version cancels it', async () => {
+      const workspaceId = await announced();
+      await passMonth(workspaceId);
+      await bothCrons();
+      expect(await allowance(workspaceId)).toBe(300);
+
+      controlPlane.change(workspaceId, {
+        periodAnchor: (await row(workspaceId))!.periodAnchor.toISOString(),
+        next: null,
+        nextPlanCode: null,
+        nextEffectiveAt: null,
+      });
+      await plans.sync(workspaceId);
+      expect(await allowance(workspaceId)).toBe(1_000);
+      await passMonth(workspaceId);
+      await bothCrons();
+      await debit(workspaceId);
+
+      expect(await granted(workspaceId)).toEqual([1_000, 1_000, 1_000]);
     });
   });
 
@@ -820,8 +1405,9 @@ describe('workspace plans in control plane mode (e2e)', () => {
 
       controlPlane.failing.clear();
       await sync.syncPlans();
+      await sync.syncPlans();
       expect(controlPlane.requestsFor(workspaceId, 'DELETE')).toHaveLength(2);
-      expect(await row(workspaceId)).toBeUndefined();
+      expect(await row(workspaceId)).toMatchObject({ status: 'deleted' });
     });
 
     it('does not delete an archived or soft-deleted workspace', async () => {
@@ -900,6 +1486,58 @@ describe('workspace plans in control plane mode (e2e)', () => {
       expect(controlPlane.requestsFor(soon, 'GET')).toHaveLength(1);
       expect(controlPlane.requestsFor(later)).toEqual([]);
     });
+
+    it('reads the confirmed plans in pages, and reaches all of them', async () => {
+      const user = await newUser();
+      const bulk = await dataSource.query<{ id: string }[]>(
+        `INSERT INTO workspaces (id, name, "ownerId")
+         SELECT uuid_generate_v4(), 'bulk', $1 FROM generate_series(1, 501)
+         RETURNING id`,
+        [user.userId],
+      );
+      const ids = bulk.map((w) => w.id).sort();
+      workspaceIds.push(...ids);
+      const resettingIn = async (ms: number) => {
+        const anchor = await dbNow(ms);
+        anchor.setUTCFullYear(anchor.getUTCFullYear() - 1);
+        return anchor;
+      };
+      await dataSource.query(
+        `INSERT INTO ee_workspace_plans
+           ("workspaceId", "ownerUserId", "planCode", "snapshot", "periodAnchor",
+            "version", "status", "syncedAt")
+         SELECT id, $2, 'free', $3, $4, 1, 'confirmed', now() FROM unnest($1::uuid[]) AS id`,
+        [
+          ids,
+          user.userId,
+          JSON.stringify({
+            current: entitlements(0),
+            next: null,
+            nextPlanCode: null,
+            nextEffectiveAt: null,
+            subscription: null,
+          }),
+          await resettingIn(10 * 24 * 60 * 60 * 1000),
+        ],
+      );
+      const ends = [ids[0], ids[ids.length - 1]];
+      await dataSource.query(
+        `UPDATE ee_workspace_plans SET "periodAnchor" = $2 WHERE "workspaceId" = ANY($1)`,
+        [ends, await resettingIn(60 * 60 * 1000)],
+      );
+      const query = jest.spyOn(dataSource, 'query');
+      controlPlane.requests.length = 0;
+
+      await sync.refreshBeforeReset();
+
+      const results = await Promise.all(query.mock.results.map((r) => r.value as unknown));
+      const sizes = results.map((rows) => (Array.isArray(rows) ? rows.length : 0));
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(500);
+      for (const workspaceId of ends) {
+        expect(controlPlane.requestsFor(workspaceId, 'GET')).toHaveLength(1);
+      }
+      await dataSource.query(`DELETE FROM ee_workspace_plans WHERE "workspaceId" = ANY($1)`, [ids]);
+    }, 120_000);
 
     it('logs snapshots that could not be refreshed for 7 days', async () => {
       const workspaceId = await newWorkspace();
@@ -1076,9 +1714,11 @@ describe('workspace plans in control plane mode (e2e)', () => {
       const { id } = await createWorkspace(ce.server, user);
       workspaceIds.push(id);
       const ceSync = ce.app.get(WorkspacePlanSync, { strict: false });
+      const lock = jest.spyOn(RedisLockService.current, 'withLock');
       await ceSync.syncPlans();
       await ceSync.refreshBeforeReset();
 
+      expect(lock).not.toHaveBeenCalled();
       expect(await count()).toEqual(before);
       expect(controlPlane.requests).toEqual([]);
       await request(ce.server)

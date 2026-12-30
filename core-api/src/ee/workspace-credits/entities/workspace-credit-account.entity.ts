@@ -1,5 +1,5 @@
 import { Workspace } from '@/modules/workspaces/entities/workspace.entity';
-import { Check, Column, Entity, ForeignKey, PrimaryColumn } from 'typeorm';
+import { Check, Column, Entity, ForeignKey, Index, PrimaryColumn } from 'typeorm';
 
 /**
  * The credit account of a metered workspace: its plan and the row every change
@@ -28,6 +28,7 @@ export class WorkspaceCreditAccount {
   @Column({ type: 'timestamptz' })
   periodStart: Date;
 
+  @Index('IDX_ee_wc_period_end')
   @Column({ type: 'timestamptz' })
   periodEnd: Date;
 

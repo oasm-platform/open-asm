@@ -23,6 +23,8 @@ The metered implementation of `WORKSPACE_CREDITS_PORT`, used in control plane mo
 - `ee_workspace_credit_allocations`: what each posted transaction moved in each grant.
 - **B1**: `remaining` of a grant = sum of its allocations. **B2**: `amount` of a posted transaction = sum of its allocations; other transactions have none.
 - The balance is the sum of `remaining` of the usable grants, plus the allowance of a period that is due but not opened. Reads never write.
+- Live credits never pass `MAX_CREDIT_BALANCE`: a request that would is rejected, a plan grant is cut to what fits (skipped at 0, logged).
+- `setAllowance` settles under the old allowance first, so a new one starts with the next period; with `includeDuePeriod` a period that is due but not opened takes the new one.
 - `seq` orders rows and keys the paging cursor; it never leaves this folder.
 - Idempotency keys: the module uses `plan:`, `expire:`, `revoke:`; admin routes prefix `admin:`. Producers use their own prefix.
 
@@ -53,7 +55,7 @@ All return at once outside control plane mode, then take a `@Lock`.
 |---|---|---|
 | `republishPending` | every minute | publishes workspaces with requests pending over 60 s |
 | `sweep` | hourly | settles workspaces with expired credits or a period that is over, one transaction each, `NOWAIT` |
-| `reconcile` | nightly | logs (`logger.error`, ids only) B1 and B2 breaks, requests pending over 15 minutes, over three live plan grants; repairs nothing |
+| `reconcile` | nightly | logs (`logger.error`, ids only) B1 and B2 breaks in open grants and in books changed in the last 2 days (windows overlap, read a page at a time), requests pending over 15 minutes, over three live plan grants; repairs nothing |
 
 ## How to add a producer
 

@@ -13,6 +13,7 @@ import {
   CREDIT_CRON_BATCH,
   MAX_LIVE_PLAN_GRANTS,
   RECONCILE_REPORT_LIMIT,
+  RECONCILE_WINDOW_DAYS,
   REPUBLISH_AFTER_SECONDS,
   STALE_PENDING_MINUTES,
 } from './workspace-credits.constants';
@@ -29,6 +30,34 @@ export interface CreditReconciliationReport {
   /** Workspaces with too many plan grants live at once. */
   crowdedWorkspaces: string[];
 }
+
+const RECENT = `now() - interval '${RECONCILE_WINDOW_DAYS} days'`;
+/** A transaction is recent when it was written or posted within the window. */
+const CHANGED_AT = 'COALESCE(t."postedAt", t."createdAt")';
+
+// Both page by `seq`: `$1` is the last one seen, `$2` the page size
+const GRANTS_PAGE = `
+  SELECT g.id, g.seq,
+         g.remaining <> COALESCE((SELECT SUM(a.amount) FROM ee_workspace_credit_allocations a
+                                   WHERE a."grantId" = g.id), 0) AS broken
+    FROM ee_workspace_credit_grants g
+   WHERE g.seq > $1
+     AND (g.remaining > 0 OR g."createdAt" >= ${RECENT}
+          OR EXISTS (SELECT 1 FROM ee_workspace_credit_allocations a
+                       JOIN ee_workspace_credit_transactions t ON t.id = a."transactionId"
+                      WHERE a."grantId" = g.id AND ${CHANGED_AT} >= ${RECENT}))
+   ORDER BY g.seq LIMIT $2`;
+const TRANSACTIONS_PAGE = `
+  SELECT t.id, t.seq,
+         CASE WHEN t.status = 'posted'
+              THEN t.amount <> COALESCE((SELECT SUM(a.amount) FROM ee_workspace_credit_allocations a
+                                          WHERE a."transactionId" = t.id), 0)
+              ELSE EXISTS (SELECT 1 FROM ee_workspace_credit_allocations a
+                            WHERE a."transactionId" = t.id)
+         END AS broken
+    FROM ee_workspace_credit_transactions t
+   WHERE t.seq > $1 AND ${CHANGED_AT} >= ${RECENT}
+   ORDER BY t.seq LIMIT $2`;
 
 const NO_WORKSPACE = '00000000-0000-0000-0000-000000000000';
 const LOCK_NOT_AVAILABLE = '55P03';
@@ -140,21 +169,8 @@ export class WorkspaceCreditsCrons {
   @Lock('cron:workspace-credits-reconcile', { ttl: LOCK_TTL_MS })
   private async reconcileLocked(): Promise<CreditReconciliationReport | undefined> {
     const report: CreditReconciliationReport = {
-      unbalancedGrants: await this.ids(
-        `SELECT g.id FROM ee_workspace_credit_grants g
-           LEFT JOIN ee_workspace_credit_allocations a ON a."grantId" = g.id
-          GROUP BY g.id
-         HAVING g.remaining <> COALESCE(SUM(a.amount), 0)
-          LIMIT $1`,
-      ),
-      unbalancedTransactions: await this.ids(
-        `SELECT t.id FROM ee_workspace_credit_transactions t
-           LEFT JOIN ee_workspace_credit_allocations a ON a."transactionId" = t.id
-          GROUP BY t.id
-         HAVING (t.status = 'posted' AND t.amount <> COALESCE(SUM(a.amount), 0))
-             OR (t.status <> 'posted' AND COUNT(a."transactionId") > 0)
-          LIMIT $1`,
-      ),
+      unbalancedGrants: await this.brokenRows(GRANTS_PAGE),
+      unbalancedTransactions: await this.brokenRows(TRANSACTIONS_PAGE),
       stalePending: await this.ids(
         `SELECT id FROM ee_workspace_credit_transactions
           WHERE status = 'pending'
@@ -184,6 +200,25 @@ export class WorkspaceCreditsCrons {
       `workspace(s) with over ${MAX_LIVE_PLAN_GRANTS} live plan grants`,
     );
     return report;
+  }
+
+  /**
+   * The ids of the broken rows among the open and recent books, read a page at a
+   * time so that no statement adds up the whole ledger.
+   */
+  private async brokenRows(sql: string): Promise<string[]> {
+    const ids: string[] = [];
+    let after = '0';
+    while (ids.length < RECONCILE_REPORT_LIMIT) {
+      const rows = await this.dataSource.query<{ id: string; seq: string; broken: boolean }[]>(
+        sql,
+        [after, CREDIT_CRON_BATCH],
+      );
+      ids.push(...rows.filter((row) => row.broken).map((row) => row.id));
+      if (rows.length < CREDIT_CRON_BATCH) break;
+      after = rows[rows.length - 1].seq;
+    }
+    return ids.slice(0, RECONCILE_REPORT_LIMIT);
   }
 
   private async ids(sql: string): Promise<string[]> {

@@ -975,6 +975,66 @@ describe('workspace credits (e2e)', () => {
     });
   });
 
+  describe('the balance limit at a reset', () => {
+    const billion = 1_000_000_000;
+    const limit = 2 * billion;
+
+    /** A plan of a billion whose period is over, next to `bonus` credits. */
+    const dueReset = async (bonus: number[]) => {
+      const anchor = daysFromNow(-70);
+      const workspaceId = await meteredWorkspace(billion, anchor);
+      const current = periodAt(anchor, new Date());
+      await rewindToPeriod(dataSource, workspaceId, anchor, current.index - 1);
+      const bonusIds: string[] = [];
+      for (const amount of bonus) {
+        bonusIds.push(await seedGrant(dataSource, workspaceId, { amount }));
+      }
+      return { workspaceId, bonusIds };
+    };
+
+    const livePlan = async (workspaceId: string) =>
+      (await grantsOf(workspaceId))
+        .filter((grant) => grant.category === 'plan' && grant.expiresAt > new Date())
+        .map((grant) => grant.amount);
+
+    it.each([
+      ['nothing', [billion, billion], []],
+      ['half a billion', [billion, billion / 2], [billion / 2]],
+    ])('grants %s of the plan when that is all there is room for', async (_case, bonus, plan) => {
+      const { workspaceId } = await dueReset(bonus);
+
+      expect(await credits.getBalance(workspaceId)).toMatchObject({ available: limit });
+      await debit(debitInput(workspaceId, 1));
+
+      expect(await livePlan(workspaceId)).toEqual(plan);
+      expect(await credits.getBalance(workspaceId)).toMatchObject({ available: limit - 1 });
+    });
+
+    it('still revokes a grant', async () => {
+      const { workspaceId, bonusIds } = await dueReset([billion, billion]);
+
+      const balance = await credits.revokeGrant({
+        workspaceId,
+        grantId: bonusIds[0],
+        actorId: null,
+      });
+
+      expect(balance).toMatchObject({ available: billion });
+    });
+  });
+
+  it('indexes what the plans and the sweep look up', async () => {
+    const found = await dataSource.query<{ indexname: string }[]>(
+      `SELECT indexname FROM pg_indexes
+        WHERE indexname IN ('IDX_ee_wp_owner', 'IDX_ee_wc_period_end') ORDER BY indexname`,
+    );
+
+    expect(found.map((row) => row.indexname)).toEqual([
+      'IDX_ee_wc_period_end',
+      'IDX_ee_wp_owner',
+    ]);
+  });
+
   describe('revokeGrant', () => {
     it('takes back the unused part once, and the grant is never spent again', async () => {
       const workspaceId = await meteredWorkspace();

@@ -77,6 +77,12 @@ export interface SetAllowanceInput {
   monthlyAllowance: number | null;
   /** Start of the plan's monthly periods. Omit to keep the stored one. */
   periodAnchor?: Date;
+  /**
+   * The allowance also applies to a period that is due but not opened yet, for
+   * a change announced to start there. Without it such a period still opens
+   * under the old allowance.
+   */
+  includeDuePeriod?: boolean;
   actorId: string | null;
   /** Joins the caller's transaction. */
   manager?: EntityManager;
@@ -88,6 +94,10 @@ export type CreditBalance =
       metered: true;
       /** What the workspace can spend now. */
       available: number;
+      /**
+       * Monthly credits the next period starts with: a scheduled plan change
+       * shows here from the period before it takes effect.
+       */
       monthlyAllowance: number;
       periodAnchor: Date;
       periodStart: Date;

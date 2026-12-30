@@ -60,7 +60,12 @@ export class CreditBalanceDto {
   })
   available?: number;
 
-  @ApiProperty({ required: false, example: 50000 })
+  @ApiProperty({
+    required: false,
+    example: 50000,
+    description:
+      'Monthly credits the next period starts with; a scheduled plan change shows here from the period before it takes effect',
+  })
   monthlyAllowance?: number;
 
   @ApiProperty({

@@ -1,9 +1,9 @@
-import { Column, Entity, PrimaryColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
 
 /**
  * The core's copy of a workspace's plan, as last received from the control
  * plane. It has no foreign key: the row outlives a deleted workspace until the
- * deletion has been reported.
+ * deletion has been reported, then stays a month as a tombstone.
  */
 @Entity('ee_workspace_plans')
 export class WorkspacePlan {
@@ -11,6 +11,7 @@ export class WorkspacePlan {
   workspaceId: string;
 
   /** The owner last reported to the control plane. Same type as `users.id`. */
+  @Index('IDX_ee_wp_owner')
   @Column({ type: 'uuid' })
   ownerUserId: string;
 
@@ -51,8 +52,9 @@ export class WorkspacePlan {
   @Column({ type: 'timestamptz', nullable: true })
   creditsRevokedBefore: Date | null;
 
+  /** `deleted`: the tombstone of a workspace whose deletion was reported. */
   @Column({ type: 'varchar' })
-  status: 'confirmed' | 'pending';
+  status: 'confirmed' | 'pending' | 'deleted';
 
   /** When the control plane last answered for this workspace. */
   @Column({ type: 'timestamptz', nullable: true })

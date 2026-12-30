@@ -17,7 +17,7 @@ import type {
 } from '@/modules/workspace-plan/workspace-plan.port';
 import { RedisService } from '@/services/redis/redis.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, Not, type EntityManager } from 'typeorm';
 import { CONTROL_PLANE_MODE, CONTROL_PLANE_SETTINGS_SECTION } from './control-plane-mode';
 import type { ControlPlaneMode } from './control-plane-mode';
 import {
@@ -28,14 +28,26 @@ import {
   type Entitlements,
   type WorkspacePlanSnapshot,
 } from './control-plane.client';
-import { effectivePlan, nextAnchor } from './plan-rules';
+import { effectivePlan, isRevocable, nextAnchor, upcomingAllowance } from './plan-rules';
 import { WorkspacePlan } from './workspace-plan.entity';
 
 /** One upstream refresh per workspace in this window, across replicas. */
 const REFRESH_WINDOW_MS = 30_000;
-/** Revoking settles first, which may open one more period. */
 const MAX_REVOKE_ROUNDS = 5;
 const REVOKE_REASON = 'Revoked by the control plane';
+
+/** What telling the control plane about a workspace takes. */
+export interface Registration {
+  workspaceId: string;
+  ownerUserId: string;
+  periodAnchor: Date;
+}
+
+/** A deleted workspace the control plane has not been told about yet. */
+export interface Deletion extends Registration {
+  /** 0 while no answer about the workspace was ever applied. */
+  version: string;
+}
 
 const toSnapshot = (plan: WorkspacePlanSnapshot): WorkspacePlan['snapshot'] => ({
   current: plan.current,
@@ -83,7 +95,9 @@ export class WorkspacePlanService implements WorkspacePlanPort {
    * the stored default plan, inside the caller's transaction. Only one
    * workspace of an owner gets them: the only one when it is being created, the
    * oldest when it is `existing` from before control plane mode. None does while
-   * a deleted one is still to be reported: the control plane decides then.
+   * a deleted workspace of the owner still has its row (to be reported, or its
+   * tombstone), so deleting and creating again earns nothing before the control
+   * plane has said so.
    */
   async provision(
     manager: EntityManager,
@@ -106,7 +120,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
         WHERE w.id = $1
           AND (NOT $2::boolean OR (o."createdAt", o.id) < (w."createdAt", w.id))
         UNION ALL
-       -- Deleted, and the control plane does not know yet
+       -- Deleted, reported or not
        SELECT 1 FROM ee_workspace_plans p
         WHERE p."ownerUserId" = $3
           AND NOT EXISTS (SELECT 1 FROM workspaces g WHERE g.id = p."workspaceId")
@@ -149,33 +163,104 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     await this.credits.setAllowance({
       workspaceId,
       monthlyAllowance: monthlyCredits,
-      // Without a default plan the confirmed plan echoes `anchor` back; an
+      // The confirmed plan echoes `anchor` back. With nothing granted here, an
       // account anchored just before it still takes that as a new period and
-      // grants the credits it could not be given here
-      periodAnchor: defaultPlan ? anchor : new Date(anchor.getTime() - 1),
+      // grants at once what the control plane allows
+      periodAnchor: monthlyCredits > 0 ? anchor : new Date(anchor.getTime() - 1),
       actorId: null,
       manager,
     });
   }
 
-  /** Reports the workspace and its owner, and applies the answer. Repeatable. */
+  /**
+   * Reports the workspace and its owner, and applies the answer. Repeatable.
+   *
+   * The control plane gives the free allowance to whoever it hears of first, so
+   * it first hears of the owner's deletions and older unregistered workspaces;
+   * a failure there leaves this one unreported. No lock is needed: every caller
+   * does the same first, and every call is safe to repeat.
+   */
   async register(workspaceId: string): Promise<void> {
-    const [known] = await this.dataSource.query<{ ownerId: string; periodAnchor: Date }[]>(
-      `SELECT w."ownerId", p."periodAnchor" FROM ee_workspace_plans p
+    const [known] = await this.dataSource.query<Registration[]>(
+      `SELECT p."workspaceId", w."ownerId" AS "ownerUserId", p."periodAnchor"
+         FROM ee_workspace_plans p
          JOIN workspaces w ON w.id = p."workspaceId"
         WHERE p."workspaceId" = $1`,
       [workspaceId],
     );
     if (!known) return;
 
-    const plan = await this.client.registerWorkspace(workspaceId, {
-      ownerUserId: known.ownerId,
-      periodAnchor: known.periodAnchor,
-    });
+    for (const gone of await this.unreportedDeletions(known.ownerUserId)) {
+      await this.reportDeletion(gone);
+    }
+    const older = await this.dataSource.query<Registration[]>(
+      `SELECT p."workspaceId", w."ownerId" AS "ownerUserId", p."periodAnchor"
+         FROM workspaces mine
+         JOIN workspaces w ON w."ownerId" = mine."ownerId"
+          AND (w."createdAt", w.id) < (mine."createdAt", mine.id)
+         JOIN ee_workspace_plans p ON p."workspaceId" = w.id
+        WHERE mine.id = $1 AND p.status = 'pending' AND p."version" = 0
+        ORDER BY w."createdAt", w.id`,
+      [workspaceId],
+    );
+    for (const registration of [...older, known]) await this.report(registration);
+  }
+
+  /**
+   * Deleted workspaces still to be reported, of one owner or of all, in random
+   * order so that failing ones cannot starve the rest.
+   */
+  unreportedDeletions(ownerUserId: string | null, limit: number | null = null): Promise<Deletion[]> {
+    return this.dataSource.query<Deletion[]>(
+      `SELECT p."workspaceId", p."ownerUserId", p."periodAnchor", p."version"
+         FROM ee_workspace_plans p
+        WHERE p.status <> 'deleted'
+          AND ($1::uuid IS NULL OR p."ownerUserId" = $1)
+          AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = p."workspaceId")
+        ORDER BY random()
+        LIMIT $2`,
+      [ownerUserId, limit],
+    );
+  }
+
+  /**
+   * Tells the control plane a workspace is gone, introducing one it may never
+   * have heard of first, then keeps the row as a tombstone.
+   */
+  async reportDeletion(gone: Deletion): Promise<void> {
+    const { workspaceId, ownerUserId, periodAnchor, version } = gone;
+    if (version === '0') {
+      await this.client.registerWorkspace(workspaceId, { ownerUserId, periodAnchor });
+      await this.reopen(workspaceId);
+    }
+    await this.client.deleteWorkspace(workspaceId);
+    // `syncedAt` dates the report, which the purge counts from
+    await this.dataSource.query(
+      `UPDATE ee_workspace_plans SET status = 'deleted', "syncedAt" = clock_timestamp()
+        WHERE "workspaceId" = $1 AND status <> 'deleted'`,
+      [workspaceId],
+    );
+  }
+
+  private async report({ workspaceId, ownerUserId, periodAnchor }: Registration): Promise<void> {
+    const plan = await this.client.registerWorkspace(workspaceId, { ownerUserId, periodAnchor });
+    // Deleted and reported meanwhile: the control plane has it again
+    if (await this.reopen(workspaceId)) return;
     await this.apply(plan);
     await this.dataSource
       .getRepository(WorkspacePlan)
-      .update({ workspaceId }, { ownerUserId: known.ownerId });
+      .update({ workspaceId }, { ownerUserId });
+  }
+
+  /**
+   * Undoes a tombstone after a `PUT` about its workspace, so that the deletion
+   * is reported again. False when there was none.
+   */
+  private async reopen(workspaceId: string): Promise<boolean> {
+    const { affected } = await this.dataSource
+      .getRepository(WorkspacePlan)
+      .update({ workspaceId, status: 'deleted' }, { status: 'pending' });
+    return !!affected;
   }
 
   /** Fetches the plan of a workspace and applies it. */
@@ -189,7 +274,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
   async markPending(workspaceId: string): Promise<void> {
     await this.dataSource
       .getRepository(WorkspacePlan)
-      .update({ workspaceId }, { status: 'pending' });
+      .update({ workspaceId, status: Not('deleted') }, { status: 'pending' });
   }
 
   /**
@@ -200,27 +285,28 @@ export class WorkspacePlanService implements WorkspacePlanPort {
    * which may open a period from before the mark), and only then store the
    * mark. A crash before that leaves the stored mark behind the plan's, so the
    * next sync repeats the revocation, even for the same version; revoked grants
-   * are skipped, and grants from the mark on are never touched.
+   * are skipped. The mark is not stored either while the plan's anchor is still
+   * to be taken, so that taking it revokes once more.
    */
   async apply(plan: WorkspacePlanSnapshot): Promise<void> {
     const { workspaceId } = plan;
     const version = BigInt(plan.version);
-    const known = await this.dataSource
-      .getRepository(WorkspacePlan)
-      .findOneBy({ workspaceId });
+    // A deleted workspace has no credits left to move
+    const known = await this.liveRow(workspaceId);
     if (!known || version < BigInt(known.version)) return;
 
     const mark = plan.revokePlanCreditsIssuedBefore;
     const owed =
       mark && (!known.creditsRevokedBefore || mark > known.creditsRevokedBefore) ? mark : null;
-    if (owed) await this.revokePlanGrants(workspaceId, owed);
+    if (owed) await this.revokePlanGrants(plan, owed);
 
     const saved = await this.dataSource.transaction((manager) =>
       this.save(manager, plan, owed !== null),
     );
-    if (!saved || !owed) return;
+    if (saved === 'stale' || !owed) return;
 
-    await this.revokePlanGrants(workspaceId, owed);
+    await this.revokePlanGrants(plan, owed);
+    if (saved === 'deferred') return;
     await this.dataSource.query(
       `UPDATE ee_workspace_plans
           SET "creditsRevokedBefore" = $2, status = 'confirmed'
@@ -230,41 +316,55 @@ export class WorkspacePlanService implements WorkspacePlanPort {
     );
   }
 
-  /** False when nothing may be saved: the row moved on or the workspace is gone. */
+  /** The plan row of a workspace that still exists. */
+  private async liveRow(workspaceId: string): Promise<WorkspacePlan | null> {
+    const workspace = await this.dataSource.query<unknown[]>(
+      `SELECT 1 FROM workspaces WHERE id = $1`,
+      [workspaceId],
+    );
+    if (workspace.length === 0) return null;
+    return this.dataSource.getRepository(WorkspacePlan).findOneBy({ workspaceId });
+  }
+
+  /**
+   * `stale` when nothing may be saved: the row moved on or the workspace is
+   * gone. `deferred` when all but the anchor was taken, which leaves the row
+   * `pending` on its old version, so that a later sync applies this one again.
+   */
   private async save(
     manager: EntityManager,
     plan: WorkspacePlanSnapshot,
     owesRevocation: boolean,
-  ): Promise<boolean> {
+  ): Promise<'stored' | 'deferred' | 'stale'> {
     const { workspaceId } = plan;
     const version = BigInt(plan.version);
     const row = await manager.findOne(WorkspacePlan, {
       where: { workspaceId },
       lock: { mode: 'for_no_key_update' },
     });
-    if (!row || version < BigInt(row.version)) return false;
+    if (!row || version < BigInt(row.version)) return 'stale';
     const workspace = await manager.query<unknown[]>(
       `SELECT 1 FROM workspaces WHERE id = $1 FOR KEY SHARE`,
       [workspaceId],
     );
-    if (workspace.length === 0) return false;
+    if (workspace.length === 0) return 'stale';
 
     const now = await databaseNow(manager);
     // Stays `pending` until the revocation is done, so the cron returns to it
     const status = owesRevocation ? 'pending' : 'confirmed';
     if (version === BigInt(row.version)) {
       await manager.update(WorkspacePlan, { workspaceId }, { status, syncedAt: now });
-      return true;
+      return 'stored';
     }
 
-    const { anchor, refused } = nextAnchor(row.periodAnchor, plan.periodAnchor, now);
+    const { anchor, refused, retry } = nextAnchor(row.periodAnchor, plan.periodAnchor, now);
     if (refused) {
       this.logger.error(
         `Kept the period anchor of workspace ${workspaceId}: the control plane sent one ${refused}`,
       );
     }
     const snapshot = toSnapshot(plan);
-    const effective = effectivePlan({ planCode: plan.planCode, snapshot }, now);
+    const received = { planCode: plan.planCode, snapshot };
     const allow = (monthlyAllowance: number) =>
       this.credits.setAllowance({
         workspaceId,
@@ -273,11 +373,12 @@ export class WorkspacePlanService implements WorkspacePlanPort {
         actorId: null,
         manager,
       });
-    const { monthlyCredits } = effective.entitlements.limits;
+    const { monthlyCredits } = effectivePlan(received, now).entitlements.limits;
     await allow(monthlyCredits);
-    // Same anchor, so it only counts from the next reset
-    const upcoming = effective.next?.limits.monthlyCredits;
-    if (upcoming !== undefined && upcoming !== monthlyCredits) await allow(upcoming);
+    // Same anchor, so it only counts from the next reset. A change further off
+    // is left to `applySchedule`
+    const upcoming = upcomingAllowance(received, anchor, now);
+    if (upcoming !== monthlyCredits) await allow(upcoming);
 
     await manager.update(
       WorkspacePlan,
@@ -286,26 +387,74 @@ export class WorkspacePlanService implements WorkspacePlanPort {
         planCode: plan.planCode,
         snapshot,
         periodAnchor: anchor,
-        version: version.toString(),
-        status,
+        ...(!retry && { version: version.toString() }),
+        status: retry ? 'pending' : status,
         syncedAt: now,
       },
     );
-    return true;
+    return retry ? 'deferred' : 'stored';
   }
 
-  /** Takes what is left of the plan grants issued before `mark`. */
-  private async revokePlanGrants(workspaceId: string, mark: Date): Promise<void> {
+  /**
+   * Passes the credits a change announced in the stored plan, once the period
+   * before it has begun: the version does not change again for it. Needs no
+   * control plane and is repeatable. Once the change is due, a period not yet
+   * opened takes it too.
+   */
+  async applySchedule(workspaceId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const row = await manager.findOne(WorkspacePlan, {
+        where: { workspaceId },
+        lock: { mode: 'for_no_key_update' },
+      });
+      if (!row) return;
+      const workspace = await manager.query<unknown[]>(
+        `SELECT 1 FROM workspaces WHERE id = $1 FOR KEY SHARE`,
+        [workspaceId],
+      );
+      if (workspace.length === 0) return;
+
+      const now = await databaseNow(manager);
+      await this.credits.setAllowance({
+        workspaceId,
+        monthlyAllowance: upcomingAllowance(row, row.periodAnchor, now),
+        // No change is left to come once this one is due
+        includeDuePeriod: effectivePlan(row, now).next === null,
+        actorId: null,
+        manager,
+      });
+    });
+  }
+
+  /**
+   * Takes what is left of the plan grants `mark` revokes (`isRevocable`). The
+   * anchor is the later of the stored and the received one: the one the
+   * credits have, or are about to get.
+   */
+  private async revokePlanGrants(plan: WorkspacePlanSnapshot, mark: Date): Promise<void> {
+    const { workspaceId, planCode } = plan;
+    const snapshot = toSnapshot(plan);
+
+    // Revoking settles first, which may open a period: look again until none is left
     for (let round = 0; round < MAX_REVOKE_ROUNDS; round++) {
       // Spent grants too: a later refund must not bring their credits back
       const grants = await this.credits.listGrants(workspaceId, {
         category: 'plan',
         includeClosed: true,
       });
+      // Read after the grants, so an anchor saved along with one of them is seen
+      const row = await this.liveRow(workspaceId);
+      // A newer version revokes for itself
+      if (!row || BigInt(row.version) > BigInt(plan.version)) return;
+
       const now = await databaseNow(this.dataSource.manager);
-      const revocable = grants.filter(
-        (grant) => grant.revokedAt === null && grant.startsAt < mark && grant.expiresAt > now,
-      );
+      const rule = {
+        mark,
+        now,
+        anchor: plan.periodAnchor > row.periodAnchor ? plan.periodAnchor : row.periodAnchor,
+        allowance: effectivePlan({ planCode, snapshot }, now).entitlements.limits.monthlyCredits,
+      };
+      const revocable = grants.filter((grant) => isRevocable(grant, rule));
       if (revocable.length === 0) return;
 
       for (const { id: grantId } of revocable) {
@@ -351,7 +500,7 @@ export class WorkspacePlanService implements WorkspacePlanPort {
   /** The stored plan as it applies at `at`, by default the database time. */
   async view(workspaceId: string, at?: Date): Promise<WorkspacePlanView> {
     const row = await this.dataSource.getRepository(WorkspacePlan).findOneBy({ workspaceId });
-    if (!row) throw new NotFoundError();
+    if (!row || row.status === 'deleted') throw new NotFoundError();
 
     const effective = effectivePlan(row, at ?? (await databaseNow(this.dataSource.manager)));
     const { subscription } = row.snapshot;

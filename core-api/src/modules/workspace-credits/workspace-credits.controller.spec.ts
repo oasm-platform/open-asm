@@ -16,6 +16,7 @@ import {
 } from './dto/workspace-credits.dto';
 import { WorkspaceCreditsEnabledGuard } from './workspace-credits-enabled.guard';
 import { WorkspaceCreditsController } from './workspace-credits.controller';
+import { CreditBalanceDto } from './dto/workspace-credits.dto';
 import type {
   CreditGrant,
   CreditTransactionDetail,
@@ -300,5 +301,17 @@ describe('credit query DTOs', () => {
     await expect(
       rejected(ListCreditGrantsQueryDto, { [property]: value }),
     ).resolves.toEqual([property]);
+  });
+});
+
+describe('CreditBalanceDto', () => {
+  it('says that monthlyAllowance is what the next period starts with', () => {
+    const property = Reflect.getMetadata(
+      'swagger/apiModelProperties',
+      CreditBalanceDto.prototype,
+      'monthlyAllowance',
+    ) as { description?: string };
+
+    expect(property.description).toContain('next period starts with');
   });
 });

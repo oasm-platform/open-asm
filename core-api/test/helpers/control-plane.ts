@@ -8,7 +8,8 @@
 import { randomInt } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 
-const PORT = randomInt(40_000, 60_000);
+// Below Windows' dynamic range, where it reserves blocks that refuse `listen`
+const PORT = randomInt(20_000, 49_000);
 export const CONTROL_PLANE_SECRET = 'e2e-control-plane-secret-not-a-real-one';
 
 process.env.CONTROL_PLANE_API_URL = `http://127.0.0.1:${PORT}/api`;

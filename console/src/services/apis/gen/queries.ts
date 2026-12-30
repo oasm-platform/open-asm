@@ -6699,6 +6699,7 @@ export type CreditBalanceDto = {
   metered: boolean;
   /** Credits the workspace can spend now */
   available?: number;
+  /** Monthly credits the next period starts with; a scheduled plan change shows here from the period before it takes effect */
   monthlyAllowance?: number;
   /** Start of the plan's monthly periods */
   periodAnchor?: string;
