@@ -115,6 +115,23 @@ export function mergeDnsRecords(
 }
 
 /**
+ * Whether a dnsRecords object carries at least one non-empty record value.
+ * Vercel's connector sends the seven-key shape with empty arrays because its
+ * API exposes no DNS; that must not turn an unfilled (NULL) row into a
+ * permanently "filled" one, and an all-empty stored object stays repairable.
+ */
+export function hasUsableDnsRecords(records: unknown): boolean {
+  if (!records || typeof records !== 'object' || Array.isArray(records)) {
+    return false;
+  }
+  return Object.values(records as Record<string, unknown>).some(
+    (values) =>
+      Array.isArray(values) &&
+      values.some((value) => typeof value === 'string' && value.trim() !== ''),
+  );
+}
+
+/**
  * Facet rows mirroring one asset's `dnsRecords` json: every record goes to
  * `dns_records`, valid A/AAAA addresses also go to `ip_observations`.
  */
@@ -825,9 +842,17 @@ export class DataAdapterService {
         if (!id || dnsWrites.has(id)) continue;
         if (opts?.replaceDnsRecords || insertedIds.has(id)) {
           dnsWrites.set(id, asset.dnsRecords);
-        } else if (existingDnsById.get(id) === null) {
-          // The asset exists but has no DNS records yet (a failed first
-          // resolve/import); this discovery is its first usable answer.
+          continue;
+        }
+        const storedDns = existingDnsById.get(id);
+        const unfilled =
+          storedDns === null ||
+          (storedDns !== undefined && !hasUsableDnsRecords(storedDns));
+        if (unfilled && hasUsableDnsRecords(asset.dnsRecords)) {
+          // The asset exists but has no usable DNS records yet (a failed
+          // first resolve/import, or a Vercel all-empty shape). An empty
+          // incoming shape must not mark it filled; the first populated
+          // answer fills the records and facets.
           nullDnsFills.push({ id, records: asset.dnsRecords });
           dnsWrites.set(id, asset.dnsRecords);
         }

@@ -891,14 +891,17 @@ export class TargetsService implements OnModuleInit {
         ? await manager
             .getRepository(Asset)
             .createQueryBuilder('asset')
-            .select(['asset.id', 'asset.value'])
+            .select(['asset.id', 'asset.value', 'asset.isEnabled'])
             .where('asset.targetId = :targetId', { targetId: target.id })
             .andWhere("lower(rtrim(asset.value, '.')) IN (:...hosts)", {
               hosts: candidateHosts,
             })
             .getMany()
         : [];
-      const existingByValue = new Map<string, { id: string; value: string }>();
+      const existingByValue = new Map<
+        string,
+        { id: string; value: string; isEnabled?: boolean }
+      >();
       for (const asset of existingAssets) {
         const value = normalizeKnownHostValue(asset.value);
         if (value) existingByValue.set(value, asset);
@@ -981,6 +984,7 @@ export class TargetsService implements OnModuleInit {
       }
 
       const seenCreatedHosts = new Set<string>();
+      const reEnableIds = new Set<string>();
       results = prepared.map((row): ImportKnownAssetResultDto => {
         const base = {
           index: row.index,
@@ -1004,6 +1008,10 @@ export class TargetsService implements OnModuleInit {
         }
         const existing = existingByValue.get(host);
         if (existing) {
+          // Disabled rows are loaded by StepScopeLoader only when enabled;
+          // make a matched existing host eligible rather than reporting it
+          // accepted while its resolve run silently skips it.
+          if (existing.isEnabled === false) reEnableIds.add(existing.id);
           return {
             ...base,
             ...(row.ip ? { ip: row.ip } : {}),
@@ -1027,6 +1035,14 @@ export class TargetsService implements OnModuleInit {
           assetId: actual.id,
         };
       });
+
+      if (reEnableIds.size > 0) {
+        await manager.update(
+          Asset,
+          { id: In([...reEnableIds]) },
+          { isEnabled: true },
+        );
+      }
 
       const knownIpRows: Array<{
         workspaceId: string;

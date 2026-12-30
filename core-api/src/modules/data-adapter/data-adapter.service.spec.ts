@@ -640,15 +640,24 @@ describe('DataAdapterService', () => {
       );
       // The DNS facet cleanup actually ran: delete dns_records and the
       // DNS-sourced observations for this asset, and do not insert replacements.
-      expect(mockQueryRunner.manager.delete).toHaveBeenCalledTimes(2);
-      expect(mockQueryRunner.manager.where).toHaveBeenCalledWith(
+      const builder = mockQueryRunner.manager;
+      expect(builder.delete).toHaveBeenCalledTimes(2);
+      expect(builder.from.mock.calls).toEqual([
+        [DnsRecord],
+        [IpObservation],
+      ]);
+      const filter = [
         '"assetId" IN (:...assetIds)',
         { assetIds: ['asset-neg'] },
-      );
-      expect(mockQueryRunner.manager.andWhere).toHaveBeenCalledWith(
+      ];
+      expect(builder.where.mock.calls).toEqual([filter, filter]);
+      expect(builder.andWhere).toHaveBeenCalledTimes(1);
+      expect(builder.andWhere).toHaveBeenCalledWith(
         "source IN ('dns_a', 'dns_aaaa')",
       );
-      expect(mockQueryRunner.manager.values).not.toHaveBeenCalled();
+      // Two deletes only: no DnsRecord / IpObservation insert (no values call).
+      expect(builder.execute).toHaveBeenCalledTimes(2);
+      expect(builder.values).not.toHaveBeenCalled();
       expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
     });
 

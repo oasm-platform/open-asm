@@ -2,8 +2,10 @@ import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import * as request from 'supertest';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AssetQueryService } from '../src/modules/assets/asset-query.service';
 import { DataAdapterService } from '../src/modules/data-adapter/data-adapter.service';
+import { KNOWN_ASSETS_IMPORT_EVENT } from '../src/modules/targets/known-assets';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 
@@ -244,6 +246,29 @@ describe('Known hostname import (e2e)', () => {
 
     // A later discovery fills the DNS of an imported asset whose first resolve
     // failed (its dnsRecords were null); it must not stay empty forever.
+    // A Vercel-style all-empty answer must not mark the row filled...
+    const emptyDns = { A: [], AAAA: [], CNAME: [], MX: [], NS: [], SOA: [], TXT: [] };
+    await dataAdapter.upsertAssetsByTargetId(rootTargetId, [
+      { value: api, dnsRecords: emptyDns },
+    ]);
+    const afterEmpty: Array<{ dnsRecords: Record<string, string[]> | null }> =
+      await dataSource.query(
+        `SELECT "dnsRecords" FROM assets WHERE "targetId" = $1 AND value = $2`,
+        [rootTargetId, api],
+      );
+    expect(afterEmpty[0].dnsRecords).toBeNull();
+    const facetsAfterEmpty: Array<{ n: string }> = await dataSource.query(
+      `SELECT count(*)::text AS n FROM dns_records dr
+        JOIN assets a ON a.id = dr."assetId"
+       WHERE a."targetId" = $1 AND a.value = $2`,
+      [rootTargetId, api],
+    );
+    expect(facetsAfterEmpty[0].n).toBe('0');
+    // ...and a stored all-empty object stays repairable by a populated answer.
+    await dataSource.query(
+      `UPDATE assets SET "dnsRecords" = $1::json WHERE "targetId" = $2 AND value = $3`,
+      [JSON.stringify(emptyDns), rootTargetId, api],
+    );
     await dataAdapter.upsertAssetsByTargetId(rootTargetId, [
       { value: api, dnsRecords: { A: ['198.51.100.21'] } },
     ]);
@@ -347,6 +372,38 @@ describe('Known hostname import (e2e)', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('re-enables a disabled existing asset so it is included in the resolve scope', async () => {
+    const host = `disabled.${root}`;
+    const id = randomUUID();
+    await dataSource.query(
+      `INSERT INTO assets (id, value, "targetId", "isPrimary", "isEnabled", "workspaceId")
+       VALUES ($1, $2, $3, false, false, $4)`,
+      [id, host, rootTargetId, workspaceId],
+    );
+    const res = await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host }] })
+      .expect(201);
+    expect(res.body.results[0]).toMatchObject({
+      status: 'existing',
+      assetId: id,
+    });
+    const rows: Array<{ isEnabled: boolean }> = await dataSource.query(
+      `SELECT "isEnabled" FROM assets WHERE id = $1`,
+      [id],
+    );
+    expect(rows[0].isEnabled).toBe(true);
+    let latest: Array<{ scope: { assetIds?: string[] } }> = [];
+    for (let i = 0; i < 30; i++) {
+      latest = await waitForResolutionRun();
+      if (latest[0]?.scope.assetIds?.includes(id)) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(latest[0]?.scope.assetIds).toContain(id);
+  });
+
   it('is idempotent and only accepts DOMAIN targets', async () => {
     const api = `api.${root}`;
     const res = await request(server)
@@ -408,28 +465,22 @@ describe('Known hostname import (e2e)', () => {
        VALUES ($1, $2, 'ports_scanner', 'pending')`,
       [webAsset.id, naabu.id],
     );
-    const countRuns = async (): Promise<number> => {
-      const rows: Array<{ n: number }> = await dataSource.query(
-        `SELECT count(*)::int AS n
-           FROM job_histories jh
-           JOIN workflows w ON w.id = jh."workflowId"
-          WHERE w."filePath" = 'known_host_resolution.yaml'
-            AND w."workspaceId" = $1`,
-        [workspaceId],
-      );
-      return rows[0].n;
-    };
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const before = await countRuns();
+    // The service emits the target event synchronously before returning; spy
+    // on the emitter so a regression cannot pass before an async listener runs.
+    const emitter = app.app.get(EventEmitter2);
+    const emitSpy = jest.spyOn(emitter, 'emit');
     const res = await request(server)
       .post(`/api/targets/${rootTargetId}/assets/import`)
       .set('Cookie', cookie)
       .set('X-Workspace-Id', workspaceId)
       .send({ items: [{ host: `api.${root}` }] })
       .expect(201);
+    const importEvents = emitSpy.mock.calls.filter(
+      ([event]) => event === KNOWN_ASSETS_IMPORT_EVENT,
+    ).length;
+    emitSpy.mockRestore();
     expect(res.body.results[0].status).toBe('existing');
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(await countRuns()).toBe(before);
+    expect(importEvents).toBe(0);
 
     // web's pending Naabu job must not suppress its DNS resolution.
     const webRes = await request(server)
