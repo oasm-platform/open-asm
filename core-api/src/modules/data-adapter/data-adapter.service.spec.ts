@@ -541,7 +541,49 @@ describe('DataAdapterService', () => {
       expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
       expect(mockQueryRunner.rollbackTransaction).not.toHaveBeenCalled();
       // Existing asset only: no Asset insert query is issued.
-      expect(mockQueryRunner.manager.insert).not.toHaveBeenCalledWith(Asset);
+      expect(mockQueryRunner.manager.into).not.toHaveBeenCalledWith(Asset);
+    });
+
+    it('merges DNS records for a primary asset instead of replacing them', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockQueryRunner.manager.getRepository.mockReturnValueOnce({
+        findOne: jest.fn().mockResolvedValue({
+          id: 'primary-1',
+          value: 'example.com',
+          isPrimary: true,
+          dnsRecords: { CAA: ['0 issue "ca.example"'], A: ['8.8.4.4'] },
+          workspaceId: 'workspace-1',
+        }),
+      });
+      const job = {
+        id: 'job-primary',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: { id: 'primary-1', value: 'example.com', isPrimary: true },
+        jobHistory: { id: 'history-primary' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [
+          {
+            value: 'example.com',
+            dnsRecords: { A: ['1.1.1.1'], TXT: ['v=spf1 -all'] },
+          },
+        ] as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Asset,
+        { id: 'primary-1' },
+        expect.objectContaining({
+          dnsRecords: {
+            CAA: ['0 issue "ca.example"'],
+            A: ['8.8.4.4', '1.1.1.1'],
+            TXT: ['v=spf1 -all'],
+          },
+        }),
+      );
     });
 
     it('ignores results for a different host and leaves the asset untouched', async () => {

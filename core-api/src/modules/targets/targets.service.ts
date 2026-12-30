@@ -855,7 +855,7 @@ export class TargetsService implements OnModuleInit {
 
     const results: ImportKnownAssetResultDto[] = [];
     const knownIps: string[] = [];
-    const acceptedIds = new Set<string>();
+    let acceptedAssetIds: string[] = [];
     let accepted = 0;
 
     await this.repo.manager.transaction(async (manager) => {
@@ -886,12 +886,7 @@ export class TargetsService implements OnModuleInit {
         workspaceId: string;
         metadata: { knownImport: { importedAt: string; importedBy: string } };
       }> = [];
-      const knownIpRows: Array<{
-        workspaceId: string;
-        assetId: string;
-        ip: string;
-        source: 'known_ip';
-      }> = [];
+      const generatedIdsByHost = new Map<string, string>();
 
       for (const [index, item] of dto.items.entries()) {
         const value = item.host;
@@ -944,15 +939,8 @@ export class TargetsService implements OnModuleInit {
             status: 'existing',
             assetId: existing.id,
           });
-          acceptedIds.add(existing.id);
           accepted++;
           if (ip) {
-            knownIpRows.push({
-              workspaceId,
-              assetId: existing.id,
-              ip,
-              source: 'known_ip',
-            });
             knownIps.push(ip);
           }
           continue;
@@ -986,6 +974,7 @@ export class TargetsService implements OnModuleInit {
           },
         };
         createdAssets.push(asset);
+        generatedIdsByHost.set(host, id);
         existingByValue.set(host, asset);
         results.push({
           index,
@@ -995,15 +984,8 @@ export class TargetsService implements OnModuleInit {
           status: 'created',
           assetId: id,
         });
-        acceptedIds.add(id);
         accepted++;
         if (ip) {
-          knownIpRows.push({
-            workspaceId,
-            assetId: id,
-            ip,
-            source: 'known_ip',
-          });
           knownIps.push(ip);
         }
       }
@@ -1017,6 +999,69 @@ export class TargetsService implements OnModuleInit {
           .orIgnore()
           .execute();
       }
+
+      // A concurrent import can win the unique (value, targetId) race between
+      // our initial lookup and the ignored insert. Re-read the persisted rows
+      // and reconcile both the response and the observation/event IDs so a
+      // losing request never returns or resolves a nonexistent generated UUID.
+      if (generatedIdsByHost.size > 0) {
+        const hosts = [...generatedIdsByHost.keys()];
+        const persisted = await manager.getRepository(Asset).find({
+          where: { targetId: target.id, value: In(hosts) },
+        });
+        const persistedByValue = new Map<string, Asset>();
+        for (const asset of persisted) {
+          const value = normalizeKnownHostValue(asset.value);
+          if (value) persistedByValue.set(value, asset);
+        }
+        const remap = new Map<string, string>();
+        for (const [host, generatedId] of generatedIdsByHost) {
+          const actual = persistedByValue.get(host);
+          if (!actual) {
+            throw new Error(`Imported asset was not persisted: ${host}`);
+          }
+          if (actual.id !== generatedId) remap.set(generatedId, actual.id);
+        }
+        if (remap.size > 0) {
+          for (const result of results) {
+            const actualId = result.assetId
+              ? remap.get(result.assetId)
+              : undefined;
+            if (!actualId) continue;
+            result.assetId = actualId;
+            if (result.status === 'created') result.status = 'existing';
+          }
+        }
+      }
+
+      // Build observation rows, accepted asset IDs and the resolve scope from
+      // the final persisted IDs only.
+      const knownIpRows: Array<{
+        workspaceId: string;
+        assetId: string;
+        ip: string;
+        source: 'known_ip';
+      }> = [];
+      const acceptedIdSet = new Set<string>();
+      for (const result of results) {
+        if (
+          (result.status !== 'created' && result.status !== 'existing') ||
+          !result.assetId
+        ) {
+          continue;
+        }
+        acceptedIdSet.add(result.assetId);
+        if (result.ip) {
+          knownIpRows.push({
+            workspaceId,
+            assetId: result.assetId,
+            ip: result.ip,
+            source: 'known_ip',
+          });
+        }
+      }
+      acceptedAssetIds = [...acceptedIdSet];
+
       for (let i = 0; i < knownIpRows.length; i += ASSET_INSERT_CHUNK) {
         await manager
           .createQueryBuilder()
@@ -1043,7 +1088,7 @@ export class TargetsService implements OnModuleInit {
     // start project workflows).
     if (accepted > 0) {
       this.eventEmitter.emit(KNOWN_ASSETS_IMPORT_EVENT, target, {
-        assetIds: [...acceptedIds],
+        assetIds: acceptedAssetIds,
       });
     }
 

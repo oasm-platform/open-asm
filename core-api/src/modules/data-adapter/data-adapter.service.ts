@@ -568,14 +568,23 @@ export class DataAdapterService {
       if (!asset) {
         throw new Error(`Asset ${job.asset.id} not found for DNS resolve`);
       }
+      // The primary asset follows the same merge policy as discovery: a
+      // resolve-only answer must not drop record types (e.g. CAA) it did not
+      // ask for. Imported non-primary hosts replace their DNS set.
+      const nextRecords = asset.isPrimary
+        ? mergeDnsRecords(
+            (asset.dnsRecords ?? null) as Record<string, string[]> | null,
+            records,
+          )
+        : records;
       await queryRunner.manager.update(
         Asset,
         { id: asset.id },
-        { dnsRecords: records, lastSeenAt: () => 'now()' },
+        { dnsRecords: nextRecords, lastSeenAt: () => 'now()' },
       );
       const dnsIps = await this.syncDnsFacets(
         queryRunner.manager,
-        new Map([[asset.id, records]]),
+        new Map([[asset.id, nextRecords]]),
         asset.workspaceId,
       );
       await queryRunner.commitTransaction();

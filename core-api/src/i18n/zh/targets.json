@@ -266,7 +266,7 @@
   "export.useFiltersHint": "{targets}符合条件。关闭后将导出工作区中的所有目标。",
   "importKnown.button": "导入已知主机",
   "importKnown.title": "导入已知主机",
-  "importKnown.description": "将主机名添加到 {target} 或其子域名。每行一个主机名；可在逗号后附加已知 IP。它们只会加入当前目标并仅执行 DNS 解析——不会创建新目标。",
+  "importKnown.description": "添加与 {target} 相同或属于其子域的主机名。每行一个主机名；可在逗号后附加已知 IP。它们只会加入当前目标并仅执行 DNS 解析——不会创建新目标。",
   "importKnown.label": "主机（每行一个，可选逗号分隔的 IP）",
   "importKnown.placeholder": "app.example.com\napi.example.com,203.0.113.10",
   "importKnown.importing": "导入中…",

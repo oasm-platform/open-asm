@@ -43,7 +43,6 @@ export function normalizeKnownHostInput(value: string): NormalizedKnownHost {
   const raw = value.trim();
   if (raw === '') return { problem: 'invalid_host' };
   if (isIP(raw) !== 0) return { problem: 'ip_not_allowed' };
-  if (raw.includes('*')) return { problem: 'wildcard_not_allowed' };
 
   let candidate = raw;
   if (raw.includes('://')) {
@@ -61,8 +60,10 @@ export function normalizeKnownHostInput(value: string): NormalizedKnownHost {
       candidate = candidate.slice(1, -1);
     }
     if (isIP(candidate) !== 0) return { problem: 'ip_not_allowed' };
-  } else if (/[\s/:?#@\\]/.test(raw)) {
-    return { problem: 'invalid_host' };
+    if (candidate.includes('*')) return { problem: 'wildcard_not_allowed' };
+  } else {
+    if (raw.includes('*')) return { problem: 'wildcard_not_allowed' };
+    if (/[\s/:?#@\\]/.test(raw)) return { problem: 'invalid_host' };
   }
 
   const host = normalizeKnownHostValue(candidate);

@@ -25,6 +25,7 @@ describe('Known hostname import (e2e)', () => {
   let appTargetId: string;
 
   const KNOWN_IP = '8.8.4.4';
+  const RACE_IP = '198.51.100.20';
 
   const listQuery = (extra: Record<string, unknown> = {}) =>
     ({
@@ -82,6 +83,10 @@ describe('Known hostname import (e2e)', () => {
     await dataSource.query(
       'DELETE FROM ip_geolocations WHERE ip = $1::inet',
       [KNOWN_IP],
+    );
+    await dataSource.query(
+      'DELETE FROM ip_geolocations WHERE ip = $1::inet',
+      [RACE_IP],
     );
     await dataSource.query(
       `INSERT INTO ip_geolocations (ip, status, "countryCode", "countryName", source, "geoUpdatedAt", "nextRefreshAt")
@@ -280,5 +285,38 @@ describe('Known hostname import (e2e)', () => {
       .set('X-Workspace-Id', workspaceId)
       .send({ items: [{ host: `x.${root}` }] })
       .expect(400);
+  });
+
+  it('reconciles concurrent imports of the same new hostname', async () => {
+    const race = `race.${root}`;
+    const send = () =>
+      request(server)
+        .post(`/api/targets/${rootTargetId}/assets/import`)
+        .set('Cookie', cookie)
+        .set('X-Workspace-Id', workspaceId)
+        .send({ items: [{ host: race, ip: RACE_IP }] });
+
+    const [first, second] = await Promise.all([send().expect(201), send().expect(201)]);
+    const rows = [first.body.results[0], second.body.results[0]] as Array<{
+      status: string;
+      assetId: string;
+    }>;
+    expect(rows.map((row) => row.status).sort()).toEqual([
+      'created',
+      'existing',
+    ]);
+    expect(rows[0].assetId).toBe(rows[1].assetId);
+
+    const assets: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM assets WHERE "targetId" = $1 AND value = $2`,
+      [rootTargetId, race],
+    );
+    expect(assets).toEqual([{ id: rows[0].assetId }]);
+    const observations: Array<{ ip: string }> = await dataSource.query(
+      `SELECT host(ip) AS ip FROM ip_observations
+        WHERE "assetId" = $1 AND source = 'known_ip'`,
+      [rows[0].assetId],
+    );
+    expect(observations).toEqual([{ ip: RACE_IP }]);
   });
 });

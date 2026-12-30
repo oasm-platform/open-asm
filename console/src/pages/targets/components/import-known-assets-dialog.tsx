@@ -7,6 +7,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,7 +19,7 @@ import {
 } from '@/services/apis/gen/queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 export const MAX_KNOWN_HOSTS_PER_IMPORT = 1000;
@@ -64,9 +65,13 @@ export function ImportKnownAssetsDialog({
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportKnownAssetsResponseDto | null>(null);
+  const sessionRef = useRef(0);
   const { mutate: importAssets, isPending } = useTargetsControllerImportKnownAssets();
 
   const handleOpenChange = (next: boolean) => {
+    // Increment before closing so a request from this dialog session cannot
+    // write stale result/error state into the next opening.
+    if (!next) sessionRef.current += 1;
     setOpen(next);
     if (!next) {
       setText('');
@@ -90,11 +95,12 @@ export function ImportKnownAssetsDialog({
       return;
     }
     setError(null);
+    const session = sessionRef.current;
     importAssets(
       { id: target.id, data: { items } },
       {
         onSuccess: (res) => {
-          setResult(res);
+          if (sessionRef.current === session) setResult(res);
           toast.success(
             t('targets.importKnown.success', {
               created: res.summary.created,
@@ -108,7 +114,7 @@ export function ImportKnownAssetsDialog({
         },
         onError: (err) => {
           const message = apiErrorMessage(err, t('targets.importKnown.failed'));
-          setError(message);
+          if (sessionRef.current === session) setError(message);
           toast.error(message);
         },
       },
@@ -117,14 +123,15 @@ export function ImportKnownAssetsDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <Button
-        variant="secondary"
-        className="h-9 shrink-0 text-sm hover:cursor-pointer"
-        onClick={() => setOpen(true)}
-      >
-        <Upload className="h-4 w-4" />
-        {t('targets.importKnown.button')}
-      </Button>
+      <DialogTrigger asChild>
+        <Button
+          variant="secondary"
+          className="h-9 shrink-0 text-sm hover:cursor-pointer"
+        >
+          <Upload className="h-4 w-4" />
+          {t('targets.importKnown.button')}
+        </Button>
+      </DialogTrigger>
       <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('targets.importKnown.title')}</DialogTitle>

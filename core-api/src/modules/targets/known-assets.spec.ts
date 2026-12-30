@@ -16,6 +16,9 @@ describe('known-assets helpers', () => {
     expect(
       normalizeKnownHostInput('http://xn--bcher-kva.example'),
     ).toEqual({ host: 'xn--bcher-kva.example' });
+    expect(
+      normalizeKnownHostInput('https://app.example.com/search?q=*'),
+    ).toEqual({ host: 'app.example.com' });
     expect(normalizeKnownHostValue('Bücher.example')).toBe(
       'xn--bcher-kva.example',
     );
@@ -26,6 +29,9 @@ describe('known-assets helpers', () => {
       problem: 'ip_not_allowed',
     });
     expect(normalizeKnownHostInput('*.example.com')).toEqual({
+      problem: 'wildcard_not_allowed',
+    });
+    expect(normalizeKnownHostInput('https://*.example.com/')).toEqual({
       problem: 'wildcard_not_allowed',
     });
     expect(normalizeKnownHostInput('https://[2001:db8::1]/')).toEqual({
