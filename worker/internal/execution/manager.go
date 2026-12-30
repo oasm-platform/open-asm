@@ -647,6 +647,7 @@ func (m *Manager) armTimeoutAfter(id string, limit time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if e, ok := m.execs[id]; ok {
+		e.deadline = time.Now().Add(limit)
 		e.timeout = time.AfterFunc(limit, func() { m.cancelTimeout(id, limit) })
 	}
 }
@@ -689,6 +690,22 @@ func (m *Manager) FreedSlots(spec JobSpec) (image, node uint64) {
 		return 0, 0
 	}
 	return m.pool.FreedSlots(poolKeyFor(spec))
+}
+
+// BusyUntil returns the latest time limit among the executions that hold a
+// container slot of spec's pool key, or any slot of the node. Zero when none of
+// them has a limit.
+func (m *Manager) BusyUntil(spec JobSpec, node bool) time.Time {
+	key := poolKeyFor(spec)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var latest time.Time
+	for _, e := range m.execs {
+		if (node || poolKeyFor(e.Spec) == key) && e.deadline.After(latest) {
+			latest = e.deadline
+		}
+	}
+	return latest
 }
 
 // WaitForImage see PoolManager.WaitForImage.
