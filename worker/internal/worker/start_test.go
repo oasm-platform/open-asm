@@ -91,7 +91,8 @@ func (c *startCore) lastState() workerspb.WorkerRuntimeState {
 type startEngine struct {
 	connector func(ctx context.Context, env map[string]string)
 
-	logs       http.HandlerFunc // answers container log requests; nil = default
+	before     func(*http.Request) // sees every request first
+	logs       http.HandlerFunc    // answers container log requests; nil = default
 	mu         sync.Mutex
 	down       bool
 	noQuota    bool
@@ -125,6 +126,9 @@ func (e *startEngine) list() []*engineContainer {
 }
 
 func (e *startEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if e.before != nil {
+		e.before(r)
+	}
 	if e.logs != nil && strings.HasSuffix(r.URL.Path, "/logs") {
 		e.logs(w, r)
 		return

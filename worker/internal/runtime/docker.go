@@ -32,6 +32,12 @@ import (
 	"oasm-worker/internal/security"
 )
 
+// ConnectionLost reports whether err comes from a request the engine did not
+// answer, or cut off while answering, rather than from one it refused.
+func ConnectionLost(err error) bool {
+	return client.IsErrConnectionFailed(err) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
 // DockerRuntime implements ExecutionRuntime via Docker Engine API over docker.sock.
 // ponytail: no CLI, no docker binary exec, only Engine API via github.com/docker/docker/client.
 type DockerRuntime struct {

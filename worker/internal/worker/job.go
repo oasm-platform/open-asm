@@ -18,6 +18,7 @@ import (
 	"oasm-worker/internal/connector"
 	"oasm-worker/internal/execution"
 	"oasm-worker/internal/grpcclient"
+	"oasm-worker/internal/runtime"
 	"oasm-worker/internal/security"
 )
 
@@ -127,7 +128,7 @@ var healthPollInterval = 5 * time.Second
 
 // poolWaitBudget is how long a job queued on a full container pool may wait
 // without the pool freeing a single slot before it is reported back to Core.
-const poolWaitBudget = 10 * time.Minute
+var poolWaitBudget = 10 * time.Minute
 
 // poolWaitDeadline bounds a job's wait for a container slot by pool progress,
 // not total time: a fixed total budget equal to a connector's own timeout
@@ -647,7 +648,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// budget, then attempt 1 would start a fresh one). It restarts only when the
 	// pool frees a slot (see poolWaitDeadline).
 	poolWait := newPoolWaitDeadline(time.Now(), poolWaitBudget)
-	engineWait := time.Now().Add(poolWaitBudget)
+	requestCut := false
 
 	// The ExecuteJob payload is identical across retries, so build it once.
 	inputs := make(map[string]string, len(spec.Inputs))
@@ -748,15 +749,24 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			// The engine went away under a queued job, which can still run once
 			// it is back.
 			down := mgr.EngineDown(startCtx)
-			if down && time.Now().Before(engineWait) {
+			if down {
 				log.Info("[%s] container engine does not answer, waiting for it", job.Id)
-				for down && time.Now().Before(engineWait) {
+				for until := time.Now().Add(poolWaitBudget); down && time.Now().Before(until); {
 					select {
 					case <-startCtx.Done():
 					case <-time.After(poolRetryDelay):
 					}
 					down = mgr.EngineDown(startCtx)
 				}
+				if !down && startCtx.Err() == nil {
+					// No slot could free up meanwhile.
+					poolWait = newPoolWaitDeadline(time.Now(), poolWaitBudget)
+					attempt--
+					continue
+				}
+			} else if !requestCut && runtime.ConnectionLost(err) {
+				// It restarted and is back already.
+				requestCut = true
 				attempt--
 				continue
 			}

@@ -3,9 +3,13 @@ package worker
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"oasm-worker/internal/config"
 	"oasm-worker/internal/connector"
 	"oasm-worker/internal/execution"
 	connectorpb "oasm-worker/internal/gen/connector"
@@ -101,5 +105,59 @@ func TestQueuedJobsOutliveADockerRestart(t *testing.T) {
 		if r.isError && r.jobID != first {
 			t.Errorf("%s never ran and is reported as failed", r.jobID)
 		}
+	}
+}
+
+// Docker restarts under jobs that queued longer than one wait budget.
+func TestLongQueuedJobsOutliveADockerRestart(t *testing.T) {
+	defer func(d time.Duration) { poolWaitBudget = d }(poolWaitBudget)
+	poolWaitBudget = 5 * time.Second
+	core := &startCore{}
+	started := make(chan string, 8)
+	engine := &startEngine{connector: fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, job *connectorpb.ExecuteJob) {
+		started <- job.JobId
+		select {
+		case <-time.After(2 * time.Second):
+			instantScan(s, job)
+		case <-s.Context().Done():
+		}
+	})}
+	for i := range 6 {
+		core.queue = append(core.queue, &pb.Job{Id: fmt.Sprintf("j%d", i), Tool: "n", Image: "ghcr.io/open-asm/n:1", Category: "vulnerabilities"})
+	}
+	startWorker(t, core, engine, func(c *config.Config) { c.MaxConcurrency = 6 })
+	var hit string // the job the restart kills: the fourth, 6 s in
+	for range 4 {
+		hit = <-started
+	}
+	engine.setDown(true)
+	for _, c := range engine.list() {
+		c.kill()
+	}
+	time.Sleep(3 * time.Second)
+	engine.setDown(false)
+	waitFor(t, 60*time.Second, func() bool { return len(core.getResults()) >= 6 })
+	for _, r := range core.getResults() {
+		if r.isError && r.jobID != hit {
+			t.Errorf("%s never ran and is reported as failed: %s", r.jobID, r.raw)
+		}
+	}
+}
+
+// Behind docker.socket a restart only cuts the requests in flight; later ones
+// wait and are answered, so the engine never looks down.
+func TestRequestCutByADockerRestartIsSentAgain(t *testing.T) {
+	core := &startCore{queue: []*pb.Job{{Id: "j", Tool: "n", Image: "ghcr.io/open-asm/cut:1", Category: "vulnerabilities"}}}
+	var cut atomic.Bool
+	engine := &startEngine{connector: fakeConnector(instantScan)}
+	engine.before = func(r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/containers/create") && cut.CompareAndSwap(false, true) {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	startWorker(t, core, engine, nil)
+	waitFor(t, 30*time.Second, func() bool { return len(core.getResults()) == 1 })
+	if r := core.getResults()[0]; !cut.Load() || r.isError {
+		t.Errorf("cut=%v, reported as failed=%v: %s", cut.Load(), r.isError, r.raw)
 	}
 }
