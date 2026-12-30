@@ -604,6 +604,91 @@ describe('DataAdapterService', () => {
       expect(mockQueryRunner.startTransaction).not.toHaveBeenCalled();
       expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
     });
+
+    it('clears stale DNS records and facets for an explicit NXDOMAIN negative', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockQueryRunner.manager.getRepository.mockReturnValueOnce({
+        findOne: jest.fn().mockResolvedValue({
+          id: 'asset-neg',
+          value: 'app.example.com',
+          dnsRecords: { A: ['93.184.216.34'] },
+          workspaceId: 'workspace-1',
+        }),
+      });
+      const job = {
+        id: 'job-neg',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: { id: 'asset-neg', value: 'app.example.com' },
+        jobHistory: { id: 'history-neg' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [
+          { value: 'app.example.com', dnsRecords: {}, negative: true },
+        ] as unknown as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Asset,
+        { id: 'asset-neg' },
+        expect.objectContaining({ dnsRecords: null }),
+      );
+      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+    });
+
+    it('routes host-input subdomains jobs through syncData to resolveKnownHosts, not subdomains', async () => {
+      const resolve = jest
+        .spyOn(service, 'resolveKnownHosts')
+        .mockResolvedValue(undefined);
+      const subdomains = jest
+        .spyOn(service, 'subdomains')
+        .mockResolvedValue(undefined);
+      const resolverJob = {
+        id: 'job-resolver',
+        category: ToolCategory.SUBDOMAINS,
+        tool: {
+          name: 'renamed-resolver',
+          categories: [
+            {
+              name: ToolCategory.SUBDOMAINS,
+              targetTypes: ['domain'],
+              inputs: ['host'],
+              produces: ['host'],
+            },
+          ],
+        },
+        asset: { id: 'asset-1', value: 'app.example.com' },
+        jobHistory: { id: 'history-1' },
+      } as unknown as Job;
+
+      await service.syncData({ job: resolverJob, data: [] as never });
+      expect(resolve).toHaveBeenCalledWith(
+        expect.objectContaining({ job: resolverJob }),
+      );
+      expect(subdomains).not.toHaveBeenCalled();
+
+      const discoveryJob = {
+        ...resolverJob,
+        id: 'job-discovery',
+        tool: {
+          name: 'renamed-resolver',
+          categories: [
+            {
+              name: ToolCategory.SUBDOMAINS,
+              targetTypes: ['domain'],
+              inputs: ['target'],
+              produces: ['host'],
+            },
+          ],
+        },
+      } as unknown as Job;
+      await service.syncData({ job: discoveryJob, data: [] as never });
+      expect(subdomains).toHaveBeenCalledWith(
+        expect.objectContaining({ job: discoveryJob }),
+      );
+    });
   });
 
   describe('upsertAssetsByTargetId', () => {

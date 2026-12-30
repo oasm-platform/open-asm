@@ -14,6 +14,50 @@ export type NormalizedKnownHost =
   | { host: string }
   | { problem: KnownHostProblem };
 
+export type KnownAssetRowProblem =
+  | KnownHostProblem
+  | 'outside_target_domain'
+  | 'invalid_ip';
+
+export interface PreparedKnownAssetRow {
+  index: number;
+  /** Original host input text (empty for a non-string/malformed item). */
+  value: string;
+  host?: string;
+  ip?: string;
+  problem?: KnownAssetRowProblem;
+}
+
+/**
+ * Normalizes and validates import rows against the target apex. Pure: no DB,
+ * no throwing on malformed rows. Items are expected to be objects (the DTO
+ * rejects arrays/null), but the accessors stay defensive for direct callers.
+ */
+export function prepareKnownAssetRows(
+  items: ReadonlyArray<{ host?: unknown; ip?: unknown }>,
+  apex: string,
+): PreparedKnownAssetRow[] {
+  return items.map((item, index) => {
+    const rawHost = item?.host;
+    const value = typeof rawHost === 'string' ? rawHost : '';
+    const normalized = normalizeKnownHostInput(value);
+    if ('problem' in normalized) {
+      return { index, value, problem: normalized.problem };
+    }
+    const host = normalized.host;
+    if (!isHostUnderApex(host, apex)) {
+      return { index, value, host, problem: 'outside_target_domain' };
+    }
+    const rawIp = typeof item?.ip === 'string' ? item.ip.trim() : '';
+    if (rawIp) {
+      const ip = normalizeKnownIp(rawIp);
+      if (!ip) return { index, value, host, problem: 'invalid_ip' };
+      return { index, value, host, ip };
+    }
+    return { index, value, host };
+  });
+}
+
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**

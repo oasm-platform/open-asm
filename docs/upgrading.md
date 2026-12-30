@@ -8,6 +8,26 @@ Audit rows stay in Postgres for two years (was 90 days) and are no longer archiv
 
 **After you upgrade**, delete or secure the old archive directory (`audit-archive` by default) if you have one: it holds names, emails and IP addresses, and nothing expires it. Rows the old job already deleted do not come back.
 
+## Known host import adds the dnsx connector
+
+Known hostnames can be imported into an existing DOMAIN target and resolved
+with the new preinstalled `dnsx` connector (image
+`ghcr.io/oasm-platform/connector-dnsx`, manifest version `1.2.3-1`). This is a
+preinstalled connector like subfinder/httpx/naabu/screenshot; no database
+migration is needed.
+
+- **Make the image pullable.** On an air-gapped install, mirror
+  `ghcr.io/oasm-platform/connector-dnsx` along with the other preinstalled
+  connector images, keeping names and tags, and set `CONNECTOR_IMAGE_REGISTRY`
+  as described below. A node-mode worker pulls it after joining.
+- **Resolve jobs need a node-mode worker with Docker**, like every connector.
+  Imported hosts join project scope rules through `asset.discovered`; the
+  resolve-only `known_host_resolution` workflow runs only the accepted hosts.
+  A repeat import skips hosts whose resolve job is already pending/in progress.
+- **Re-scan compatibility:** imported assets are ordinary non-primary host
+  assets. The known `host,ip` pair is stored as a `known_ip` observation and is
+  kept when later DNS refreshes replace the DNS-sourced rows.
+
 ## The geo-ip service is gone
 
 core-api reads the DB-IP Lite databases itself now. The API image contains them, so the `geo-ip` container (`oasm/dbip`) has no use any more. There is no migration, and stored locations stay.

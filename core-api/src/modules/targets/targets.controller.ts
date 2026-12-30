@@ -379,6 +379,21 @@ export class TargetsController {
       getWorkspaceId: true,
     },
   })
+  @PublishEvent(EVENT_CATALOG.target.assets_imported, {
+    resourceId: (result) =>
+      (result as ImportKnownAssetsResponseDto | undefined)?.targetId,
+    metadata: (_body, result) => {
+      const response = result as ImportKnownAssetsResponseDto | undefined;
+      return response
+        ? {
+            created: response.summary.created,
+            existing: response.summary.existing,
+            coveredByTarget: response.summary.coveredByTarget,
+            rejected: response.summary.rejected,
+          }
+        : undefined;
+    },
+  })
   @ApiKeyAccess()
   @WorkspaceAccess('target.write', 'asset.write')
   @Post(':id/assets/import')

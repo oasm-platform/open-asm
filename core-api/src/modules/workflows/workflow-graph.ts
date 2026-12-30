@@ -1,4 +1,4 @@
-import { ToolCategory, type DataKind } from '@/common/enums/enum';
+import { DataKind, ToolCategory } from '@/common/enums/enum';
 import { INPUT_KINDS } from '../tools/tool-io';
 
 const KNOWN_TOOL_CATEGORIES = new Set<string>(Object.values(ToolCategory));
@@ -523,9 +523,9 @@ export function withResolvedCategories(
 /**
  * Drops passive SUBDOMAINS discovery steps when the workspace has assets
  * discovery disabled, and removes the edges pointing at them so their
- * dependents become roots instead of waiting forever. `dnsx` shares the
- * category but is resolve-only, so it stays runnable. Expects a graph from
- * withResolvedCategories.
+ * dependents become roots instead of waiting forever. A step whose declared
+ * input is `host` (a resolve-only tool such as dnsx) stays runnable, whatever
+ * its connector slug. Expects a graph from withResolvedCategories.
  *
  * A step with an unknown category is kept — better to run it than to silently
  * drop a job.
@@ -540,7 +540,8 @@ export function filterGraphByAssetsDiscovery(
     graph.steps
       .filter(
         (step) =>
-          step.category === ToolCategory.SUBDOMAINS && step.run !== 'dnsx',
+          step.category === ToolCategory.SUBDOMAINS &&
+          !(step.input ?? []).includes(DataKind.HOST),
       )
       .map((step) => step.id),
   );

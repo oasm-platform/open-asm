@@ -3,6 +3,7 @@ import {
   normalizeKnownHostInput,
   normalizeKnownHostValue,
   normalizeKnownIp,
+  prepareKnownAssetRows,
 } from './known-assets';
 
 describe('known-assets helpers', () => {
@@ -53,5 +54,28 @@ describe('known-assets helpers', () => {
     expect(normalizeKnownIp('203.0.113.10')).toBe('203.0.113.10');
     expect(normalizeKnownIp('2001:0DB8:0:0:0:0:0:1')).toBe('2001:db8::1');
     expect(normalizeKnownIp('not-an-ip')).toBeNull();
+  });
+
+  it('prepares rows against the apex without throwing on malformed items', () => {
+    expect(
+      prepareKnownAssetRows(
+        [
+          { host: 'app.example.com', ip: '203.0.113.10' },
+          { host: 'api.example.com' },
+          { host: 'evil.test' },
+          { host: 'bad.example.com', ip: 'not-an-ip' },
+          { host: 'https://app.example.com/path' },
+          { host: [] },
+        ],
+        'example.com',
+      ),
+    ).toEqual([
+      { index: 0, value: 'app.example.com', host: 'app.example.com', ip: '203.0.113.10' },
+      { index: 1, value: 'api.example.com', host: 'api.example.com' },
+      { index: 2, value: 'evil.test', host: 'evil.test', problem: 'outside_target_domain' },
+      { index: 3, value: 'bad.example.com', host: 'bad.example.com', problem: 'invalid_ip' },
+      { index: 4, value: 'https://app.example.com/path', host: 'app.example.com' },
+      { index: 5, value: '', problem: 'invalid_host' },
+    ]);
   });
 });

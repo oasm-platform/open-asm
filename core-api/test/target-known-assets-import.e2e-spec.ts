@@ -1,7 +1,9 @@
 import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
 import * as request from 'supertest';
 import { AssetQueryService } from '../src/modules/assets/asset-query.service';
+import { DataAdapterService } from '../src/modules/data-adapter/data-adapter.service';
 import { closeTestApp, createTestApp, type TestApp } from './helpers/app';
 import { cleanupE2eData, createUserWithWorkspace } from './helpers/workspace';
 
@@ -17,6 +19,7 @@ describe('Known hostname import (e2e)', () => {
   let server: App;
   let dataSource: DataSource;
   let assets: AssetQueryService;
+  let dataAdapter: DataAdapterService;
   let cookie: string;
   let workspaceId: string;
   let userId: string;
@@ -72,6 +75,7 @@ describe('Known hostname import (e2e)', () => {
     server = app.server;
     dataSource = app.dataSource;
     assets = app.app.get(AssetQueryService);
+    dataAdapter = app.app.get(DataAdapterService);
 
     const ctx = await createUserWithWorkspace(server, 'known-import');
     cookie = ctx.user.cookie;
@@ -111,6 +115,14 @@ describe('Known hostname import (e2e)', () => {
     appTargetId = created.body.created.find(
       (target: { value: string }) => target.value === `app.${root}`,
     ).id;
+
+    // Simulate a target that was already discovered under the root before it
+    // became its own target; the import must still report covered_by_target.
+    await dataSource.query(
+      `INSERT INTO assets (id, value, "targetId", "isPrimary", "isEnabled", "workspaceId")
+       VALUES ($1, $2, $3, false, true, $4)`,
+      [randomUUID(), `app.${root}`, rootTargetId, workspaceId],
+    );
   });
 
   afterAll(async () => {
@@ -138,7 +150,7 @@ describe('Known hostname import (e2e)', () => {
           { host: api },
           { host: `https://${web}/login` },
           { host: known, ip: KNOWN_IP },
-          { host: `app.${root}` },
+          { host: `app.${root}`, ip: KNOWN_IP },
           { host: `evil-${root}` },
           { host: '203.0.113.7' },
           { host: `*.${root}` },
@@ -168,6 +180,7 @@ describe('Known hostname import (e2e)', () => {
       'existing',
     ]);
     expect(results[3].target).toEqual({ id: appTargetId, value: `app.${root}` });
+    expect(results[3].assetId).toBeUndefined();
     expect(results[4].reason).toBe('outside_target_domain');
     expect(results[5].reason).toBe('ip_not_allowed');
     expect(results[6].reason).toBe('wildcard_not_allowed');
@@ -207,6 +220,19 @@ describe('Known hostname import (e2e)', () => {
       expect((row.metadata as { knownImport?: unknown })?.knownImport).toBeTruthy();
     }
 
+    // The existing root asset was covered by the separate target: no
+    // observation (or resolution) may be attached to it.
+    const seeded: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM assets WHERE "targetId" = $1 AND value = $2`,
+      [rootTargetId, `app.${root}`],
+    );
+    expect(seeded).toHaveLength(1);
+    const seededObservations: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM ip_observations WHERE "assetId" = $1`,
+      [seeded[0].id],
+    );
+    expect(seededObservations).toEqual([]);
+
     const knownAsset = results[2].assetId as string;
     const observations: Array<{ ip: string; source: string }> =
       await dataSource.query(
@@ -215,6 +241,25 @@ describe('Known hostname import (e2e)', () => {
         [knownAsset],
       );
     expect(observations).toEqual([{ ip: KNOWN_IP, source: 'known_ip' }]);
+
+    // A later discovery fills the DNS of an imported asset whose first resolve
+    // failed (its dnsRecords were null); it must not stay empty forever.
+    await dataAdapter.upsertAssetsByTargetId(rootTargetId, [
+      { value: api, dnsRecords: { A: ['198.51.100.21'] } },
+    ]);
+    const filled: Array<{ dnsRecords: Record<string, string[]> | null }> =
+      await dataSource.query(
+        `SELECT "dnsRecords" FROM assets WHERE "targetId" = $1 AND value = $2`,
+        [rootTargetId, api],
+      );
+    expect(filled[0].dnsRecords).toEqual({ A: ['198.51.100.21'] });
+    const facets: Array<{ n: string }> = await dataSource.query(
+      `SELECT count(*)::text AS n FROM dns_records dr
+        JOIN assets a ON a.id = dr."assetId"
+       WHERE a."targetId" = $1 AND a.value = $2`,
+      [rootTargetId, api],
+    );
+    expect(facets[0].n).toBe('1');
 
     // Give the known host a service so it enters the IP tab / geo facets.
     await dataSource.query(
@@ -261,6 +306,20 @@ describe('Known hostname import (e2e)', () => {
     });
   });
 
+  it('treats the target apex as existing, not covered by itself', async () => {
+    const res = await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host: root }] })
+      .expect(201);
+    expect(res.body.results[0]).toMatchObject({
+      status: 'existing',
+      host: root,
+      assetId: expect.any(String),
+    });
+  });
+
   it('is idempotent and only accepts DOMAIN targets', async () => {
     const api = `api.${root}`;
     const res = await request(server)
@@ -285,6 +344,52 @@ describe('Known hostname import (e2e)', () => {
       .set('X-Workspace-Id', workspaceId)
       .send({ items: [{ host: `x.${root}` }] })
       .expect(400);
+
+    // Nested arrays must be rejected by validation, never reach the normalizer
+    // and produce a 500.
+    await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [[]] })
+      .expect(400);
+  });
+
+  it('does not queue another resolve run for an asset with a pending resolve job', async () => {
+    const [tool]: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM tools WHERE name = 'dnsx'`,
+    );
+    const [asset]: Array<{ id: string }> = await dataSource.query(
+      `SELECT id FROM assets WHERE "targetId" = $1 AND value = $2`,
+      [rootTargetId, `api.${root}`],
+    );
+    await dataSource.query(
+      `INSERT INTO jobs ("assetId", "toolId", category, status)
+       VALUES ($1, $2, 'subdomains', 'pending')`,
+      [asset.id, tool.id],
+    );
+    const countRuns = async (): Promise<number> => {
+      const rows: Array<{ n: number }> = await dataSource.query(
+        `SELECT count(*)::int AS n
+           FROM job_histories jh
+           JOIN workflows w ON w.id = jh."workflowId"
+          WHERE w."filePath" = 'known_host_resolution.yaml'
+            AND w."workspaceId" = $1`,
+        [workspaceId],
+      );
+      return rows[0].n;
+    };
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const before = await countRuns();
+    const res = await request(server)
+      .post(`/api/targets/${rootTargetId}/assets/import`)
+      .set('Cookie', cookie)
+      .set('X-Workspace-Id', workspaceId)
+      .send({ items: [{ host: `api.${root}` }] })
+      .expect(201);
+    expect(res.body.results[0].status).toBe('existing');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await countRuns()).toBe(before);
   });
 
   it('reconciles concurrent imports of the same new hostname', async () => {

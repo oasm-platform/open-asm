@@ -63,10 +63,8 @@ import {
 } from './dto/import-known-assets.dto';
 import {
   KNOWN_ASSETS_IMPORT_EVENT,
-  isHostUnderApex,
-  normalizeKnownHostInput,
   normalizeKnownHostValue,
-  normalizeKnownIp,
+  prepareKnownAssetRows,
 } from './known-assets';
 import { InvalidInputError, NotFoundError } from '@/common/errors/domain.errors';
 
@@ -841,6 +839,12 @@ export class TargetsService implements OnModuleInit {
     workspaceId: string,
     userContext: UserContextPayload,
   ): Promise<ImportKnownAssetsResponseDto> {
+    // Imported hosts are enabled and cannot be deleted individually, so keep
+    // the same owner gate as target creation/deletion.
+    await this.workspacesService.getWorkspaceByIdAndOwner(
+      workspaceId,
+      userContext,
+    );
     const target = await this.findInWorkspace(targetId, workspaceId);
     if (!target) throw new NotFoundError('Target not found in workspace');
     if (target.type !== TargetType.DOMAIN) {
@@ -853,10 +857,21 @@ export class TargetsService implements OnModuleInit {
       throw new InvalidInputError('Target is not a valid DOMAIN target');
     }
 
-    const results: ImportKnownAssetResultDto[] = [];
-    const knownIps: string[] = [];
+    const prepared = prepareKnownAssetRows(dto.items, apex);
+    const candidateHosts = [
+      ...new Set(
+        prepared
+          .filter((row) => !row.problem && row.host)
+          .map((row) => row.host as string),
+      ),
+    ];
+    const batchId = randomUUID();
+    const importedAt = new Date().toISOString();
+
+    let results: ImportKnownAssetResultDto[] = [];
     let acceptedAssetIds: string[] = [];
-    let accepted = 0;
+    let createdAssetIds: string[] = [];
+    let knownIps: string[] = [];
 
     await this.repo.manager.transaction(async (manager) => {
       const domainTargets = await manager.getRepository(Target).find({
@@ -868,174 +883,144 @@ export class TargetsService implements OnModuleInit {
         if (value) targetByValue.set(value, row);
       }
 
-      const existingAssets = await manager.getRepository(Asset).find({
-        where: { targetId: target.id },
-      });
+      // Only the requested hosts, and only id/value: no need to load the
+      // target's whole asset set (or dnsRecords) on every import.
+      const existingAssets = candidateHosts.length
+        ? await manager.getRepository(Asset).find({
+            select: { id: true, value: true },
+            where: { targetId: target.id, value: In(candidateHosts) },
+          })
+        : [];
       const existingByValue = new Map<string, { id: string; value: string }>();
       for (const asset of existingAssets) {
         const value = normalizeKnownHostValue(asset.value);
         if (value) existingByValue.set(value, asset);
       }
 
-      const createdAssets: Array<{
-        id: string;
-        value: string;
-        target: { id: string };
-        isPrimary: boolean;
-        isEnabled: boolean;
-        workspaceId: string;
-        metadata: { knownImport: { importedAt: string; importedBy: string } };
-      }> = [];
-      const generatedIdsByHost = new Map<string, string>();
-
-      for (const [index, item] of dto.items.entries()) {
-        const value = item.host;
-        const normalized = normalizeKnownHostInput(value);
-        if ('problem' in normalized) {
-          results.push({
-            index,
-            value,
-            status: 'rejected',
-            reason: normalized.problem,
-          });
-          continue;
+      const toCreate = new Map<
+        string,
+        {
+          value: string;
+          target: { id: string };
+          isPrimary: boolean;
+          isEnabled: boolean;
+          workspaceId: string;
+          metadata: {
+            knownImport: {
+              importedAt: string;
+              importedBy: string;
+              batchId: string;
+            };
+          };
         }
-        const host = normalized.host;
-        if (!isHostUnderApex(host, apex)) {
-          results.push({
-            index,
-            value,
-            host,
-            status: 'rejected',
-            reason: 'outside_target_domain',
-          });
-          continue;
-        }
-
-        const rawIp = item.ip?.trim();
-        let ip: string | undefined;
-        if (rawIp) {
-          const normalizedIp = normalizeKnownIp(rawIp);
-          if (!normalizedIp) {
-            results.push({
-              index,
-              value,
-              host,
-              status: 'rejected',
-              reason: 'invalid_ip',
-            });
-            continue;
-          }
-          ip = normalizedIp;
-        }
-
-        const existing = existingByValue.get(host);
-        if (existing) {
-          results.push({
-            index,
-            value,
-            host,
-            ...(ip ? { ip } : {}),
-            status: 'existing',
-            assetId: existing.id,
-          });
-          accepted++;
-          if (ip) {
-            knownIps.push(ip);
-          }
-          continue;
-        }
-
-        const covering = targetByValue.get(host);
-        if (covering) {
-          results.push({
-            index,
-            value,
-            host,
-            status: 'covered_by_target',
-            target: { id: covering.id, value: covering.value },
-          });
-          continue;
-        }
-
-        const id = randomUUID();
-        const asset = {
-          id,
-          value: host,
+      >();
+      for (const row of prepared) {
+        if (row.problem || !row.host) continue;
+        if (existingByValue.has(row.host)) continue;
+        const covering = targetByValue.get(row.host);
+        if (covering && covering.id !== target.id) continue;
+        if (toCreate.has(row.host)) continue;
+        toCreate.set(row.host, {
+          value: row.host,
           target: { id: target.id },
           isPrimary: false,
           isEnabled: true,
           workspaceId,
           metadata: {
             knownImport: {
-              importedAt: new Date().toISOString(),
+              importedAt,
               importedBy: userContext.id,
+              batchId,
             },
           },
-        };
-        createdAssets.push(asset);
-        generatedIdsByHost.set(host, id);
-        existingByValue.set(host, asset);
-        results.push({
-          index,
-          value,
-          host,
-          ...(ip ? { ip } : {}),
-          status: 'created',
-          assetId: id,
         });
-        accepted++;
-        if (ip) {
-          knownIps.push(ip);
-        }
       }
 
-      for (let i = 0; i < createdAssets.length; i += ASSET_INSERT_CHUNK) {
+      const created = [...toCreate.values()];
+      for (let i = 0; i < created.length; i += ASSET_INSERT_CHUNK) {
         await manager
           .createQueryBuilder()
           .insert()
           .into(Asset)
-          .values(createdAssets.slice(i, i + ASSET_INSERT_CHUNK))
+          .values(created.slice(i, i + ASSET_INSERT_CHUNK))
           .orIgnore()
           .execute();
       }
 
-      // A concurrent import can win the unique (value, targetId) race between
-      // our initial lookup and the ignored insert. Re-read the persisted rows
-      // and reconcile both the response and the observation/event IDs so a
-      // losing request never returns or resolves a nonexistent generated UUID.
-      if (generatedIdsByHost.size > 0) {
-        const hosts = [...generatedIdsByHost.keys()];
-        const persisted = await manager.getRepository(Asset).find({
-          where: { targetId: target.id, value: In(hosts) },
+      // Persisted IDs are assigned after the ignored insert. The batchId tells
+      // our own row from a concurrent importer that won the unique
+      // (value, targetId) race; a loser reports existing with that persisted
+      // row's id rather than a generated UUID.
+      const persisted = toCreate.size
+        ? await manager.getRepository(Asset).find({
+            select: { id: true, value: true, metadata: true },
+            where: { targetId: target.id, value: In([...toCreate.keys()]) },
+          })
+        : [];
+      const persistedByValue = new Map<
+        string,
+        { id: string; createdByThisImport: boolean }
+      >();
+      for (const asset of persisted) {
+        const value = normalizeKnownHostValue(asset.value);
+        if (!value) continue;
+        const metadata = asset.metadata as
+          | { knownImport?: { batchId?: unknown } }
+          | null;
+        persistedByValue.set(value, {
+          id: asset.id,
+          createdByThisImport: metadata?.knownImport?.batchId === batchId,
         });
-        const persistedByValue = new Map<string, Asset>();
-        for (const asset of persisted) {
-          const value = normalizeKnownHostValue(asset.value);
-          if (value) persistedByValue.set(value, asset);
-        }
-        const remap = new Map<string, string>();
-        for (const [host, generatedId] of generatedIdsByHost) {
-          const actual = persistedByValue.get(host);
-          if (!actual) {
-            throw new Error(`Imported asset was not persisted: ${host}`);
-          }
-          if (actual.id !== generatedId) remap.set(generatedId, actual.id);
-        }
-        if (remap.size > 0) {
-          for (const result of results) {
-            const actualId = result.assetId
-              ? remap.get(result.assetId)
-              : undefined;
-            if (!actualId) continue;
-            result.assetId = actualId;
-            if (result.status === 'created') result.status = 'existing';
-          }
-        }
       }
 
-      // Build observation rows, accepted asset IDs and the resolve scope from
-      // the final persisted IDs only.
+      const seenCreatedHosts = new Set<string>();
+      results = prepared.map((row): ImportKnownAssetResultDto => {
+        const base = {
+          index: row.index,
+          value: row.value,
+          ...(row.host ? { host: row.host } : {}),
+        };
+        if (row.problem) {
+          return { ...base, status: 'rejected', reason: row.problem };
+        }
+        const host = row.host as string;
+        // A hostname that already has its own target is covered by it even
+        // when the current target also has a discovered asset for it. The
+        // target's own apex is not "covered by another target".
+        const covering = targetByValue.get(host);
+        if (covering && covering.id !== target.id) {
+          return {
+            ...base,
+            status: 'covered_by_target',
+            target: { id: covering.id, value: covering.value },
+          };
+        }
+        const existing = existingByValue.get(host);
+        if (existing) {
+          return {
+            ...base,
+            ...(row.ip ? { ip: row.ip } : {}),
+            status: 'existing',
+            assetId: existing.id,
+          };
+        }
+        const actual = persistedByValue.get(host);
+        if (!actual) {
+          throw new Error(`Imported asset was not persisted: ${host}`);
+        }
+        const status: ImportKnownAssetResultDto['status'] =
+          actual.createdByThisImport && !seenCreatedHosts.has(host)
+            ? 'created'
+            : 'existing';
+        seenCreatedHosts.add(host);
+        return {
+          ...base,
+          ...(row.ip ? { ip: row.ip } : {}),
+          status,
+          assetId: actual.id,
+        };
+      });
+
       const knownIpRows: Array<{
         workspaceId: string;
         assetId: string;
@@ -1043,6 +1028,8 @@ export class TargetsService implements OnModuleInit {
         source: 'known_ip';
       }> = [];
       const acceptedIdSet = new Set<string>();
+      const createdIdSet = new Set<string>();
+      const ips = new Set<string>();
       for (const result of results) {
         if (
           (result.status !== 'created' && result.status !== 'existing') ||
@@ -1051,7 +1038,9 @@ export class TargetsService implements OnModuleInit {
           continue;
         }
         acceptedIdSet.add(result.assetId);
+        if (result.status === 'created') createdIdSet.add(result.assetId);
         if (result.ip) {
+          ips.add(result.ip);
           knownIpRows.push({
             workspaceId,
             assetId: result.assetId,
@@ -1061,6 +1050,8 @@ export class TargetsService implements OnModuleInit {
         }
       }
       acceptedAssetIds = [...acceptedIdSet];
+      createdAssetIds = [...createdIdSet];
+      knownIps = [...ips];
 
       for (let i = 0; i < knownIpRows.length; i += ASSET_INSERT_CHUNK) {
         await manager
@@ -1070,6 +1061,28 @@ export class TargetsService implements OnModuleInit {
           .values(knownIpRows.slice(i, i + ASSET_INSERT_CHUNK))
           .orIgnore()
           .execute();
+      }
+
+      // A repeat import must not stack another resolve run on assets that
+      // already have a pending/in-progress resolve-only job. The tool query
+      // uses the declared `host` input kind, not a connector slug.
+      if (acceptedAssetIds.length > 0) {
+        const busyRows: Array<{ assetId: string }> = await manager.query(
+          `SELECT DISTINCT j."assetId" AS "assetId"
+             FROM jobs j
+             JOIN tools t ON t.id = j."toolId"
+            WHERE j."assetId" = ANY($1::uuid[])
+              AND j.status IN ($2, $3)
+              AND EXISTS (
+                SELECT 1
+                  FROM jsonb_array_elements(t.categories) c
+                 WHERE c->>'name' = j.category
+                   AND c->'inputs' ? 'host'
+              )`,
+          [acceptedAssetIds, JobStatus.PENDING, JobStatus.IN_PROGRESS],
+        );
+        const busy = new Set(busyRows.map((row) => row.assetId));
+        acceptedAssetIds = acceptedAssetIds.filter((id) => !busy.has(id));
       }
     });
 
@@ -1083,10 +1096,21 @@ export class TargetsService implements OnModuleInit {
       });
     }
 
-    // Inventory-only: start resolve-only DNS for the target's hosts; do not
-    // publish asset.discovered (that event feeds project auto-add and can
-    // start project workflows).
-    if (accepted > 0) {
+    // New assets are inventory changes for project scope rules too; existing
+    // assets already had their chance to join (or be added manually).
+    if (createdAssetIds.length > 0) {
+      await this.eventBridge.publishSafely(EVENT_CATALOG.asset.discovered, {
+        workspaceId,
+        outcome: 'success',
+        resourceType: 'asset',
+        payload: {
+          targetId: target.id,
+          assetIds: createdAssetIds,
+        } satisfies AssetDiscoveredPayload,
+      });
+    }
+
+    if (acceptedAssetIds.length > 0) {
       this.eventEmitter.emit(KNOWN_ASSETS_IMPORT_EVENT, target, {
         assetIds: acceptedAssetIds,
       });

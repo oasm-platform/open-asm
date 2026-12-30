@@ -6,7 +6,7 @@ Workflow definitions per workspace: a DAG of tool jobs stored as jsonb in `workf
 
 - `workflows.controller.ts`: HTTP routes under `workflows`.
 - `workflows.service.ts`: CRUD; every write runs `normalizeContent` and then `assertStepsCanRun`.
-- `workflow-graph.ts`: pure DAG logic (no DB, no DI): `jobEntries`, `normalizeWorkflowContent`, `buildWorkflowGraph`, `orderedJobEntries`, `planAdvance`, `reconcileStepStates`, `filterGraphByAssetsDiscovery` (drops passive `subdomains` steps when assets discovery is disabled, but keeps the resolve-only `dnsx` step), run-step types.
+- `workflow-graph.ts`: pure DAG logic (no DB, no DI): `jobEntries`, `normalizeWorkflowContent`, `buildWorkflowGraph`, `orderedJobEntries`, `planAdvance`, `reconcileStepStates`, `filterGraphByAssetsDiscovery` (drops passive `subdomains` steps whose declared input is not `host` when assets discovery is disabled; resolve-only `host`-input steps stay, regardless of tool slug), run-step types.
 - `workflow-template.service.ts` + `templates/*.yaml`: the default workflows (file names in the `DefaultWorkflow` enum). Copied to `dist` by the `**/*.yaml` asset rule in `nest-cli.json`. `known_host_resolution.yaml` has `on.target: [domain.known-assets-import]` and one resolve-only `dnsx` step (`input: host`); only `TargetsService.importKnownAssets` starts it, not target creation/re-scan.
 - `trigger-workflow.service.ts`: runs a workflow on in-process target events. **Provided by `TargetsModule`, not by this module.**
 - `entities/workflow.entity.ts`: the `Workflow` entity plus the content classes `WorkflowContent`, `On`, `ScheduleOn`, `WorkflowJob` (also used as the request DTO shape).

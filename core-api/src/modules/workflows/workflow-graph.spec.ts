@@ -418,9 +418,9 @@ describe('filterGraphByAssetsDiscovery', () => {
     expect(filtered.byId.get('vuln')?.needs).toEqual([]);
   });
 
-  it('keeps the resolve-only dnsx step when assets discovery is disabled', () => {
+  it('keeps a resolve-only host-input step when assets discovery is disabled', () => {
     const graph = resolved(
-      { resolve: { run: 'dnsx', category: 'subdomains', input: 'host' } },
+      { resolve: { run: 'renamed-resolver', category: 'subdomains', input: 'host' } },
       { resolve: 'subdomains' },
     );
 
