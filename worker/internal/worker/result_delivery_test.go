@@ -102,15 +102,20 @@ func TestResultIsSentAgainUntilCoreHasIt(t *testing.T) {
 	}
 }
 
-func TestResultCoreRefusesForGoodIsNotRepeated(t *testing.T) {
-	srv, completed, _ := finishedJob(t, context.Background(), func(int) error {
-		return status.Error(codes.InvalidArgument, "bad result")
+// Core refuses the result, not the job: it must still learn that the job failed,
+// or the job stays in progress for as long as the worker is connected.
+func TestResultCoreRefusesForGoodFailsTheJob(t *testing.T) {
+	srv, completed, _ := finishedJob(t, context.Background(), func(n int) error {
+		if n == 1 {
+			return status.Error(codes.ResourceExhausted, "larger than max")
+		}
+		return nil
 	})
 	if e := waitCompleted(t, completed); e.Success || e.ErrorMsg == "" {
 		t.Fatalf("a result core refused must not count as a success: %+v", e)
 	}
-	if n := srv.callCount(); n != 1 {
-		t.Fatalf("sent %d times, want 1", n)
+	if r := srv.getResults(); srv.callCount() != 2 || len(r) != 1 || !r[0].isError {
+		t.Fatalf("%d calls, core got %+v, want the result once and then a failure", srv.callCount(), r)
 	}
 }
 

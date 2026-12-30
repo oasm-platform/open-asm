@@ -1279,10 +1279,15 @@ drain:
 	}
 	if deliveryErr != nil {
 		log.ErrorE(fmt.Sprintf("[%s] Failed to submit the result", entry.jobID), deliveryErr)
-		succeeded = false
 		if errMsg == "" {
 			errMsg = deliveryFailure(deliveryErr)
 		}
+		// Core refused the result, not the job: without a failure report the
+		// job would stay in progress for as long as this worker is connected.
+		if succeeded {
+			submitCategoryError(ctx, grpcClient, events, entry.claim(), entry.category, deliveryFailure(deliveryErr))
+		}
+		succeeded = false
 	}
 
 	// Terminal lifecycle line: execution identity + outcome + duration. Only
