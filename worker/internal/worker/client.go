@@ -162,8 +162,8 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 
 	semaphore := make(chan struct{}, cfg.MaxConcurrency)
 	// jobs counts claimed jobs until their outcome is delivered, pollers the
-	// loops that claim them.
-	var jobs, pollers sync.WaitGroup
+	// loops that claim them, remote the handler of agent commands.
+	var jobs, pollers, remote sync.WaitGroup
 	toolRuns := newAgentToolRuns()
 
 	pollLoop := func(pollerCtx, sessionCtx context.Context) {
@@ -362,7 +362,11 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 						runAgentTool(runCtx, sessionID, grpcClient.OwnerID(), run, events, mgr, proxy, send)
 					}()
 				}
-				go startRemoteExecuteHandler(sessionCtx, grpcClient, workspaceRoot, toolPath, cmdSandbox, agentEgress, browserCall, events, runTool, toolRuns.cancel)
+				// Awaited at shutdown: it ends the running agent commands and
+				// removes their session directories.
+				remote.Go(func() {
+					startRemoteExecuteHandler(sessionCtx, grpcClient, workspaceRoot, toolPath, cmdSandbox, agentEgress, browserCall, events, runTool, toolRuns.cancel)
+				})
 				return sessionCtx, sessionCancel
 			},
 			startPoller: func(sessionCtx context.Context) context.CancelFunc {
@@ -738,7 +742,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	<-consumerDone
 	pollers.Wait()
 	<-watchDone // it sets the state too, and DRAINING is final
-	work := []func(){jobs.Wait, toolRuns.stopAndWait}
+	work := []func(){jobs.Wait, remote.Wait, toolRuns.stopAndWait}
 	if agentSandbox != nil {
 		// The stream-end cleanup normally removes them; this covers a
 		// shutdown racing that cleanup.
