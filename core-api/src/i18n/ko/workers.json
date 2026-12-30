@@ -65,7 +65,7 @@
   "telemetry.memory": "메모리",
   "telemetry.ofTotal": "전체 {total}",
   "telemetry.jobs": "작업",
-  "telemetry.jobsDetail": "실행 중 / 설정된 동시 실행 수",
+  "telemetry.jobsDetail": "실행 중",
   "telemetry.uptime": "가동 시간",
   "telemetry.uptimeDetail": "현재 워커 프로세스 실행 시간",
   "telemetry.containers": "컨테이너",
