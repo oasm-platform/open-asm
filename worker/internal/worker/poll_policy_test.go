@@ -23,8 +23,9 @@ func TestPollPolicy_EmptyPollsBackOff(t *testing.T) {
 	if p.flowing() {
 		t.Fatal("an empty poll must stop the policy from flowing")
 	}
-	if got := p.nextDelay(1); got != p.backoff || got <= pollIdleBackoff {
-		t.Fatalf("idle nextDelay = %v, want the grown backoff %v", got, p.backoff)
+	// The jobs of the claim may take long to report back (an image pull).
+	if got := p.nextDelay(1); got != pollRefillDelay || !p.flowing() {
+		t.Fatalf("nextDelay after a claim that found jobs = %v, want %v", got, pollRefillDelay)
 	}
 
 	for range 10 {
