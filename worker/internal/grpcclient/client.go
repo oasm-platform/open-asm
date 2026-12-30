@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"oasm-worker/internal/config"
 	"oasm-worker/internal/filelock"
 	jobRegistryPb "oasm-worker/internal/gen/jobs_registry"
@@ -110,6 +111,12 @@ func WithTLS(creds credentials.TransportCredentials) grpc.DialOption {
 // maxRecvMsgBytes mirrors core-api's maxSendMessageLength (core-api/src/main.ts).
 const maxRecvMsgBytes = 64 * 1024 * 1024
 
+// keepaliveParams make gRPC ping a silent connection and leave it without an
+// answer: nothing else tells the worker that the network dropped it. Core sends
+// something every 10 s, so a working one is hardly ever pinged. A variable so
+// tests can shorten it.
+var keepaliveParams = keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 20 * time.Second}
+
 // NewClient validates the required configuration and creates a lazily-dialing
 // gRPC client for the core-api server. A worker token persisted by a previous
 // run is loaded here (before Connect) so the first Join can rejoin with the
@@ -137,6 +144,7 @@ func NewClient(apiKey, grpcHost string, logger Logger, dialOpts ...grpc.DialOpti
 		// jobs (presigned URLs per job) outgrows gRPC's 4 MB default.
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxRecvMsgBytes)),
 		grpc.WithConnectParams(grpc.ConnectParams{Backoff: redial, MinConnectTimeout: 20 * time.Second}),
+		grpc.WithKeepaliveParams(keepaliveParams),
 	}
 	opts = append(opts, dialOpts...)
 
