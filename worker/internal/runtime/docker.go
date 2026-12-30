@@ -942,10 +942,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 			resp, err = d.cli.ContainerCreate(ctx, config, hostConfig, nil, nil, name)
 		}
 		if err != nil {
-			if ctx.Err() != nil {
-				d.removeCancelledCreate(ctx, name, createID)
-			}
-			return Handle{}, fmt.Errorf("container create: %w", err)
+			return d.removeFailedCreate(ctx, name, createID), fmt.Errorf("container create: %w", err)
 		}
 	}
 
@@ -957,15 +954,13 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// callback to the worker stays on the connector network.
 	if direct && d.connectorNetwork != "" {
 		if err := d.cli.NetworkConnect(ctx, directEgressNetwork, containerID, nil); err != nil {
-			_ = d.cli.ContainerRemove(context.Background(), containerID, container.RemoveOptions{Force: true})
-			return Handle{}, fmt.Errorf("connect %s to %s: %w", containerID, directEgressNetwork, err)
+			return d.removeUnstarted(ctx, containerID), fmt.Errorf("connect %s to %s: %w", containerID, directEgressNetwork, err)
 		}
 	}
 
 	// Start the container. Clean up on failure so we don't leak containers.
 	if err := d.cli.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
-		_ = d.cli.ContainerRemove(context.Background(), containerID, container.RemoveOptions{Force: true})
-		return Handle{}, fmt.Errorf("container start: %w", err)
+		return d.removeUnstarted(ctx, containerID), fmt.Errorf("container start: %w", err)
 	}
 	d.logInfo("docker: container started: %s exec=%s job=%s", containerID, execID, spec.JobID)
 
@@ -988,46 +983,68 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 }
 
 // createIDLabel marks the container of one Create call, so the cleanup of a
-// cancelled create cannot remove another container holding the same name.
+// failed create cannot remove another container holding the same name.
 const createIDLabel = "oasm.create_id"
 
 const (
-	cancelledCreateTimeout    = 10 * time.Second
-	cancelledCreateChecks     = 3
-	cancelledCreateRetryDelay = 500 * time.Millisecond
+	failedCreateTimeout    = 10 * time.Second
+	failedCreateChecks     = 3
+	failedCreateRetryDelay = 500 * time.Millisecond
 )
 
-// removeCancelledCreate removes the container a cancelled ContainerCreate may
-// have left: the daemon can finish a create whose request was dropped, and
-// possibly only after it, so a missing container is looked for again. It runs
-// detached from the cancelled ctx.
-func (d *DockerRuntime) removeCancelledCreate(ctx context.Context, name, createID string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelledCreateTimeout)
+// removeUnstarted removes a container Create made but cannot hand out, and
+// returns its handle when that failed.
+func (d *DockerRuntime) removeUnstarted(ctx context.Context, id string) Handle {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedCreateTimeout)
 	defer cancel()
-	for attempt := 0; attempt < cancelledCreateChecks; attempt++ {
+	if err := d.Cleanup(ctx, Handle{ID: id}); err != nil {
+		return Handle{ID: id}
+	}
+	return Handle{}
+}
+
+// removeFailedCreate removes the container a failed ContainerCreate may have
+// left: the daemon can finish a create whose request was cancelled or whose
+// answer was lost, and possibly only after it, so a missing container is looked
+// for again. It runs detached from the caller's ctx. The handle it returns
+// names a container it could not check or remove.
+func (d *DockerRuntime) removeFailedCreate(ctx context.Context, name, createID string) Handle {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedCreateTimeout)
+	defer cancel()
+	h := Handle{ID: name, Name: name, Labels: map[string]string{createIDLabel: createID}}
+	var err error
+	for attempt := 0; attempt < failedCreateChecks && ctx.Err() == nil; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return
-			case <-time.After(cancelledCreateRetryDelay):
+			case <-time.After(failedCreateRetryDelay):
 			}
 		}
-		info, err := d.cli.ContainerInspect(ctx, name)
-		if errdefs.IsNotFound(err) {
-			continue
+		var found bool
+		if found, err = d.removeCreated(ctx, h); found {
+			break
 		}
-		if err != nil {
-			d.logWarning("docker: check of cancelled create %s failed: %v", name, err)
-			continue
-		}
-		if info.Config == nil || info.Config.Labels[createIDLabel] != createID {
-			return
-		}
-		if err := d.cli.ContainerRemove(ctx, info.ID, container.RemoveOptions{Force: true}); err != nil {
-			d.logWarning("docker: removal of cancelled create %s failed: %v", name, err)
-		}
-		return
 	}
+	if err != nil {
+		return h
+	}
+	return Handle{}
+}
+
+// removeCreated removes the container h names if it is the one of h's Create
+// call. found is false while no container has the name or the check failed.
+func (d *DockerRuntime) removeCreated(ctx context.Context, h Handle) (found bool, err error) {
+	info, err := d.cli.ContainerInspect(ctx, h.ID)
+	if errdefs.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info.Config == nil || info.Config.Labels[createIDLabel] != h.Labels[createIDLabel] {
+		return true, nil
+	}
+	return true, d.Cleanup(ctx, Handle{ID: info.ID})
 }
 
 // Start starts the container unless it is already running. Create already
@@ -1305,11 +1322,12 @@ func (d *DockerRuntime) Cleanup(ctx context.Context, h Handle) error {
 	if d.cli == nil {
 		return nil
 	}
-	if err := d.cli.ContainerRemove(ctx, h.ID, container.RemoveOptions{Force: true}); err != nil {
-		// Remove failure used to be swallowed silently; surface it as a warning
-		// while keeping the nil-error contract (caller treats cleanup as best-effort).
-		d.logWarning("docker: removed container %s: %v", h.ID, err)
-		return nil
+	if h.Labels[createIDLabel] != "" {
+		_, err := d.removeCreated(ctx, h)
+		return err
+	}
+	if err := d.cli.ContainerRemove(ctx, h.ID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		return fmt.Errorf("remove container %s: %w", h.ID, err)
 	}
 	d.logInfo("docker: removed container %s", h.ID)
 	return nil

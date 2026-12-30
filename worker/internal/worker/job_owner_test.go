@@ -46,6 +46,11 @@ func TestProcessConnectorJobStampsOwnerWorkerID(t *testing.T) {
 	if !hadJob {
 		t.Fatal("expected hadJob=true")
 	}
+	// End the drain, which would otherwise run on into the next tests.
+	if execID, ok := findExecutionByJob("job-owner-1"); ok {
+		proxy.OnConnectorDown(execID)
+		<-releaseCh
+	}
 	if len(fakeRT.CreateSpecs) != 1 {
 		t.Fatalf("expected 1 Create call, got %d", len(fakeRT.CreateSpecs))
 	}

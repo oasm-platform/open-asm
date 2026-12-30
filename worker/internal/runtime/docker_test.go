@@ -20,6 +20,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
 )
 
 func TestDockerRuntimeCreateRequiresImage(t *testing.T) {
@@ -829,7 +830,11 @@ func (f *fakeDockerEngine) handler() http.HandlerFunc {
 			removeErr := f.removeErr
 			f.mu.Unlock()
 			if removeErr != nil {
-				http.Error(w, removeErr.Error(), http.StatusInternalServerError)
+				code := http.StatusInternalServerError
+				if errdefs.IsNotFound(removeErr) {
+					code = http.StatusNotFound
+				}
+				http.Error(w, removeErr.Error(), code)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -964,29 +969,16 @@ func TestStopLogsStoppingContainer(t *testing.T) {
 	}
 }
 
-func TestCleanupLogsRemoveFailureAsWarning(t *testing.T) {
+func TestCleanupReportsARemoveFailure(t *testing.T) {
 	engine := newFakeDockerEngine()
-	engine.removeErr = errors.New("container already gone")
-	log := &captureLogger{}
-	r := newFakeDockerRuntime(t, engine, log)
-
-	// Cleanup must keep its nil-error contract even when remove fails.
+	engine.removeErr = errors.New("engine refused")
+	r := newFakeDockerRuntime(t, engine, &captureLogger{})
+	if err := r.Cleanup(context.Background(), Handle{ID: engine.containerID}); err == nil {
+		t.Fatal("a refused removal was reported as done")
+	}
+	engine.removeErr = errdefs.NotFound(errors.New("no such container"))
 	if err := r.Cleanup(context.Background(), Handle{ID: engine.containerID}); err != nil {
-		t.Fatalf("Cleanup must still return nil on remove error, got %v", err)
-	}
-
-	line, ok := log.find("docker: removed container")
-	if !ok {
-		t.Fatalf("expected 'docker: removed container' log, got %v", log.all())
-	}
-	if !strings.Contains(line, "container already gone") {
-		t.Fatalf("remove-failure warning must include the error: %q", line)
-	}
-	if len(log.levels) != 1 || log.levels[0] != "warning" {
-		t.Fatalf("remove failure must be logged as warning, got %v", log.levels)
-	}
-	if engine.removed != 1 {
-		t.Fatalf("expected 1 remove call, got %d", engine.removed)
+		t.Fatalf("a container that is already gone is an error: %v", err)
 	}
 }
 

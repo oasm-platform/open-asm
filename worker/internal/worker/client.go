@@ -536,9 +536,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					if connectorServer != nil {
 						connectorServer.SetPoolNotifier(mgrInit)
 					}
-					go mgrInit.SweepLoop(workerCtx)
 					poolMode = fmt.Sprintf("warm pool: idle_timeout=%ds max_replicas_per_image=%d", cfg.ConnectorIdleTimeout, cfg.MaxReplicasPerImage)
 				}
+				// Also without a pool: it retries failed container removals.
+				go mgrInit.SweepLoop(workerCtx)
 				// Startup orphan reconcile (3-tier): deliberately OUTSIDE the
 				// pool branch — 1:1 mode leaks exited containers too. Runs
 				// pre-join (Connect starts only after this block), so OwnerID

@@ -88,6 +88,10 @@ type Manager struct {
 	// onTimeout hears of an execution's time limit just before the cancel.
 	onTimeout func(execID string, limit time.Duration)
 
+	// removeMu guards removing (removal.go), keyed by container ID.
+	removeMu sync.Mutex
+	removing map[string]*removal
+
 	// afterReleaseToIdle is a test seam: it runs in Release right after the
 	// container turns idle. Nil outside tests. It runs with mu held, so it
 	// must not take mu.
@@ -121,6 +125,7 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		noConnector:    map[string]struct{}{},
 		pending:        map[string]struct{}{},
 		routes:         map[string]Route{},
+		removing:       map[string]*removal{},
 	}
 }
 
@@ -507,6 +512,11 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			if reserved {
 				p.ReleaseReplica(id)
 			}
+			if created.ID != "" {
+				// Create could not clean up after itself.
+				m.beginRemoval(created)
+				m.endRemoval(created, err)
+			}
 			return "", err
 		}
 		h = created
@@ -571,12 +581,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			// and Create may already have started it: remove it here.
 			// Detached, as a cancelled ctx is the usual cause of the failure.
 			dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-			if cerr := m.rt.Cancel(dctx, h); cerr != nil {
-				m.logError("start-fail stop failed", cerr)
-			}
-			if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
-				m.logError("start-fail cleanup failed", cerr)
-			}
+			_ = m.removeContainer(dctx, h, true)
 			dcancel()
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
@@ -618,12 +623,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	if adoptEvicted != "" {
 		m.logError(fmt.Sprintf("pool adopt failed: container=%s exec=%s", adoptEvicted, id), adoptErr)
 		dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-		if err := m.rt.Cancel(dctx, runtime.Handle{ID: adoptEvicted}); err != nil {
-			m.logError("pool adopt-fail stop failed", err)
-		}
-		if err := m.rt.Cleanup(dctx, runtime.Handle{ID: adoptEvicted}); err != nil {
-			m.logError("pool adopt-fail cleanup failed", err)
-		}
+		_ = m.removeContainer(dctx, runtime.Handle{ID: adoptEvicted}, true)
 		dcancel()
 	}
 	// Never log the token value — only that it was set. Logged outside the
@@ -776,14 +776,7 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	if handedOver {
 		return fmt.Errorf("%w: execution %s already finished, container %s went to another execution", ErrNotFound, id, h.ID)
 	}
-	if graceful {
-		if err := m.rt.Cancel(ctx, h); err != nil {
-			m.logError("container cancel failed", err)
-		}
-	}
-	if err := m.rt.Cleanup(ctx, h); err != nil {
-		m.logError("container cleanup failed", err)
-	}
+	_ = m.removeContainer(ctx, h, graceful)
 	if !graceful {
 		return m.confirmRemoved(ctx, h)
 	}
@@ -793,14 +786,12 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 // killCheckTimeout bounds each check and retry of a forced removal.
 const killCheckTimeout = 10 * time.Second
 
-// confirmRemoved checks that a forced removal took. Cleanup only logs a
-// failure, and the execution is no longer tracked: a container still running
-// would scan on unseen. Only a missing or stopped container counts as gone.
+// confirmRemoved checks that a forced removal took: the execution is no longer
+// tracked, and a container still running would scan on unseen. Only a missing or stopped container counts as gone.
 // Otherwise (still running, or the check failed) the removal is retried once,
 // then tried again after a graceful stop, which can work where the kill did
 // not. Each step gets its own deadline, as the first removal may have used up
-// ctx's. A stopped container whose removal failed sends no traffic; it stays
-// until the startup reconcile removes it.
+// ctx's. Whatever is left after that is SweepLoop's to retry.
 func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
 	fresh := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.WithoutCancel(ctx), killCheckTimeout)
@@ -817,9 +808,7 @@ func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
 		}
 		if attempt > 0 {
 			rctx, cancel := fresh()
-			if err := m.rt.Cleanup(rctx, h); err != nil {
-				m.logError("container cleanup failed", err)
-			}
+			_ = m.removeContainer(rctx, h, false)
 			cancel()
 		}
 		cctx, cancel := fresh()
@@ -887,9 +876,7 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 		return nil
 	}
 	if m.pool == nil {
-		if err := m.rt.Cleanup(ctx, h); err != nil {
-			m.logError("container cleanup failed", err)
-		}
+		_ = m.removeContainer(ctx, h, false)
 	}
 	return nil
 }
@@ -949,25 +936,19 @@ func (m *Manager) ContainerDown(execID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
 	defer cancel()
-	if err := m.rt.Cancel(ctx, runtime.Handle{ID: cid}); err != nil {
-		m.logError("pool evict cancel failed", err)
-	}
-	if err := m.rt.Cleanup(ctx, runtime.Handle{ID: cid}); err != nil {
-		m.logError("pool evict cleanup failed", err)
-	}
+	err := m.removeContainer(ctx, runtime.Handle{ID: cid}, true)
 	if m.evictor != nil {
 		m.evictor.RemoveContainer(cid)
 	}
-	m.logInfo("pool evict: container %s removed (connector stream down)", cid)
+	if err == nil {
+		m.logInfo("pool evict: container %s removed (connector stream down)", cid)
+	}
 }
 
-// SweepLoop runs the pool sweeper until ctx is cancelled: every
-// ConnectorSweepInterval, idle containers past the idle timeout are stopped,
-// removed and dropped from the proxy. Called only when the pool is enabled.
+// SweepLoop runs until ctx is cancelled. Every ConnectorSweepInterval it
+// removes idle containers past the idle timeout, retries the removals that
+// failed, and drops tokens and routes nothing uses any more.
 func (m *Manager) SweepLoop(ctx context.Context) {
-	if m.pool == nil {
-		return
-	}
 	ticker := time.NewTicker(ConnectorSweepInterval)
 	defer ticker.Stop()
 	for {
@@ -975,13 +956,20 @@ func (m *Manager) SweepLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, e := range m.pool.Sweep(time.Now()) {
-				m.sweepContainer(e)
-			}
-			// Bound retained proxy credentials to live execs + pooled creators.
-			m.gcEgressTokens()
+			m.sweep(ctx, time.Now())
 		}
 	}
+}
+
+func (m *Manager) sweep(ctx context.Context, now time.Time) {
+	if m.pool != nil {
+		for _, e := range m.pool.Sweep(now) {
+			m.sweepContainer(e)
+		}
+	}
+	m.retryRemovals(ctx)
+	// Bound retained proxy credentials to live execs + pooled creators.
+	m.gcEgressTokens()
 }
 
 // DrainPool force-collects every IDLE pooled container regardless of idle age
@@ -1020,16 +1008,13 @@ func (m *Manager) sweepContainer(e poolEntry) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
 	defer cancel()
-	if err := m.rt.Cancel(ctx, runtime.Handle{ID: e.ID}); err != nil {
-		m.logError("pool sweep stop failed", err)
-	}
-	if err := m.rt.Cleanup(ctx, runtime.Handle{ID: e.ID}); err != nil {
-		m.logError("pool sweep cleanup failed", err)
-	}
+	err := m.removeContainer(ctx, runtime.Handle{ID: e.ID}, true)
 	if m.evictor != nil {
 		m.evictor.RemoveContainer(e.ID)
 	}
-	m.logInfo("pool sweep: idle container %s removed (pool_key=%s)", e.ID, e.PoolKey)
+	if err == nil {
+		m.logInfo("pool sweep: idle container %s removed (pool_key=%s)", e.ID, e.PoolKey)
+	}
 }
 
 // ActiveCount returns the number of active executions.

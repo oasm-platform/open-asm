@@ -125,11 +125,14 @@ type InspectResult struct {
 }
 
 type ExecutionRuntime interface {
+	// Create creates and starts a container. A handle returned with an error
+	// names a container it left behind: the caller has to Cleanup it.
 	Create(ctx context.Context, spec JobSpec, opts RuntimeOpts) (Handle, error)
 	Start(ctx context.Context, h Handle) error
 	Stop(ctx context.Context, h Handle) error
 	Cancel(ctx context.Context, h Handle) error
 	Inspect(ctx context.Context, h Handle) (InspectResult, error)
 	Logs(ctx context.Context, h Handle) (<-chan []byte, error)
+	// Cleanup force-removes the container; one that is already gone is no error.
 	Cleanup(ctx context.Context, h Handle) error
 }

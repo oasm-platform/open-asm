@@ -247,8 +247,8 @@ func TestManagerCancelLogsRuntimeCancelFailure(t *testing.T) {
 		t.Fatal("expected an error log for failed runtime Cancel, got none")
 	}
 	joined := rec.joined()
-	if !strings.Contains(joined, "container cancel failed") || !strings.Contains(joined, "engine cancel refused") {
-		t.Fatalf("expected log mentioning 'container cancel failed' and the error, got %q", joined)
+	if !strings.Contains(joined, "graceful stop failed") || !strings.Contains(joined, "engine cancel refused") {
+		t.Fatalf("expected log mentioning 'graceful stop failed' and the error, got %q", joined)
 	}
 }
 
@@ -269,8 +269,8 @@ func TestManagerCancelLogsRuntimeCleanupFailure(t *testing.T) {
 		t.Fatal("expected an error log for failed runtime Cleanup, got none")
 	}
 	joined := rec.joined()
-	if !strings.Contains(joined, "container cleanup failed") || !strings.Contains(joined, "engine cleanup refused") {
-		t.Fatalf("expected log mentioning 'container cleanup failed' and the error, got %q", joined)
+	if !strings.Contains(joined, "could not be removed") || !strings.Contains(joined, "engine cleanup refused") {
+		t.Fatalf("expected log mentioning 'could not be removed' and the error, got %q", joined)
 	}
 }
 
@@ -291,8 +291,8 @@ func TestManagerOnConnectorDownLogsCleanupFailure(t *testing.T) {
 		t.Fatal("expected an error log for failed runtime Cleanup on connector down, got none")
 	}
 	joined := rec.joined()
-	if !strings.Contains(joined, "container cleanup failed") || !strings.Contains(joined, "engine cleanup refused") {
-		t.Fatalf("expected log mentioning 'container cleanup failed' and the error, got %q", joined)
+	if !strings.Contains(joined, "could not be removed") || !strings.Contains(joined, "engine cleanup refused") {
+		t.Fatalf("expected log mentioning 'could not be removed' and the error, got %q", joined)
 	}
 }
 
