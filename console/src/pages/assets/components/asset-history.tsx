@@ -1,6 +1,8 @@
 import { EmptyState } from '@/components/common/states/empty-state';
 import {
   Timeline,
+  TimelineDay,
+  TimelineDays,
   TIMELINE_TONES,
   TimelineItem,
   TimelineMarker,
@@ -14,7 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SeverityPill } from '@/components/vulnerabilities/severity-pill';
-import { formatDate } from '@/lib/date-locale';
+import { formatDate, fromToday } from '@/lib/date-locale';
 import { useT } from '@/lib/i18n-dictionary';
 import { cn } from '@/lib/utils';
 import {
@@ -294,7 +296,7 @@ export function AssetHistory({ assetId }: { assetId: string }) {
   );
   const days = new Map<string, AssetHistoryEventDto[]>();
   for (const event of events) {
-    const day = formatDate(event.at, 'PPP');
+    const day = formatDate(event.at, 'dd MMM yyyy');
     const list = days.get(day);
     if (list) list.push(event);
     else days.set(day, [event]);
@@ -345,16 +347,17 @@ export function AssetHistory({ assetId }: { assetId: string }) {
             onShowAll={() => setCategory(undefined)}
           />
         ) : (
-          [...days].map(([day, dayEvents]) => (
-            <section key={day} className="space-y-3">
-              <h3 className="text-sm font-semibold">{day}</h3>
-              <Timeline aria-label={day}>
-                {dayEvents.map((event, index) => (
-                  <HistoryRow key={event.id} event={event} joined={index < dayEvents.length - 1} />
-                ))}
-              </Timeline>
-            </section>
-          ))
+          <TimelineDays>
+            {[...days].map(([day, dayEvents]) => (
+              <TimelineDay key={day} label={day} note={fromToday(dayEvents[0].at)}>
+                <Timeline aria-label={day}>
+                  {dayEvents.map((event) => (
+                    <HistoryRow key={event.id} event={event} joined={event !== events[events.length - 1]} />
+                  ))}
+                </Timeline>
+              </TimelineDay>
+            ))}
+          </TimelineDays>
         )}
         {hasNextPage && (
           <div className="flex flex-wrap items-center gap-3">

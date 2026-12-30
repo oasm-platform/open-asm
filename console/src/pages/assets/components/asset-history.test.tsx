@@ -71,16 +71,28 @@ describe('AssetHistory', () => {
 
   it('groups the events by day', () => {
     show(event({ ports: [8443] }), event({}), event({ at: '2026-01-05T10:00:00.000Z' }));
-    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((day) => day.textContent)).toEqual(['02 Jan 2026', '05 Jan 2026']);
     expect(screen.getByText('8443')).toBeInTheDocument();
   });
 
-  it('draws the line between the markers of a day, not below its last one', () => {
+  it('says how long ago a day was', () => {
+    const daysAgo = (n: number) => new Date(new Date().setDate(new Date().getDate() - n)).toISOString();
+    show(event({ at: daysAgo(0) }), event({ at: daysAgo(1) }), event({ at: daysAgo(3) }));
+    const notes = screen.getAllByRole('heading', { level: 3 }).map((day) => day.nextElementSibling!.textContent);
+    expect(notes).toEqual(['today', 'yesterday', '3 days ago']);
+  });
+
+  it('draws the line between all markers, through the calendar of each day, not below the last one', () => {
     show(event({ ports: [1] }), event({ kind: 'ports_back' }), event({ at: '2026-01-05T10:00:00.000Z' }));
     const lines = screen
       .getAllByRole('list')
       .map((list) => [...list.children].map((row) => !!row.querySelector(':scope > .w-px')));
-    expect(lines).toEqual([[true, false], [false]]);
+    expect(lines).toEqual([[true, true], [false]]);
+    const headings = screen.getAllByRole('heading', { level: 3 });
+    for (const { parentElement } of headings) {
+      expect(parentElement!.querySelector(':scope > .w-px')).toBeInTheDocument();
+      expect(parentElement!.querySelector('.lucide-calendar-days')).toBeInTheDocument();
+    }
   });
 
   it('shows the time of day, and the full date on focus', async () => {
