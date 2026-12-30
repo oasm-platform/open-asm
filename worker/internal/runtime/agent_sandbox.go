@@ -116,7 +116,7 @@ func NewAgentSandbox(ctx context.Context, rt *DockerRuntime, opts AgentSandboxOp
 		toolsTarget:         target,
 		ownerID:             ownerID,
 		logger:              rt.logger,
-		cpuQuotaUnsupported: rt.cpuQuotaUnsupported,
+		cpuQuotaUnsupported: rt.cpuQuotaUnsupported.Load(),
 		sessions:            make(map[string]*sandboxSession),
 	}, nil
 }

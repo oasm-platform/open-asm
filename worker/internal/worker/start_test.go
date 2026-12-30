@@ -2,11 +2,14 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -247,7 +250,9 @@ func startWorker(t *testing.T, core *startCore, engine *startEngine, configure f
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 
-	engine.containers = map[string]*engineContainer{}
+	if engine.containers == nil {
+		engine.containers = map[string]*engineContainer{}
+	}
 	docker := httptest.NewServer(engine)
 	t.Cleanup(docker.Close)
 	t.Setenv("DOCKER_HOST", "")
@@ -333,6 +338,76 @@ func TestStoppingWorkerLeavesNothingBehind(t *testing.T) {
 			}
 			if s := core.lastState(); s != workerspb.WorkerRuntimeState_WORKER_RUNTIME_STATE_DRAINING {
 				t.Fatalf("last reported state %v, want DRAINING", s)
+			}
+		})
+	}
+}
+
+func instantScan(stream connectorpb.ConnectorService_ConnectClient, job *connectorpb.ExecuteJob) {
+	sendFinding(stream, job)
+	sendDone(stream, job)
+}
+
+// Without an engine every claimed job would fail, so none is claimed. Once it
+// is there the worker catches up on what startup could not do: the previous
+// run's containers and the check for CPU limits.
+func TestWorkerClaimsNothingWhileTheEngineIsDown(t *testing.T) {
+	defer func(d time.Duration) { engineCheckInterval = d }(engineCheckInterval)
+	engineCheckInterval = 50 * time.Millisecond
+
+	for name, pooled := range map[string]bool{"warm pool": true, "one per execution": false} {
+		t.Run(name, func(t *testing.T) {
+			core := &startCore{}
+			core.enqueue("first")
+			sum := sha256.Sum256([]byte("tok:tok"))
+			engine := &startEngine{down: true, noQuota: true, connector: fakeConnector(instantScan), containers: map[string]*engineContainer{
+				"orphan": {labels: map[string]string{"oasm-managed": "true", "oasm.worker_id": hex.EncodeToString(sum[:])[:16]}},
+			}}
+			startWorker(t, core, engine, func(c *config.Config) {
+				c.PoolEnabled = pooled
+				if err := os.WriteFile(os.Getenv("WORKER_TOKEN_FILE"), []byte("tok"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			})
+			waitFor(t, 5*time.Second, func() bool {
+				return core.lastState() == workerspb.WorkerRuntimeState_WORKER_RUNTIME_STATE_DEGRADED
+			})
+			time.Sleep(500 * time.Millisecond)
+			if n := core.claimCount(); n != 0 {
+				t.Fatalf("%d claims without an engine", n)
+			}
+
+			engine.setDown(false)
+			waitFor(t, 10*time.Second, func() bool { return len(core.getResults()) == 1 })
+			if core.getResults()[0].isError {
+				t.Fatalf("the job failed: %+v", core.getResults()[0])
+			}
+			engine.mu.Lock()
+			_, orphan := engine.containers["orphan"]
+			for id, c := range engine.containers {
+				if id != "orphan" && c.quota != 0 {
+					t.Errorf("container %s has a CPU limit the engine does not support", id)
+				}
+			}
+			engine.mu.Unlock()
+			if orphan {
+				t.Fatal("the previous run's container is still there")
+			}
+
+			// Lost again: the jobs wait in core.
+			engine.setDown(true)
+			claims := core.claimCount()
+			core.enqueue("second", "third")
+			time.Sleep(500 * time.Millisecond)
+			if n := core.claimCount(); n > claims+1 {
+				t.Fatalf("%d claims after the engine was lost", n-claims)
+			}
+			engine.setDown(false)
+			waitFor(t, 10*time.Second, func() bool { return len(core.getResults()) == 3 })
+			for _, r := range core.getResults() {
+				if r.isError {
+					t.Fatalf("%s failed: %s", r.jobID, r.raw)
+				}
 			}
 		})
 	}

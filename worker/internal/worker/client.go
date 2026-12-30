@@ -125,8 +125,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// proxy and mgr are initialized after connector server setup but declared
 	// here so the pollLoop closure can capture them by reference.
 	var (
-		proxy             *connector.Proxy
-		mgr               *execution.Manager
+		proxy *connector.Proxy
+		mgr   *execution.Manager
+		// engine is nil in cli mode and without a usable Docker runtime.
+		engine            *engineWatch
 		telemetryProvider *telemetry.Provider
 		// agentSandbox/cmdSandbox decide where agent shell commands run; set
 		// before Connect, read by the remote execute handler after it.
@@ -305,6 +307,10 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 					resetTimer(pollBusyDelay) // every slot is busy
 					continue
 				}
+				if cfg.Mode == "node" && (engine == nil || !engine.check(sessionCtx)) {
+					resetTimer(pollBusyDelay) // nothing could run
+					continue
+				}
 				// One batched claim fills EVERY free slot. The old cadence
 				// dispatched one job per backoff tick, which left most of the
 				// configured concurrency idle while jobs sat pending in the
@@ -428,7 +434,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			// Empty = auto-derive; an IPv6 dial requires an explicit bracketed override.
 			dockerRT, err := runtime.NewDockerRuntime("", cfg.ConnectorAddr, connectorPort, cfg.ConnectorToken, cfg.ConnectorNetwork)
 			if err != nil {
-				log.Error("container engine unavailable — image/connector jobs disabled: %v", err)
+				log.Error("container engine unavailable — no jobs are claimed until this is fixed and the worker restarted: %v", err)
 			} else {
 				mgrInit = execution.NewManager(dockerRT, 0)
 				mgrInit.SetLogger(log)
@@ -546,13 +552,11 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 				}
 				// Also without a pool: it retries failed container removals.
 				go mgrInit.SweepLoop(workerCtx)
-				// Startup orphan reconcile (3-tier): deliberately OUTSIDE the
-				// pool branch — 1:1 mode leaks exited containers too. Runs
-				// pre-join (Connect starts only after this block), so OwnerID
-				// still reflects the boot identity and this process owns no
-				// containers yet. Bounded to 30s so a hung engine cannot stall
-				// startup; failures are logged by the runtime, never fatal.
-				reconcileStartupOrphans(workerCtx, dockerRT, grpcClient.OwnerID(), 30*time.Second)
+				// The first check also cleans up after a previous run (orphan
+				// reconcile), pool or not. It runs pre-join, so OwnerID still
+				// is the boot identity.
+				engine = &engineWatch{engine: dockerRT, log: log, owner: grpcClient.OwnerID()}
+				engine.start(workerCtx)
 				log.Success("execution manager ready (Docker runtime, unlimited concurrency, %s)", poolMode)
 
 				if cfg.AgentSandbox {
@@ -636,8 +640,18 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 		log.Warning("worker telemetry disabled: failed to initialize provider: %v", err)
 		telemetryProvider = nil
 	} else {
-		if cfg.Mode == "node" && mgr == nil {
-			telemetryProvider.SetState(workers.WorkerRuntimeState_WORKER_RUNTIME_STATE_DEGRADED)
+		setEngineState := func(up bool) {
+			state := workers.WorkerRuntimeState_WORKER_RUNTIME_STATE_DEGRADED
+			if up {
+				state = workers.WorkerRuntimeState_WORKER_RUNTIME_STATE_READY
+			}
+			telemetryProvider.SetState(state)
+		}
+		if engine != nil {
+			engine.onChange = setEngineState
+		}
+		if cfg.Mode == "node" {
+			setEngineState(engine != nil && engine.up.Load())
 		}
 		grpcClient.SetTelemetryProvider(telemetryProvider)
 	}
@@ -667,6 +681,14 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 			go stopCancelledExecution(mgr, proxy, log, jobID, execID, reason)
 		}
 	})
+
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		if engine != nil {
+			engine.run(ctx)
+		}
+	}()
 
 	// Connect AFTER node-mode setup: the startup orphan reconcile above must
 	// finish before this process can receive jobs (and thus create
@@ -706,6 +728,7 @@ func Start(ctx context.Context, cfg *config.Config, events chan<- TuiEvent) {
 	// gone can no more jobs start.
 	<-consumerDone
 	pollers.Wait()
+	<-watchDone // it sets the state too, and DRAINING is final
 	work := []func(){jobs.Wait, toolRuns.stopAndWait}
 	if agentSandbox != nil {
 		// The stream-end cleanup normally removes them; this covers a

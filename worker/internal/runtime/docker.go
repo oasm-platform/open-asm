@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/docker/docker/api/types"
@@ -57,8 +58,10 @@ type DockerRuntime struct {
 	egressGrpcHost string
 	// cpuQuotaUnsupported is set when the daemon lacks CPU CFS quota support;
 	// such daemons reject any NanoCPUs value at container create (#734).
-	cpuQuotaUnsupported bool
-	logger              Logger
+	cpuQuotaUnsupported atomic.Bool
+	// bootID marks this process's containers, which ReconcileOrphans keeps.
+	bootID string
+	logger Logger
 	// pullProgress, when set, receives image pull progress: jobID, image,
 	// fraction downloaded (negative = indeterminate) and a terminal flag.
 	pullProgress func(jobID, image string, pulled float64, done bool)
@@ -378,17 +381,13 @@ func NewDockerRuntime(host string, connectorAddr string, connectorPort int, conn
 			return nil, err
 		}
 	}
-	cpuQuotaUnsupported := detectCPUQuotaUnsupported(context.Background(), cli)
-	if cpuQuotaUnsupported {
-		fmt.Fprintf(os.Stderr, "WARNING: Docker host does not support CPU CFS quota; tool containers will run without CPU limits.\n")
-	}
 	return &DockerRuntime{
-		cli:                 cli,
-		host:                host,
-		connectorAddr:       addr,
-		connectorToken:      connectorToken,
-		connectorNetwork:    connectorNetwork,
-		cpuQuotaUnsupported: cpuQuotaUnsupported,
+		cli:              cli,
+		host:             host,
+		connectorAddr:    addr,
+		connectorToken:   connectorToken,
+		connectorNetwork: connectorNetwork,
+		bootID:           generateExecID(),
 	}, nil
 }
 
@@ -410,6 +409,28 @@ func resolveSelfNetworkAddr(ctx context.Context, di dockerInspector, hostname, n
 		}
 	}
 	return "", fmt.Errorf("WORKER_CONNECTOR_NETWORK=%s: worker container %q has no IPv4 address on that network — attach the worker to it", network, hostname)
+}
+
+// Ping reports whether the engine answers.
+func (d *DockerRuntime) Ping(ctx context.Context) error {
+	if d.cli == nil {
+		return fmt.Errorf("docker client not initialized")
+	}
+	_, err := d.cli.Ping(ctx)
+	return err
+}
+
+// ProbeCPUQuota finds out whether the engine takes CPU limits. Call it whenever
+// the engine becomes reachable, before the first Create.
+func (d *DockerRuntime) ProbeCPUQuota(ctx context.Context) {
+	if d.cli == nil {
+		return
+	}
+	unsupported := detectCPUQuotaUnsupported(ctx, d.cli)
+	d.cpuQuotaUnsupported.Store(unsupported)
+	if unsupported {
+		d.logWarning("Docker host does not support CPU CFS quota; tool containers will run without CPU limits")
+	}
 }
 
 // systemInfoer is the Docker Engine API subset needed to probe host
@@ -850,6 +871,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		"exec_id":      execID,
 		"oasm-managed": "true",
 		createIDLabel:  createID,
+		bootIDLabel:    d.bootID,
 	} {
 		labels[k] = v
 	}
@@ -904,7 +926,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// Tmpfs backs HOME/XDG_CACHE_HOME under /tmp: fast, container-local and
 	// ephemeral, so no cross-job state leaks.
 	hostConfig := &container.HostConfig{
-		Resources:  hostResources(opts, d.cpuQuotaUnsupported),
+		Resources:  hostResources(opts, d.cpuQuotaUnsupported.Load()),
 		ExtraHosts: []string{"host.docker.internal:host-gateway"},
 		Binds:      persistBinds,
 		Tmpfs: map[string]string{
@@ -981,6 +1003,9 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	}
 	return handle, nil
 }
+
+// bootIDLabel names the worker process that made a container.
+const bootIDLabel = "oasm.boot_id"
 
 // createIDLabel marks the container of one Create call, so the cleanup of a
 // failed create cannot remove another container holding the same name.
@@ -1335,10 +1360,11 @@ func (d *DockerRuntime) Cleanup(ctx context.Context, h Handle) error {
 
 // ReconcileReport summarizes one startup ReconcileOrphans pass.
 type ReconcileReport struct {
-	StoppedRemoved    int // tier 1: terminal-state managed containers removed
-	OwnRunningRemoved int // tier 2: running containers stamped with our ownerID
-	SkippedForeign    int // tier 3: running containers kept (other/unknown owner)
-	Failed            int // remove attempts rejected by the engine
+	StoppedRemoved    int   // tier 1: terminal-state managed containers removed
+	OwnRunningRemoved int   // tier 2: running containers stamped with our ownerID
+	SkippedForeign    int   // tier 3: running containers kept (other/unknown owner)
+	Failed            int   // remove attempts rejected by the engine
+	Err               error // the containers could not be listed
 }
 
 // ReconcileOrphans enforces the startup ownership policy over every
@@ -1355,9 +1381,9 @@ type ReconcileReport struct {
 //	        core-side owner referee lands separately).
 //
 // ownerID empty (first-ever run: no token) degrades to tier 1
-// only — the fail-safe direction. Called once per boot from
-// reconcileStartupOrphans, before grpcClient.Connect: the fresh process owns
-// no containers yet, so tier-2 matches can only be dead predecessors'.
+// only — the fail-safe direction. Runs before the worker connects or, without
+// an engine at startup, once it is up: containers of this process are kept, so
+// tier-2 matches can only be dead predecessors'.
 // Best-effort — failures are logged, never fatal.
 func (d *DockerRuntime) ReconcileOrphans(ctx context.Context, ownerID string) ReconcileReport {
 	var rep ReconcileReport
@@ -1369,9 +1395,13 @@ func (d *DockerRuntime) ReconcileOrphans(ctx context.Context, ownerID string) Re
 	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
 	if err != nil {
 		d.logWarning("docker: orphan reconcile list failed: %v", err)
+		rep.Err = err
 		return rep
 	}
 	for _, c := range list {
+		if d.bootID != "" && c.Labels[bootIDLabel] == d.bootID {
+			continue
+		}
 		terminal := isTerminalState(c.State)
 		ours := ownerID != "" && c.Labels["oasm.worker_id"] == ownerID
 		switch {
