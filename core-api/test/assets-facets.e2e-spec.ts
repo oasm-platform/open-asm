@@ -107,8 +107,10 @@ describe('Asset facets (e2e)', () => {
     await closeTestApp(app.app);
   });
 
-  it('attaches DNS facets to the owning asset when the batch has existing assets', async () => {
-    // subA already exists (orIgnore skips it) and comes FIRST in the batch.
+  it('attaches DNS facets to new assets and fills a null-DNS existing asset', async () => {
+    // subA already exists with dnsRecords NULL (a failed first resolve) and
+    // comes FIRST in the batch: orIgnore skips the row but its first usable
+    // answer fills the records and facets.
     await adapter.upsertAssetsByTargetId(targetId, [
       { value: subA, dnsRecords: { A: ['192.0.2.10'] } },
       { value: subB, dnsRecords: { A: ['192.0.2.20'], NS: ['ns1.example.net'] } },
@@ -117,8 +119,8 @@ describe('Asset facets (e2e)', () => {
 
     expect(await dnsRows(subB)).toEqual(['A 192.0.2.20', 'NS ns1.example.net']);
     expect(await dnsIps(subB)).toEqual(['192.0.2.20']);
-    // subA's stored json was not touched by orIgnore, so neither are facets.
-    expect(await dnsRows(subA)).toEqual([]);
+    expect(await dnsRows(subA)).toEqual(['A 192.0.2.10']);
+    expect(await dnsIps(subA)).toEqual(['192.0.2.10']);
     // The primary asset's merged records are mirrored too.
     expect(await dnsRows(domain)).toEqual(['A 192.0.2.1']);
   });
