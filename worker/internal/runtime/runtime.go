@@ -104,6 +104,9 @@ type Handle struct {
 	Name      string
 	CreatedAt time.Time
 	Labels    map[string]string
+	// LogsSince leaves out what the container logged for earlier jobs; zero
+	// = nothing left out.
+	LogsSince time.Time
 }
 
 type InspectResult struct {

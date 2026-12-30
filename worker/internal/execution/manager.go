@@ -382,6 +382,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 		}
 		if ok {
 			h = acquired
+			h.LogsSince = time.Now()
 			cid := h.ID
 			poolLogs = append(poolLogs, fmt.Sprintf("pool reuse: container %s pool_key=%s", cid, poolKey))
 			// Warm-pool reuse: the container's connector stream is already

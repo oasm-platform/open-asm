@@ -1180,11 +1180,11 @@ func (d *DockerRuntime) Logs(ctx context.Context, h Handle) (<-chan []byte, erro
 	if d.cli == nil {
 		return nil, fmt.Errorf("docker client not initialized")
 	}
-	rc, err := d.cli.ContainerLogs(ctx, h.ID, container.LogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
-		Follow:     true,
-	})
+	opts := container.LogsOptions{ShowStdout: true, ShowStderr: true, Follow: true}
+	if !h.LogsSince.IsZero() {
+		opts.Since = h.LogsSince.Format(time.RFC3339Nano)
+	}
+	rc, err := d.cli.ContainerLogs(ctx, h.ID, opts)
 	if err != nil {
 		return nil, err
 	}

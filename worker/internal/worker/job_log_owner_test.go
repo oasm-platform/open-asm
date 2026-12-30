@@ -2,6 +2,7 @@ package worker
 
 import (
 	"encoding/binary"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -80,6 +81,73 @@ func TestFailedJobReportsOnlyItsOwnLog(t *testing.T) {
 	for _, r := range core.getResults() {
 		if r.jobID == "A" && (!strings.Contains(r.raw, "last words of A") || strings.Contains(r.raw, "job=B")) {
 			t.Errorf("job A's failure sent to core: %q", r.raw)
+		}
+	}
+}
+
+// Following a container's log replays all of it unless since is set.
+func TestReusedContainerShowsOnlyTheJobsOwnLog(t *testing.T) {
+	var mu sync.Mutex
+	type entry struct {
+		at   time.Time
+		text string
+	}
+	var hist []entry
+	core := &startCore{}
+	engine := &startEngine{connector: fakeConnector(func(stream connectorpb.ConnectorService_ConnectClient, job *connectorpb.ExecuteJob) {
+		mu.Lock()
+		hist = append(hist, entry{time.Now(), "line of " + job.JobId})
+		mu.Unlock()
+		time.Sleep(300 * time.Millisecond)
+		if job.JobId == "B" {
+			_ = stream.Send(&connectorpb.ConnectorMessage{Message: &connectorpb.ConnectorMessage_Done{
+				Done: &connectorpb.Done{ExecutionId: job.ExecutionId, Error: "B broke"}}})
+			return
+		}
+		sendFinding(stream, job)
+		sendDone(stream, job)
+	})}
+	engine.logs = func(w http.ResponseWriter, r *http.Request) {
+		since := time.Time{}
+		if v := r.URL.Query().Get("since"); v != "" {
+			var sec, nano int64
+			if _, err := fmt.Sscanf(v, "%d.%d", &sec, &nano); err != nil {
+				t.Errorf("since=%q: %v", v, err)
+			}
+			since = time.Unix(sec, nano)
+		}
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		for i := 0; r.Context().Err() == nil; time.Sleep(5 * time.Millisecond) {
+			mu.Lock()
+			lines := hist[i:]
+			i = len(hist)
+			mu.Unlock()
+			for _, e := range lines {
+				if e.at.Before(since) {
+					continue
+				}
+				s := e.text
+				b := append([]byte{1, 0, 0, 0, 0, 0, 0, 0}, s+"\n"...)
+				binary.BigEndian.PutUint32(b[4:8], uint32(len(s)+1))
+				_, _ = w.Write(b)
+				w.(http.Flusher).Flush()
+			}
+		}
+	}
+	startWorker(t, core, engine, nil)
+	for i, id := range []string{"A", "B"} {
+		core.mu.Lock()
+		core.queue = append(core.queue, &pb.Job{Id: id, Tool: "x", Image: "ghcr.io/open-asm/x:1", Category: "vulnerabilities", WorkspaceId: "ws1"})
+		core.mu.Unlock()
+		waitFor(t, 20*time.Second, func() bool { return len(core.getResults()) == i+1 })
+	}
+	if engine.created != 1 {
+		t.Fatalf("%d containers, want one that is reused", engine.created)
+	}
+	for _, r := range core.getResults() {
+		if r.jobID == "B" && (!strings.Contains(r.raw, "line of B") || strings.Contains(r.raw, "line of A")) {
+			t.Errorf("job B's error: %q", r.raw)
 		}
 	}
 }
