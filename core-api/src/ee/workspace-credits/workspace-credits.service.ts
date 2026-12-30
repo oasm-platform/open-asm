@@ -8,30 +8,35 @@ import type {
   CreditTransactionPage,
   DebitInput,
   DebitResult,
+  GrantInput,
   ListGrantsQuery,
+  ListTransactionsQuery,
+  RefundInput,
   RevokeGrantInput,
   SetAllowanceInput,
   WorkspaceCreditsPort,
 } from '@/modules/workspace-credits/workspace-credits.port';
 import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, IsNull, MoreThan, type EntityManager } from 'typeorm';
+import { CreditApplierService } from './credit-applier.service';
+import { CreditHistoryService } from './credit-history.service';
 import { CreditLedgerService, type LockedAccount } from './credit-ledger.service';
 import { toCreditGrant, toCreditTransaction } from './credit-mappers';
+import { CreditOutboxService } from './credit-outbox.service';
 import { allocateDebit, compareDebitOrder } from './domain/debit-allocation';
 import { assertCreditAmount } from './domain/grant-window';
 import { WorkspaceCreditGrant } from './entities/workspace-credit-grant.entity';
+import { assertIdempotencyKey, reusedIdempotencyKey } from './idempotency-key';
 import { PENDING_POSTER, type PendingPoster } from './pending-poster';
+import { WorkspaceCreditsQueue } from './workspace-credits.queue';
 
 /** How far ahead of the database clock a plan's anchor may be. */
 const MAX_ANCHOR_SKEW_MS = 5 * 60 * 1000;
-const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
-
-const notImplemented = (operation: keyof WorkspaceCreditsPort) =>
-  new Error(`Metered workspace credits: ${operation} is not implemented yet`);
 
 /**
- * The metered port, used in control plane mode. Every change locks the
- * workspace's account, settles it, then does its own work.
+ * The metered port, used in control plane mode. Every change of a balance locks
+ * the workspace's account, settles it, then does its own work; requests only
+ * write to the outbox.
  */
 @Injectable()
 export class WorkspaceCreditsService implements WorkspaceCreditsPort {
@@ -39,6 +44,10 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
     private readonly dataSource: DataSource,
     private readonly ledger: CreditLedgerService,
     @Inject(PENDING_POSTER) private readonly pendingPoster: PendingPoster,
+    private readonly outbox: CreditOutboxService,
+    private readonly applier: CreditApplierService,
+    private readonly history: CreditHistoryService,
+    private readonly queue: WorkspaceCreditsQueue,
   ) {}
 
   isEnabled(): boolean {
@@ -57,11 +66,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
   async debit(manager: EntityManager, input: DebitInput): Promise<DebitResult> {
     const { workspaceId, amount, idempotencyKey } = input;
     assertCreditAmount(amount);
-    if (idempotencyKey.length < 1 || idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
-      throw new InvalidInputError(
-        `idempotencyKey must be 1 to ${MAX_IDEMPOTENCY_KEY_LENGTH} characters`,
-      );
-    }
+    assertIdempotencyKey(idempotencyKey);
 
     // A savepoint of the caller's transaction: all of it, or nothing
     return manager.transaction(async (savepoint): Promise<DebitResult> => {
@@ -71,7 +76,7 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
       const existing = await this.ledger.findTransaction(savepoint, workspaceId, idempotencyKey);
       if (existing) {
         if (existing.type !== 'debit' || existing.amount !== -amount) {
-          throw new InvalidInputError('idempotencyKey was already used for another transaction');
+          throw reusedIdempotencyKey();
         }
         return { metered: true, transaction: toCreditTransaction(existing) };
       }
@@ -111,20 +116,22 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
     return { ...allocateDebit(grants, amount), usable };
   }
 
-  requestGrant(): Promise<CreditTransaction | null> {
-    return Promise.reject(notImplemented('requestGrant'));
+  requestGrant(manager: EntityManager, input: GrantInput): Promise<CreditTransaction | null> {
+    return this.outbox.requestGrant(manager, input);
   }
 
-  requestRefund(): Promise<CreditTransaction | null> {
-    return Promise.reject(notImplemented('requestRefund'));
+  requestRefund(manager: EntityManager, input: RefundInput): Promise<CreditTransaction | null> {
+    return this.outbox.requestRefund(manager, input);
   }
 
-  publish(): void {
-    throw notImplemented('publish');
+  publish(workspaceId: string): void {
+    this.queue.publish(workspaceId);
   }
 
-  applyNow(): Promise<CreditBalance> {
-    return Promise.reject(notImplemented('applyNow'));
+  /** Waits for the account lock, so call it outside a transaction holding it. */
+  async applyNow(workspaceId: string): Promise<CreditBalance> {
+    await this.applier.applyPending(workspaceId, { wait: true });
+    return this.getBalance(workspaceId);
   }
 
   revokeGrant(input: RevokeGrantInput): Promise<CreditBalance> {
@@ -219,11 +226,14 @@ export class WorkspaceCreditsService implements WorkspaceCreditsPort {
     return grants.sort(compareDebitOrder).map(toCreditGrant);
   }
 
-  listTransactions(): Promise<CreditTransactionPage> {
-    return Promise.reject(notImplemented('listTransactions'));
+  listTransactions(
+    workspaceId: string,
+    query: ListTransactionsQuery,
+  ): Promise<CreditTransactionPage> {
+    return this.history.listTransactions(workspaceId, query);
   }
 
-  getTransaction(): Promise<CreditTransactionDetail> {
-    return Promise.reject(notImplemented('getTransaction'));
+  getTransaction(workspaceId: string, id: string): Promise<CreditTransactionDetail> {
+    return this.history.getTransaction(workspaceId, id);
   }
 }

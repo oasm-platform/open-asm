@@ -1,5 +1,6 @@
 // First: turns control plane mode on before AppModule is imported
 import {
+  forgetCredits,
   brokenInvariants,
   daysFromNow,
   MS_PER_DAY,
@@ -16,6 +17,7 @@ import { InsufficientCreditsError } from '@/modules/workspace-credits/workspace-
 import {
   WORKSPACE_CREDITS_PORT,
   type CreditBalance,
+  type CreditTransactionPage,
   type DebitInput,
   type DebitResult,
   type WorkspaceCreditsPort,
@@ -81,6 +83,9 @@ describe('workspace credits (e2e)', () => {
       `DELETE FROM ee_workspace_credit_transactions WHERE "workspaceId" = ANY($1)`,
       [workspaceIds],
     );
+    await dataSource.query(`DELETE FROM ee_workspace_plans WHERE "workspaceId" = ANY($1)`, [
+      workspaceIds,
+    ]);
     await cleanupE2eData(dataSource, { workspaceIds, userIds });
     await removeControlPlaneMode(dataSource);
     await closeTestApp(testApp.app);
@@ -92,6 +97,7 @@ describe('workspace credits (e2e)', () => {
     userIds.push(user.userId);
     const { id } = await createWorkspace(testApp.server, user);
     workspaceIds.push(id);
+    await forgetCredits(dataSource, id);
     return id;
   };
 
@@ -835,6 +841,138 @@ describe('workspace credits (e2e)', () => {
       }
       throw new Error('the debit never waited for the lock');
     }
+  });
+
+  describe('listTransactions and getTransaction', () => {
+    const ids = (page: CreditTransactionPage) => page.data.map((row) => row.id);
+    const newestFirst = async (workspaceId: string) =>
+      (await transactionsOf(workspaceId)).map((row) => row.id).reverse();
+
+    /** A grant, three debits and a posted refund of the first debit. */
+    const history = async () => {
+      const workspaceId = await meteredWorkspace(100);
+      const debits: string[] = [];
+      for (const amount of [10, 20, 30]) {
+        const result = await debit(debitInput(workspaceId, amount));
+        if (result.metered) debits.push(result.transaction.id);
+      }
+      const refund = await dataSource.transaction((manager) =>
+        credits.requestRefund(manager, {
+          workspaceId,
+          sourceTransactionId: debits[0],
+          amount: 5,
+          idempotencyKey: randomUUID(),
+          reason: 'job failed',
+          actorId: null,
+        }),
+      );
+      await credits.applyNow(workspaceId);
+      return { workspaceId, debits, refundId: refund?.id ?? '' };
+    };
+
+    it('pages newest first without repeats or gaps while rows are added', async () => {
+      const { workspaceId } = await history();
+      await debit(debitInput(workspaceId, 1));
+      const expected = await newestFirst(workspaceId);
+      const seen: string[] = [];
+      let cursor: string | undefined;
+
+      do {
+        const page = await credits.listTransactions(workspaceId, { limit: 2, cursor });
+        seen.push(...ids(page));
+        cursor = page.nextCursor ?? undefined;
+        await debit(debitInput(workspaceId, 1));
+      } while (cursor);
+
+      expect(expected).toHaveLength(6);
+      expect(seen).toEqual(expected);
+    });
+
+    it('returns one page of 50 by default, and no cursor on the last one', async () => {
+      const workspaceId = await meteredWorkspace(100);
+      for (let i = 0; i < 49; i++) await debit(debitInput(workspaceId, 1));
+
+      expect((await credits.listTransactions(workspaceId, {})).nextCursor).toBeNull();
+      await debit(debitInput(workspaceId, 1));
+
+      const first = await credits.listTransactions(workspaceId, {});
+      expect(first.data).toHaveLength(50);
+      const rest = await credits.listTransactions(workspaceId, {
+        cursor: first.nextCursor ?? '',
+      });
+      expect(rest.data.map((row) => row.type)).toEqual(['grant']);
+      expect(rest.nextCursor).toBeNull();
+    });
+
+    it('filters by type, status and time', async () => {
+      const { workspaceId, debits, refundId } = await history();
+      const waiting = await dataSource.transaction((manager) =>
+        credits.requestGrant(manager, {
+          workspaceId,
+          amount: 1,
+          category: 'bonus',
+          expiresInDays: 1,
+          idempotencyKey: randomUUID(),
+          reason: 'e2e',
+          actorId: null,
+        }),
+      );
+      const all = (await credits.listTransactions(workspaceId, {})).data;
+
+      expect(ids(await credits.listTransactions(workspaceId, { type: 'debit' }))).toEqual(
+        [...debits].reverse(),
+      );
+      expect(ids(await credits.listTransactions(workspaceId, { status: 'pending' }))).toEqual(
+        [waiting?.id],
+      );
+      expect(
+        ids(await credits.listTransactions(workspaceId, { type: 'refund', status: 'posted' })),
+      ).toEqual([refundId]);
+      const middle = all[2].createdAt;
+      expect(
+        ids(await credits.listTransactions(workspaceId, { from: middle, to: middle })),
+      ).toEqual(all.filter((row) => row.createdAt.getTime() === middle.getTime()).map((r) => r.id));
+      expect(
+        ids(await credits.listTransactions(workspaceId, { from: daysFromNow(1) })),
+      ).toEqual([]);
+      expect(
+        ids(await credits.listTransactions(workspaceId, { to: daysFromNow(-1) })),
+      ).toEqual([]);
+    });
+
+    it('refuses a cursor it did not issue', async () => {
+      const workspaceId = await meteredWorkspace(100);
+
+      for (const cursor of ['', '1', 'bm9wZQ', "1' OR 1=1"]) {
+        await expect(
+          credits.listTransactions(workspaceId, { cursor }),
+        ).rejects.toBeInstanceOf(InvalidInputError);
+      }
+    });
+
+    it('shows the allocations and the source of a transaction', async () => {
+      const { workspaceId, debits, refundId } = await history();
+      const [grant] = await grantsOf(workspaceId);
+
+      const refund = await credits.getTransaction(workspaceId, refundId);
+      const taken = await credits.getTransaction(workspaceId, debits[1]);
+      const [listed] = (await credits.listTransactions(workspaceId, { type: 'refund' })).data;
+
+      expect(refund).toEqual({ ...listed, allocations: [{ grantId: grant.id, amount: 5 }] });
+      expect(refund.sourceTransactionId).toBe(debits[0]);
+      expect(taken.allocations).toEqual([{ grantId: grant.id, amount: -20 }]);
+      expect(Object.keys(listed)).not.toContain('seq');
+    });
+
+    it('does not find the transaction of another workspace', async () => {
+      const { refundId } = await history();
+      const other = await meteredWorkspace(100);
+
+      for (const id of [refundId, randomUUID()]) {
+        await expect(credits.getTransaction(other, id)).rejects.toBeInstanceOf(NotFoundError);
+      }
+      expect((await credits.listTransactions(other, {})).data).toHaveLength(1);
+    });
   });
 
   describe('revokeGrant', () => {

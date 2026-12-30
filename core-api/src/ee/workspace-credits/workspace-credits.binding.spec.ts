@@ -4,6 +4,8 @@ import { WorkspaceCreditsModule } from '@/modules/workspace-credits/workspace-cr
 import type { WorkspaceCreditsPort } from '@/modules/workspace-credits/workspace-credits.port';
 import { WORKSPACE_CREDITS_PORT } from '@/modules/workspace-credits/workspace-credits.port';
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { CONTROL_PLANE_MODE, ControlPlaneMode } from '../control-plane/control-plane-mode';
@@ -25,7 +27,12 @@ const resolvePort = async (enabled: boolean): Promise<WorkspaceCreditsPort> => {
   class FixedModeModule {}
 
   const moduleRef = await Test.createTestingModule({
-    imports: [WorkspaceCreditsModule.register(workspaceCreditsBinding)],
+    imports: [
+      // Both global in the app
+      ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+      EventEmitterModule.forRoot(),
+      WorkspaceCreditsModule.register(workspaceCreditsBinding),
+    ],
   })
     // Resolving the port queries nothing, and the app gets it from TypeORM
     .useMocker((token) => (token === DataSource ? {} : undefined))

@@ -6,8 +6,10 @@
  * being imported. Nothing ever calls the URL.
  */
 import { randomUUID } from 'node:crypto';
+import type { Server } from 'http';
 import type { DataSource } from 'typeorm';
 import { periodStart } from '@/ee/workspace-credits/domain/credit-period';
+import { cleanupE2eData, createUser, createWorkspace } from './workspace';
 
 process.env.CONTROL_PLANE_API_URL = 'https://control-plane.invalid/api';
 process.env.CONTROL_PLANE_SECRET = 'e2e-control-plane-secret-not-a-real-one';
@@ -19,6 +21,124 @@ export const daysFromNow = (days: number) => new Date(Date.now() + days * MS_PER
 /** Removes the recorded mode, so that later suites run as CE again. */
 export async function removeControlPlaneMode(dataSource: DataSource): Promise<void> {
   await dataSource.query(`UPDATE system_configs SET settings = settings - 'controlPlane'`);
+}
+
+/**
+ * Creating a workspace gives it a plan and a credit account. Removes the
+ * account, so that a spec starts from an unmetered workspace. The plan row
+ * stays, so that no cron provisions the workspace again.
+ */
+export async function forgetCredits(
+  dataSource: Pick<DataSource, 'query'>,
+  workspaceId: string,
+): Promise<void> {
+  await dataSource.query(
+    `DELETE FROM ee_workspace_credit_allocations WHERE "grantId" IN
+       (SELECT id FROM ee_workspace_credit_grants WHERE "workspaceId" = $1)`,
+    [workspaceId],
+  );
+  for (const table of [
+    'ee_workspace_credit_grants',
+    'ee_workspace_credit_transactions',
+    'ee_workspace_credits',
+  ]) {
+    await dataSource.query(`DELETE FROM ${table} WHERE "workspaceId" = $1`, [workspaceId]);
+  }
+}
+
+/** Resolves once `condition` holds; for work done by the queue. */
+export async function waitFor(
+  condition: () => Promise<boolean> | boolean,
+  timeoutMs = 15_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error('the condition was never met');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+export interface TransactionRow {
+  id: string;
+  workspaceId: string;
+  type: string;
+  status: string;
+  amount: number;
+  balanceAfter: number | null;
+  idempotencyKey: string;
+  sourceTransactionId: string | null;
+  grantCategory: string | null;
+  grantStartsAt: Date | null;
+  grantExpiresAt: Date | null;
+  rejectReason: string | null;
+  createdAt: Date;
+  postedAt: Date | null;
+}
+
+export interface GrantRow {
+  id: string;
+  category: 'plan' | 'bonus';
+  amount: number;
+  remaining: number;
+  startsAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  transactionId: string;
+}
+
+/** Workspaces of a suite and reads of their books. */
+export function creditBooks(testApp: { server: Server; dataSource: DataSource }) {
+  const { server, dataSource } = testApp;
+  const workspaceIds: string[] = [];
+  const userIds: string[] = [];
+
+  return {
+    workspaceIds,
+
+    /** An owner each: one user may only own a handful of workspaces. */
+    async newWorkspace(): Promise<string> {
+      const user = await createUser(server, { name: 'E2E credits' });
+      userIds.push(user.userId);
+      const { id } = await createWorkspace(server, user);
+      workspaceIds.push(id);
+      await forgetCredits(dataSource, id);
+      return id;
+    },
+
+    transactionsOf(workspaceId: string, type?: string): Promise<TransactionRow[]> {
+      return dataSource.query(
+        `SELECT * FROM ee_workspace_credit_transactions
+          WHERE "workspaceId" = $1 AND ($2::text IS NULL OR type = $2)
+          ORDER BY seq`,
+        [workspaceId, type ?? null],
+      );
+    },
+
+    async transaction(id: string): Promise<TransactionRow> {
+      const [row] = await dataSource.query<TransactionRow[]>(
+        `SELECT * FROM ee_workspace_credit_transactions WHERE id = $1`,
+        [id],
+      );
+      return row;
+    },
+
+    grantsOf(workspaceId: string): Promise<GrantRow[]> {
+      return dataSource.query(
+        `SELECT * FROM ee_workspace_credit_grants WHERE "workspaceId" = $1 ORDER BY seq`,
+        [workspaceId],
+      );
+    },
+
+    async cleanup(): Promise<void> {
+      for (const workspaceId of workspaceIds) {
+        await forgetCredits(dataSource, workspaceId);
+      }
+      await dataSource.query(`DELETE FROM ee_workspace_plans WHERE "workspaceId" = ANY($1)`, [
+        workspaceIds,
+      ]);
+      await cleanupE2eData(dataSource, { workspaceIds, userIds });
+    },
+  };
 }
 
 export interface SeededGrant {

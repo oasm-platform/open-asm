@@ -1,4 +1,3 @@
-import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { LockedAccount } from './credit-ledger.service';
 
@@ -8,16 +7,8 @@ export const PENDING_POSTER = Symbol('PENDING_POSTER');
 export interface PendingPoster {
   /**
    * Called with the account locked and settled, inside the transaction of a
-   * debit that is short of credits. Must join that transaction through
-   * `manager`, and leave no closed grant holding credits.
+   * debit that is short of credits. Posts everything waiting through
+   * `manager`, and leaves no closed grant holding credits.
    */
   postPending(manager: EntityManager, locked: LockedAccount): Promise<void>;
-}
-
-/** Stands in until credits can be requested: there is never anything to post. */
-@Injectable()
-export class NoopPendingPoster implements PendingPoster {
-  postPending(): Promise<void> {
-    return Promise.resolve();
-  }
 }
