@@ -51,6 +51,24 @@ import {
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import type { Job } from '../jobs-registry/entities/job.entity';
 import { DataAdapterInput } from './data-adapter.interface';
+import { resolveToolCategory } from '../tools/tool-categories';
+import { isResolveOnlyInputs } from '../tools/tool-io';
+
+/**
+ * A SUBDOMAINS job is resolve-only when its category spec declares the `host`
+ * input instead of `target` (dnsx) — never by connector slug. A future
+ * resolver or a renamed connector follows the same rule.
+ */
+function isResolveOnlySubdomainsJob(job: Job): boolean {
+  if (
+    job.category !== ToolCategory.SUBDOMAINS ||
+    !job.tool?.categories?.length
+  ) {
+    return false;
+  }
+  const spec = resolveToolCategory(job.tool, job.category);
+  return isResolveOnlyInputs(spec.inputs);
+}
 
 /**
  * Convert a protobuf Timestamp ({seconds, nanos}) to a Date.
@@ -94,6 +112,23 @@ export function mergeDnsRecords(
     ];
   }
   return merged;
+}
+
+/**
+ * Whether a dnsRecords object carries at least one non-empty record value.
+ * Vercel's connector sends the seven-key shape with empty arrays because its
+ * API exposes no DNS; that must not turn an unfilled (NULL) row into a
+ * permanently "filled" one, and an all-empty stored object stays repairable.
+ */
+export function hasUsableDnsRecords(records: unknown): boolean {
+  if (!records || typeof records !== 'object' || Array.isArray(records)) {
+    return false;
+  }
+  return Object.values(records as Record<string, unknown>).some(
+    (values) =>
+      Array.isArray(values) &&
+      values.some((value) => typeof value === 'string' && value.trim() !== ''),
+  );
 }
 
 /**
@@ -536,6 +571,83 @@ export class DataAdapterService {
   }
 
   /**
+   * Resolve-only DNS ingest for a `host`-input subdomains tool (dnsx). Unlike
+   * subdomains(), this does not create assets and it refreshes the job's
+   * existing asset (including a non-primary imported host) so a re-resolve
+   * updates its DNS records. A clearing entry (`negative: true`, emitted for
+   * an authoritative NXDOMAIN) sets dnsRecords to null and removes the DNS
+   * facets; a failed/timeout connector job emits nothing and leaves them.
+   * known_ip / target_ip observations survive because syncDnsFacets only
+   * touches dns_a / dns_aaaa.
+   */
+  public async resolveKnownHosts({
+    data,
+    job,
+  }: DataAdapterInput<Asset[]>): Promise<void> {
+    const entries = Array.isArray(data) ? data : [];
+    if (entries.length === 0 || !job.asset?.id) return;
+    const normalize = (value: unknown): string =>
+      typeof value === 'string'
+        ? value.trim().toLowerCase().replace(/\.$/, '')
+        : '';
+    const wanted = normalize(job.asset.value);
+    const entry = entries.find((item) => normalize(item?.value) === wanted);
+    if (!entry || !job.asset.id) return;
+    const negative = 'negative' in entry && entry.negative === true;
+    const records = (entry.dnsRecords ?? {}) as Record<string, string[]>;
+    if (!negative && Object.keys(records).length === 0) return;
+
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      // Serialize the read-merge-write on the row with the discovery writer,
+      // which takes the same lock below; otherwise concurrent merges can drop
+      // each other's record types.
+      const asset = await queryRunner.manager.findOne(Asset, {
+        where: { id: job.asset.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!asset) {
+        throw new Error(`Asset ${job.asset.id} not found for DNS resolve`);
+      }
+      // An authoritative NXDOMAIN clears stale records. Otherwise the primary
+      // asset follows the discovery merge policy (a resolve-only answer must
+      // not drop record types it did not ask for), while imported non-primary
+      // hosts replace their DNS set.
+      const nextRecords: Record<string, string[]> | null = negative
+        ? null
+        : asset.isPrimary
+          ? mergeDnsRecords(
+              (asset.dnsRecords ?? null) as Record<string, string[]> | null,
+              records,
+            )
+          : records;
+      await queryRunner.manager.update(
+        Asset,
+        { id: asset.id },
+        {
+          // TypeORM's partial type excludes null; Postgres accepts it.
+          dnsRecords: nextRecords as unknown as Record<string, string[]>,
+          lastSeenAt: () => 'now()',
+        },
+      );
+      const dnsIps = await this.syncDnsFacets(
+        queryRunner.manager,
+        new Map([[asset.id, nextRecords]]),
+        asset.workspaceId,
+      );
+      await queryRunner.commitTransaction();
+      void this.requestGeolocation(dnsIps);
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  /**
    * Upsert a batch of discovered assets under one target.
    *
  * - Deduplicates assets in memory by `value`.
@@ -544,9 +656,10 @@ export class DataAdapterService {
  *   the primary asset's value) into its existing `dnsRecords` — never
  *   replaces, so discovered records survive re-syncs; skipped entirely when
  *   the apex is absent from the batch (no NULL clobber).
- * - Batch-inserts the assets with `.orIgnore()` so re-runs are idempotent
- *   (MERGE semantics for `dnsRecords` come from the primary refresh;
- *   subdomain rows are only ever created).
+ * - Batch-inserts the assets with `.orIgnore()` so re-runs are idempotent.
+ *   MERGE semantics for `dnsRecords` come from the primary refresh; an
+ *   existing non-primary row with `dnsRecords IS NULL` (e.g. its first
+ *   resolve failed) gets the incoming records and facets filled in now.
    *
    * @param targetId - Target the assets belong to.
    * @param assets - Discovered assets ({ value, dnsRecords }). Should include
@@ -589,6 +702,9 @@ export class DataAdapterService {
         .from(Asset, 'asset')
         .where('asset.targetId = :targetId', { targetId })
         .andWhere('asset.isPrimary = true')
+        // Same row lock as resolveKnownHosts's primary read: read-merge-write
+        // of dnsRecords must be serialized between discovery and DNS resolve.
+        .setLock('pessimistic_write')
         .getRawOne<{
           id: string;
           value: string;
@@ -695,12 +811,20 @@ export class DataAdapterService {
             .createQueryBuilder()
             .select('asset.id', 'id')
             .addSelect('asset.value', 'value')
+            .addSelect('asset.dnsRecords', 'dnsRecords')
             .from(Asset, 'asset')
             .where('asset.targetId = :targetId', { targetId })
             .andWhere('asset.value IN (:...values)', { values })
-            .getRawMany<{ id: string; value: string }>()
+            .getRawMany<{
+              id: string;
+              value: string;
+              dnsRecords?: Record<string, string[]> | null;
+            }>()
         : [];
       const idByValue = new Map(rows.map((row) => [row.value, row.id]));
+      const existingDnsById = new Map(
+        rows.map((row) => [row.id, row.dnsRecords]),
+      );
       // Only rows whose json this call wrote: inserted rows, plus every
       // existing row when replaceDnsRecords overwrote them.
       // Skipped (orIgnore) rows leave an undefined identifier.
@@ -709,12 +833,37 @@ export class DataAdapterService {
           .map((identifier) => identifier?.id)
           .filter((id): id is string => !!id),
       );
+      const nullDnsFills: Array<{
+        id: string;
+        records: Record<string, string[]>;
+      }> = [];
       for (const asset of uniqueData) {
         const id = idByValue.get(asset.value);
         if (!id || dnsWrites.has(id)) continue;
         if (opts?.replaceDnsRecords || insertedIds.has(id)) {
           dnsWrites.set(id, asset.dnsRecords);
+          continue;
         }
+        const storedDns = existingDnsById.get(id);
+        const unfilled =
+          storedDns === null ||
+          (storedDns !== undefined && !hasUsableDnsRecords(storedDns));
+        if (unfilled && hasUsableDnsRecords(asset.dnsRecords)) {
+          // The asset exists but has no usable DNS records yet (a failed
+          // first resolve/import, or a Vercel all-empty shape). An empty
+          // incoming shape must not mark it filled; the first populated
+          // answer fills the records and facets.
+          nullDnsFills.push({ id, records: asset.dnsRecords });
+          dnsWrites.set(id, asset.dnsRecords);
+        }
+      }
+      for (const fill of nullDnsFills) {
+        await queryRunner.manager
+          .createQueryBuilder()
+          .update(Asset)
+          .where({ id: fill.id })
+          .set({ dnsRecords: fill.records })
+          .execute();
       }
       const dnsIps = await this.syncDnsFacets(queryRunner.manager, dnsWrites, workspaceId ?? undefined);
 
@@ -1487,7 +1636,14 @@ export class DataAdapterService {
         throw new Error('Job category is undefined');
       }
 
-      const syncFunction = syncFunctions[job.category];
+      const syncFunction = isResolveOnlySubdomainsJob(job)
+          ? {
+              handler: (input: DataAdapterInput<unknown>) =>
+                this.resolveKnownHosts(
+                  input as unknown as DataAdapterInput<Asset[]>,
+                ),
+            }
+          : syncFunctions[job.category];
 
       // Check if we have a function for this category
       if (!syncFunction) {

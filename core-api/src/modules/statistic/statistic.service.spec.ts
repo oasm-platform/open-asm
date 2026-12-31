@@ -94,7 +94,7 @@ describe('StatisticService', () => {
       expect(sql).toContain('FROM "ip_observations" io');
       expect(sql).toContain('JOIN "ip_geolocations" g ON g.ip = io.ip');
       expect(sql).toContain('io."workspaceId" = $1');
-      expect(sql).toContain("io.source IN ('dns_a', 'dns_aaaa', 'target_ip')");
+      expect(sql).toContain("io.source IN ('dns_a', 'dns_aaaa', 'target_ip', 'known_ip')");
       expect(sql).toContain("g.status = 'RESOLVED'");
       expect(sql).toContain('g."countryCode" IS NOT NULL');
       expect(sql).toContain('EXISTS (SELECT 1 FROM "asset_services"');

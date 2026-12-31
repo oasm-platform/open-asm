@@ -271,6 +271,8 @@
   "targetNotFound": "Objetivo \"{missing}\" no encontrado",
   "targetNotFound2": "Objetivo no encontrado",
   "targetNotFoundWorkspace": "Objetivo no encontrado en el workspace",
+  "knownImportDomainOnly": "Los nombres de host conocidos solo se pueden importar en un objetivo DOMAIN",
+  "invalidDomainTarget": "El objetivo no es un objetivo DOMAIN válido",
   "taskEmpty": "La tarea está vacía",
   "taskLongerThanCharacters": "La tarea supera los {maxChars} caracteres",
   "telegramChatAlreadyConnectedIntegration": "El chat de Telegram ya está conectado a esta integración",

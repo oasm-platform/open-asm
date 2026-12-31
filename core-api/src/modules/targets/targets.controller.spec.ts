@@ -111,7 +111,7 @@ describe('TargetsController API key allow-list', () => {
       .filter((name) => name !== 'constructor')
       .filter((name) => typeof TargetsController.prototype[name] === 'function');
 
-  const open = ['createMultipleTargets', 'getTargetsInWorkspace', 'exportTargetsToCSV', 'getTargetRepositories', 'getTargetsSummary', 'getTargetOverview', 'getTargetRuns', 'getTargetChanges', 'getTargetById', 'deleteTarget', 'reScanTarget', 'updateTarget'];
+  const open = ['createMultipleTargets', 'getTargetsInWorkspace', 'exportTargetsToCSV', 'getTargetRepositories', 'getTargetsSummary', 'getTargetOverview', 'getTargetRuns', 'getTargetChanges', 'getTargetById', 'deleteTarget', 'importKnownAssets', 'reScanTarget', 'updateTarget'];
 
   it.each(open)('%s is open to API keys', (method) => {
     expect(allowsApiKey(TargetsController.prototype[method])).toBe(true);

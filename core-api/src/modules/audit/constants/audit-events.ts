@@ -46,6 +46,7 @@ export const AUDIT_ACTION_CATALOG = [
   { action: 'target.created', label: 'Added scan target', controller: 'TargetsController', method: 'createMultipleTargets' },
   { action: 'target.updated', label: 'Updated scan target', controller: 'TargetsController', method: 'updateTarget' },
   { action: 'target.deleted', label: 'Deleted scan target', controller: 'TargetsController', method: 'deleteTarget' },
+  { action: 'target.assets_imported', label: 'Imported known hostnames', controller: 'TargetsController', method: 'importKnownAssets' },
   // assets (16)
   { action: 'asset.deleted', label: 'Deleted asset', controller: 'AssetsController', method: 'deleteAsset' },
   // projects (17–18, plus the update/archive actions)

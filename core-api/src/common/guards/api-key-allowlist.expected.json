@@ -92,6 +92,7 @@
   "TargetsController.getTargetRuns",
   "TargetsController.getTargetsInWorkspace",
   "TargetsController.getTargetsSummary",
+  "TargetsController.importKnownAssets",
   "TargetsController.reScanTarget",
   "TargetsController.updateTarget",
   "TemplatesController.getContent",
