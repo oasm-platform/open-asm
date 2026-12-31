@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"os"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +48,67 @@ const (
 // teardown; the caller reports it as a command error.
 var ErrSandboxSessionClosed = errors.New("agent sandbox session closed")
 
+// errSandboxImagePulling is a command's answer while its image downloads.
+var errSandboxImagePulling = errors.New("the agent sandbox image is downloading, retry in a minute")
+
+// errEngineAbsent marks a NewSandboxEngine error for which IsEngineAbsent holds.
+// Not fs.ErrNotExist itself: a missing TLS certificate is one of those too.
+var errEngineAbsent = errors.New("no container engine")
+
+// sandboxPullWait is how long a command waits for a pull, well under what core
+// waits for the command. A var (not const) so tests can shrink it.
+var sandboxPullWait = 30 * time.Second
+
+// sandboxPullTimeout bounds a pull, which no command's end stops.
+const sandboxPullTimeout = 15 * time.Minute
+
+// NewSandboxEngine connects to the Docker engine for the agent sandbox alone.
+// Unlike NewDockerRuntime it needs no connector address, so a worker whose
+// connector setup is incomplete still sandboxes agent commands.
+func NewSandboxEngine(ctx context.Context, log Logger) (*DockerRuntime, error) {
+	host := resolveHost("", os.Getenv("DOCKER_HOST"), os.Getenv("WORKER_DOCKER_HOST"), goruntime.GOOS)
+	if path, ok := strings.CutPrefix(host, "unix://"); ok {
+		if _, err := os.Stat(path); err != nil {
+			return nil, engineError(err, err)
+		}
+	}
+	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithHost(host), client.WithAPIVersionNegotiation())
+	if err != nil {
+		return nil, fmt.Errorf("docker client: %w", err)
+	}
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := cli.Ping(pctx); err != nil {
+		var dialErr error
+		if strings.HasPrefix(host, "npipe://") {
+			// The client's own error does not keep the cause.
+			var conn net.Conn
+			if conn, dialErr = cli.Dialer()(pctx); dialErr == nil {
+				_ = conn.Close()
+			}
+		}
+		_ = cli.Close()
+		return nil, engineError(err, dialErr)
+	}
+	d := &DockerRuntime{cli: cli, host: host, logger: log}
+	d.ProbeCPUQuota(ctx)
+	return d, nil
+}
+
+// engineError wraps err, and marks it when dialErr says that the engine's socket
+// or pipe does not exist.
+func engineError(err, dialErr error) error {
+	if errors.Is(dialErr, fs.ErrNotExist) {
+		return fmt.Errorf("docker engine: %w: %w", errEngineAbsent, err)
+	}
+	return fmt.Errorf("docker engine: %w", err)
+}
+
+// IsEngineAbsent reports whether NewSandboxEngine found no socket or pipe of an
+// engine. One that refuses this user, does not answer, or cannot be used with
+// the configured certificates is there.
+func IsEngineAbsent(err error) bool { return errors.Is(err, errEngineAbsent) }
+
 // AgentSandboxOptions configures NewAgentSandbox.
 type AgentSandboxOptions struct {
 	// Image overrides the sandbox image. Empty = the worker's own container
@@ -74,17 +138,26 @@ type AgentSandboxSpec struct {
 
 // AgentSandbox owns the per-session sandbox containers of one worker.
 type AgentSandbox struct {
-	cli         *client.Client
-	image       string
-	toolsMount  *mount.Mount
-	toolsTarget string
-	ownerID     func() string
+	cli        *client.Client
+	image      string
+	toolsMount *mount.Mount // guarded by mu
+	// toolsDetected: toolsMount is a guess, dropped when the engine refuses it.
+	toolsDetected bool
+	toolsTarget   string
+	ownerID       func() string
 	// cpuQuotaUnsupported mirrors DockerRuntime.cpuQuotaUnsupported.
 	cpuQuotaUnsupported bool
 	logger              Logger
 
 	mu       sync.Mutex
 	sessions map[string]*sandboxSession
+	pull     *sandboxPull // the pull in flight, nil when none
+}
+
+// sandboxPull is one image pull the commands that need it share.
+type sandboxPull struct {
+	done chan struct{}
+	err  error // set before done is closed
 }
 
 type sandboxSession struct {
@@ -113,6 +186,7 @@ func NewAgentSandbox(ctx context.Context, rt *DockerRuntime, opts AgentSandboxOp
 		cli:                 rt.cli,
 		image:               resolveSandboxImage(opts.Image, self),
 		toolsMount:          resolveSandboxToolsMount(opts.ToolsSource, opts.ToolPath, target, self),
+		toolsDetected:       opts.ToolsSource == "",
 		toolsTarget:         target,
 		ownerID:             ownerID,
 		logger:              rt.logger,
@@ -455,16 +529,27 @@ func (s *AgentSandbox) create(ctx context.Context, sessionID string) (string, er
 	if err := s.ensureImage(ctx); err != nil {
 		return "", err
 	}
+	s.mu.Lock()
+	tools := s.toolsMount
+	s.mu.Unlock()
 	cfg, hc := BuildAgentSandboxConfig(AgentSandboxSpec{
 		Image:               s.image,
 		SessionID:           sessionID,
 		OwnerID:             s.ownerID(),
-		ToolsMount:          s.toolsMount,
+		ToolsMount:          tools,
 		ToolsTarget:         s.toolsTarget,
 		CPUQuotaUnsupported: s.cpuQuotaUnsupported,
 	})
 	name := agentSandboxName(sessionID)
 	resp, err := s.cli.ContainerCreate(ctx, cfg, hc, nil, nil, name)
+	if err != nil && tools != nil && s.toolsDetected && strings.Contains(err.Error(), "bind source path does not exist") {
+		s.logWarning("agent sandbox: the engine does not see %s, running without the tools mount (WORKER_AGENT_SANDBOX_TOOLS_SOURCE sets it)", tools.Source)
+		s.mu.Lock()
+		s.toolsMount = nil
+		s.mu.Unlock()
+		hc.Mounts = nil
+		resp, err = s.cli.ContainerCreate(ctx, cfg, hc, nil, nil, name)
+	}
 	if err != nil && errdefs.IsConflict(err) {
 		name = agentSandboxName(sessionID)
 		resp, err = s.cli.ContainerCreate(ctx, cfg, hc, nil, nil, name)
@@ -485,11 +570,57 @@ func (s *AgentSandbox) create(ctx context.Context, sessionID string) (string, er
 	return resp.ID, nil
 }
 
-// ensureImage pulls the sandbox image only when the engine lacks it.
+// PrepareImage starts pulling the sandbox image if the engine lacks it, so the
+// first command need not wait for it.
+func (s *AgentSandbox) PrepareImage() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := s.cli.ImageInspect(ctx, s.image); err != nil {
+		s.startPull()
+	}
+}
+
+// ensureImage waits a while for the sandbox image when the engine lacks it.
 func (s *AgentSandbox) ensureImage(ctx context.Context) error {
 	if _, err := s.cli.ImageInspect(ctx, s.image); err == nil {
 		return nil
 	}
+	p := s.startPull()
+	select {
+	case <-p.done:
+		return p.err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(sandboxPullWait):
+		return errSandboxImagePulling
+	}
+}
+
+// startPull returns the pull in flight, starting one if there is none.
+func (s *AgentSandbox) startPull() *sandboxPull {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pull != nil {
+		return s.pull
+	}
+	p := &sandboxPull{done: make(chan struct{})}
+	s.pull = p
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), sandboxPullTimeout)
+		defer cancel()
+		p.err = s.pullImage(ctx)
+		if p.err != nil {
+			s.logWarning("agent sandbox: %v", p.err)
+		}
+		s.mu.Lock()
+		s.pull = nil
+		s.mu.Unlock()
+		close(p.done)
+	}()
+	return p
+}
+
+func (s *AgentSandbox) pullImage(ctx context.Context) error {
 	s.logInfo("agent sandbox: pulling image %s", s.image)
 	r, err := s.cli.ImagePull(ctx, s.image, image.PullOptions{})
 	if err != nil {

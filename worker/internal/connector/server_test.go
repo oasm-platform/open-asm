@@ -576,8 +576,8 @@ func TestServerLogsRegisterAckAndDone(t *testing.T) {
 		t.Fatalf("Send Done: %v", err)
 	}
 	doneLine := waitForLog(t, log, "connector done: exec=exec-log-1")
-	if !strings.Contains(doneLine, "error=-") {
-		t.Fatalf("clean done line must show dash error: %q", doneLine)
+	if !strings.Contains(doneLine, "failed=false") {
+		t.Fatalf("clean done line must say it did not fail: %q", doneLine)
 	}
 	// Phase 2: the stream stays registered after Done (pool reuse) — the
 	// connector keeps its read loop open for the next ExecuteJob.

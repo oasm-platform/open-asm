@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -14,6 +16,32 @@ type TLSConfig struct {
 	CertFile   string `mapstructure:"tls_cert_file"`   // PEM client certificate; needs KeyFile
 	KeyFile    string `mapstructure:"tls_key_file"`    // PEM key of CertFile
 	ServerName string `mapstructure:"tls_server_name"` // name to verify; empty = the dialed host
+}
+
+// AgentSandboxMode decides where agent shell commands run.
+type AgentSandboxMode string
+
+const (
+	AgentSandboxAuto AgentSandboxMode = "auto"
+	AgentSandboxOn   AgentSandboxMode = "true"
+	AgentSandboxOff  AgentSandboxMode = "false"
+)
+
+// parseAgentSandbox reads WORKER_AGENT_SANDBOX. An unknown value is an error:
+// a typo must not decide whether commands run on the host.
+func parseAgentSandbox(v string) (AgentSandboxMode, error) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" || v == string(AgentSandboxAuto) {
+		return AgentSandboxAuto, nil
+	}
+	on, err := strconv.ParseBool(v)
+	if err != nil {
+		return "", fmt.Errorf("WORKER_AGENT_SANDBOX=%q: use auto, true or false", v)
+	}
+	if on {
+		return AgentSandboxOn, nil
+	}
+	return AgentSandboxOff, nil
 }
 
 type Config struct {
@@ -82,9 +110,10 @@ type Config struct {
 	// AgentSandbox runs agent shell commands (remote execute COMMAND) inside a
 	// per-session locked-down container instead of `sh -c` on the worker host,
 	// and advertises that to core-api (x-agent-sandbox metadata) so a shared
-	// global worker may serve agents of every workspace. Fail closed: when the
-	// Docker engine is unavailable commands error out, never fall back to host.
-	AgentSandbox bool `mapstructure:"agent_sandbox"`
+	// global worker may serve agents of every workspace. Auto (default) does so
+	// in node mode when a Docker engine is there, and uses the host otherwise.
+	// On never uses the host: without an engine commands error out.
+	AgentSandbox AgentSandboxMode `mapstructure:"agent_sandbox"`
 	// AgentSandboxImage is the sandbox image. Empty = auto: the worker's own
 	// container image when containerized, else oasm/oasm-worker:latest.
 	AgentSandboxImage string `mapstructure:"agent_sandbox_image"`
@@ -149,12 +178,16 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("connector_idle_timeout", 60)
 	viper.SetDefault("max_replicas_per_image", 1)
 	viper.SetDefault("max_jobs_per_container", 1)
-	viper.SetDefault("agent_sandbox", false)
+	viper.SetDefault("agent_sandbox", "")
 	viper.SetDefault("agent_sandbox_image", "")
 	viper.SetDefault("agent_sandbox_tools_source", "")
 
 	var cfg Config
 	if err := viper.Unmarshal(&cfg); err != nil {
+		return nil, err
+	}
+	var err error
+	if cfg.AgentSandbox, err = parseAgentSandbox(string(cfg.AgentSandbox)); err != nil {
 		return nil, err
 	}
 

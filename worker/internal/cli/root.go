@@ -31,6 +31,7 @@ func resolveMode(cfg *config.Config, defaultMode string) string {
 }
 
 func App() error {
+	protectProcess()
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("fail to load config: %v", err)
@@ -118,6 +119,7 @@ func runTUI(ctx context.Context, stop func(), start func(context.Context, chan<-
 // Intended for Docker / production deployments where no TTY is available.
 // Log output goes to stderr via TuiLogger's headless fallback.
 func AppHeadless() error {
+	protectProcess()
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return fmt.Errorf("fail to load config: %v", err)

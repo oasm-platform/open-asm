@@ -348,11 +348,9 @@ func (s *Server) Connect(stream pb.ConnectorService_ConnectServer) error {
 		case *pb.ConnectorMessage_Result:
 			s.proxy.ForwardResult(m.Result.ExecutionId, m.Result.Data, m.Result.Findings)
 		case *pb.ConnectorMessage_Done:
-			errDetail := m.Done.Error
-			if errDetail == "" {
-				errDetail = "-"
-			}
-			s.logInfo("connector done: exec=%s error=%s", m.Done.ExecutionId, errDetail)
+			// Not the error itself: it can hold a secret of the job, which only
+			// the job's own log lines mask.
+			s.logInfo("connector done: exec=%s failed=%t", m.Done.ExecutionId, m.Done.Error != "")
 			if m.Done.Error != "" {
 				s.proxy.SetConnectorError(m.Done.ExecutionId, m.Done.Error)
 			}

@@ -242,7 +242,6 @@ function Start-Worker {
     )
 
     $args = @(
-        "--api-key", $Config.ApiKey
         "--grpc-host", $Config.GrpcHost
         "--grpc-port", $Config.GrpcPort.ToString()
     )
@@ -270,7 +269,15 @@ function Start-Worker {
     }
     Write-Host ""
 
-    & $BinaryPath @args
+    # Not as an argument: other processes can read those. The variable belongs to
+    # the caller's session, so it gets its old value back.
+    $previousApiKey = $env:WORKER_API_KEY
+    try {
+        $env:WORKER_API_KEY = $Config.ApiKey
+        & $BinaryPath @args
+    } finally {
+        $env:WORKER_API_KEY = $previousApiKey
+    }
 }
 
 # ============================================================
@@ -289,7 +296,7 @@ function Get-RerunCommand {
         [string]$Network = ""
     )
 
-    $cmd = "`"$BinaryPath`" --api-key `"$ApiKey`" --grpc-host `"$GrpcHost`" --grpc-port $GrpcPort"
+    $cmd = "`$env:WORKER_API_KEY=`"$ApiKey`"; & `"$BinaryPath`" --grpc-host `"$GrpcHost`" --grpc-port $GrpcPort"
 
     if ($MaxConcurrency -gt 0) {
         $cmd += " --max-concurrency $MaxConcurrency"
@@ -387,7 +394,7 @@ try {
     } else {
         Write-Host "Run with -Run flag to start the worker immediately." -ForegroundColor DarkGray
         Write-Host "Example:" -ForegroundColor DarkGray
-        Write-Host "  `"$binaryPath`" --api-key `"$ApiKey`"" -ForegroundColor DarkGray
+        Write-Host "  `$env:WORKER_API_KEY=`"$ApiKey`"; & `"$binaryPath`"" -ForegroundColor DarkGray
         Write-Host ""
     }
 

@@ -2,6 +2,25 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## Agent shell commands run in a sandbox by default
+
+A node-mode worker that reaches a Docker engine now runs agent shell commands in a container per session, as `WORKER_AGENT_SANDBOX=true` did. Before, a worker without that setting ran them on its host, as the worker's own user. The shipped `docker-compose.yml` already set it, so nothing changes there. CLI-mode workers and workers without Docker keep running commands on the host and log a warning at start.
+
+**What changes on a worker that had no `WORKER_AGENT_SANDBOX`**
+
+- Commands no longer see the host's files, programs and `localhost`. They have the tools of the sandbox image (`WORKER_AGENT_SANDBOX_IMAGE`, default the worker's own image, or `oasm/oasm-worker:latest` for a host binary), 1 CPU and 1 GiB of memory.
+- They run on the engine's default `bridge` network, not on the worker's: names of other containers and of a compose network do not resolve there, and `localhost` is the sandbox itself.
+- Their HTTP requests are not in the agent's HTTP request log, and the "Decrypt HTTPS from agent commands" setting has no effect: both cover host commands only.
+- A global worker starts to serve the agents of every workspace, which core allows only for sandboxed workers.
+- A host binary pulls the sandbox image at its first start. Until it is there, commands answer `the agent sandbox image is downloading, retry in a minute`.
+- If the engine's socket is there but does not work (the engine is stopped, or the worker's user may not use it), commands fail; they never move to the host on their own. A missing socket, or on Windows a missing named pipe, counts as no Docker: some engines, Docker Desktop among them, remove it when they stop. The worker looks for the engine only at its start, so restart it after you install or start Docker. Only `WORKER_AGENT_SANDBOX=true` guarantees the sandbox.
+
+**Choose yourself**
+
+- `WORKER_AGENT_SANDBOX=false` keeps commands on the host. Read the note on agent commands in [SECURITY.md](../SECURITY.md) first.
+- `WORKER_AGENT_SANDBOX=true` never uses the host, also when Docker is down at start.
+- Any other value stops the worker at start.
+
 ## New nuclei, naabu, subfinder and dnsx images
 
 These connectors have new image tags. On an air-gapped install, mirror them before you start the new core, or their jobs fail when a worker pulls the image: `connector-nuclei:3.11.1-1`, `connector-naabu:2.8.0-1`, `connector-subfinder:2.17.0-2` and `connector-dnsx:1.2.3-2`. nuclei is not preinstalled, so a worker pulls it with its first job, not after joining.

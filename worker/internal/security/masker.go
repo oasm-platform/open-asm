@@ -1,6 +1,7 @@
 package security
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"sort"
@@ -38,9 +39,16 @@ func NewSecretMasker(config, inputs map[string]any, extra ...string) *SecretMask
 		secrets = append(secrets, s)
 	}
 
+	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < minSecretLength })
+	for _, s := range slices.Clone(secrets) {
+		for _, form := range jsonForms(s) {
+			// Again for a JSON document inside a JSON string: a finding's data.
+			secrets = append(append(secrets, form), jsonForms(form)...)
+		}
+	}
+
 	// Longest first, so a secret that contains another is hidden whole.
 	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
-	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < minSecretLength })
 	var pairs []string
 	for _, s := range secrets {
 		pairs = append(pairs, s, secretMask)
@@ -49,6 +57,25 @@ func NewSecretMasker(config, inputs map[string]any, extra ...string) *SecretMask
 		return nil
 	}
 	return &SecretMasker{replacer: strings.NewReplacer(pairs...), secrets: secrets}
+}
+
+// jsonForms returns how s reads inside a JSON string where that differs from s:
+// with and without the escapes encoding/json adds for HTML.
+func jsonForms(s string) []string {
+	var forms []string
+	for _, html := range []bool{true, false} {
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(html)
+		if enc.Encode(s) != nil {
+			continue // a string always encodes
+		}
+		form := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(b.String(), "\n"), `"`), `"`)
+		if form != s && !slices.Contains(forms, form) {
+			forms = append(forms, form)
+		}
+	}
+	return forms
 }
 
 // Mask returns text with every secret replaced. A nil masker (a job without

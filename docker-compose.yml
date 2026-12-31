@@ -96,8 +96,9 @@ services:
       - WORKER_TOKEN_FILE=/app/state/.worker-token
       # Run agent shell commands in a per-session locked-down container (no
       # worker env, no docker.sock, tools read-only) instead of on this
-      # worker. Required for a global worker to serve agents of every
-      # workspace; fails closed (commands error) if Docker is unreachable.
+      # worker. Unset would do the same whenever Docker answers at start;
+      # true also fails closed (commands error) when it does not. A global
+      # worker needs the sandbox to serve agents of every workspace.
       - WORKER_AGENT_SANDBOX=true
       # Connector containers join the oasm-connectors network and dial this
       # replica directly on its own IP there (:26276). No host port is

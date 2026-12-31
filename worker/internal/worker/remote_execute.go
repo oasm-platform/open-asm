@@ -112,6 +112,13 @@ func newSessionSandbox(workspaceRoot, sessionID string, container agentCommandSa
 	return s, nil
 }
 
+// validSessionID reports whether id can name a session: it is one plain path
+// element, since it becomes a directory under the workspace root. Both
+// separators are refused on every OS.
+func validSessionID(id string) bool {
+	return id != "." && filepath.IsLocal(id) && !strings.ContainsAny(id, `/\`)
+}
+
 func (s *sessionSandbox) resolvePath(path string) (string, error) {
 	if path == "" {
 		return s.rootPath, nil
@@ -211,6 +218,12 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				if sessionID == "" || command == "" {
 					log.Warning("Empty session or command field")
 					_ = handler.SendError(ctx, "empty session or command")
+					continue
+				}
+
+				if !validSessionID(sessionID) {
+					log.Warning("Refused a command with an invalid session id: %q", sessionID)
+					_ = handler.SendErrorFor(ctx, sessionID, resp.Id, resp.WorkerId, "invalid session id")
 					continue
 				}
 
