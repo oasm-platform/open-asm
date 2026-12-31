@@ -20,7 +20,7 @@ Shared transactional React Email layer for authentication messages.
 ## Invariants
 
 - Every message uses the shared layout, includes a plain-text part, and derives its copy from `mail.<template.id>.<key>` translations.
-- Verification mail is skipped for server-side sign-ups (no request) and SSO callbacks; SMTP failures are logged and never fail sign-up.
+- Verification mail is skipped for server-side sign-ups (no request) and SSO callbacks; it is awaited during sign-up (as before) and SMTP failures are logged and never fail sign-up.
 - Password-reset mail is HTTP-request-only, credential-account-only and never sent to `Role.BOT`; the callback starts delivery without awaiting SMTP. The auth middleware returns a generic success before token creation for ineligible accounts.
 - Mail modules never read `settings.emailTemplates`; auth mail always uses code templates.
 
@@ -32,4 +32,4 @@ Shared transactional React Email layer for authentication messages.
 ## Testing
 
 - `transactional-mail.service.spec.ts` covers localization/fallback, render and send.
-- `auth-mailer.spec.ts` covers verification/reset eligibility, non-blocking delivery and swallowed failures.
+- `auth-mailer.spec.ts` covers verification/reset eligibility, non-blocking reset delivery and swallowed failures.

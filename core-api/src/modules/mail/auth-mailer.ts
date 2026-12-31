@@ -33,16 +33,13 @@ export class AuthMailer implements OnModuleInit {
       // A verification link is only sent for an HTTP sign-up; server-side
       // sign-ups and SSO callbacks never get one.
       emailVerification.sendVerificationEmail = ({ user, url }, request) => {
+        // Awaited like before: callers and tests expect the link to have been
+        // handed to SMTP by the time sign-up answers. `send` swallows errors.
         if (
           request &&
           !new URL(request.url).pathname.includes('/oauth2/callback/')
         ) {
-          void this.send(
-            VerifyEmailTemplate,
-            user,
-            url,
-            'verification',
-          );
+          return this.send(VerifyEmailTemplate, user, url, 'verification');
         }
         return Promise.resolve();
       };
