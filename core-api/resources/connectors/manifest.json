@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T08:14:38.959427Z",
+  "generatedAt": "2026-12-30T01:51:36.508646Z",
   "connectors": [
     {
       "name": "Acunetix",
@@ -299,6 +299,59 @@
         "timeoutSeconds": 1800
       },
       "logo": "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"
+    },
+    {
+      "name": "DNSX",
+      "slug": "dnsx",
+      "version": "1.2.3-1",
+      "image": "ghcr.io/oasm-platform/connector-dnsx:1.2.3-1",
+      "author": "oasm",
+      "pricingTier": [
+        "free"
+      ],
+      "homepage": "https://github.com/projectdiscovery/dnsx",
+      "repositoryUrl": "https://github.com/oasm-platform/oasm-connectors",
+      "supportUrl": "https://github.com/oasm-platform/oasm-connectors/issues",
+      "shortDescription": "Resolve a known hostname to its DNS records",
+      "description": "DNSX is a fast DNS toolkit from ProjectDiscovery. This connector runs dnsx in resolve-only mode against one known hostname, querying A, AAAA, CNAME, MX, NS, SOA and TXT records. It performs no passive subdomain enumeration, brute force or source querying: feed it hostnames discovered elsewhere to collect their DNS records in the subdomains result shape.",
+      "capabilities": [
+        {
+          "name": "subdomains",
+          "targetTypes": [
+            "domain"
+          ],
+          "inputs": [
+            "host"
+          ],
+          "produces": [
+            "host"
+          ],
+          "inputsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "description": "Hostname to resolve with DNS (no passive enumeration). Scheme and path are stripped to the host.",
+                "examples": [
+                  "app.example.com"
+                ],
+                "title": "Hostname",
+                "type": "string",
+                "ui:placeholder": "app.example.com"
+              }
+            },
+            "required": [
+              "target"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "resourceDefaults": {
+        "cpu": "250m",
+        "memory": "256Mi",
+        "timeoutSeconds": 360
+      },
+      "preinstalled": true
     },
     {
       "name": "Dalfox",

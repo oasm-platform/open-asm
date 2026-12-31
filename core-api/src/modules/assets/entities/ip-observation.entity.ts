@@ -18,7 +18,8 @@ export type IpObservationSource =
   | 'resolver'
   | 'dns_a'
   | 'dns_aaaa'
-  | 'target_ip';
+  | 'target_ip'
+  | 'known_ip';
 
 /**
  * Sources that are addresses of the asset itself (not a resolver). Used for
@@ -28,6 +29,7 @@ export const ASSET_IP_SOURCES = [
   'dns_a',
   'dns_aaaa',
   'target_ip',
+  'known_ip',
 ] as const satisfies readonly IpObservationSource[];
 
 /** SQL list literal for `source IN (...)` in raw queries. */
@@ -92,7 +94,7 @@ export class IpObservation extends BaseEntity {
   ip: string;
 
   @ApiProperty({
-    enum: ['httpx_a', 'resolver', 'dns_a', 'dns_aaaa', 'target_ip'],
+    enum: ['httpx_a', 'resolver', 'dns_a', 'dns_aaaa', 'target_ip', 'known_ip'],
   })
   @Column({ type: 'varchar' })
   source: IpObservationSource;

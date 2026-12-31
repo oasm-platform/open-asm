@@ -97,9 +97,10 @@ describe('event catalog', () => {
       // API key lifecycle: `api_key.revoked` is gone, `api_key.disabled`,
       // `.enabled`, `.updated` and `.deleted` are new (net +3).
       // Version matching added `vulnerability.potential.detected` and
-      // `vulnerability.kev.added` (net +2). Asserting the
-      // count means the removal cannot be half-reverted without failing here.
-      expect(EVENT_DEFINITIONS).toHaveLength(131);
+      // `vulnerability.kev.added` (net +2), plus `target.assets_imported`
+      // (net +1). Asserting the count means the removal cannot be
+      // half-reverted without failing here.
+      expect(EVENT_DEFINITIONS).toHaveLength(132);
     });
 
     it('has no worker.alive leaf, so nothing can publish a heartbeat', () => {
@@ -246,7 +247,8 @@ describe('event catalog', () => {
       // - job.secrets.released + worker.removed + the 6 proxy.* actions
       // - workspace.api_key.rotated + api_key.auth_failed (net zero)
       // - api_key.revoked + api_key.{disabled,enabled,updated,deleted} (net +3)
-      expect(AUDIT_ACTION_CATALOG).toHaveLength(62);
+      // + target.assets_imported
+      expect(AUDIT_ACTION_CATALOG).toHaveLength(63);
     });
   });
 

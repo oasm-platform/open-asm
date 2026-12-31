@@ -393,6 +393,8 @@ export enum DefaultWorkflow {
   REPOSITORY_SCAN = 'repository_scan.yaml',
   // Started on demand from the Assets URLs tab.
   URL_DISCOVERY = 'url_discovery.yaml',
+  // Started by Target known-host import; resolves imported hosts only.
+  KNOWN_HOST_RESOLUTION = 'known_host_resolution.yaml',
 }
 
 export enum EventTriggerType {
