@@ -15,9 +15,13 @@ const { createTransformer } = require('@swc/jest');
 
 const appTransformer = createTransformer({
   jsc: {
-    parser: { syntax: 'typescript', decorators: true },
+    parser: { syntax: 'typescript', tsx: true, decorators: true },
     target: 'es5',
-    transform: { legacyDecorator: true, decoratorMetadata: true },
+    transform: {
+      legacyDecorator: true,
+      decoratorMetadata: true,
+      react: { runtime: 'automatic' },
+    },
   },
   module: { type: 'commonjs', noInterop: true },
 });
@@ -42,9 +46,13 @@ const dependencyTransformer = createTransformer({
 // transform for those imports.
 const appConfigInteropTransformer = createTransformer({
   jsc: {
-    parser: { syntax: 'typescript', decorators: true },
+    parser: { syntax: 'typescript', tsx: true, decorators: true },
     target: 'es5',
-    transform: { legacyDecorator: true, decoratorMetadata: true },
+    transform: {
+      legacyDecorator: true,
+      decoratorMetadata: true,
+      react: { runtime: 'automatic' },
+    },
   },
   module: { type: 'commonjs' },
 });

@@ -1,0 +1,18 @@
+{
+  "verification.subject": "{brandName} のメールアドレスを確認してください",
+  "verification.heading": "メールアドレスを確認",
+  "verification.greeting": "{userName} さん、こんにちは。",
+  "verification.message": "{brandName} の登録を完了するには、メールアドレスを確認してください。",
+  "verification.action": "メールを確認",
+  "verification.fallback": "または、次のリンクをブラウザにコピーして貼り付けてください：",
+  "verification.note": "リンクの有効期限は24時間です。確認後、サインインする前に管理者がアカウントを承認します。登録していない場合は、このメールを無視してください。",
+  "verification.footer": "{brandName} から送信されました。自動送信メールのため返信しないでください。",
+  "password_reset.subject": "{brandName} のパスワードをリセット",
+  "password_reset.heading": "パスワードをリセット",
+  "password_reset.greeting": "{userName} さん、こんにちは。",
+  "password_reset.message": "{brandName} アカウントのパスワードリセットのリクエストを受け取りました。",
+  "password_reset.action": "パスワードをリセット",
+  "password_reset.fallback": "または、次のリンクをブラウザにコピーして貼り付けてください：",
+  "password_reset.note": "リンクの有効期限は1時間です。リセットするとすべてのセッションからサインアウトされます。心当たりがない場合は無視してください。",
+  "password_reset.footer": "{brandName} から送信されました。自動送信メールのため返信しないでください。"
+}

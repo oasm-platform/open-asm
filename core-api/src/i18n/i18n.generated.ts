@@ -1775,6 +1775,20 @@ export type I18nTranslations = {
         "sso.error.inactive": string;
         "sso.error.generic": string;
         "sso.error.noAccess": string;
+        "login.forgotPassword": string;
+        "forgot.title": string;
+        "forgot.description": string;
+        "forgot.submit": string;
+        "forgot.sent": string;
+        "forgot.back": string;
+        "forgot.error": string;
+        "reset.title": string;
+        "reset.description": string;
+        "reset.newPassword": string;
+        "reset.submit": string;
+        "reset.missingToken": string;
+        "reset.error": string;
+        "reset.success": string;
     };
     "common": {
         "save": string;

@@ -248,6 +248,15 @@ export default function Login() {
                 {loading && <Loader2Icon className="animate-spin" />}
                 {t('auth.login.submit')}
               </Button>
+              <p className="text-center text-sm text-muted-foreground">
+                <Link
+                  to="/forgot-password"
+                  search={{ redirect }}
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  {t('auth.login.forgotPassword')}
+                </Link>
+              </p>
               {unverifiedEmail && (
                 <Button
                   type="button"

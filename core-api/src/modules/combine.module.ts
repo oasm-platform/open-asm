@@ -15,6 +15,7 @@ import { InternalNetworksModule } from './internal-networks/internal-networks.mo
 import { IpGeolocationModule } from './ip-geolocation/ip-geolocation.module';
 import { IssuesModule } from './issues/issues.module';
 import { JobsRegistryModule } from './jobs-registry/jobs-registry.module';
+import { MailModule } from './mail/mail.module';
 import { ProvidersModule } from './providers/providers.module';
 import { RootModule } from './root/root.module';
 import { SearchModule } from './search/search.module';
@@ -72,6 +73,7 @@ import { AttackSurfaceQueryModule } from './attack-surface-query/attack-surface-
     IssuesModule,
     CommentsModule,
     AdminModule,
+    MailModule,
     InternalNetworksModule,
     AgentsModule,
     AgentExplorationModule,

@@ -1,0 +1,18 @@
+{
+  "verification.subject": "Подтвердите электронную почту для {brandName}",
+  "verification.heading": "Подтвердите электронную почту",
+  "verification.greeting": "Здравствуйте, {userName}.",
+  "verification.message": "Подтвердите адрес электронной почты, чтобы завершить регистрацию в {brandName}.",
+  "verification.action": "Подтвердить почту",
+  "verification.fallback": "Или скопируйте и вставьте эту ссылку в браузер:",
+  "verification.note": "Ссылка действует 24 часа. После подтверждения администратор одобрит вашу учётную запись, прежде чем вы сможете войти. Если вы не регистрировались, проигнорируйте это письмо.",
+  "verification.footer": "Отправлено от имени {brandName}. Это автоматическое письмо, не отвечайте на него.",
+  "password_reset.subject": "Сбросьте пароль {brandName}",
+  "password_reset.heading": "Сбросьте пароль",
+  "password_reset.greeting": "Здравствуйте, {userName}.",
+  "password_reset.message": "Мы получили запрос на сброс пароля вашей учетной записи {brandName}.",
+  "password_reset.action": "Сбросить пароль",
+  "password_reset.fallback": "Или скопируйте и вставьте эту ссылку в браузер:",
+  "password_reset.note": "Ссылка действует 1 час, а после сброса все сеансы будут завершены. Если вы не отправляли запрос, проигнорируйте письмо.",
+  "password_reset.footer": "Отправлено от имени {brandName}. Это автоматическое письмо, не отвечайте на него."
+}

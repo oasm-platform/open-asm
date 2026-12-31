@@ -7,7 +7,7 @@ Platform-admin endpoints under `/admin/*`: the first-admin bootstrap, tool creat
 - `admin.module.ts`: imports the submodules. No exports.
 - `admin.controller.ts` / `admin.service.ts`: `POST /admin/init`, `POST /admin/tools`.
 - `admin.decorator.ts` / `admin.guard.ts`: `@Admin()` = `@Roles(Role.ADMIN)` + `@UseGuards(AdminGuard)`. `AdminGuard` holds admin-only checks beyond the role; today only the admin IP allow-list.
-- `system-configs/`: `SystemConfigsModule` (exports `SystemConfigsService`), `SystemConfigsController`, `MailService`, `SignUpHook`, entity `SystemConfig`.
+- `system-configs/`: `SystemConfigsModule` (exports `SystemConfigsService` and `MailService`), `SystemConfigsController`, `MailService`, `SignUpHook`, entity `SystemConfig`.
 - `sso/`: `SsoProvidersModule` (exports `SsoProvidersService`), `SsoProvidersController`, `SsoProvidersHook`, entity `SsoProvider`. The runtime side (what better-auth signs in with) is `modules/auth/sso/sso-registry.ts`.
 - `sso/schemas/`: one JSON Schema per provider type (`entra|google|okta|keycloak|oidc.schema.ts`, built by `defineSsoSchema` from the shared fields in `sso-fields.ts`), joined in `sso-provider.schema.ts` (`ssoProviderSchema` `oneOf` on `type`, `ssoSchemaFor`, `validateSsoConfig`). The console renders its form from it and the service validates against it. Type logos: `public/images/sso/<type>.svg`.
 - `cve-intelligence/`: `AdminCveIntelligenceModule`: `AdminCveIntelligenceController` with `AdminCveIntelligenceService` (switch, sources, sync, imports) and `AdminTechnologyMappingsController` (calls `TechnologyMappingService`). The work is in `modules/cve-intelligence` and `modules/cve-matching`.
@@ -83,7 +83,7 @@ User ban, unban, create-user, update-user, set-role, set-user-password, session 
 - `AdminWorkersModule` imports `WorkersModule` (`WorkersService`, `WorkerJoinKeyService`, `RemoteExecuteSubscribeService`). Nothing under `workers` imports admin.
 - `AdminModule` imports `ToolsModule` (`POST /admin/tools`), and `SystemConfigsModule` imports `StorageModule` (logo upload). Module order in `combine.module.ts` does not matter (the old tools ↔ workers ↔ jobs-registry cycle is gone).
 - `AdminWorkspacesService` writes the `workspaces` table directly and does not go through `WorkspacesService`. `AdminUsersService` reads `workspace_members` with raw SQL and presence through `UserPresenceService`.
-- `MailService` injects `AUTH_INSTANCE_KEY` and sets `emailVerification.sendVerificationEmail` in `onModuleInit`.
+- `MailService` only owns SMTP delivery (`send`) and the test email (`sendTest`); `AuthMailer` in `modules/mail` owns better-auth verification/reset wiring. Sender failures are logged, never thrown (sign-up and reset requests still answer normally).
 
 - `RootModule` imports `SsoProvidersModule`: `GET /metadata` lists the enabled providers (`listPublic`) for the sign-in buttons.
 - `SsoProvidersService` writes into `modules/auth/sso/sso-registry.ts` (`applySsoProviders`); `auth.ts` reads it. Nothing in auth imports admin.
