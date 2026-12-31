@@ -39,13 +39,16 @@ func NewSecretMasker(config, inputs map[string]any, extra ...string) *SecretMask
 		secrets = append(secrets, s)
 	}
 
+	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < minSecretLength })
 	for _, s := range slices.Clone(secrets) {
-		secrets = append(secrets, jsonForms(s)...)
+		for _, form := range jsonForms(s) {
+			// Again for a JSON document inside a JSON string: a finding's data.
+			secrets = append(append(secrets, form), jsonForms(form)...)
+		}
 	}
 
 	// Longest first, so a secret that contains another is hidden whole.
 	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
-	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < minSecretLength })
 	var pairs []string
 	for _, s := range secrets {
 		pairs = append(pairs, s, secretMask)
