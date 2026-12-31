@@ -253,7 +253,11 @@ message WorkerNodeTelemetry {
 
 message WorkerJobTelemetry {
   uint32 active = 1;
+  // Ceiling set by the operator; 0 = none.
   uint32 max_concurrency = 2;
+  // Jobs the worker could take on top of the active ones. Absent on workers
+  // that predate it.
+  optional uint32 available = 3;
 }
 
 message ManagedContainerTelemetry {

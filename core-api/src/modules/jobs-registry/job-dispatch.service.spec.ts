@@ -127,6 +127,37 @@ describe('JobDispatchService', () => {
       expect(queryRunner.rollbackTransaction).not.toHaveBeenCalled();
     });
 
+    it('leaves out the tools the worker cannot start', async () => {
+      const { qb } = givenWorkerAndQueue(buildWorker(), []);
+
+      await service.getNextJobs('worker-uuid', 5, { skipTools: ['nikto'] });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'tool.name NOT IN (:...skipTools)',
+        { skipTools: ['nikto'] },
+      );
+
+      qb.andWhere.mockClear();
+      await service.getNextJobs('worker-uuid', 5, { skipTools: [] });
+      expect(qb.andWhere).not.toHaveBeenCalledWith(
+        'tool.name NOT IN (:...skipTools)',
+        expect.anything(),
+      );
+    });
+
+    it('bounds the tool names a worker may leave out', async () => {
+      const { qb } = givenWorkerAndQueue(buildWorker(), []);
+
+      await service.getNextJobs('worker-uuid', 5, {
+        skipTools: ['nikto', 'nikto', ...Array.from({ length: 70_000 }, (_, i) => `t${i}`)],
+      });
+
+      const call = qb.andWhere.mock.calls.find(
+        ([sql]: [unknown]) => sql === 'tool.name NOT IN (:...skipTools)',
+      ) as [string, { skipTools: string[] }];
+      expect(call[1].skipTools).toHaveLength(256);
+      expect(call[1].skipTools.slice(0, 2)).toEqual(['nikto', 't0']);
+    });
+
     it('skips rows another claim has locked instead of waiting on them', async () => {
       // Given
       const { qb } = givenWorkerAndQueue(buildWorker(), []);

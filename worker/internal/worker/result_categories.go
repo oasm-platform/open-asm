@@ -36,6 +36,17 @@ func resultModeFor(category string) resultMode {
 	}
 }
 
+// aggregated reports whether a resultTyped category is submitted once at Done
+// rather than chunk by chunk.
+func aggregated(category string) bool {
+	switch category {
+	case "vulnerabilities", "url_discovery", "ports_scanner":
+		return true
+	default:
+		return false
+	}
+}
+
 // maxDataRawBytes caps the JSON array of a data category's items. core-api
 // refuses gRPC messages over 64 MiB (maxReceiveMessageLength, core-api
 // src/main.ts); 1 MiB is left for the rest of the message. A var so tests can

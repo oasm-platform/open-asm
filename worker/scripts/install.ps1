@@ -21,7 +21,7 @@
     Connect over TLS (required for cloud.oasm.io on port 443).
 
 .PARAMETER MaxConcurrency
-    Maximum number of concurrent tasks. Default: 10
+    Ceiling on concurrent jobs. Default: 0 = none, the worker follows its free CPU/RAM
 
 .PARAMETER Network
     Network ID for internal network connection. Optional.
@@ -58,7 +58,7 @@ param(
     [switch]$GrpcTls,
 
     [Parameter(Mandatory = $false)]
-    [int]$MaxConcurrency = 10,
+    [int]$MaxConcurrency = 0,
 
     [Parameter(Mandatory = $false)]
     [string]$Network = "",
@@ -243,10 +243,14 @@ function Start-Worker {
 
     $args = @(
         "--api-key", $Config.ApiKey
-        "--max-concurrency", $Config.MaxConcurrency.ToString()
         "--grpc-host", $Config.GrpcHost
         "--grpc-port", $Config.GrpcPort.ToString()
     )
+
+    if ($Config.MaxConcurrency -gt 0) {
+        $args += "--max-concurrency"
+        $args += $Config.MaxConcurrency.ToString()
+    }
 
     if ($Config.GrpcTls) {
         $args += "--grpc-tls"
@@ -260,7 +264,7 @@ function Start-Worker {
     Write-Host ""
     Write-Host "  Starting oasm-worker..." -ForegroundColor Cyan
     Write-Host "  Endpoint   : $($Config.GrpcHost):$($Config.GrpcPort)" -ForegroundColor Gray
-    Write-Host "  Concurrency: $($Config.MaxConcurrency)" -ForegroundColor Gray
+    Write-Host "  Concurrency: $(if ($Config.MaxConcurrency -gt 0) { $Config.MaxConcurrency } else { 'auto' })" -ForegroundColor Gray
     if ($Config.Network -ne "") {
         Write-Host "  Network    : $($Config.Network)" -ForegroundColor Gray
     }
@@ -281,11 +285,15 @@ function Get-RerunCommand {
         [string]$GrpcHost = "localhost",
         [int]$GrpcPort = 16276,
         [bool]$GrpcTls = $false,
-        [int]$MaxConcurrency = 10,
+        [int]$MaxConcurrency = 0,
         [string]$Network = ""
     )
 
-    $cmd = "`"$BinaryPath`" --api-key `"$ApiKey`" --grpc-host `"$GrpcHost`" --grpc-port $GrpcPort --max-concurrency $MaxConcurrency"
+    $cmd = "`"$BinaryPath`" --api-key `"$ApiKey`" --grpc-host `"$GrpcHost`" --grpc-port $GrpcPort"
+
+    if ($MaxConcurrency -gt 0) {
+        $cmd += " --max-concurrency $MaxConcurrency"
+    }
 
     if ($GrpcTls) {
         $cmd += " --grpc-tls"

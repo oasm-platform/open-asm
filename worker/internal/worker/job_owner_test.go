@@ -43,6 +43,7 @@ func TestProcessConnectorJobStampsOwnerWorkerID(t *testing.T) {
 	releaseSem := func() { releaseCh <- struct{}{} }
 
 	hadJob, _ := processJob(context.Background(), pullJob(t, client), client, events, mgr, proxy, releaseSem)
+	endDrain(t, proxy, "job-owner-1", releaseCh)
 	if !hadJob {
 		t.Fatal("expected hadJob=true")
 	}

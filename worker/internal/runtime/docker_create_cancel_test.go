@@ -21,6 +21,8 @@ type createEngine struct {
 	// onCreate answers POST /containers/create with the status code; a
 	// container is recorded only for 201.
 	onCreate func(r *http.Request) int
+	// failRemovals answers that many removals with an error.
+	failRemovals int
 }
 
 func (e *createEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +63,12 @@ func (e *createEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"Id": "id-" + name, "Config": map[string]any{"Labels": labels}})
 	case r.Method == http.MethodDelete:
 		e.mu.Lock()
+		if e.failRemovals > 0 {
+			e.failRemovals--
+			e.mu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		e.removed = append(e.removed, strings.TrimPrefix(path, "/containers/")+"?force="+r.URL.Query().Get("force"))
 		e.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
@@ -108,6 +116,41 @@ func TestCreateRemovesTheContainerOfACancelledCreate(t *testing.T) {
 		if want := "id-" + name + "?force=1"; e.removed[0] != want {
 			t.Fatalf("removed %q, want %q", e.removed[0], want)
 		}
+	}
+}
+
+// The answer to a create can be lost with the container made. When it cannot be
+// removed either, Create hands it back and a later Cleanup removes it.
+func TestCreateHandsBackAContainerItCouldNotRemove(t *testing.T) {
+	e := &createEngine{labels: map[string]map[string]string{}, failRemovals: failedCreateChecks}
+	e.onCreate = func(r *http.Request) int { return http.StatusCreated }
+	lost := true
+	engine := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if lost && strings.HasSuffix(r.URL.Path, "/containers/create") {
+			lost = false
+			e.ServeHTTP(httptest.NewRecorder(), r)
+			panic(http.ErrAbortHandler)
+		}
+		e.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(engine)
+	t.Cleanup(ts.Close)
+	cli, err := client.NewClientWithOpts(client.WithHost(ts.URL), client.WithVersion("1.44"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewDockerRuntimeWithClient(cli, "172.18.0.3:50051", "tok")
+
+	h, err := r.Create(context.Background(), createSpec, RuntimeOpts{})
+	if err == nil {
+		t.Fatal("Create with a lost answer succeeded")
+	}
+	if h.ID == "" || len(e.removed) != 0 {
+		t.Fatalf("handle %+v, removed %v, want the container handed back", h, e.removed)
+	}
+	e.failRemovals = 0
+	if err := r.Cleanup(context.Background(), h); err != nil || len(e.removed) != 1 {
+		t.Fatalf("Cleanup of the handle: err=%v removed=%v", err, e.removed)
 	}
 }
 

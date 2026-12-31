@@ -1,7 +1,6 @@
 package grpcclient
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"os"
@@ -12,8 +11,10 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"oasm-worker/internal/config"
 	"oasm-worker/internal/filelock"
 	jobRegistryPb "oasm-worker/internal/gen/jobs_registry"
@@ -101,15 +102,20 @@ type Client struct {
 	onJoined           func(images []string)
 }
 
-// WithTLS makes NewClient dial core-api over TLS, verified against the system
-// CA pool (e.g. Cloudflare's edge certificate on :443). It overrides the
-// default plaintext credentials because later dial options win.
-func WithTLS() grpc.DialOption {
-	return grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12}))
+// WithTLS makes NewClient dial core-api over TLS. It overrides the default
+// plaintext credentials because later dial options win.
+func WithTLS(creds credentials.TransportCredentials) grpc.DialOption {
+	return grpc.WithTransportCredentials(creds)
 }
 
 // maxRecvMsgBytes mirrors core-api's maxSendMessageLength (core-api/src/main.ts).
 const maxRecvMsgBytes = 64 * 1024 * 1024
+
+// keepaliveParams make gRPC ping a silent connection and leave it without an
+// answer: nothing else tells the worker that the network dropped it. Core sends
+// something every 10 s, so a working one is hardly ever pinged. A variable so
+// tests can shorten it.
+var keepaliveParams = keepalive.ClientParameters{Time: 20 * time.Second, Timeout: 20 * time.Second}
 
 // NewClient validates the required configuration and creates a lazily-dialing
 // gRPC client for the core-api server. A worker token persisted by a previous
@@ -127,12 +133,18 @@ func NewClient(apiKey, grpcHost string, logger Logger, dialOpts ...grpc.DialOpti
 	}
 
 	auth := &tokenAuth{}
+	// The default grows to 2 min. A core that is back sweeps the workers it has
+	// not heard from after 60 s and starts their jobs over.
+	redial := backoff.DefaultConfig
+	redial.MaxDelay = 5 * time.Second
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithPerRPCCredentials(auth),
 		// Match core-api's 64 MB send limit: a claimed batch of custom-template
 		// jobs (presigned URLs per job) outgrows gRPC's 4 MB default.
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxRecvMsgBytes)),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: redial, MinConnectTimeout: 20 * time.Second}),
+		grpc.WithKeepaliveParams(keepaliveParams),
 	}
 	opts = append(opts, dialOpts...)
 

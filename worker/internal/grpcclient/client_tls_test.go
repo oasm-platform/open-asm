@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 	workers "oasm-worker/internal/gen/workers"
@@ -44,7 +45,7 @@ func TestWithTLSOverridesPlaintextCredentials(t *testing.T) {
 	if got := callPlaintextServer(t); got != codes.Unimplemented {
 		t.Fatalf("plaintext dial: code = %v, want Unimplemented (RPC reached the server)", got)
 	}
-	if got := callPlaintextServer(t, WithTLS()); got != codes.Unavailable {
+	if got := callPlaintextServer(t, WithTLS(credentials.NewTLS(nil))); got != codes.Unavailable {
 		t.Fatalf("TLS dial: code = %v, want Unavailable (handshake refused)", got)
 	}
 }

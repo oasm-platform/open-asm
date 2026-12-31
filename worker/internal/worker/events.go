@@ -23,8 +23,10 @@ const (
 	EventSessionOutput
 	// EventImagePullProgress reports container-image pull progress (bytes
 	// downloaded across layers) for a single job. High-volume by nature — it
-	// is dropped like job output when the channel is full.
+	// is dropped like job output when the channel is half full.
 	EventImagePullProgress
+	// EventStopped is the last event: the worker has ended.
+	EventStopped
 )
 
 type TuiEvent struct {
@@ -56,8 +58,7 @@ type TuiEvent struct {
 	Message       string
 
 	// Metrics
-	ActiveJobs     int
-	MaxConcurrency int
+	ActiveJobs int
 
 	// Image pull progress
 	Image  string
@@ -116,7 +117,7 @@ func eventLabel(t TuiEventType) string {
 
 // Emit sends an event to the TUI channel.
 // Critical events (completion, connection, error) are always delivered.
-// High-volume events (output, activity) are dropped when the channel is full.
+// High-volume events (output, activity) are dropped when the channel is half full.
 // In headless mode (events == nil), important events are logged to stderr.
 func Emit(events chan<- TuiEvent, event TuiEvent) {
 	if events == nil {
@@ -149,12 +150,6 @@ func Emit(events chan<- TuiEvent, event TuiEvent) {
 				line = line[:300] + "..."
 			}
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] %s\n", ts, eventLabel(event.Type), src, line)
-		case EventSessionOutput:
-			line := event.SessionOutput
-			if len(line) > 300 {
-				line = line[:300] + "..."
-			}
-			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] %s\n", ts, eventLabel(event.Type), src, line)
 		case EventConnected:
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] Connected: worker=%s host=%s:%d\n",
 				ts, eventLabel(event.Type), src, event.WorkerID, event.Host, event.Port)
@@ -181,9 +176,9 @@ func Emit(events chan<- TuiEvent, event TuiEvent) {
 		case EventSessionClosed:
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] Closed: session=%s\n",
 				ts, eventLabel(event.Type), src, event.SessionID)
-		case EventSessionCommand:
-			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] Exec: cmd=%q session=%s\n",
-				ts, eventLabel(event.Type), src, event.SessionCommand, event.SessionID)
+		case EventSessionCommand, EventSessionOutput:
+			// Agent commands and their output can hold credentials: the log
+			// gets their session, result and size only (logCommandEnd).
 		case EventError:
 			fmt.Fprintf(os.Stderr, "[%s] %-7s [%s] %s\n",
 				ts, eventLabel(event.Type), src, event.Message)
@@ -194,6 +189,12 @@ func Emit(events chan<- TuiEvent, event TuiEvent) {
 		return
 	}
 	event.Timestamp = time.Now()
+	switch event.Type {
+	case EventActivity, EventJobOutput, EventSessionOutput, EventMetrics, EventImagePullProgress:
+		if len(events) > cap(events)/2 && !event.Done {
+			return // the rest is for the events the tables depend on
+		}
+	}
 	switch event.Type {
 	case EventJobCompleted, EventConnected, EventDisconnected, EventError:
 		select {
@@ -279,28 +280,12 @@ func (l *TuiLogger) emit(level, msg string, args ...any) {
 // operator reads for job outcomes. The TUI renders it as a dedicated progress
 // bar; headless mode overwrites a single stderr line.
 func (l *TuiLogger) ImagePullProgress(jobID, image string, pulled float64, done bool) {
-	if l.events == nil {
-		Emit(nil, TuiEvent{
-			Type:   EventImagePullProgress,
-			Source: l.source,
-			JobID:  jobID,
-			Image:  image,
-			Pulled: pulled,
-			Done:   done,
-		})
-		return
-	}
-	select {
-	case l.events <- TuiEvent{
-		Type:      EventImagePullProgress,
-		Timestamp: time.Now(),
-		Source:    l.source,
-		JobID:     jobID,
-		Image:     image,
-		Pulled:    pulled,
-		Done:      done,
-	}:
-	default:
-		// A dropped tick is invisible: the next one carries the running total.
-	}
+	Emit(l.events, TuiEvent{
+		Type:   EventImagePullProgress,
+		Source: l.source,
+		JobID:  jobID,
+		Image:  image,
+		Pulled: pulled,
+		Done:   done,
+	})
 }

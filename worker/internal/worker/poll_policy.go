@@ -12,7 +12,7 @@ const (
 	// pollRefillDelay is the short wait before refilling freed slots while jobs
 	// are flowing.
 	pollRefillDelay = 100 * time.Millisecond
-	// pollBusyDelay is the retry delay when every concurrency slot is busy.
+	// pollBusyDelay is the retry delay when there is no room for another job.
 	pollBusyDelay = 200 * time.Millisecond
 )
 
@@ -60,8 +60,7 @@ func (p *pollPolicy) nextDelay(dispatched int) time.Duration {
 		p.feedback(false)
 		return p.backoff
 	}
-	if p.flowing() {
-		return pollRefillDelay // refill freed slots quickly
-	}
-	return p.backoff // idle: back off
+	// Known now, not only once the jobs have started: that may take an image pull.
+	p.feedback(true)
+	return pollRefillDelay
 }

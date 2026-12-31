@@ -3,6 +3,9 @@ package execution
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +60,8 @@ type poolEntry struct {
 	// Direct: created for an egress: direct job, so attached to the bridge
 	// and outside the egress proxy; never reused by a routed job.
 	Direct bool
+	// EnvConfig: created with a config profile in its env (OASM_CONFIG).
+	EnvConfig bool
 	// route is routeFingerprint of the creating job's upstream route ("" =
 	// direct), suffixed "+public-only" for a public-only job; only a job with
 	// the same route reuses the container. A digest, but still never log it.
@@ -113,6 +118,16 @@ type PoolManager struct {
 	// tell a draining queue from a wedged one.
 	freedByKey map[string]uint64
 	freedTotal uint64
+	// imageWaits counts the jobs waiting for their own image: for a container
+	// of it (replica cap) or for the end of its backoff.
+	imageWaits int
+	// stalled counts, per tool, the imageWaits that saw no slot free up for long
+	// (StallJob).
+	stalled map[string]int
+	// claimHolds counts the jobs that need the node to run empty (HoldClaims).
+	claimHolds int
+	// slotFreed is closed, and replaced, whenever capacity frees up.
+	slotFreed chan struct{}
 	// now is injectable for deterministic Sweep tests; defaults to time.Now.
 	now func() time.Time
 }
@@ -136,7 +151,9 @@ func NewPoolManager(idleTimeout time.Duration, maxReplicasPerImage, maxJobsPerCo
 		idleByKey:           map[string][]string{},
 		owner:               map[string]string{},
 		pendingReplicas:     map[string]replicaRequest{},
+		stalled:             map[string]int{},
 		freedByKey:          map[string]uint64{},
+		slotFreed:           make(chan struct{}),
 		now:                 time.Now,
 	}
 }
@@ -220,7 +237,7 @@ func (p *PoolManager) unindexIdle(cid, key string) {
 // caller then creates a fresh container). MaxJobsPerContainer=1 is enforced
 // structurally: busy entries are not in the idle queue.
 func (p *PoolManager) Acquire(execID, image string) (string, bool) {
-	handle, ok := p.AcquireHandle(execID, image, "", "")
+	handle, ok := p.AcquireHandle(execID, image, "", "", true)
 	return handle.ID, ok
 }
 
@@ -232,8 +249,9 @@ func (p *PoolManager) Acquire(execID, image string) (string, bool) {
 // job's routeFingerprint: the container's connector may still hold tunnels
 // dialled under its last route, so only a job with the same route gets it. A
 // routed job never gets a direct container either: it would go around the
-// egress proxy that enforces the route.
-func (p *PoolManager) AcquireHandle(execID, image, tenant, route string) (runtime.Handle, bool) {
+// egress proxy that enforces the route. Nor does a job without config get a
+// container with config in its env, which the connector would fall back to.
+func (p *PoolManager) AcquireHandle(execID, image, tenant, route string, hasConfig bool) (runtime.Handle, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := normalizePoolKey(image)
@@ -247,9 +265,12 @@ func (p *PoolManager) AcquireHandle(execID, image, tenant, route string) (runtim
 			p.idleByKey[key] = q
 			continue
 		}
-		if e.Tenant != tenant || e.route != route || (route != "" && e.Direct) {
+		if e.Tenant != tenant || e.route != route || (route != "" && e.Direct) || (e.EnvConfig && !hasConfig) {
 			i++
 			continue
+		}
+		if p.admitLocked(key, e.CPURequestMillis, e.MemRequestBytes) != nil {
+			return runtime.Handle{}, false // the caller's reservation is refused too and waits
 		}
 		e.State = PoolStateBusy
 		e.ExecID = execID
@@ -326,6 +347,22 @@ func (p *PoolManager) Sweep(now time.Time) []poolEntry {
 	return stale
 }
 
+// TakeAll empties the pool and returns the IDs of the containers it held.
+func (p *PoolManager) TakeAll() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ids := make([]string, 0, len(p.byID))
+	for cid, e := range p.byID {
+		ids = append(ids, cid)
+		if e.State == PoolStateIdle {
+			p.unindexIdle(cid, e.PoolKey)
+		}
+		delete(p.byID, cid)
+		p.purgeOwnerByContainer(cid)
+	}
+	return ids
+}
+
 // purgeOwnerByContainer removes every owner[execID] mapping pointing at cid
 // (must hold p.mu). Deleting map entries during range is safe in Go.
 func (p *PoolManager) purgeOwnerByContainer(cid string) {
@@ -361,6 +398,14 @@ func (p *PoolManager) Evict(execID string) string {
 	// so Evict never leaves a stale routing behind.
 	p.purgeOwnerByContainer(cid)
 	return cid
+}
+
+// handedBack reports whether container cid is pooled but no longer execID's.
+func (p *PoolManager) handedBack(cid, execID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.byID[cid]
+	return ok && e.ExecID != execID
 }
 
 // Tracks reports whether the pool still holds container cid, idle or busy.
@@ -436,6 +481,22 @@ func (p *PoolManager) IsIdle(execID string) bool {
 func (p *PoolManager) markFreedLocked(key string) {
 	p.freedByKey[key]++
 	p.freedTotal++
+	p.wakeWaitersLocked()
+}
+
+// wakeWaitersLocked wakes every queued job, of any image: a slot of one image
+// can also be the node budget another one waits for (must hold mu).
+func (p *PoolManager) wakeWaitersLocked() {
+	close(p.slotFreed)
+	p.slotFreed = make(chan struct{})
+}
+
+// SlotFreed returns a channel that closes the next time capacity frees up. Take
+// it before asking for a slot, so one freed right after a refusal is not missed.
+func (p *PoolManager) SlotFreed() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.slotFreed
 }
 
 // FreedSlots reports how many busy slots have been freed for poolKey and
@@ -476,6 +537,14 @@ func (p *PoolManager) pendingCountLocked(key string) int {
 	return n
 }
 
+// creating reports whether a container of the pool key, or any with node, is
+// being created.
+func (p *PoolManager) creating(key string, node bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.pendingCountLocked(key) > 0 || node && len(p.pendingReplicas) > 0
+}
+
 // busyResourcesLocked sums the declared limits of every busy container — the
 // capacity already reserved on the node (must hold mu).
 func (p *PoolManager) busyResourcesLocked() (cpuMillis, memBytes int) {
@@ -509,6 +578,130 @@ func (p *PoolManager) SetResourceBudget(cpuMillis, memBytes int) {
 	p.memBudgetBytes = memBytes
 }
 
+// maxWaitingJobs bounds the claimed jobs without a container: those of one image
+// may all wait for each other, while another worker could run them.
+const maxWaitingJobs = 16
+
+// maxStalledJobs bounds them with the stalled ones, for a core that does not
+// know skip_tools and keeps handing out more.
+const maxStalledJobs = 4 * maxWaitingJobs
+
+// WaitForImage adds n to the number of jobs that wait for their own image,
+// whatever resources are free.
+func (p *PoolManager) WaitForImage(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.imageWaits += n
+}
+
+// StallJob adds n to the number of tool's jobs that saw no slot of their image
+// free up for long, or found no room on the node for long. They leave their
+// places to other tools' jobs, and the worker claims no more of that tool. Call
+// WaitForImage for them too.
+func (p *PoolManager) StallJob(tool string, n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stalled[tool] += n; p.stalled[tool] == 0 {
+		delete(p.stalled, tool)
+	}
+}
+
+// HoldClaims adds n to the number of jobs that found no room for long because
+// later ones took it. While there is one, the worker claims nothing more, so the
+// room it needs comes free.
+func (p *PoolManager) HoldClaims(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.claimHolds += n
+}
+
+// overtaken reports whether a request would fit beside the containers that were
+// busy at since and still are. One that has to wait for those anyway gains
+// nothing from an idle rest.
+func (p *PoolManager) overtaken(r replicaRequest, since time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cpu, mem := 0, 0
+	for _, e := range p.byID {
+		if e.State == PoolStateBusy && !e.StateChangedAt.After(since) {
+			cpu += e.CPURequestMillis
+			mem += e.MemRequestBytes
+		}
+	}
+	return p.fitsLocked(cpu, mem, r.cpuMillis, r.memBytes)
+}
+
+// StalledTools returns the tools with stalled jobs.
+func (p *PoolManager) StalledTools() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Collect(maps.Keys(p.stalled))
+}
+
+// StalledJobs returns how many jobs are stalled.
+func (p *PoolManager) StalledJobs() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stalledJobsLocked()
+}
+
+func (p *PoolManager) stalledJobsLocked() int {
+	total := 0
+	for _, n := range p.stalled {
+		total += n
+	}
+	return total
+}
+
+// roomFor returns how many jobs of the estimated size fit into free. The
+// smallest tools need half of it, so a rest of that size still counts as one.
+func roomFor(free, estimate int) int {
+	if free < estimate && free >= estimate/2 {
+		return 1
+	}
+	return free / estimate
+}
+
+// Available estimates how many more registry jobs the node budget has room for,
+// given the number the worker already claimed. What a job needs is known only
+// once it is claimed, so each is taken to need the default request. A claimed
+// job without a container (pulling, queued, delivering its result) holds no
+// resources yet and is counted at that estimate too, unless it waits for
+// its own image: other images can use the room meanwhile.
+func (p *PoolManager) Available(claimed int) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.claimHolds > 0 {
+		return 0
+	}
+	waiting := claimed
+	for _, e := range p.byID {
+		if e.State == PoolStateBusy && !isAgentPoolKey(e.PoolKey) {
+			waiting--
+		}
+	}
+	for _, r := range p.pendingReplicas {
+		if !isAgentPoolKey(r.poolKey) {
+			waiting--
+		}
+	}
+	busyCPU, busyMem := p.busyResourcesLocked()
+	pendCPU, pendMem := p.pendingResourcesLocked()
+	fits := math.MaxInt
+	if p.cpuBudgetMillis > 0 {
+		fits = roomFor(p.cpuBudgetMillis-busyCPU-pendCPU, defaultCPURequestMillis)
+	}
+	if p.memBudgetBytes > 0 {
+		fits = min(fits, roomFor(p.memBudgetBytes-busyMem-pendMem, defaultMemRequestBytes))
+	}
+	waiting = max(0, waiting)
+	return max(0, min(
+		fits-max(0, waiting-p.imageWaits),
+		maxWaitingJobs-max(0, waiting-p.stalledJobsLocked()),
+		maxStalledJobs-waiting,
+	))
+}
+
 // ReserveReplica atomically checks the per-image replica quota AND the node
 // resource budget, then reserves a creation slot for token (the execution ID).
 //
@@ -529,20 +722,36 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := normalizePoolKey(poolKey)
+	if err := p.admitLocked(key, cpuMillis, memBytes); err != nil {
+		return err
+	}
+	p.pendingReplicas[token] = replicaRequest{poolKey: key, cpuMillis: cpuMillis, memBytes: memBytes}
+	return nil
+}
+
+// admitLocked reports whether one more running container of key stays within the
+// per-image cap and the node budget (must hold mu).
+func (p *PoolManager) admitLocked(key string, cpuMillis, memBytes int) error {
 	if !isAgentPoolKey(key) && p.maxReplicasPerImage > 0 &&
 		p.busyCountLocked(key)+p.pendingCountLocked(key) >= p.maxReplicasPerImage {
 		return ErrPoolExhausted
 	}
 	busyCPU, busyMem := p.busyResourcesLocked()
 	pendCPU, pendMem := p.pendingResourcesLocked()
-	if p.cpuBudgetMillis > 0 && busyCPU+pendCPU+cpuMillis > p.cpuBudgetMillis {
+	if !p.fitsLocked(busyCPU+pendCPU, busyMem+pendMem, cpuMillis, memBytes) {
 		return ErrNodeBudgetExhausted
 	}
-	if p.memBudgetBytes > 0 && busyMem+pendMem+memBytes > p.memBudgetBytes {
-		return ErrNodeBudgetExhausted
-	}
-	p.pendingReplicas[token] = replicaRequest{poolKey: key, cpuMillis: cpuMillis, memBytes: memBytes}
 	return nil
+}
+
+// fitsLocked reports whether a request fits the node budget beside what is used
+// (must hold mu).
+func (p *PoolManager) fitsLocked(usedCPU, usedMem, cpuMillis, memBytes int) bool {
+	if usedCPU+usedMem == 0 {
+		return true // nothing to wait for: a job over the budget would never start
+	}
+	return (p.cpuBudgetMillis <= 0 || usedCPU+cpuMillis <= p.cpuBudgetMillis) &&
+		(p.memBudgetBytes <= 0 || usedMem+memBytes <= p.memBudgetBytes)
 }
 
 // ReleaseReplica releases the reservation held by token — whether the creation
@@ -550,5 +759,10 @@ func (p *PoolManager) reserveReplica(token, poolKey string, cpuMillis, memBytes 
 func (p *PoolManager) ReleaseReplica(token string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if _, ok := p.pendingReplicas[token]; !ok {
+		return
+	}
 	delete(p.pendingReplicas, token)
+	// Add may have taken the reservation over; a woken job then just asks again.
+	p.wakeWaitersLocked()
 }

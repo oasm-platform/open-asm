@@ -85,6 +85,13 @@ type Manager struct {
 	routeMu sync.RWMutex
 	routes  map[string]Route
 
+	// onTimeout hears of an execution's time limit just before the cancel.
+	onTimeout func(execID string, limit time.Duration)
+
+	// removeMu guards removing (removal.go), keyed by container ID.
+	removeMu sync.Mutex
+	removing map[string]*removal
+
 	// afterReleaseToIdle is a test seam: it runs in Release right after the
 	// container turns idle. Nil outside tests. It runs with mu held, so it
 	// must not take mu.
@@ -118,6 +125,7 @@ func NewManager(rt runtime.ExecutionRuntime, maxConcurrency int) *Manager {
 		noConnector:    map[string]struct{}{},
 		pending:        map[string]struct{}{},
 		routes:         map[string]Route{},
+		removing:       map[string]*removal{},
 	}
 }
 
@@ -152,6 +160,14 @@ func (m *Manager) SetEvictor(e containerEvictor) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.evictor = e
+}
+
+// SetTimeoutHandler wires a callback for executions that reach their time limit,
+// run before they are cancelled. Call once at startup, before Submit.
+func (m *Manager) SetTimeoutHandler(fn func(execID string, limit time.Duration)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onTimeout = fn
 }
 
 // logError reports a container-engine operation failure via the injected
@@ -339,22 +355,10 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// poolLogs carries the Phase 3 acquire/create outcome as SEPARATE lines
 	// (one event per line, never overwriting each other); logged after
 	// mu.Unlock (logInfo takes mu itself — calling it here would deadlock).
-	// adoptEvicted/adoptErr record an adopt failure so it can be logged as its
-	// own ERROR line and the container Stop+Cleanup'd outside the lock.
 	var poolLogs []string
-	var adoptEvicted string
-	var adoptErr error
-	// Declared resources for admission: the manifest limits core-api attached to
-	// the job, as numbers. Fall back to conservative defaults if a job carries
-	// none (should not happen for connector jobs).
 	cpuStr, memStr := limitsCPUandMemory(spec.Limits)
-	cpuRequestMillis, memRequestBytes := defaultCPURequestMillis, defaultMemRequestBytes
-	if v, err := resource.ParseCPU(cpuStr); err == nil && v > 0 {
-		cpuRequestMillis = v
-	}
-	if v, err := resource.ParseMemoryToBytes(memStr); err == nil && v > 0 {
-		memRequestBytes = v
-	}
+	request := poolRequest(spec)
+	cpuRequestMillis, memRequestBytes := request.cpuMillis, request.memBytes
 
 	var h runtime.Handle
 	reserved := false
@@ -366,10 +370,13 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 		var acquired runtime.Handle
 		ok := false
 		if reusable {
-			acquired, ok = p.AcquireHandle(id, poolKey, spec.WorkspaceID, route)
+			acquired, ok = p.AcquireHandle(id, poolKey, spec.WorkspaceID, route, len(spec.Config) > 0)
 		}
 		if ok {
 			h = acquired
+			// shortcut: the worker's clock. An engine whose clock runs behind
+			// hides the job's first log lines; ask it for its time if that shows.
+			h.LogsSince = time.Now()
 			cid := h.ID
 			poolLogs = append(poolLogs, fmt.Sprintf("pool reuse: container %s pool_key=%s", cid, poolKey))
 			// Warm-pool reuse: the container's connector stream is already
@@ -380,15 +387,22 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			// the adopt, the next SendExecute queues behind a Register that
 			// never arrives and the job deadlocks. A stream-less container
 			// (dead / boot race) is evicted and falls through to a fresh
-			// replica below — the evicted container is recorded so it is
-			// stopped+cleaned up after the critical section instead of
-			// leaking as an up-forever orphan.
+			// replica below.
 			if binder != nil {
 				if err := binder.AdoptStream(cid, id); err != nil {
 					poolLogs = append(poolLogs, fmt.Sprintf("pool evict: container %s removed (adopt failed)", cid))
-					adoptErr = err
-					adoptEvicted = cid
 					p.Evict(id)
+					// Out of the pool, no sweep ever sees it: it is removed
+					// however this Submit ends. Tracked from here on, so a
+					// Shutdown in between finds it too.
+					evicted := runtime.Handle{ID: cid}
+					m.beginRemoval(evicted)
+					defer func() {
+						m.logError(fmt.Sprintf("pool adopt failed: container=%s exec=%s", cid, id), err)
+						dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
+						defer dcancel()
+						m.endRemoval(evicted, m.removeContainer(dctx, evicted, true))
+					}()
 					if evictor != nil {
 						evictor.RemoveContainer(cid)
 					}
@@ -496,6 +510,11 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			if reserved {
 				p.ReleaseReplica(id)
 			}
+			if created.ID != "" {
+				// Create could not clean up after itself.
+				m.beginRemoval(created)
+				m.endRemoval(created, err)
+			}
 			return "", err
 		}
 		h = created
@@ -514,6 +533,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 				PoolKey:          poolKey,
 				Tenant:           spec.WorkspaceID,
 				Direct:           spec.DirectEgress,
+				EnvConfig:        len(spec.Config) > 0 && !spec.ConfigInband,
 				route:            route,
 				CPU:              cpuStr,
 				Memory:           memStr,
@@ -560,12 +580,7 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 			// and Create may already have started it: remove it here.
 			// Detached, as a cancelled ctx is the usual cause of the failure.
 			dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-			if cerr := m.rt.Cancel(dctx, h); cerr != nil {
-				m.logError("start-fail stop failed", cerr)
-			}
-			if cerr := m.rt.Cleanup(dctx, h); cerr != nil {
-				m.logError("start-fail cleanup failed", cerr)
-			}
+			_ = m.removeContainer(dctx, h, true)
 			dcancel()
 			m.tokenMu.Lock()
 			delete(m.tokens, id)
@@ -599,22 +614,6 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	delete(m.pending, id)
 	m.mu.Unlock()
 
-	// An adopt failure is its own ERROR line (never overwritten by the
-	// fallback "pool miss" line below), followed by a best-effort Stop+Cleanup
-	// of the evicted container on a detached context: it is already out of
-	// byID (Evict), so leaving it running makes it an invisible up-forever
-	// orphan the sweeper can never see.
-	if adoptEvicted != "" {
-		m.logError(fmt.Sprintf("pool adopt failed: container=%s exec=%s", adoptEvicted, id), adoptErr)
-		dctx, dcancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
-		if err := m.rt.Cancel(dctx, runtime.Handle{ID: adoptEvicted}); err != nil {
-			m.logError("pool adopt-fail stop failed", err)
-		}
-		if err := m.rt.Cleanup(dctx, runtime.Handle{ID: adoptEvicted}); err != nil {
-			m.logError("pool adopt-fail cleanup failed", err)
-		}
-		dcancel()
-	}
 	// Never log the token value — only that it was set. Logged outside the
 	// critical section (logInfo takes mu). Each phase-3 event is its own line.
 	for _, line := range poolLogs {
@@ -629,23 +628,49 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 }
 
 // armTimeout auto-cancels the execution when spec.Limits carries
-// timeoutSeconds > 0. The timer's only failure is "not found" (already
-// removed); per the terminal-logging mandate it is still reported.
+// timeoutSeconds > 0.
 func (m *Manager) armTimeout(id string, spec JobSpec) {
 	if secs := timeoutSeconds(spec.Limits); secs > 0 {
-		execID := id
-		time.AfterFunc(time.Duration(secs)*time.Second, func() {
-			m.cancelTimeout(execID)
-		})
+		m.armTimeoutAfter(id, time.Duration(secs)*time.Second)
 	}
 }
 
-// cancelTimeout best-effort cancels an execution when its timer fires. The
-// only failure is "not found" (already removed); per the terminal-logging
-// mandate it is still reported, never silently dropped.
-func (m *Manager) cancelTimeout(execID string) {
-	if err := m.Cancel(context.Background(), execID); err != nil {
+func (m *Manager) armTimeoutAfter(id string, limit time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.execs[id]; ok {
+		e.deadline = time.Now().Add(limit)
+		e.timeout = time.AfterFunc(limit, func() { m.cancelTimeout(id, limit) })
+	}
+}
+
+// cancelTimeout cancels an execution that reached its time limit. The handler
+// hears of it first: the cancel ends the connector stream, and with it the
+// drain that reports why.
+func (m *Manager) cancelTimeout(execID string, limit time.Duration) {
+	m.mu.Lock()
+	_, running := m.execs[execID]
+	onTimeout := m.onTimeout
+	m.mu.Unlock()
+	if !running {
+		return
+	}
+	if onTimeout != nil {
+		onTimeout(execID, limit)
+	}
+	if err := m.Cancel(context.Background(), execID); err != nil && !errors.Is(err, ErrNotFound) {
 		m.logError("timeout cancel failed", err)
+	}
+}
+
+// untrackLocked forgets an execution that ended, and its time limit (must hold
+// mu).
+func (m *Manager) untrackLocked(id string) {
+	if e, ok := m.execs[id]; ok {
+		if e.timeout != nil {
+			e.timeout.Stop()
+		}
+		delete(m.execs, id)
 	}
 }
 
@@ -659,6 +684,87 @@ func (m *Manager) FreedSlots(spec JobSpec) (image, node uint64) {
 	return m.pool.FreedSlots(poolKeyFor(spec))
 }
 
+// SlotsInUse reports whether the container slots of spec's pool key, or with
+// node those of any image, are held for good reason: a container is being
+// created, image pull included, or an execution is within its time limit.
+func (m *Manager) SlotsInUse(spec JobSpec, node bool) bool {
+	key := poolKeyFor(spec)
+	if m.pool != nil && m.pool.creating(key, node) {
+		return true
+	}
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.execs {
+		if (node || poolKeyFor(e.Spec) == key) && e.deadline.After(now) {
+			return true
+		}
+	}
+	return false
+}
+
+// WaitForImage see PoolManager.WaitForImage.
+func (m *Manager) WaitForImage(n int) {
+	if m.pool != nil {
+		m.pool.WaitForImage(n)
+	}
+}
+
+// StallJob see PoolManager.StallJob.
+func (m *Manager) StallJob(tool string, n int) {
+	if m.pool != nil {
+		m.pool.StallJob(tool, n)
+	}
+}
+
+// poolRequest is what spec needs from the pool: its key and, as numbers, the
+// manifest limits core-api attached to the job. A job without any (should not
+// happen for connector jobs) counts with conservative defaults.
+func poolRequest(spec JobSpec) replicaRequest {
+	r := replicaRequest{poolKey: poolKeyFor(spec), cpuMillis: defaultCPURequestMillis, memBytes: defaultMemRequestBytes}
+	cpu, mem := limitsCPUandMemory(spec.Limits)
+	if v, err := resource.ParseCPU(cpu); err == nil && v > 0 {
+		r.cpuMillis = v
+	}
+	if v, err := resource.ParseMemoryToBytes(mem); err == nil && v > 0 {
+		r.memBytes = v
+	}
+	return r
+}
+
+// HoldClaims see PoolManager.HoldClaims.
+func (m *Manager) HoldClaims(n int) {
+	if m.pool != nil {
+		m.pool.HoldClaims(n)
+	}
+}
+
+// Overtaken reports whether spec would have room on the node if it were not for
+// the containers that got theirs after since.
+func (m *Manager) Overtaken(spec JobSpec, since time.Time) bool {
+	if m.pool == nil {
+		return false
+	}
+	return m.pool.overtaken(poolRequest(spec), since)
+}
+
+// StalledTools see PoolManager.StalledTools.
+func (m *Manager) StalledTools() []string {
+	if m.pool == nil {
+		return nil
+	}
+	return m.pool.StalledTools()
+}
+
+// SlotFreed returns a channel that closes the next time a container slot frees
+// up (see PoolManager.SlotFreed). Nil, which never fires, without a pool.
+func (m *Manager) SlotFreed() <-chan struct{} {
+	if m.pool == nil {
+		return nil
+	}
+	return m.pool.SlotFreed()
+}
+
 // SubmitWithTimeout submits and auto-cancels after timeout (0 disables).
 // Arms its own timer only when spec.Limits does NOT already carry timeoutSeconds,
 // otherwise Submit's built-in timer would fire too — avoid double-arm duplicate cancels.
@@ -668,10 +774,7 @@ func (m *Manager) SubmitWithTimeout(ctx context.Context, spec JobSpec, timeout t
 		if err != nil {
 			return "", err
 		}
-		execID := id
-		time.AfterFunc(timeout, func() {
-			m.cancelTimeout(execID)
-		})
+		m.armTimeoutAfter(id, timeout)
 		return id, nil
 	}
 	return m.Submit(ctx, spec)
@@ -702,7 +805,7 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	}
 	h := e.Handle
 	e.State = StateCancelled
-	delete(m.execs, id)
+	m.untrackLocked(id)
 	m.deleteRoutes(id)
 	// Single-use: the token dies with its execution, plus the pooled
 	// creator token of the container cancelled with it.
@@ -734,14 +837,7 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 	if handedOver {
 		return fmt.Errorf("%w: execution %s already finished, container %s went to another execution", ErrNotFound, id, h.ID)
 	}
-	if graceful {
-		if err := m.rt.Cancel(ctx, h); err != nil {
-			m.logError("container cancel failed", err)
-		}
-	}
-	if err := m.rt.Cleanup(ctx, h); err != nil {
-		m.logError("container cleanup failed", err)
-	}
+	_ = m.removeContainer(ctx, h, graceful)
 	if !graceful {
 		return m.confirmRemoved(ctx, h)
 	}
@@ -751,14 +847,12 @@ func (m *Manager) cancel(ctx context.Context, id string, graceful bool) error {
 // killCheckTimeout bounds each check and retry of a forced removal.
 const killCheckTimeout = 10 * time.Second
 
-// confirmRemoved checks that a forced removal took. Cleanup only logs a
-// failure, and the execution is no longer tracked: a container still running
-// would scan on unseen. Only a missing or stopped container counts as gone.
+// confirmRemoved checks that a forced removal took: the execution is no longer
+// tracked, and a container still running would scan on unseen. Only a missing or stopped container counts as gone.
 // Otherwise (still running, or the check failed) the removal is retried once,
 // then tried again after a graceful stop, which can work where the kill did
 // not. Each step gets its own deadline, as the first removal may have used up
-// ctx's. A stopped container whose removal failed sends no traffic; it stays
-// until the startup reconcile removes it.
+// ctx's. Whatever is left after that is SweepLoop's to retry.
 func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
 	fresh := func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.WithoutCancel(ctx), killCheckTimeout)
@@ -775,9 +869,7 @@ func (m *Manager) confirmRemoved(ctx context.Context, h runtime.Handle) error {
 		}
 		if attempt > 0 {
 			rctx, cancel := fresh()
-			if err := m.rt.Cleanup(rctx, h); err != nil {
-				m.logError("container cleanup failed", err)
-			}
+			_ = m.removeContainer(rctx, h, false)
 			cancel()
 		}
 		cctx, cancel := fresh()
@@ -818,7 +910,7 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 	if ok {
 		h = e.Handle
 		e.State = StateDone
-		delete(m.execs, execID)
+		m.untrackLocked(execID)
 	}
 	// Unlike its token, the route goes now even when the container is kept,
 	// and before the container turns idle: an idle container's label (its
@@ -845,9 +937,7 @@ func (m *Manager) Release(ctx context.Context, execID string) error {
 		return nil
 	}
 	if m.pool == nil {
-		if err := m.rt.Cleanup(ctx, h); err != nil {
-			m.logError("container cleanup failed", err)
-		}
+		_ = m.removeContainer(ctx, h, false)
 	}
 	return nil
 }
@@ -866,6 +956,15 @@ func (m *Manager) IsIdle(execID string) bool {
 		return false
 	}
 	return m.pool.IsIdle(execID)
+}
+
+// HandedBack reports whether the container of a still tracked execution went
+// back to the pool, where the next job may be running in it by now.
+func (m *Manager) HandedBack(execID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.execs[execID]
+	return ok && m.pool != nil && m.pool.handedBack(e.Handle.ID, execID)
 }
 
 // ReleaseToIdle implements connector.IdleNotifier: the connector server calls
@@ -907,25 +1006,19 @@ func (m *Manager) ContainerDown(execID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
 	defer cancel()
-	if err := m.rt.Cancel(ctx, runtime.Handle{ID: cid}); err != nil {
-		m.logError("pool evict cancel failed", err)
-	}
-	if err := m.rt.Cleanup(ctx, runtime.Handle{ID: cid}); err != nil {
-		m.logError("pool evict cleanup failed", err)
-	}
+	err := m.removeContainer(ctx, runtime.Handle{ID: cid}, true)
 	if m.evictor != nil {
 		m.evictor.RemoveContainer(cid)
 	}
-	m.logInfo("pool evict: container %s removed (connector stream down)", cid)
+	if err == nil {
+		m.logInfo("pool evict: container %s removed (connector stream down)", cid)
+	}
 }
 
-// SweepLoop runs the pool sweeper until ctx is cancelled: every
-// ConnectorSweepInterval, idle containers past the idle timeout are stopped,
-// removed and dropped from the proxy. Called only when the pool is enabled.
+// SweepLoop runs until ctx is cancelled. Every ConnectorSweepInterval it
+// removes idle containers past the idle timeout, retries the removals that
+// failed, and drops tokens and routes nothing uses any more.
 func (m *Manager) SweepLoop(ctx context.Context) {
-	if m.pool == nil {
-		return
-	}
 	ticker := time.NewTicker(ConnectorSweepInterval)
 	defer ticker.Stop()
 	for {
@@ -933,39 +1026,77 @@ func (m *Manager) SweepLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, e := range m.pool.Sweep(time.Now()) {
-				m.sweepContainer(e)
-			}
-			// Bound retained proxy credentials to live execs + pooled creators.
-			m.gcEgressTokens()
+			m.sweep(ctx, time.Now())
 		}
 	}
 }
 
-// DrainPool force-collects every IDLE pooled container regardless of idle age
-// and tears it down (Stop+Cleanup+proxy removal) via sweepContainer. Shutdown
-// drain: workerCancel() only stops the SweepLoop — without an explicit drain
-// every idle pooled container would outlive the worker as an up-forever
-// orphan. Busy containers (live executions) are never touched: job draining
-// (wait group) happens upstream before this runs. No-op when the pool is
-// disabled (legacy 1:1 model has nothing pooled).
-func (m *Manager) DrainPool() {
-	if m.pool == nil {
-		return
+func (m *Manager) sweep(ctx context.Context, now time.Time) {
+	if m.pool != nil {
+		// Tracked as removals the moment they leave the pool: they are stopped
+		// one by one, and a Shutdown meanwhile must find the ones still waiting.
+		m.mu.Lock()
+		stale := m.pool.Sweep(now)
+		for _, e := range stale {
+			m.beginRemoval(runtime.Handle{ID: e.ID})
+		}
+		m.mu.Unlock()
+		for _, e := range stale {
+			m.endRemoval(runtime.Handle{ID: e.ID}, m.sweepContainer(e))
+		}
 	}
-	// A far-future "now": Sweep collects only entries idle past the timeout,
-	// and at shutdown EVERY idle entry is due — advance now past the idle
-	// timeout so age is irrelevant.
-	future := time.Now().Add(m.pool.idleTimeout + time.Minute)
-	for _, e := range m.pool.Sweep(future) {
-		m.sweepContainer(e)
+	m.retryRemovals(ctx)
+	// Bound retained proxy credentials to live execs + pooled creators.
+	m.gcEgressTokens()
+}
+
+// Shutdown removes every container of this worker at once, busy or idle, and
+// ends the executions in them. No graceful stop: work had its chance to finish
+// before this, and the container of a stopped worker is up forever. It returns
+// when all are gone or ctx ends.
+func (m *Manager) Shutdown(ctx context.Context) {
+	leaving := map[string]runtime.Handle{}
+	m.mu.Lock()
+	for id, e := range m.execs {
+		leaving[e.Handle.ID] = e.Handle
+		e.State = StateCancelled
+		m.untrackLocked(id)
+		m.deleteRoutes(id)
+		if m.binder != nil {
+			m.binder.ReleaseExec(id)
+		}
 	}
+	if m.pool != nil {
+		for _, id := range m.pool.TakeAll() {
+			leaving[id] = runtime.Handle{ID: id}
+		}
+	}
+	evictor := m.evictor
+	m.mu.Unlock()
+	m.removeMu.Lock()
+	for id, r := range m.removing {
+		leaving[id] = r.handle
+	}
+	m.removeMu.Unlock()
+
+	var wg sync.WaitGroup
+	for id, h := range leaving {
+		wg.Go(func() {
+			if m.removeContainer(ctx, h, false) != nil && ctx.Err() == nil {
+				_ = m.removeContainer(ctx, h, false)
+			}
+			if evictor != nil {
+				evictor.RemoveContainer(id)
+			}
+		})
+	}
+	wg.Wait()
 	m.gcEgressTokens()
 }
 
 // sweepContainer tears down one expired idle container (Stop+Cleanup) and
 // removes it from the proxy. Best-effort: failures are logged, never fatal.
-func (m *Manager) sweepContainer(e poolEntry) {
+func (m *Manager) sweepContainer(e poolEntry) error {
 	// A swept entry that still names an execution (defensive: released entries
 	// are cleared by ReleaseToIdle) drops that execution's single-use token
 	// with it — no token survives the container that carried it.
@@ -978,16 +1109,14 @@ func (m *Manager) sweepContainer(e poolEntry) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), ConnectorCleanupTimeout)
 	defer cancel()
-	if err := m.rt.Cancel(ctx, runtime.Handle{ID: e.ID}); err != nil {
-		m.logError("pool sweep stop failed", err)
-	}
-	if err := m.rt.Cleanup(ctx, runtime.Handle{ID: e.ID}); err != nil {
-		m.logError("pool sweep cleanup failed", err)
-	}
+	err := m.removeContainer(ctx, runtime.Handle{ID: e.ID}, true)
 	if m.evictor != nil {
 		m.evictor.RemoveContainer(e.ID)
 	}
-	m.logInfo("pool sweep: idle container %s removed (pool_key=%s)", e.ID, e.PoolKey)
+	if err == nil {
+		m.logInfo("pool sweep: idle container %s removed (pool_key=%s)", e.ID, e.PoolKey)
+	}
+	return err
 }
 
 // ActiveCount returns the number of active executions.
@@ -1043,7 +1172,7 @@ func (m *Manager) ProxyAuth(token string) (string, bool) {
 
 // gcEgressTokens drops retained tokens no live execution or pooled creator
 // needs, and every route whose execution is gone (gcEgressRoutes). Runs each
-// SweepLoop tick and in DrainPool. mu is held throughout so a Submit cannot
+// SweepLoop tick and in Shutdown. mu is held throughout so a Submit cannot
 // mint a token or route between the snapshot and the deletes; in-flight
 // Submits (pending) are kept.
 func (m *Manager) gcEgressTokens() {

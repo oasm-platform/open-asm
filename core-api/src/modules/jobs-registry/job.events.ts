@@ -17,4 +17,9 @@ export interface JobResultSyncedEvent {
   job: Job;
   /** Taken before the sync: rows the job wrote are at or after it. */
   syncStartedAt: Date;
+  /**
+   * The scan stopped early: what it reported is real, what it did not report
+   * proves nothing.
+   */
+  partial: boolean;
 }

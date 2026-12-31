@@ -114,18 +114,72 @@ func TestPoolWaitDeadlineRestartsOnFreedSlot(t *testing.T) {
 	d := newPoolWaitDeadline(start, budget)
 
 	// Third job in a cap-1 queue: two full-length scans finish ahead of it.
-	if d.expired(start.Add(budget-time.Second), 0) {
+	if d.expired(start.Add(budget-time.Second), 0, false) {
 		t.Fatal("expired before the budget")
 	}
-	if d.expired(start.Add(budget+time.Second), 1) {
+	if d.expired(start.Add(budget+time.Second), 1, false) {
 		t.Fatal("first scan freed a slot: budget must restart")
 	}
-	if d.expired(start.Add(2*budget), 2) {
+	if d.expired(start.Add(2*budget), 2, false) {
 		t.Fatal("second scan freed a slot: budget must restart")
 	}
 
 	// Wedged: nothing freed for a whole budget after the last progress.
-	if !d.expired(start.Add(3*budget+time.Second), 2) {
+	if !d.expired(start.Add(3*budget+time.Second), 2, false) {
 		t.Fatal("no slot freed for the whole budget: must expire")
+	}
+
+	// A scan holds the slot for five budgets, within its own limit.
+	d = newPoolWaitDeadline(start, budget)
+	if d.expired(start.Add(5*budget), 0, true) || d.expired(start.Add(6*budget-time.Second), 0, false) {
+		t.Fatal("a slot in use must restart the budget")
+	}
+	if !d.expired(start.Add(6*budget+time.Second), 0, false) {
+		t.Fatal("not in use for the whole budget: must expire")
+	}
+}
+
+// A job queued on a full pool starts when a slot frees up, not at the next
+// poll.
+func TestProcessConnectorJobStartsWhenASlotFrees(t *testing.T) {
+	resetWorkerGlobals()
+	client, _, fakeRT := newWorkerTestSetup(t)
+	mgr := execution.NewManager(fakeRT, 0)
+	mgr.SetPool(execution.NewPoolManager(time.Minute, 1, 1))
+	proxy := connector.NewProxy()
+	released := make(chan struct{}, 1)
+	endDrain(t, proxy, "job-queued", released)
+
+	const image = "ghcr.io/oasm-platform/connector-nmap:7.97"
+	occupier, err := mgr.Submit(context.Background(), execution.JobSpec{Tool: "nmap", Image: image, JobID: "job-occupier"})
+	if err != nil {
+		t.Fatalf("Submit (occupier): %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	go func() {
+		processConnectorJob(ctx, &pb.Job{Id: "job-queued", Tool: "nmap", Image: image}, client, make(chan TuiEvent, 256), mgr, proxy, func() { released <- struct{}{} }, time.Now(), "ports_scanner")
+		close(started)
+	}()
+	time.Sleep(200 * time.Millisecond) // let it find the pool full
+	select {
+	case <-started:
+		t.Fatal("the job did not wait for a slot")
+	default:
+	}
+
+	freedAt := time.Now()
+	if err := mgr.Release(context.Background(), occupier); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the job never started")
+	}
+	if waited := time.Since(freedAt); waited > 500*time.Millisecond {
+		t.Fatalf("the job started %s after the slot was freed", waited)
 	}
 }

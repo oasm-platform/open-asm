@@ -174,8 +174,10 @@ task worker:dev
 With custom parameters:
 
 ```bash
-task worker:dev replicas=3 maxJobs=10 apiKey=<your-api-key> network=<target-network>
+task worker:dev replicas=3 apiKey=<your-api-key> network=<target-network>
 ```
+
+The worker takes jobs while its free CPU/RAM has room for them. Add `maxJobs=<n>` for a hard ceiling.
 
 To run workers in app mode (env-driven, the variant used by the Docker image):
 

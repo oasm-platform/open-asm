@@ -442,11 +442,15 @@ describe('JobsRegistryController', () => {
     it('batch-claims as the authenticated worker', async () => {
       mockJobsRegistryService.getNextJobs.mockResolvedValue([]);
 
-      await grpc.nextBatch({ id: 'someone-elses-worker', limit: 3 }, metadata);
+      await grpc.nextBatch(
+        { id: 'someone-elses-worker', limit: 3, skipTools: ['nikto'] },
+        metadata,
+      );
 
       expect(mockJobsRegistryService.getNextJobs).toHaveBeenCalledWith(
         'worker-1',
         3,
+        { skipTools: ['nikto'] },
       );
     });
 

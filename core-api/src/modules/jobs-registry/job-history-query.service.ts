@@ -616,7 +616,10 @@ export class JobHistoryQueryService {
     };
   }
 
-  /** Latest error-log message for any job of the run, if one exists. */
+  /**
+   * Latest error-log message for any job of the run, if one exists. Completed
+   * jobs do not count: theirs says why a result is partial.
+   */
   private async findRunFailureReason(
     historyId: string,
   ): Promise<string | null> {
@@ -624,6 +627,7 @@ export class JobHistoryQueryService {
       .createQueryBuilder('log')
       .innerJoin('log.job', 'job')
       .where('job.jobHistoryId = :historyId', { historyId })
+      .andWhere('job.status != :completed', { completed: JobStatus.COMPLETED })
       .orderBy('log.createdAt', 'DESC')
       .select('log.logMessage', 'message')
       .limit(1)

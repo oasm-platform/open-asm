@@ -65,7 +65,7 @@
   "telemetry.memory": "Bộ nhớ",
   "telemetry.ofTotal": "trên {total}",
   "telemetry.jobs": "Job",
-  "telemetry.jobsDetail": "Đang chạy / mức đồng thời cấu hình",
+  "telemetry.jobsDetail": "Đang chạy",
   "telemetry.uptime": "Thời gian chạy",
   "telemetry.uptimeDetail": "Thời gian chạy của tiến trình worker hiện tại",
   "telemetry.containers": "Container",

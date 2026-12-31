@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"oasm-worker/internal/execution"
 	workers "oasm-worker/internal/gen/workers"
@@ -35,7 +36,8 @@ type Provider struct {
 	manager        Manager
 	connector      ConnectorState
 	activeJobs     func() int
-	maxConcurrency int
+	available      func() int
+	maxConcurrency int // the operator's ceiling, 0 = none
 	runMode        string
 	version        string
 	instanceID     string
@@ -48,6 +50,7 @@ func NewProvider(
 	manager Manager,
 	connector ConnectorState,
 	activeJobs func() int,
+	available func() int,
 	maxConcurrency int,
 	runMode string,
 	version string,
@@ -59,6 +62,9 @@ func NewProvider(
 	if activeJobs == nil {
 		activeJobs = func() int { return 0 }
 	}
+	if available == nil {
+		available = func() int { return 0 }
+	}
 	if version == "" {
 		version = "dev"
 	}
@@ -66,6 +72,7 @@ func NewProvider(
 		manager:        manager,
 		connector:      connector,
 		activeJobs:     activeJobs,
+		available:      available,
 		maxConcurrency: maxConcurrency,
 		runMode:        runMode,
 		version:        version,
@@ -136,6 +143,7 @@ func (p *Provider) Snapshot(ctx context.Context) (*workers.WorkerTelemetryReques
 		Jobs: &workers.WorkerJobTelemetry{
 			Active:         uint32(max(0, p.activeJobs())),
 			MaxConcurrency: uint32(max(0, maxConcurrency)),
+			Available:      proto.Uint32(uint32(max(0, p.available()))),
 		},
 		Containers: &workers.WorkerContainersTelemetry{
 			Supported: supported,

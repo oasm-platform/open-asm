@@ -17,8 +17,14 @@ import { Job } from './entities/job.entity';
 import { JobsRegistryService } from './jobs-registry.service';
 import { canRouteUpstream } from './upstream-dispatch.policy';
 
-/** Long enough to outlast the worker's local wait for a container slot. */
-const CUSTOM_TEMPLATE_URL_TTL_SECONDS = 3600;
+/**
+ * Long enough to outlast the worker's local wait for a container slot: a scan
+ * ahead may take a day (nikto).
+ */
+const CUSTOM_TEMPLATE_URL_TTL_SECONDS = 48 * 3600;
+
+/** Each name is a bind parameter; a worker holds back far fewer tools. */
+const MAX_SKIP_TOOLS = 256;
 
 /** What the nuclei connector downloads for one saved template. */
 interface CustomTemplateRef {
@@ -71,7 +77,10 @@ export class JobDispatchService {
   public async getNextJobs(
     workerId: string,
     limit: number,
-    { allowUpstream = true }: { allowUpstream?: boolean } = {},
+    {
+      allowUpstream = true,
+      skipTools: requestedSkips = [],
+    }: { allowUpstream?: boolean; skipTools?: string[] } = {},
   ): Promise<GetNextJobResult[]> {
     // A worker controls how many slots it asks to fill, but never how much of
     // the queue one claim may drain.
@@ -79,6 +88,8 @@ export class JobDispatchService {
       1,
       Math.min(Math.floor(limit), MAX_JOB_CLAIM_SIZE),
     );
+
+    const skipTools = [...new Set(requestedSkips)].slice(0, MAX_SKIP_TOOLS);
 
     // [OPT-2] Fetch worker OUTSIDE transaction to reduce lock hold time
     const worker = await this.dataSource.getRepository(WorkerInstance).findOne({
@@ -148,6 +159,12 @@ export class JobDispatchService {
         queryBuilder.andWhere('tool.name IN (:...names)', {
           names: allowedToolNames,
         });
+        // `IN ()` is invalid SQL.
+        if (skipTools.length > 0) {
+          queryBuilder.andWhere('tool.name NOT IN (:...skipTools)', {
+            skipTools,
+          });
+        }
 
         // [OPT-6] Eligibility moved into the WHERE clause. It used to be a
         // post-query check that rolled the whole claim back, so one ineligible
@@ -293,7 +310,7 @@ export class JobDispatchService {
   }
 
   /**
-   * Swaps each job's `customTemplateIds` for short-lived presigned URLs at
+   * Swaps each job's `customTemplateIds` for presigned URLs at
    * claim time, so no credential is ever stored on a job and a re-run gets
    * fresh ones. A job whose templates are gone is failed, not dispatched:
    * without them nuclei would run its whole baked collection instead.

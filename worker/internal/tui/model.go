@@ -67,8 +67,7 @@ type Model struct {
 
 	activities []activityEntry
 
-	activeJobs     int
-	maxConcurrency int
+	activeJobs int
 
 	focus focusTarget
 
@@ -92,10 +91,9 @@ type activityEntry struct {
 
 func NewModel(cfg *config.Config, events <-chan worker.TuiEvent) Model {
 	m := Model{
-		cfg:            cfg,
-		events:         events,
-		outputLines:    make(map[string][]string),
-		maxConcurrency: cfg.MaxConcurrency,
+		cfg:         cfg,
+		events:      events,
+		outputLines: make(map[string][]string),
 	}
 
 	m.headerComp = newHeaderModel()
@@ -114,6 +112,13 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Only a worker event asks for the next one: with several waiting, events
+	// would overtake each other.
+	if event, ok := msg.(eventMsg); ok {
+		next, cmd := m.Update(event.msg)
+		return next, tea.Batch(cmd, waitForEvent(m.events))
+	}
+
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
@@ -207,7 +212,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 	case jobStartedMsg:
 		m.jobsTable.handleJobStarted(msg)
-		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs), maxConcurrency: m.maxConcurrency})
+		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs)})
 		m.eventsList.addEvent(activityEntry{
 			text:      fmt.Sprintf("Job %s started", msg.id[:min(len(msg.id), 8)]),
 			level:     "info",
@@ -218,7 +223,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case jobCompletedMsg:
 		m.jobsTable.handleJobCompleted(msg)
-		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs), maxConcurrency: m.maxConcurrency})
+		m.headerComp.update(metricsMsg{activeJobs: len(m.jobsTable.jobs)})
 		level := "success"
 		status := "completed"
 		if !msg.success {
@@ -284,7 +289,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pulls.update(msg.id, msg.image, msg.pulled, msg.done)
 	}
 
-	cmds = append(cmds, waitForEvent(m.events))
 	return m, tea.Batch(cmds...)
 }
 
@@ -361,13 +365,16 @@ func (m Model) View() tea.View {
 	return tea.NewView(strings.Join(parts, "\n"))
 }
 
+// eventMsg is a message that came from the worker.
+type eventMsg struct{ msg tea.Msg }
+
 func waitForEvent(events <-chan worker.TuiEvent) tea.Cmd {
 	return func() tea.Msg {
 		event, ok := <-events
-		if !ok {
+		if !ok || event.Type == worker.EventStopped {
 			return tea.QuitMsg{}
 		}
-		return eventToMsg(event)
+		return eventMsg{eventToMsg(event)}
 	}
 }
 
@@ -402,7 +409,7 @@ func eventToMsg(event worker.TuiEvent) tea.Msg {
 	case worker.EventError:
 		return errorMsg{source: event.Source, message: event.Message, timestamp: event.Timestamp}
 	case worker.EventMetrics:
-		return metricsMsg{activeJobs: event.ActiveJobs, maxConcurrency: event.MaxConcurrency}
+		return metricsMsg{activeJobs: event.ActiveJobs}
 	case worker.EventSessionCreated:
 		return sessionCreatedMsg{id: event.SessionID, createdAt: event.Timestamp}
 	case worker.EventSessionCommand:

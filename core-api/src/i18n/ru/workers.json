@@ -68,7 +68,7 @@
   "telemetry.memory": "Память",
   "telemetry.ofTotal": "из {total}",
   "telemetry.jobs": "Задачи",
-  "telemetry.jobsDetail": "Активные / настроенный параллелизм",
+  "telemetry.jobsDetail": "Активные",
   "telemetry.uptime": "Время работы",
   "telemetry.uptimeDetail": "Время работы текущего процесса воркера",
   "telemetry.containers": "Контейнеры",

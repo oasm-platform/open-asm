@@ -292,8 +292,6 @@ export function WorkerTelemetry({
   const memoryTotal = numberValue(telemetry.node.memoryTotalBytes);
   const memoryPercent = memoryTotal > 0 ? (memoryUsed / memoryTotal) * 100 : 0;
   const activeJobs = telemetry.jobs.active;
-  const maxJobs = telemetry.jobs.maxConcurrency;
-  const jobPercent = maxJobs > 0 ? (activeJobs / maxJobs) * 100 : 0;
   const containerItems = telemetry.containers.items;
   const pageCount = Math.max(1, Math.ceil(containerItems.length / CONTAINERS_PER_PAGE));
   const currentPage = Math.min(containerPage, pageCount);
@@ -345,9 +343,8 @@ export function WorkerTelemetry({
           <MetricCard
             icon={Gauge}
             label={t('workers.telemetry.jobs')}
-            value={`${activeJobs} / ${maxJobs || '∞'}`}
+            value={String(activeJobs)}
             detail={t('workers.telemetry.jobsDetail')}
-            progress={jobPercent}
             testId="telemetry-jobs"
           />
           <MetricCard

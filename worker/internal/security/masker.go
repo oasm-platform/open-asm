@@ -21,6 +21,7 @@ const secretMask = "***"
 // that echoes its command line or config must not leak them further.
 type SecretMasker struct {
 	replacer *strings.Replacer
+	secrets  []string
 }
 
 // NewSecretMasker collects the secrets of one job: the string config values
@@ -39,22 +40,26 @@ func NewSecretMasker(config, inputs map[string]any, extra ...string) *SecretMask
 
 	// Longest first, so a secret that contains another is hidden whole.
 	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < minSecretLength })
 	var pairs []string
 	for _, s := range secrets {
-		if len(s) >= minSecretLength {
-			pairs = append(pairs, s, secretMask)
-		}
+		pairs = append(pairs, s, secretMask)
 	}
 	if len(pairs) == 0 {
 		return nil
 	}
-	return &SecretMasker{replacer: strings.NewReplacer(pairs...)}
+	return &SecretMasker{replacer: strings.NewReplacer(pairs...), secrets: secrets}
 }
 
 // Mask returns text with every secret replaced. A nil masker (a job without
 // secrets) returns text unchanged.
 func (m *SecretMasker) Mask(text string) string {
 	if m == nil {
+		return text
+	}
+	// The replacer copies the text twice, also when there is nothing to hide:
+	// that is nearly always, and a result can be many MiB.
+	if !slices.ContainsFunc(m.secrets, func(s string) bool { return strings.Contains(text, s) }) {
 		return text
 	}
 	return m.replacer.Replace(text)

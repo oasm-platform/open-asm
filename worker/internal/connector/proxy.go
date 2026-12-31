@@ -56,6 +56,38 @@ type connStream struct {
 	ownerExecID string
 }
 
+// resultSink is one execution's result channel. The stream handler sends on it
+// and others close it, so ending goes in two steps: gone releases a blocked
+// send, then mu keeps the close from meeting one.
+type resultSink struct {
+	mu   sync.Mutex
+	ch   chan ResultMsg
+	gone chan struct{}
+}
+
+// send delivers msg, or drops it once the sink ended.
+func (s *resultSink) send(msg ResultMsg) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.gone:
+		return
+	default:
+	}
+	select {
+	case s.ch <- msg:
+	case <-s.gone:
+	}
+}
+
+// end closes the channel, which ends the drain. Call it once.
+func (s *resultSink) end() {
+	close(s.gone)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	close(s.ch)
+}
+
 type Proxy struct {
 	mu     sync.RWMutex
 	sendMu sync.Mutex
@@ -65,7 +97,7 @@ type Proxy struct {
 	// error. RegisterConnector's pending flush runs on the Connect handler
 	// goroutine while SendExecute runs on job goroutines, so all Sends
 	// funnel through this one mutex — one Send at a time.
-	chans  map[string]chan ResultMsg
+	chans  map[string]*resultSink
 	errors map[string]string
 	done   map[string]bool
 	// containers maps pooled container ID → its connector stream. A container
@@ -125,7 +157,7 @@ func (p *Proxy) logWarning(msg string, args ...any) {
 
 func NewProxy() *Proxy {
 	return &Proxy{
-		chans:      map[string]chan ResultMsg{},
+		chans:      map[string]*resultSink{},
 		errors:     map[string]string{},
 		done:       map[string]bool{},
 		containers: map[string]*connStream{},
@@ -337,17 +369,24 @@ func (p *Proxy) ReleaseExec(execID string) {
 
 // RemoveContainer removes a container and every execution bound to it from the
 // routing tables. The sweeper calls it after Stop+Cleanup; the connector
-// death path calls it after unexpected stream EOF.
+// death path calls it after unexpected stream EOF. An execution still bound to
+// it ends here (its result channel closes): without the container entry the
+// end of the stream can no longer be traced to it.
 func (p *Proxy) RemoveContainer(containerID string) {
 	p.mu.Lock()
 	delete(p.containers, containerID)
+	var bound []string
 	for execID, cid := range p.execIndex {
 		if cid == containerID {
 			delete(p.execIndex, execID)
 			delete(p.regChans, execID)
+			bound = append(bound, execID)
 		}
 	}
 	p.mu.Unlock()
+	for _, execID := range bound {
+		p.OnConnectorDown(execID)
+	}
 }
 
 // UnregisterConnector detaches a dead stream from its container (EOF / sweep)
@@ -450,32 +489,30 @@ func (p *Proxy) HasContainerStream(containerID string) bool {
 
 func (p *Proxy) Register(execID string, ch chan ResultMsg) {
 	p.mu.Lock()
-	p.chans[execID] = ch
+	p.chans[execID] = &resultSink{ch: ch, gone: make(chan struct{})}
 	p.mu.Unlock()
 }
 
+// ForwardResult hands a result to the execution's drain. It blocks while the
+// buffer is full, so no result is dropped, and returns when the execution ends.
 func (p *Proxy) ForwardResult(execID string, data []byte, findings []*pb.Finding) {
 	p.mu.RLock()
-	ch, ok := p.chans[execID]
+	sink, ok := p.chans[execID]
 	p.mu.RUnlock()
-	if !ok {
-		return
+	if ok {
+		sink.send(ResultMsg{Data: data, Findings: findings})
 	}
-	// Blocking send: the drain loop is the sole consumer and always drains
-	// until close, so a full buffer must never drop a result (the old
-	// select-default silently lost every finding beyond the 16-slot buffer).
-	// OnConnectorDown may close the channel while a send is blocked (health-
-	// fail path); sending into a closed channel panics, so the send is
-	// recover-guarded — a result dropped because the connector just died is
-	// acceptable, a worker crash is not.
-	defer func() { _ = recover() }()
-	ch <- ResultMsg{Data: data, Findings: findings}
 }
 
+// Unregister forgets an execution whose drain has stopped reading.
 func (p *Proxy) Unregister(execID string) {
 	p.mu.Lock()
+	sink, ok := p.chans[execID]
 	delete(p.chans, execID)
 	p.mu.Unlock()
+	if ok {
+		close(sink.gone)
+	}
 }
 
 // Has reports whether execID is registered.
@@ -486,11 +523,22 @@ func (p *Proxy) Has(execID string) bool {
 	return ok
 }
 
-// SetError stores an error message for an execution, set by the Done message.
+// SetError records why the worker stopped an execution.
 func (p *Proxy) SetError(execID, errMsg string) {
 	p.mu.Lock()
 	p.errors[execID] = errMsg
 	p.mu.Unlock()
+}
+
+// SetConnectorError stores the error of a Done message, unless the worker
+// already recorded why it stopped the execution: a connector told to stop only
+// reports that.
+func (p *Proxy) SetConnectorError(execID, errMsg string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.errors[execID]; !ok {
+		p.errors[execID] = errMsg
+	}
 }
 
 // PopError retrieves and removes the error for an execution.
@@ -545,10 +593,8 @@ func (p *Proxy) OnConnectorDown(execID string) {
 		delete(p.pendings, execID)
 		hadPending = true
 	}
-	ch, ok := p.chans[execID]
-	if ok {
-		delete(p.chans, execID)
-	}
+	sink, ok := p.chans[execID]
+	delete(p.chans, execID)
 	// Drop the registration signal WITHOUT closing it: the drain may already
 	// have consumed the close, and a double close would panic. After a
 	// down/timeout the drain no longer waits on registration.
@@ -558,10 +604,6 @@ func (p *Proxy) OnConnectorDown(execID string) {
 		p.logWarning("connector execute pending dropped: exec=%s (connector down)", execID)
 	}
 	if ok {
-		// close outside lock to avoid blocking
-		func() {
-			defer func() { _ = recover() }()
-			close(ch)
-		}()
+		sink.end()
 	}
 }

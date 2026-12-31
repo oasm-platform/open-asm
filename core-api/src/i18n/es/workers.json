@@ -66,7 +66,7 @@
   "telemetry.memory": "Memoria",
   "telemetry.ofTotal": "de {total}",
   "telemetry.jobs": "Trabajos",
-  "telemetry.jobsDetail": "Activos / concurrencia configurada",
+  "telemetry.jobsDetail": "Activos",
   "telemetry.uptime": "Tiempo activo",
   "telemetry.uptimeDetail": "Tiempo de ejecución del proceso actual del worker",
   "telemetry.containers": "Contenedores",

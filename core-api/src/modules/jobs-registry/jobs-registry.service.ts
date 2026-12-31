@@ -687,6 +687,10 @@ export class JobsRegistryService {
       'job-results',
     );
 
+    const queueId =
+      typeof dto.runGeneration === 'number'
+        ? `${dto.jobId}-${dto.runGeneration}-${workerId}`
+        : undefined;
     const bullJob = await this.jobResultQueue.add(
       BullMQName.JOB_RESULT,
       {
@@ -697,6 +701,9 @@ export class JobsRegistryService {
         runGeneration: dto.runGeneration,
       },
       {
+        // A worker whose call timed out sends the same report again. While the
+        // first is still queued or being stored, BullMQ ignores the second.
+        ...(queueId && { jobId: queueId }),
         attempts: 3,
         backoff: {
           type: 'exponential',
@@ -706,8 +713,37 @@ export class JobsRegistryService {
         removeOnFail: true,
       },
     );
+    if (queueId) {
+      await this.dropIgnoredResultFile(queueId, resultRef, fileName);
+    }
 
     return { jobId: bullJob.id ?? '', queueId: bullJob.queueName };
+  }
+
+  /**
+   * Deletes the file of a report BullMQ ignored as a repeat: the processor only
+   * knows the file of the first. Never fails the report, which core has.
+   */
+  private async dropIgnoredResultFile(
+    queueId: string,
+    resultRef: string,
+    fileName: string,
+  ): Promise<void> {
+    try {
+      const queued = (await this.jobResultQueue.getJob(queueId)) as
+        | { data?: { resultRef?: string } }
+        | undefined;
+      // Gone already: it was processed, or is a later report's. Either way
+      // nothing tells whose file it used, and the cleanup job takes leftovers.
+      const used = queued?.data?.resultRef;
+      if (used && used !== resultRef) {
+        await this.storageService.deleteFile(fileName, 'job-results');
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Could not check for a repeated result ${resultRef}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**
@@ -781,6 +817,24 @@ export class JobsRegistryService {
         logMessage: error.message,
         payload: JSON.stringify(dto.data),
       });
+    }
+  }
+
+  /**
+   * Notes on a completed job why its result is incomplete, where the console
+   * shows a job's errors. Never throws: the result itself is stored.
+   */
+  public async recordPartialResult(job: Job, reason: string): Promise<void> {
+    try {
+      await this.jobErrorLogRepo.save({
+        job,
+        logMessage: `Incomplete result: the scan stopped early (${reason})`,
+        payload: '',
+      });
+    } catch (error) {
+      this.logger.error(
+        `Could not note the incomplete result of job ${job.id} (${reason}): ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

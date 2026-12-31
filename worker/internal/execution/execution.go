@@ -32,4 +32,8 @@ type Execution struct {
 	CreatedAt      time.Time
 	StartedAt      time.Time
 	StateChangedAt time.Time
+	// timeout cancels the execution at its time limit; nil without one.
+	timeout *time.Timer
+	// deadline is when timeout fires. Guarded by Manager.mu.
+	deadline time.Time
 }

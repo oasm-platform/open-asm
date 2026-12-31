@@ -2948,7 +2948,10 @@ export type WorkerTelemetryNodeDto = {
 
 export type WorkerTelemetryJobsDto = {
   active: number;
-  maxConcurrency: number;
+  /** Ceiling set by the operator; 0 = none. */
+  maxConcurrency?: number;
+  /** Jobs the worker could take on top of the active ones. Absent on older workers. */
+  available?: number;
 };
 
 export type ManagedContainerTelemetryDtoRuntimeState =

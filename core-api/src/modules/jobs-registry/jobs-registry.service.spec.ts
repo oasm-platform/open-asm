@@ -1411,6 +1411,66 @@ describe('JobsRegistryService', () => {
       );
     });
 
+    it('gives a repeated report of a run the same queue id', async () => {
+      const report = { jobId: 'j1', error: false, runGeneration: 2 };
+      const ids: unknown[] = [];
+      for (const [worker, dto] of [
+        ['worker-1', report],
+        ['worker-1', report],
+        ['worker-2', report],
+        ['worker-1', { ...report, runGeneration: 3 }],
+        ['worker-1', { jobId: 'j1', error: false }],
+      ] as const) {
+        await service.updateResultByCategory(
+          worker,
+          dto,
+          ToolCategory.PORTS_SCANNER,
+        );
+        ids.push((queueAdd().mock.lastCall as [string, unknown, { jobId?: string }])[2].jobId);
+      }
+
+      expect(ids[1]).toBe(ids[0]);
+      expect(new Set(ids.slice(1, 4)).size).toBe(3);
+      // An older worker names no run: nothing tells its reports apart.
+      expect(ids[4]).toBeUndefined();
+    });
+
+    describe('the file of a repeated report', () => {
+      const report = { jobId: 'j1', error: false, runGeneration: 2 };
+      let getJob: jest.Mock;
+      let deleteFile: jest.Mock;
+
+      beforeEach(() => {
+        getJob = jest.fn();
+        deleteFile = jest.fn().mockResolvedValue(undefined);
+        Object.assign((service as unknown as { jobResultQueue: object }).jobResultQueue, { getJob });
+        Object.assign(mockStorageService, { deleteFile });
+      });
+
+      const send = () =>
+        service.updateResultByCategory('worker-1', report, ToolCategory.PORTS_SCANNER);
+
+      it('is deleted while the first one is queued', async () => {
+        getJob.mockResolvedValue({ data: { resultRef: 'job-results/first.json' } });
+        await send();
+        expect(deleteFile).toHaveBeenCalledTimes(1);
+        expect(deleteFile).toHaveBeenCalledWith(expect.stringMatching(/^j1-\d+\.json$/), 'job-results');
+      });
+
+      it('is kept when the queue took this report', async () => {
+        getJob.mockResolvedValue({ data: { resultRef: 'job-results/j1.json' } });
+        await send();
+        getJob.mockResolvedValue(undefined);
+        await send();
+        expect(deleteFile).not.toHaveBeenCalled();
+      });
+
+      it('does not fail the report when the check fails', async () => {
+        getJob.mockRejectedValue(new Error('redis is down'));
+        await expect(send()).resolves.toEqual({ jobId: 'bull-1', queueId: 'job-result' });
+      });
+    });
+
     it('queues the run a deprecated result names', async () => {
       await service.updateResult('worker-1', {
         jobId: 'j1',
@@ -1423,6 +1483,27 @@ describe('JobsRegistryService', () => {
         expect.objectContaining({ jobId: 'j1', runGeneration: 0 }),
         expect.anything(),
       );
+    });
+  });
+
+  describe('recordPartialResult', () => {
+    it('keeps the reason with the errors of the job', async () => {
+      await service.recordPartialResult({ id: 'j1' } as Job, 'time limit');
+
+      expect(mockJobErrorLogRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          job: { id: 'j1' },
+          logMessage: expect.stringContaining('time limit') as string,
+        }),
+      );
+    });
+
+    it('does not fail a stored result', async () => {
+      mockJobErrorLogRepository.save.mockRejectedValueOnce(new Error('db'));
+
+      await expect(
+        service.recordPartialResult({ id: 'j1' } as Job, 'time limit'),
+      ).resolves.toBeUndefined();
     });
   });
 

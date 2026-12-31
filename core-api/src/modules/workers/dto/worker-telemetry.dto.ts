@@ -30,8 +30,18 @@ export class WorkerTelemetryJobsDto {
   @ApiProperty()
   active: number;
 
-  @ApiProperty()
-  maxConcurrency: number;
+  @ApiProperty({
+    required: false,
+    description: 'Ceiling set by the operator; 0 = none.',
+  })
+  maxConcurrency?: number;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Jobs the worker could take on top of the active ones. Absent on older workers.',
+  })
+  available?: number;
 }
 
 export class ManagedContainerTelemetryDto {

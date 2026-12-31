@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,27 +89,27 @@ type sessionSandbox struct {
 	sessionID string
 	rootPath  string              // host session dir; empty when containerized
 	container agentCommandSandbox // non-nil: commands run in a sandbox container
-	mu        sync.Mutex
 }
 
-func newSessionSandbox(workspaceRoot, sessionID string, container agentCommandSandbox) (*sessionSandbox, error) {
+// sessionSandboxOf names where a session's commands run, creating nothing.
+func sessionSandboxOf(workspaceRoot, sessionID string, container agentCommandSandbox) *sessionSandbox {
 	if container != nil {
 		// The container is created lazily on the first command; no host dir,
 		// so nothing of the session ever lands on the worker's filesystem.
-		return &sessionSandbox{sessionID: sessionID, container: container}, nil
+		return &sessionSandbox{sessionID: sessionID, container: container}
 	}
+	return &sessionSandbox{sessionID: sessionID, rootPath: filepath.Join(workspaceRoot, sessionID)}
+}
 
-	sessionDir := filepath.Join(workspaceRoot, sessionID)
-
-	// 0700: other sessions' commands run as the same OS user on this path.
-	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
-		return nil, fmt.Errorf("failed to create session directory: %w", err)
+func newSessionSandbox(workspaceRoot, sessionID string, container agentCommandSandbox) (*sessionSandbox, error) {
+	s := sessionSandboxOf(workspaceRoot, sessionID, container)
+	if s.container == nil {
+		// 0700: other sessions' commands run as the same OS user on this path.
+		if err := os.MkdirAll(s.rootPath, 0o700); err != nil {
+			return nil, fmt.Errorf("failed to create session directory: %w", err)
+		}
 	}
-
-	return &sessionSandbox{
-		sessionID: sessionID,
-		rootPath:  sessionDir,
-	}, nil
+	return s, nil
 }
 
 func (s *sessionSandbox) resolvePath(path string) (string, error) {
@@ -143,10 +144,8 @@ func (s *sessionSandbox) resolvePath(path string) (string, error) {
 }
 
 func (s *sessionSandbox) close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.container != nil {
-		// Detached: the stream ctx is usually already cancelled here, and a
+		// Detached: at shutdown the worker's ctx is already cancelled here, and a
 		// leaked sandbox would keep the session's files and processes alive.
 		cctx, cancel := newDetachedCleanupContext()
 		defer cancel()
@@ -162,82 +161,29 @@ func (s *sessionSandbox) close() error {
 // browser calls.
 func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Client, workspaceRoot string, toolPath string, cmdSandbox agentCommandSandbox, proxy *agentProxy, browser browserCaller, events chan<- TuiEvent, runTool func(sessionID string, run *pb.ToolRun, send toolResultSender), cancelTool func(sessionID string) bool) {
 	log := NewTuiLogger(events, "RemoteExec")
-	remoteSem := make(chan struct{}, 16)
+	commands := newCommandRunner(remoteCommandSlots, workspaceRoot, toolPath, cmdSandbox, proxy, events)
+	defer commands.stop()
 
-	// Sandboxed sessions live across stream reconnects and end on idle (see
-	// sandboxSessions); host sessions stay per stream, as before.
-	var sbSessions *sandboxSessions
-	if cmdSandbox != nil {
-		sbSessions = newSandboxSessions(sandboxIdleTTL, maxLiveSandboxes, func(sessionID string) {
-			cctx, cancel := newDetachedCleanupContext()
-			defer cancel()
-			if err := cmdSandbox.Close(cctx, sessionID); err != nil {
-				log.ErrorE("Failed to remove session sandbox", err)
-			} else {
-				log.Info("Cleaned up session sandbox: %s", sessionID)
-			}
-			Emit(events, TuiEvent{Type: EventSessionClosed, SessionID: sessionID})
-		})
-		defer sbSessions.closeAll()
-	}
-
-	for {
+	var backoff streamBackoff
+	for wait := time.Duration(0); ; {
 		select {
 		case <-ctx.Done():
 			log.Info("Remote execute handler shutting down")
 			return
-		default:
+		case <-time.After(wait):
 		}
 
 		log.Info("Subscribing to remote execute stream...")
 
 		handler, err := grpcClient.RemoteExecuteSubscribe(ctx)
 		if err != nil {
-			log.ErrorE("Failed to subscribe, retrying in 5s", err)
-
-			timer := time.NewTimer(5 * time.Second)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-				continue
-			}
+			wait = backoff.next(0)
+			log.ErrorE(fmt.Sprintf("Failed to subscribe, retrying in %s", wait.Round(time.Millisecond)), err)
+			continue
 		}
+		openedAt := time.Now()
 
 		log.Success("Remote execute stream connected (worker: %s)", grpcClient.WorkerID())
-
-		activeSessions := make(map[string]*sessionSandbox)
-		var sessionsMu sync.Mutex
-
-		getOrCreateSandbox := func(sessionID string) (*sessionSandbox, error) {
-			sessionsMu.Lock()
-			defer sessionsMu.Unlock()
-
-			if sb, ok := activeSessions[sessionID]; ok {
-				return sb, nil
-			}
-
-			sb, err := newSessionSandbox(workspaceRoot, sessionID, cmdSandbox)
-			if err != nil {
-				return nil, err
-			}
-
-			activeSessions[sessionID] = sb
-			if sb.container != nil {
-				log.Info("Session sandbox: %s -> isolated container", sessionID)
-			} else {
-				log.Info("Session sandbox: %s -> %s", sessionID, sb.rootPath)
-			}
-
-			Emit(events, TuiEvent{
-				Type:          EventSessionCreated,
-				SessionID:     sessionID,
-				SessionActive: true,
-			})
-
-			return sb, nil
-		}
 
 		for {
 			resp, err := handler.Next(ctx)
@@ -274,40 +220,8 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 					continue
 				}
 
-				if sbSessions != nil {
-					startSandboxedCommand(ctx, handler, resp, sbSessions, cmdSandbox, remoteSem, events, toolPath)
-					continue
-				}
-
-				sb, err := getOrCreateSandbox(sessionID)
-				if err != nil {
-					log.ErrorE("Failed to create session sandbox", err)
-					_ = handler.SendError(ctx, fmt.Sprintf("failed to create session workspace: %v", err))
-					continue
-				}
-
-				Emit(events, TuiEvent{
-					Type:           EventSessionCommand,
-					SessionID:      sessionID,
-					SessionCommand: command,
-				})
-
-				// Capture ids at command-receive time to avoid misattribution if
-				// Next() overwrites handler ids before the goroutine sends.
-				cmdID := resp.Id
-				cmdWorkerID := resp.WorkerId
-				intercept := resp.GetInterceptTls()
-				send := commandSender{h: handler, sessionID: sessionID, cmdID: cmdID}
-				select {
-				case remoteSem <- struct{}{}:
-					go func() {
-						defer func() { <-remoteSem }()
-						executeRemoteCommand(ctx, send, sessionID, command, sb, events, toolPath, proxy, intercept)
-					}()
-				default:
-					log.Warning("remote exec concurrency limit reached")
-					_ = handler.SendErrorFor(ctx, sessionID, cmdID, cmdWorkerID, "server busy")
-				}
+				send := commandSender{h: handler, sessionID: sessionID, cmdID: resp.Id}
+				commands.start(ctx, send, sessionID, command, resp.GetInterceptTls())
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_RUN_TOOL:
 				run := resp.GetToolRun()
@@ -329,6 +243,9 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 				if cancelTool(resp.SessionId) {
 					log.Info("Agent tool run cancelled: %s", resp.SessionId)
 				}
+				if commands.running.cancel(resp.SessionId) {
+					log.Info("Agent command cancelled: %s", resp.SessionId)
+				}
 
 			case pb.RemoteExecuteSubscribeEventType_REMOTE_EXECUTE_SUBSCRIBE_EVENT_BROWSER_CALL:
 				startBrowserCall(ctx, handler, resp, browser)
@@ -346,61 +263,125 @@ func startRemoteExecuteHandler(ctx context.Context, grpcClient *grpcclient.Clien
 			}
 		}
 
-		sessionsMu.Lock()
-		for sessionID, sb := range activeSessions {
-			if sb != nil {
-				if err := sb.close(); err != nil {
-					log.ErrorE("Failed to cleanup session sandbox", err)
-				} else {
-					log.Info("Cleaned up session sandbox: %s", sessionID)
-				}
-			}
-
-			Emit(events, TuiEvent{
-				Type:      EventSessionClosed,
-				SessionID: sessionID,
-			})
-
-			delete(activeSessions, sessionID)
-		}
-		sessionsMu.Unlock()
+		wait = backoff.next(time.Since(openedAt))
 	}
 }
 
-// startSandboxedCommand runs one COMMAND event in its session's sandbox,
-// tracked by sbSessions so the container is removed once the session idles.
-func startSandboxedCommand(ctx context.Context, handler *grpcclient.RemoteExecuteHandler, resp *pb.RemoteExecuteSubscribeResponse, sbSessions *sandboxSessions, cmdSandbox agentCommandSandbox, remoteSem chan struct{}, events chan<- TuiEvent, toolPath string) {
-	log := NewTuiLogger(events, "RemoteExec")
-	sessionID, command := resp.SessionId, resp.Command
-	// Captured now: Next() overwrites handler ids before the goroutine sends
-	cmdID, cmdWorkerID := resp.Id, resp.WorkerId
+// remoteCommandSlots is how many agent commands run at once.
+const remoteCommandSlots = 16
 
-	ok, isNew := sbSessions.begin(sessionID)
+// Vars (not const) so tests can shrink them.
+var (
+	// agentCommandTimeout bounds one agent command. Core stops waiting for a
+	// command after 60s and cancels it; this holds when that cancel is lost.
+	agentCommandTimeout = 90 * time.Second
+	// outputGrace is how long a killed host command's output stays open. A
+	// process that left the command's group survives the kill and would hold
+	// it, and with it the slot, for as long as it likes.
+	outputGrace = 2 * time.Second
+)
+
+// commandRunner runs the agents' shell commands. It outlives the stream: a
+// reconnect must neither kill a running command nor take away its session.
+type commandRunner struct {
+	workspaceRoot string
+	toolPath      string
+	sandbox       agentCommandSandbox // nil = on the host
+	proxy         *agentProxy
+	events        chan<- TuiEvent
+	log           *TuiLogger
+	slots         chan struct{}
+	sessions      *sandboxSessions
+	running       *agentToolRuns
+}
+
+func newCommandRunner(slots int, workspaceRoot, toolPath string, sandbox agentCommandSandbox, proxy *agentProxy, events chan<- TuiEvent) *commandRunner {
+	r := &commandRunner{
+		workspaceRoot: workspaceRoot,
+		toolPath:      toolPath,
+		sandbox:       sandbox,
+		proxy:         proxy,
+		events:        events,
+		log:           NewTuiLogger(events, "RemoteExec"),
+		slots:         make(chan struct{}, slots),
+		running:       newAgentToolRuns(),
+	}
+	limit := maxLiveSandboxes
+	if sandbox == nil {
+		limit = math.MaxInt // an idle host session is only a directory
+	}
+	r.sessions = newSandboxSessions(sandboxIdleTTL, limit, r.closeSession)
+	return r
+}
+
+func (r *commandRunner) closeSession(sessionID string) {
+	if err := sessionSandboxOf(r.workspaceRoot, sessionID, r.sandbox).close(); err != nil {
+		r.log.ErrorE("Failed to cleanup session sandbox", err)
+	} else {
+		r.log.Info("Cleaned up session sandbox: %s", sessionID)
+	}
+	Emit(r.events, TuiEvent{Type: EventSessionClosed, SessionID: sessionID})
+}
+
+// stop waits for the running commands, whose context the caller has
+// cancelled, and then removes every session: a directory must not go while a
+// command still runs in it.
+func (r *commandRunner) stop() {
+	r.running.stopAndWait()
+	r.sessions.closeAll()
+}
+
+// start runs one command in the background, or reports why it cannot.
+func (r *commandRunner) start(ctx context.Context, send remoteResultSender, sessionID, command string, intercept bool) {
+	select {
+	case r.slots <- struct{}{}:
+	default:
+		r.log.Warning("remote exec concurrency limit reached")
+		_ = send.SendError(ctx, "server busy")
+		return
+	}
+	freeSlot := func() { <-r.slots }
+
+	ok, isNew := r.sessions.begin(sessionID)
 	if !ok {
-		log.Warning("agent sandbox limit reached (%d live)", maxLiveSandboxes)
-		_ = handler.SendErrorFor(ctx, sessionID, cmdID, cmdWorkerID, "too many active agent sandboxes on this worker, try again shortly")
+		freeSlot()
+		r.log.Warning("agent sandbox limit reached (%d live)", maxLiveSandboxes)
+		_ = send.SendError(ctx, "too many active agent sandboxes on this worker, try again shortly")
+		return
+	}
+	sb, err := newSessionSandbox(r.workspaceRoot, sessionID, r.sandbox)
+	if err != nil {
+		r.sessions.end(sessionID)
+		freeSlot()
+		r.log.ErrorE("Failed to create session sandbox", err)
+		_ = send.SendError(ctx, fmt.Sprintf("failed to create session workspace: %v", err))
+		return
+	}
+	runCtx, done, ok := r.running.start(ctx, sessionID)
+	if !ok { // the worker is stopping
+		r.sessions.end(sessionID)
+		freeSlot()
 		return
 	}
 	if isNew {
-		log.Info("Session sandbox: %s -> isolated container", sessionID)
-		Emit(events, TuiEvent{Type: EventSessionCreated, SessionID: sessionID, SessionActive: true})
+		where := sb.rootPath
+		if sb.container != nil {
+			where = "isolated container"
+		}
+		r.log.Info("Session sandbox: %s -> %s", sessionID, where)
+		Emit(r.events, TuiEvent{Type: EventSessionCreated, SessionID: sessionID, SessionActive: true})
 	}
-	Emit(events, TuiEvent{Type: EventSessionCommand, SessionID: sessionID, SessionCommand: command})
+	Emit(r.events, TuiEvent{Type: EventSessionCommand, SessionID: sessionID, SessionCommand: command})
 
-	sb := &sessionSandbox{sessionID: sessionID, container: cmdSandbox}
-	send := commandSender{h: handler, sessionID: sessionID, cmdID: cmdID}
-	select {
-	case remoteSem <- struct{}{}:
-		go func() {
-			defer func() { <-remoteSem }()
-			defer sbSessions.end(sessionID)
-			executeRemoteCommand(ctx, send, sessionID, command, sb, events, toolPath, nil, false)
-		}()
-	default:
-		sbSessions.end(sessionID)
-		log.Warning("remote exec concurrency limit reached")
-		_ = handler.SendErrorFor(ctx, sessionID, cmdID, cmdWorkerID, "server busy")
-	}
+	ended := sync.OnceFunc(func() {
+		r.sessions.end(sessionID)
+		freeSlot()
+	})
+	go func() {
+		defer done()
+		defer ended()
+		executeRemoteCommand(runCtx, send, sessionID, command, sb, r.events, r.toolPath, r.proxy, intercept, ended)
+	}()
 }
 
 // browserCaller runs agent browser calls (browserMCP).
@@ -462,17 +443,28 @@ func isBrowserLine(command string) bool {
 	return command == "browser" || strings.HasPrefix(command, "browser ")
 }
 
-func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool) {
+// executeRemoteCommand runs one command and reports its output and result. It
+// calls ended once the command is over and before the result is sent: core may
+// answer a result with the next command before the send returns.
+func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sandbox *sessionSandbox, events chan<- TuiEvent, toolPath string, proxy *agentProxy, intercept bool, ended func()) {
 	log := NewTuiLogger(events, "RemoteExec")
-	log.Info("Executing in session %s: %s", sessionID, command)
+	if events == nil {
+		log.Info("Executing in session %s", sessionID)
+	} else {
+		log.Info("Executing in session %s: %s", sessionID, command)
+	}
 
 	if sandbox.container != nil {
-		executeSandboxedCommand(ctx, handler, sessionID, command, sandbox.container, events)
+		executeSandboxedCommand(ctx, handler, sessionID, command, sandbox.container, events, ended)
 		return
 	}
 
-	wrappedCmd := fmt.Sprintf("(%s) 2>&1", command)
-	cmd := exec.CommandContext(ctx, "sh", "-c", wrappedCmd)
+	cmdCtx, cancel := context.WithTimeout(ctx, agentCommandTimeout)
+	defer cancel()
+	// On a line of its own, so that the shell runs it before it parses the
+	// command: syntax errors reach the agent too.
+	wrappedCmd := "exec 2>&1\n" + command
+	cmd := exec.CommandContext(cmdCtx, "sh", "-c", wrappedCmd)
 	cmd.Dir = sandbox.rootPath
 	cmd.SysProcAttr = newSysProcAttr()
 	env, runID, release := proxy.commandEnv(toolPath, sessionID, intercept, log)
@@ -481,26 +473,93 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
+		ended()
 		log.ErrorE("Failed to create stdout pipe", err)
 		_ = handler.SendError(ctx, fmt.Sprintf("stdout pipe failed: %v", err))
 		return
 	}
+	// Runs when cmdCtx ends, also while the read below waits for a child that
+	// kept the output of an ended shell. cmd.WaitDelay would not cover that:
+	// it starts with Wait.
+	cmd.Cancel = func() error {
+		time.AfterFunc(outputGrace, func() { _ = stdoutPipe.Close() })
+		return killCommand(cmd.Process)
+	}
 
 	if err := cmd.Start(); err != nil {
+		ended()
 		log.ErrorE("Failed to start command", err)
 		_ = handler.SendError(ctx, fmt.Sprintf("command start failed: %v", err))
 		return
 	}
 
+	startedAt := time.Now()
+	outputSize, streamErr := streamCommandOutput(ctx, handler, sessionID, stdoutPipe, events)
+	if streamErr != nil {
+		_ = killCommand(cmd.Process)
+	}
+	waitErr := cmd.Wait()
+	ended()
+	// Before EXIT is reported: background children that outlive the shell
+	// must not keep egress under this command's identity.
+	release()
+	proxy.flush(runID)
+
+	exitCode := int32(0)
+	if err := errors.Join(streamErr, waitErr); err != nil {
+		var exitErr *exec.ExitError
+		switch {
+		case cmdCtx.Err() != nil && ctx.Err() == nil:
+			err = fmt.Errorf("timed out after %s", agentCommandTimeout)
+		case streamErr == nil && errors.As(waitErr, &exitErr):
+			err = nil
+			exitCode = int32(exitErr.ExitCode())
+		}
+		if err != nil {
+			logCommandEnd(events, sessionID, command, startedAt, outputSize, 0, err)
+			_ = handler.SendError(ctx, fmt.Sprintf("command failed: %v", err))
+			return
+		}
+	}
+
+	logCommandEnd(events, sessionID, command, startedAt, outputSize, exitCode, nil)
+	_ = handler.SendExit(ctx, exitCode)
+}
+
+// logCommandEnd logs how a command ended. Only the TUI shows its text: a
+// command can hold credentials, and a headless log is kept and shipped.
+func logCommandEnd(events chan<- TuiEvent, sessionID, command string, startedAt time.Time, outputSize int, exitCode int32, err error) {
+	log := NewTuiLogger(events, "RemoteExec")
+	if events == nil {
+		result := fmt.Sprintf("exit code %d", exitCode)
+		if err != nil {
+			result = err.Error()
+		}
+		log.Info("Command in session %s ended after %s with %d bytes of output: %s", sessionID, time.Since(startedAt).Round(time.Millisecond), outputSize, result)
+		return
+	}
+	switch {
+	case err != nil:
+		log.ErrorE("Command failed: "+command, err)
+	case exitCode != 0:
+		log.Warning("Command failed (code %d): %s", exitCode, command)
+	default:
+		log.Success("Command completed: %s", command)
+	}
+}
+
+// streamCommandOutput sends a command's output until its end, a read error or
+// a chunk that could not be sent, and returns how much it read.
+func streamCommandOutput(ctx context.Context, handler remoteResultSender, sessionID string, output io.Reader, events chan<- TuiEvent) (size int, err error) {
 	buf := make([]byte, 32*1024)
 	for {
-		n, readErr := stdoutPipe.Read(buf)
+		n, readErr := output.Read(buf)
+		size += n
 		if n > 0 {
 			chunk := make([]byte, n)
 			copy(chunk, buf[:n])
-			if sendErr := handler.SendStdout(ctx, chunk); sendErr != nil {
-				log.ErrorE("Failed to stream output", sendErr)
-				return
+			if err := handler.SendStdout(ctx, chunk); err != nil {
+				return size, fmt.Errorf("stream output: %w", err)
 			}
 			Emit(events, TuiEvent{
 				Type:          EventSessionOutput,
@@ -510,35 +569,12 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 			})
 		}
 		if readErr == io.EOF {
-			break
+			return size, nil
 		}
 		if readErr != nil {
-			log.ErrorE("Error reading from pipe", readErr)
-			break
+			return size, fmt.Errorf("read output: %w", readErr)
 		}
 	}
-
-	exitCode := int32(0)
-	waitErr := cmd.Wait()
-	// Before EXIT is reported: background children that outlive the shell
-	// must not keep egress under this command's identity.
-	release()
-	proxy.flush(runID)
-	if waitErr != nil {
-		if exitErr, ok := waitErr.(*exec.ExitError); ok {
-			exitCode = int32(exitErr.ExitCode())
-			log.Warning("Command failed (code %d): %s", exitCode, command)
-		} else {
-			log.ErrorE(fmt.Sprintf("Command failed: %s", command), waitErr)
-			_ = handler.SendError(ctx, fmt.Sprintf("command execution failed: %v", waitErr))
-			_ = handler.SendExit(ctx, 1)
-			return
-		}
-	} else {
-		log.Success("Command completed: %s", command)
-	}
-
-	_ = handler.SendExit(ctx, exitCode)
 }
 
 // executeSandboxedCommand runs one agent command in the session's sandbox
@@ -546,14 +582,16 @@ func executeRemoteCommand(ctx context.Context, handler remoteResultSender, sessi
 // stdout chunks, then EXIT with the real exit code. Any sandbox failure
 // (engine down, create/exec error, cancellation) is an ERROR result — never a
 // retry on the host.
-func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sb agentCommandSandbox, events chan<- TuiEvent) {
-	log := NewTuiLogger(events, "RemoteExec")
+func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, sessionID, command string, sb agentCommandSandbox, events chan<- TuiEvent, ended func()) {
+	startedAt := time.Now()
+	outputSize := 0
 
 	// On timeout the sandbox removes the session container, which stops the
 	// command; the session's next command gets a fresh one
-	cmdCtx, cancel := context.WithTimeout(ctx, sandboxCommandTimeout)
+	cmdCtx, cancel := context.WithTimeout(ctx, agentCommandTimeout)
 	defer cancel()
 	exitCode, err := sb.Exec(cmdCtx, sessionID, command, func(chunk []byte) error {
+		outputSize += len(chunk)
 		if sendErr := handler.SendStdout(ctx, chunk); sendErr != nil {
 			return fmt.Errorf("stream output: %w", sendErr)
 		}
@@ -565,19 +603,16 @@ func executeSandboxedCommand(ctx context.Context, handler remoteResultSender, se
 		})
 		return nil
 	})
+	ended()
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			err = fmt.Errorf("timed out after %s", sandboxCommandTimeout)
+			err = fmt.Errorf("timed out after %s", agentCommandTimeout)
 		}
-		log.ErrorE(fmt.Sprintf("Sandboxed command failed: %s", command), err)
+		logCommandEnd(events, sessionID, command, startedAt, outputSize, 0, err)
 		_ = handler.SendError(ctx, fmt.Sprintf("sandboxed command failed: %v", err))
 		return
 	}
 
-	if exitCode != 0 {
-		log.Warning("Command failed (code %d): %s", exitCode, command)
-	} else {
-		log.Success("Command completed: %s", command)
-	}
+	logCommandEnd(events, sessionID, command, startedAt, outputSize, int32(exitCode), nil)
 	_ = handler.SendExit(ctx, int32(exitCode))
 }

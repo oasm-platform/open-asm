@@ -245,4 +245,8 @@ export const handlers = [
   http.get('/api/metadata', () => {
     return HttpResponse.json({ name: 'OpenASM Test' });
   }),
+
+  // Anything else fails here instead of on the real network, where the refused
+  // connection crashes Node 26.
+  http.all('*', () => HttpResponse.error()),
 ];

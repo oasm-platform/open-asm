@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/docker/docker/api/types"
@@ -30,6 +31,12 @@ import (
 
 	"oasm-worker/internal/security"
 )
+
+// ConnectionLost reports whether err comes from a request the engine did not
+// answer, or cut off while answering, rather than from one it refused.
+func ConnectionLost(err error) bool {
+	return client.IsErrConnectionFailed(err) || errors.Is(err, io.ErrUnexpectedEOF)
+}
 
 // DockerRuntime implements ExecutionRuntime via Docker Engine API over docker.sock.
 // ponytail: no CLI, no docker binary exec, only Engine API via github.com/docker/docker/client.
@@ -57,8 +64,10 @@ type DockerRuntime struct {
 	egressGrpcHost string
 	// cpuQuotaUnsupported is set when the daemon lacks CPU CFS quota support;
 	// such daemons reject any NanoCPUs value at container create (#734).
-	cpuQuotaUnsupported bool
-	logger              Logger
+	cpuQuotaUnsupported atomic.Bool
+	// bootID marks this process's containers, which ReconcileOrphans keeps.
+	bootID string
+	logger Logger
 	// pullProgress, when set, receives image pull progress: jobID, image,
 	// fraction downloaded (negative = indeterminate) and a terminal flag.
 	pullProgress func(jobID, image string, pulled float64, done bool)
@@ -238,6 +247,26 @@ func (d *DockerRuntime) consumePull(ctx context.Context, r io.Reader, spec JobSp
 	return firstErr
 }
 
+// pullStallTimeout is how long an image pull may go without a sign of progress.
+// Extracting one large layer can take minutes. A var so tests can shrink it.
+var pullStallTimeout = 10 * time.Minute
+
+var errPullStalled = errors.New("the pull made no progress for too long")
+
+// stallReader restarts the timer with every read that returns data.
+type stallReader struct {
+	io.Reader
+	timer *time.Timer
+}
+
+func (r stallReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.timer.Reset(pullStallTimeout)
+	}
+	return n, err
+}
+
 // ensureImage pulls spec.Image unless the engine already holds it, and
 // returns the image's inspect result. pulled reports whether a pull ran.
 func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect image.InspectResponse, pulled bool, err error) {
@@ -245,8 +274,17 @@ func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect 
 	if imageIsCached(inspectErr) {
 		return inspect, false, nil
 	}
-	pullReader, err := d.cli.ImagePull(ctx, spec.Image, image.PullOptions{})
+	// Jobs of the image queue for as long as it is being pulled, so a pull that
+	// hangs must end.
+	pullCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(pullStallTimeout, func() { cancel(errPullStalled) })
+	defer stall.Stop()
+	pullReader, err := d.cli.ImagePull(pullCtx, spec.Image, image.PullOptions{})
 	if err != nil {
+		if context.Cause(pullCtx) == errPullStalled {
+			err = errPullStalled
+		}
 		return inspect, false, fmt.Errorf("image pull %s: %w", spec.Image, err)
 	}
 	// Stream the pull instead of discarding it: the JSON progress frames
@@ -254,8 +292,11 @@ func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect 
 	// download from a stalled one. Consuming the stream is also required —
 	// the pull completes only while the reader is drained.
 	d.logInfo("docker: pulling image: %s", spec.Image)
-	pullErr := d.consumePull(ctx, pullReader, spec)
+	pullErr := d.consumePull(ctx, stallReader{pullReader, stall}, spec)
 	pullReader.Close()
+	if context.Cause(pullCtx) == errPullStalled {
+		pullErr = errPullStalled
+	}
 	inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
 	// A frame error can come from one layer of a pull that still landed,
 	// so it is fatal only when the image is really missing afterwards.
@@ -378,17 +419,13 @@ func NewDockerRuntime(host string, connectorAddr string, connectorPort int, conn
 			return nil, err
 		}
 	}
-	cpuQuotaUnsupported := detectCPUQuotaUnsupported(context.Background(), cli)
-	if cpuQuotaUnsupported {
-		fmt.Fprintf(os.Stderr, "WARNING: Docker host does not support CPU CFS quota; tool containers will run without CPU limits.\n")
-	}
 	return &DockerRuntime{
-		cli:                 cli,
-		host:                host,
-		connectorAddr:       addr,
-		connectorToken:      connectorToken,
-		connectorNetwork:    connectorNetwork,
-		cpuQuotaUnsupported: cpuQuotaUnsupported,
+		cli:              cli,
+		host:             host,
+		connectorAddr:    addr,
+		connectorToken:   connectorToken,
+		connectorNetwork: connectorNetwork,
+		bootID:           generateExecID(),
 	}, nil
 }
 
@@ -410,6 +447,28 @@ func resolveSelfNetworkAddr(ctx context.Context, di dockerInspector, hostname, n
 		}
 	}
 	return "", fmt.Errorf("WORKER_CONNECTOR_NETWORK=%s: worker container %q has no IPv4 address on that network — attach the worker to it", network, hostname)
+}
+
+// Ping reports whether the engine answers.
+func (d *DockerRuntime) Ping(ctx context.Context) error {
+	if d.cli == nil {
+		return fmt.Errorf("docker client not initialized")
+	}
+	_, err := d.cli.Ping(ctx)
+	return err
+}
+
+// ProbeCPUQuota finds out whether the engine takes CPU limits. Call it whenever
+// the engine becomes reachable, before the first Create.
+func (d *DockerRuntime) ProbeCPUQuota(ctx context.Context) {
+	if d.cli == nil {
+		return
+	}
+	unsupported := detectCPUQuotaUnsupported(ctx, d.cli)
+	d.cpuQuotaUnsupported.Store(unsupported)
+	if unsupported {
+		d.logWarning("Docker host does not support CPU CFS quota; tool containers will run without CPU limits")
+	}
 }
 
 // systemInfoer is the Docker Engine API subset needed to probe host
@@ -850,6 +909,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 		"exec_id":      execID,
 		"oasm-managed": "true",
 		createIDLabel:  createID,
+		bootIDLabel:    d.bootID,
 	} {
 		labels[k] = v
 	}
@@ -904,7 +964,7 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// Tmpfs backs HOME/XDG_CACHE_HOME under /tmp: fast, container-local and
 	// ephemeral, so no cross-job state leaks.
 	hostConfig := &container.HostConfig{
-		Resources:  hostResources(opts, d.cpuQuotaUnsupported),
+		Resources:  hostResources(opts, d.cpuQuotaUnsupported.Load()),
 		ExtraHosts: []string{"host.docker.internal:host-gateway"},
 		Binds:      persistBinds,
 		Tmpfs: map[string]string{
@@ -941,11 +1001,11 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 			name = buildContainerName(spec.Tool, poolRef)
 			resp, err = d.cli.ContainerCreate(ctx, config, hostConfig, nil, nil, name)
 		}
-		if err != nil {
-			if ctx.Err() != nil {
-				d.removeCancelledCreate(ctx, name, createID)
-			}
+		if createRefused(err) {
 			return Handle{}, fmt.Errorf("container create: %w", err)
+		}
+		if err != nil {
+			return d.removeFailedCreate(ctx, name, createID), fmt.Errorf("container create: %w", err)
 		}
 	}
 
@@ -957,15 +1017,13 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	// callback to the worker stays on the connector network.
 	if direct && d.connectorNetwork != "" {
 		if err := d.cli.NetworkConnect(ctx, directEgressNetwork, containerID, nil); err != nil {
-			_ = d.cli.ContainerRemove(context.Background(), containerID, container.RemoveOptions{Force: true})
-			return Handle{}, fmt.Errorf("connect %s to %s: %w", containerID, directEgressNetwork, err)
+			return d.removeUnstarted(ctx, containerID), fmt.Errorf("connect %s to %s: %w", containerID, directEgressNetwork, err)
 		}
 	}
 
 	// Start the container. Clean up on failure so we don't leak containers.
 	if err := d.cli.ContainerStart(ctx, containerID, container.StartOptions{}); err != nil {
-		_ = d.cli.ContainerRemove(context.Background(), containerID, container.RemoveOptions{Force: true})
-		return Handle{}, fmt.Errorf("container start: %w", err)
+		return d.removeUnstarted(ctx, containerID), fmt.Errorf("container start: %w", err)
 	}
 	d.logInfo("docker: container started: %s exec=%s job=%s", containerID, execID, spec.JobID)
 
@@ -987,47 +1045,79 @@ func (d *DockerRuntime) Create(ctx context.Context, spec JobSpec, opts RuntimeOp
 	return handle, nil
 }
 
+// bootIDLabel names the worker process that made a container.
+const bootIDLabel = "oasm.boot_id"
+
 // createIDLabel marks the container of one Create call, so the cleanup of a
-// cancelled create cannot remove another container holding the same name.
+// failed create cannot remove another container holding the same name.
 const createIDLabel = "oasm.create_id"
 
 const (
-	cancelledCreateTimeout    = 10 * time.Second
-	cancelledCreateChecks     = 3
-	cancelledCreateRetryDelay = 500 * time.Millisecond
+	failedCreateTimeout    = 10 * time.Second
+	failedCreateChecks     = 3
+	failedCreateRetryDelay = 500 * time.Millisecond
 )
 
-// removeCancelledCreate removes the container a cancelled ContainerCreate may
-// have left: the daemon can finish a create whose request was dropped, and
-// possibly only after it, so a missing container is looked for again. It runs
-// detached from the cancelled ctx.
-func (d *DockerRuntime) removeCancelledCreate(ctx context.Context, name, createID string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelledCreateTimeout)
+// removeUnstarted removes a container Create made but cannot hand out, and
+// returns its handle when that failed.
+func (d *DockerRuntime) removeUnstarted(ctx context.Context, id string) Handle {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedCreateTimeout)
 	defer cancel()
-	for attempt := 0; attempt < cancelledCreateChecks; attempt++ {
+	if err := d.Cleanup(ctx, Handle{ID: id}); err != nil {
+		return Handle{ID: id}
+	}
+	return Handle{}
+}
+
+// createRefused reports an answer that says no container was made. After any
+// other failure there may be one.
+func createRefused(err error) bool {
+	return errdefs.IsInvalidParameter(err) || errdefs.IsNotFound(err) || errdefs.IsConflict(err) ||
+		errdefs.IsForbidden(err) || errdefs.IsUnauthorized(err)
+}
+
+// removeFailedCreate removes the container a failed ContainerCreate may have
+// left: the daemon can finish a create whose request was cancelled or whose
+// answer was lost, and possibly only after it, so a missing container is looked
+// for again. It runs detached from the caller's ctx. The handle it returns
+// names a container it could not check or remove.
+func (d *DockerRuntime) removeFailedCreate(ctx context.Context, name, createID string) Handle {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), failedCreateTimeout)
+	defer cancel()
+	h := Handle{ID: name, Name: name, Labels: map[string]string{createIDLabel: createID}}
+	var err error
+	for attempt := 0; attempt < failedCreateChecks && ctx.Err() == nil; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return
-			case <-time.After(cancelledCreateRetryDelay):
+			case <-time.After(failedCreateRetryDelay):
 			}
 		}
-		info, err := d.cli.ContainerInspect(ctx, name)
-		if errdefs.IsNotFound(err) {
-			continue
+		var found bool
+		if found, err = d.removeCreated(ctx, h); found {
+			break
 		}
-		if err != nil {
-			d.logWarning("docker: check of cancelled create %s failed: %v", name, err)
-			continue
-		}
-		if info.Config == nil || info.Config.Labels[createIDLabel] != createID {
-			return
-		}
-		if err := d.cli.ContainerRemove(ctx, info.ID, container.RemoveOptions{Force: true}); err != nil {
-			d.logWarning("docker: removal of cancelled create %s failed: %v", name, err)
-		}
-		return
 	}
+	if err != nil {
+		return h
+	}
+	return Handle{}
+}
+
+// removeCreated removes the container h names if it is the one of h's Create
+// call. found is false while no container has the name or the check failed.
+func (d *DockerRuntime) removeCreated(ctx context.Context, h Handle) (found bool, err error) {
+	info, err := d.cli.ContainerInspect(ctx, h.ID)
+	if errdefs.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if info.Config == nil || info.Config.Labels[createIDLabel] != h.Labels[createIDLabel] {
+		return true, nil
+	}
+	return true, d.Cleanup(ctx, Handle{ID: info.ID})
 }
 
 // Start starts the container unless it is already running. Create already
@@ -1122,11 +1212,11 @@ func (d *DockerRuntime) Logs(ctx context.Context, h Handle) (<-chan []byte, erro
 	if d.cli == nil {
 		return nil, fmt.Errorf("docker client not initialized")
 	}
-	rc, err := d.cli.ContainerLogs(ctx, h.ID, container.LogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
-		Follow:     true,
-	})
+	opts := container.LogsOptions{ShowStdout: true, ShowStderr: true, Follow: true}
+	if !h.LogsSince.IsZero() {
+		opts.Since = h.LogsSince.Format(time.RFC3339Nano)
+	}
+	rc, err := d.cli.ContainerLogs(ctx, h.ID, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1305,11 +1395,12 @@ func (d *DockerRuntime) Cleanup(ctx context.Context, h Handle) error {
 	if d.cli == nil {
 		return nil
 	}
-	if err := d.cli.ContainerRemove(ctx, h.ID, container.RemoveOptions{Force: true}); err != nil {
-		// Remove failure used to be swallowed silently; surface it as a warning
-		// while keeping the nil-error contract (caller treats cleanup as best-effort).
-		d.logWarning("docker: removed container %s: %v", h.ID, err)
-		return nil
+	if h.Labels[createIDLabel] != "" {
+		_, err := d.removeCreated(ctx, h)
+		return err
+	}
+	if err := d.cli.ContainerRemove(ctx, h.ID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		return fmt.Errorf("remove container %s: %w", h.ID, err)
 	}
 	d.logInfo("docker: removed container %s", h.ID)
 	return nil
@@ -1317,10 +1408,11 @@ func (d *DockerRuntime) Cleanup(ctx context.Context, h Handle) error {
 
 // ReconcileReport summarizes one startup ReconcileOrphans pass.
 type ReconcileReport struct {
-	StoppedRemoved    int // tier 1: terminal-state managed containers removed
-	OwnRunningRemoved int // tier 2: running containers stamped with our ownerID
-	SkippedForeign    int // tier 3: running containers kept (other/unknown owner)
-	Failed            int // remove attempts rejected by the engine
+	StoppedRemoved    int   // tier 1: terminal-state managed containers removed
+	OwnRunningRemoved int   // tier 2: running containers stamped with our ownerID
+	SkippedForeign    int   // tier 3: running containers kept (other/unknown owner)
+	Failed            int   // remove attempts rejected by the engine
+	Err               error // the containers could not be listed
 }
 
 // ReconcileOrphans enforces the startup ownership policy over every
@@ -1337,9 +1429,9 @@ type ReconcileReport struct {
 //	        core-side owner referee lands separately).
 //
 // ownerID empty (first-ever run: no token) degrades to tier 1
-// only — the fail-safe direction. Called once per boot from
-// reconcileStartupOrphans, before grpcClient.Connect: the fresh process owns
-// no containers yet, so tier-2 matches can only be dead predecessors'.
+// only — the fail-safe direction. Runs before the worker connects or, without
+// an engine at startup, once it is up: containers of this process are kept, so
+// tier-2 matches can only be dead predecessors'.
 // Best-effort — failures are logged, never fatal.
 func (d *DockerRuntime) ReconcileOrphans(ctx context.Context, ownerID string) ReconcileReport {
 	var rep ReconcileReport
@@ -1351,9 +1443,13 @@ func (d *DockerRuntime) ReconcileOrphans(ctx context.Context, ownerID string) Re
 	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
 	if err != nil {
 		d.logWarning("docker: orphan reconcile list failed: %v", err)
+		rep.Err = err
 		return rep
 	}
 	for _, c := range list {
+		if d.bootID != "" && c.Labels[bootIDLabel] == d.bootID {
+			continue
+		}
 		terminal := isTerminalState(c.State)
 		ours := ownerID != "" && c.Labels["oasm.worker_id"] == ownerID
 		switch {

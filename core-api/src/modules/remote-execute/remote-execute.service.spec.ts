@@ -721,6 +721,69 @@ describe('RemoteExecuteService', () => {
       ).toHaveBeenCalledWith(testSessionId);
     });
 
+    it('cancels the command on its worker when core times out', async () => {
+      setupCapturedSubscribe();
+      setupPushSuccess();
+      const pushed = (await mockRemoteExecuteSubscribeService
+        .pushCommandWithConversation()) as { workerId: string };
+
+      const result = await service.waitForResult(
+        testCommand,
+        testSessionId,
+        testConversationId,
+        testWorkspaceId,
+        20,
+      );
+
+      expect(result.timedOut).toBe(true);
+      expect(
+        mockRemoteExecuteSubscribeService.pushCancelToolRun,
+      ).toHaveBeenCalledWith(pushed.workerId, testSessionId);
+    });
+
+    it('cancels the command on its worker when the user aborts', async () => {
+      setupCapturedSubscribe();
+      setupPushSuccess();
+      const controller = new AbortController();
+
+      const resultPromise = service.waitForResult(
+        testCommand,
+        testSessionId,
+        testConversationId,
+        testWorkspaceId,
+        5000,
+        undefined,
+        controller.signal,
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      controller.abort();
+      await resultPromise;
+
+      expect(
+        mockRemoteExecuteSubscribeService.pushCancelToolRun,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not cancel a command that finished', async () => {
+      const { getCallback } = setupCapturedSubscribe();
+      setupPushSuccess();
+
+      const resultPromise = service.waitForResult(
+        testCommand,
+        testSessionId,
+        testConversationId,
+        testWorkspaceId,
+        5000,
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      fireMessage(getCallback(), channel, 'REMOTE_EXECUTE_RESULT_EXIT', '', 0);
+      await resultPromise;
+
+      expect(
+        mockRemoteExecuteSubscribeService.pushCancelToolRun,
+      ).not.toHaveBeenCalled();
+    });
+
     it('should call removeSession on timeout (no EXIT/ERROR) to prevent session leak', async () => {
       setupCapturedSubscribe();
       setupPushSuccess();
