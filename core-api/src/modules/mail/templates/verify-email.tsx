@@ -14,8 +14,9 @@ export interface VerifyEmailProps {
 export const VerifyEmailTemplate: EmailTemplate<VerifyEmailProps> = {
   id: 'verification',
   subject: ({ t, brandName }) => t('subject', { brandName }),
-  Component: ({ t, brandName, userName, url }): ReactElement => (
+  Component: ({ t, lang, brandName, userName, url }): ReactElement => (
     <EmailLayout
+      lang={lang}
       brandName={brandName}
       preview={t('message', { brandName })}
       heading={t('heading')}

@@ -9,7 +9,7 @@ Shared transactional React Email layer for authentication messages.
 - `templates/shared/`: `EmailLayout`, `EmailButton`, `EmailContent` and `EmailFallbackLink` with inline styles.
 - `templates/verify-email.tsx` (`verification`) and `templates/reset-password.tsx` (`password_reset`): React Email templates. The `id` selects the `mail.<id>.*` i18n prefix.
 - `templates/render.tsx`: `renderEmail()` renders HTML and plain text.
-- `transactional-mail.service.ts`: `render()` / `send()` localize with the recipient language, fall back to `en`, render, then hand the message to `MailService.send`.
+- `transactional-mail.service.ts`: `render()` localizes with the recipient language (falling back to `en` for unset or unsupported languages), renders and returns `{ subject, html, text }` without sending; `send()` calls `render()` then hands the message to `MailService.send`.
 - `auth-mailer.ts`: `AuthMailer` wires better-auth's `sendVerificationEmail` and `sendResetPassword` at boot.
 
 ## Public surface
@@ -19,7 +19,7 @@ Shared transactional React Email layer for authentication messages.
 
 ## Invariants
 
-- Every message uses the shared layout, includes a plain-text part, and derives its copy from `mail.<template.id>.<key>` translations.
+- Every message uses the shared layout, includes a plain-text part, and derives its copy from `mail.<template.id>.<key>` translations. The resolved language is passed to `<Html>` and `<Body>` as `lang`.
 - Verification mail is skipped for server-side sign-ups (no request) and SSO callbacks; it is awaited during sign-up (as before) and SMTP failures are logged and never fail sign-up.
 - Password-reset mail is HTTP-request-only, credential-account-only and never sent to `Role.BOT`; the callback starts delivery without awaiting SMTP. The auth middleware returns a generic success before token creation for ineligible accounts.
 - Mail modules never read `settings.emailTemplates`; auth mail always uses code templates.

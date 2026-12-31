@@ -4,6 +4,7 @@ export type Translate = (key: string, args?: Record<string, string>) => string;
 
 export interface EmailTemplateProps {
   t: Translate;
+  lang: string;
 }
 
 export interface EmailTemplate<P extends object> {

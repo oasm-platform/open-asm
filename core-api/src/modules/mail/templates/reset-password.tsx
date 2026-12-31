@@ -14,8 +14,9 @@ export interface ResetPasswordProps {
 export const ResetPasswordTemplate: EmailTemplate<ResetPasswordProps> = {
   id: 'password_reset',
   subject: ({ t, brandName }) => t('subject', { brandName }),
-  Component: ({ t, brandName, userName, url }): ReactElement => (
+  Component: ({ t, lang, brandName, userName, url }): ReactElement => (
     <EmailLayout
+      lang={lang}
       brandName={brandName}
       preview={t('message', { brandName })}
       heading={t('heading')}

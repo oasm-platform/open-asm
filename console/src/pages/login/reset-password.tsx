@@ -11,7 +11,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { useT, type TFunction } from '@/lib/i18n-dictionary';
 import { authClient } from '@/utils/authClient';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -34,8 +34,9 @@ type Values = z.infer<ReturnType<typeof makeFormSchema>>;
 export default function ResetPassword() {
   const t = useT();
   const formSchema = useMemo(() => makeFormSchema(t), [t]);
-  const { token, redirect } = useSearch({ strict: false });
+  const { token, error, redirect } = useSearch({ strict: false });
   const navigate = useNavigate();
+  const invalidLink = !token || Boolean(error);
   const [loading, setLoading] = useState(false);
   const form = useForm<Values>({
     resolver: zodResolver(formSchema),
@@ -73,40 +74,51 @@ export default function ResetPassword() {
               {t('auth.reset.description')}
             </p>
           </div>
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(submit)} className="space-y-5">
-              <FormField
-                control={form.control}
-                name="password"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('auth.reset.newPassword')}</FormLabel>
-                    <FormControl>
-                      <Input type="password" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="confirmPassword"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('auth.fields.confirmPassword')}</FormLabel>
-                    <FormControl>
-                      <Input type="password" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <Button disabled={loading} type="submit" className="w-full">
-                {loading && <Loader2 className="animate-spin" />}
-                {t('auth.reset.submit')}
+          {invalidLink ? (
+            <div className="space-y-4 text-sm text-muted-foreground">
+              <p>{t('auth.reset.missingToken')}</p>
+              <Button asChild className="w-full">
+                <Link to="/forgot-password" search={{ redirect }}>
+                  {t('auth.forgot.title')}
+                </Link>
               </Button>
-            </form>
-          </Form>
+            </div>
+          ) : (
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(submit)} className="space-y-5">
+                <FormField
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('auth.reset.newPassword')}</FormLabel>
+                      <FormControl>
+                        <Input type="password" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="confirmPassword"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('auth.fields.confirmPassword')}</FormLabel>
+                      <FormControl>
+                        <Input type="password" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <Button disabled={loading} type="submit" className="w-full">
+                  {loading && <Loader2 className="animate-spin" />}
+                  {t('auth.reset.submit')}
+                </Button>
+              </form>
+            </Form>
+          )}
         </div>
       </div>
     </AuthLayout>

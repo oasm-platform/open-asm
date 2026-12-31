@@ -16,18 +16,20 @@ export function EmailLayout({
   heading,
   children,
   footer,
+  lang,
 }: {
   brandName: string;
   preview: string;
   heading: string;
   children: ReactNode;
   footer: string;
+  lang: string;
 }): ReactElement {
   return (
-    <Html>
+    <Html lang={lang}>
       <Head />
       <Preview>{preview}</Preview>
-      <Body style={{ backgroundColor: '#fafcfe', margin: 0, padding: '32px 16px' }}>
+      <Body lang={lang} style={{ backgroundColor: '#fafcfe', margin: 0, padding: '32px 16px' }}>
         <Container
           style={{
             backgroundColor: '#ffffff',

@@ -202,8 +202,8 @@ export const auth: unknown = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== '/request-password-reset') return;
 
-      const email = (ctx.body as { email?: string }).email;
-      if (!email) return;
+      const email = (ctx.body as { email?: unknown } | null | undefined)?.email;
+      if (typeof email !== 'string' || !email) return;
       const found = await ctx.context.internalAdapter.findUserByEmail(email, {
         includeAccounts: true,
       });
@@ -215,6 +215,11 @@ export const auth: unknown = betterAuth({
         !hasCredential ||
         (found.user as { role?: Role }).role === Role.BOT
       ) {
+        // Mirror better-auth's own missing-user branch so ineligible requests
+        // do not answer faster than ones that create a token.
+        await ctx.context.internalAdapter.findVerificationValue(
+          'dummy-verification-token',
+        );
         return ctx.json({
           status: true,
           message:
