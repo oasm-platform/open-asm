@@ -370,9 +370,9 @@ export function ConnectWorkerDialog() {
     if (!isApiKeyReady) return t('common.loading');
     switch (value) {
       case 'devmode':
-        return `task worker:dev apiKey=${apiKey} replicas=1 maxJobs=10${networkFlag}`;
+        return `task worker:dev apiKey=${apiKey} replicas=1${networkFlag}`;
       case 'docker':
-        return `docker run -d --name open-asm-worker -e WORKER_API_KEY=${apiKey} -e WORKER_GRPC_HOST=${grpcHost} -e WORKER_GRPC_PORT=16276 -e WORKER_MAX_CONCURRENCY=10 open-asm-worker:latest`;
+        return `docker run -d --name open-asm-worker -e WORKER_API_KEY=${apiKey} -e WORKER_GRPC_HOST=${grpcHost} -e WORKER_GRPC_PORT=16276 open-asm-worker:latest`;
       case 'windows':
         if (!homePageUrl) return t('common.loading');
         return `powershell irm ${homePageUrl}/install.ps1 -OutFile "$env:TEMP\\install.ps1"; & "$env:TEMP\\install.ps1" -ApiKey "${apiKey}"${grpcFlagPowerShell}${networkFlagPowerShell} -Run`;

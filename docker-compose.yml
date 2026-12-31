@@ -87,8 +87,8 @@ services:
       # Override with WORKER_NAME in the shell or the --env-file; this list
       # wins over ./worker/.env.
       - WORKER_NAME=${WORKER_NAME:-oasm-builtin-worker}
-      # Concurrency auto-sizes from the container's CPU/RAM (cgroup-aware).
-      # Pin it by setting WORKER_MAX_CONCURRENCY to a positive value.
+      # The worker takes jobs while its CPU/RAM (cgroup-aware) has room.
+      # Set WORKER_MAX_CONCURRENCY to a positive value for a hard ceiling.
       - WORKER_TOOL_PATH=/app/oasm-tools
       # Persist the join token on the worker-state volume: without it every
       # container recreation mints a fresh identity and startup orphan

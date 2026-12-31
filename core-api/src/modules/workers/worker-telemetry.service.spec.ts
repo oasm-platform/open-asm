@@ -116,6 +116,16 @@ describe('WorkerTelemetryService', () => {
     );
   });
 
+  it.each([
+    ['a worker with room', { active: 1, maxConcurrency: 0, available: 5 }],
+    ['a full worker', { active: 6, maxConcurrency: 0, available: 0 }],
+    ['a worker that predates the field', { active: 1, maxConcurrency: 10 }],
+  ])('keeps the reported job capacity of %s', async (_label, jobs) => {
+    await service.record(worker, { ...validRequest(), jobs }, now);
+
+    expect(store.write).toHaveBeenCalledWith(expect.objectContaining({ jobs }));
+  });
+
   it('accepts protobuf timestamp objects emitted by the Nest gRPC loader', async () => {
     const request = validRequest();
     request.observedAt = { seconds: '1790238599', nanos: 980_000_000 };

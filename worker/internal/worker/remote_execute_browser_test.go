@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,10 +12,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/test/bufconn"
 
 	workerspb "oasm-worker/internal/gen/workers"
-	"oasm-worker/internal/grpcclient"
 )
 
 // streamWorkerServer plays a scripted remote-execute stream and records the
@@ -115,20 +112,8 @@ func (f *fakeBrowserCaller) closes() []string {
 
 func runScriptedStream(t *testing.T, events []*workerspb.RemoteExecuteSubscribeResponse, browser browserCaller, workspaceRoot string, until func(*streamWorkerServer) bool) *streamWorkerServer {
 	t.Helper()
-	lis := bufconn.Listen(1 << 20)
 	srv := &streamWorkerServer{events: events}
-	g := grpc.NewServer()
-	workerspb.RegisterWorkersServiceServer(g, srv)
-	go func() { _ = g.Serve(lis) }()
-	t.Setenv("WORKER_TOKEN_FILE", filepath.Join(t.TempDir(), ".worker-token"))
-	client, err := grpcclient.NewClient("test-key", "passthrough:///bufnet", &testLogger{},
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Join(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	client := joinedTestClient(t, srv)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -142,8 +127,6 @@ func runScriptedStream(t *testing.T, events []*workerspb.RemoteExecuteSubscribeR
 	}
 	cancel()
 	<-done
-	_ = client.Close()
-	g.Stop()
 	return srv
 }
 

@@ -97,6 +97,49 @@ func TestRunReadyConsumer_ReconnectRestartsPollerAndReusesSession(t *testing.T) 
 	<-done
 }
 
+// Nothing notifies again while a connection holds, so a failed setup is retried
+// on its own, until it works or the connection is lost.
+func TestRunReadyConsumer_FailedSetupIsRetriedWhileConnected(t *testing.T) {
+	defer func(base, limit time.Duration) { setupRetryBase, setupRetryMax = base, limit }(setupRetryBase, setupRetryMax)
+	setupRetryBase, setupRetryMax = 30*time.Millisecond, 60*time.Millisecond
+	ready := make(chan bool, 8)
+	var setups, starts, stops atomic.Int32
+	var works atomic.Bool
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	go func() {
+		defer close(done)
+		runReadyConsumer(ctx, ready, readyDeps{
+			setup: func(parent context.Context) (context.Context, context.CancelFunc) {
+				setups.Add(1)
+				if !works.Load() {
+					return nil, nil
+				}
+				return context.WithCancel(parent)
+			},
+			startPoller: countingPoller(&starts, &stops),
+		})
+	}()
+
+	ready <- true
+	waitFor(t, time.Second, func() bool { return setups.Load() >= 3 })
+	ready <- false
+	time.Sleep(20 * time.Millisecond)
+	lost := setups.Load()
+	time.Sleep(150 * time.Millisecond)
+	if n := setups.Load(); n != lost {
+		t.Fatalf("%d setups after the connection was lost", n-lost)
+	}
+	works.Store(true)
+	ready <- true
+	waitFor(t, time.Second, func() bool { return starts.Load() == 1 })
+	time.Sleep(150 * time.Millisecond)
+	if starts.Load() != 1 || setups.Load() != lost+1 {
+		t.Fatalf("%d pollers and %d setups after it worked, want 1 and 1", starts.Load(), setups.Load()-lost)
+	}
+}
+
 // A failed setup must not start a poller, and a later connected notification
 // must retry setup instead of being treated as a duplicate.
 func TestRunReadyConsumer_SetupFailureStaysDisconnectedAndRetries(t *testing.T) {

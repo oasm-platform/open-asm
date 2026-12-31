@@ -17,7 +17,6 @@ type headerModel struct {
 	connectedAt time.Time
 	duration    time.Duration
 	activeJobs  int
-	maxSlots    int
 
 	// System metrics
 	cpuUsage    float64
@@ -44,7 +43,6 @@ func (h *headerModel) update(msg tea.Msg) {
 		h.connected = false
 	case metricsMsg:
 		h.activeJobs = msg.activeJobs
-		h.maxSlots = msg.maxConcurrency
 	case systemMetricsMsg:
 		h.cpuUsage = msg.cpuUsage
 		h.memoryUsed = msg.memoryUsed
@@ -92,8 +90,8 @@ func (h headerModel) renderFull(width int) string {
 	connDetail := ""
 	if h.connected {
 		connDetail = headerDetailStyle.Render(
-			fmt.Sprintf("gRPC: %s:%d   Uptime: %s   Slots: %d/%d",
-				h.host, h.port, formatDuration(h.duration), h.activeJobs, h.maxSlots,
+			fmt.Sprintf("gRPC: %s:%d   Uptime: %s   Running: %d",
+				h.host, h.port, formatDuration(h.duration), h.activeJobs,
 			),
 		)
 	}

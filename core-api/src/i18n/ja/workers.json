@@ -65,7 +65,7 @@
   "telemetry.memory": "メモリ",
   "telemetry.ofTotal": "/ {total}",
   "telemetry.jobs": "ジョブ",
-  "telemetry.jobsDetail": "実行中 / 設定された同時実行数",
+  "telemetry.jobsDetail": "実行中",
   "telemetry.uptime": "稼働時間",
   "telemetry.uptimeDetail": "現在のワーカープロセスの稼働時間",
   "telemetry.containers": "コンテナ",

@@ -92,6 +92,9 @@ message SealedSecrets {
 message NextBatchRequest {
   string id = 1;
   int32 limit = 2;
+  // Tools whose jobs the worker already holds and cannot start for a long time
+  // (their containers are busy). Core hands out other tools' jobs instead.
+  repeated string skip_tools = 3;
 }
 
 // Ordered list of claimed jobs, highest priority first. Empty when nothing is
@@ -116,6 +119,9 @@ message SubdomainResultRequest {
   // Job.run_generation of the claim that produced this report; a report of an
   // earlier run is discarded. Absent from an older worker.
   optional int32 run_generation = 6;
+  // Set on a successful report that covers only part of the run: why the run
+  // stopped early (its time limit, a killed container). Absent when complete.
+  optional string partial_reason = 7;
 }
 
 message HttpProbeResultRequest {
@@ -127,6 +133,9 @@ message HttpProbeResultRequest {
   // Job.run_generation of the claim that produced this report; a report of an
   // earlier run is discarded. Absent from an older worker.
   optional int32 run_generation = 6;
+  // Set on a successful report that covers only part of the run: why the run
+  // stopped early (its time limit, a killed container). Absent when complete.
+  optional string partial_reason = 7;
 }
 
 message PortsResultRequest {
@@ -138,6 +147,9 @@ message PortsResultRequest {
   // Job.run_generation of the claim that produced this report; a report of an
   // earlier run is discarded. Absent from an older worker.
   optional int32 run_generation = 6;
+  // Set on a successful report that covers only part of the run: why the run
+  // stopped early (its time limit, a killed container). Absent when complete.
+  optional string partial_reason = 7;
 }
 
 message VulnerabilitiesResultRequest {
@@ -149,6 +161,9 @@ message VulnerabilitiesResultRequest {
   // Job.run_generation of the claim that produced this report; a report of an
   // earlier run is discarded. Absent from an older worker.
   optional int32 run_generation = 6;
+  // Set on a successful report that covers only part of the run: why the run
+  // stopped early (its time limit, a killed container). Absent when complete.
+  optional string partial_reason = 7;
 }
 
 message ScreenshotResultRequest {
@@ -159,6 +174,9 @@ message ScreenshotResultRequest {
   // Job.run_generation of the claim that produced this report; a report of an
   // earlier run is discarded. Absent from an older worker.
   optional int32 run_generation = 5;
+  // Set on a successful report that covers only part of the run: why the run
+  // stopped early (its time limit, a killed container). Absent when complete.
+  optional string partial_reason = 6;
 }
 
 message JobResultRequest{
@@ -329,6 +347,9 @@ message UrlDiscoveryResultRequest {
   // Job.run_generation of the claim that produced this report; a report of an
   // earlier run is discarded. Absent from an older worker.
   optional int32 run_generation = 6;
+  // Set on a successful report that covers only part of the run: why the run
+  // stopped early (its time limit, a killed container). Absent when complete.
+  optional string partial_reason = 7;
 }
 
 message DiscoveredUrl {

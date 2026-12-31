@@ -34,6 +34,7 @@ describe('JobResultProcessor', () => {
   const mockJobsRegistryService = {
     findJobForUpdate: jest.fn(),
     handleJobError: jest.fn(),
+    recordPartialResult: jest.fn(),
   };
 
   const mockWorkflowRunnerService = {
@@ -942,6 +943,32 @@ describe('JobResultProcessor', () => {
       );
       expect(mockEvents.emitAsync.mock.invocationCallOrder[0]).toBeLessThan(
         mockWorkflowRunnerService.onJobTerminal.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('notes why a result is partial and announces it as such', async () => {
+      const reason = 'job time limit of 10m0s reached';
+      mockJobsRegistryService.findJobForUpdate.mockResolvedValue(vulnJob());
+      mockStorageService.readJsonFile.mockResolvedValue({
+        error: false,
+        payload: [{ name: 'CVE-1' }],
+        partialReason: reason,
+      });
+
+      await processor.process(baseBullJob);
+
+      expect(mockDataAdapterService.syncData).toHaveBeenCalled();
+      expect(mockJobRepository.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ status: JobStatus.COMPLETED }),
+      );
+      expect(mockJobsRegistryService.recordPartialResult).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'job-1' }),
+        reason,
+      );
+      expect(mockEvents.emitAsync).toHaveBeenCalledWith(
+        JOB_RESULT_SYNCED_EVENT,
+        expect.objectContaining({ partial: true }),
       );
     });
 

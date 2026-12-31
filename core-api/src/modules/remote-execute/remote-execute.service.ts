@@ -173,6 +173,8 @@ export class RemoteExecuteService {
    * before we can subscribe to their results.
    *
    * Collects all events (stdout, stderr) until EXIT or ERROR is received.
+   * When core stops waiting (timeout or abort) the worker is told to kill the
+   * command.
    */
   waitForResult(
     command: string,
@@ -199,7 +201,7 @@ export class RemoteExecuteService {
           opts,
         ),
       timeoutMs,
-      { onEvent, abortSignal },
+      { onEvent, abortSignal, onGiveUp: this.cancelOnWorker(sessionId) },
     );
   }
 
@@ -230,13 +232,18 @@ export class RemoteExecuteService {
       timeoutMs,
       {
         ...options,
-        onGiveUp: (pushed) =>
-          this.remoteExecuteSubscribeService.pushCancelToolRun(
-            pushed.workerId,
-            sessionId,
-          ),
+        onGiveUp: this.cancelOnWorker(sessionId),
       },
     );
+  }
+
+  /** Workers that only know cancels of tool runs ignore one for a command. */
+  private cancelOnWorker(sessionId: string) {
+    return (pushed: RemoteExecuteCommand) =>
+      this.remoteExecuteSubscribeService.pushCancelToolRun(
+        pushed.workerId,
+        sessionId,
+      );
   }
 
   /**

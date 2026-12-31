@@ -4,6 +4,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"oasm-worker/internal/buildinfo"
 	"oasm-worker/internal/config"
 	"oasm-worker/internal/tui"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -39,7 +41,9 @@ func App() error {
 		return fmt.Errorf("missing required parameter --api-key (or env WORKER_API_KEY)")
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// Every signal that ends the process by default has to go through the TUI,
+	// or the terminal is left in raw mode.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer stop()
 
 	// Save real stdout/stderr for Bubbletea, redirect to /dev/null
@@ -50,31 +54,63 @@ func App() error {
 		os.Stdout = devNull
 		os.Stderr = devNull
 	}
-
-	events := make(chan worker.TuiEvent, 100)
-	go func() {
-		worker.Start(ctx, cfg, events)
-		close(events)
-	}()
-
-	// TUI renders to the real stdout, library logs go to /dev/null
-	m := tui.NewModel(cfg, events)
-	p := tea.NewProgram(m, tea.WithOutput(realStdout))
-
-	// Wire ctx cancellation into the TUI so SIGTERM quits the program
-	go func() {
-		<-ctx.Done()
-		p.Quit()
-	}()
-
-	if _, err := p.Run(); err != nil {
+	defer func() {
 		os.Stdout = realStdout
 		os.Stderr = realStderr
+	}()
+
+	start := func(ctx context.Context, events chan<- worker.TuiEvent) { worker.Start(ctx, cfg, events) }
+	return runTUI(ctx, stop, start, realStderr, func(events <-chan worker.TuiEvent) *tea.Program {
+		// The TUI's own handler would exit without stopping the worker.
+		return tea.NewProgram(tui.NewModel(cfg, events), tea.WithOutput(realStdout), tea.WithoutSignalHandler())
+	})
+}
+
+// workerStopLimit bounds the wait for a worker that is stopping, which bounds
+// itself to less (see worker.Start).
+const workerStopLimit = 15 * time.Second
+
+// runTUI runs the worker under a TUI. Whichever ends first, the user leaving
+// the TUI, a signal (ctx) or the worker, ends the other one too: the process
+// must not exit before the worker has stopped its jobs and containers. stop
+// cancels ctx and gives signals their default back, so that a second one kills.
+func runTUI(ctx context.Context, stop func(), start func(context.Context, chan<- worker.TuiEvent), out io.Writer, newProgram func(<-chan worker.TuiEvent) *tea.Program) error {
+	events := make(chan worker.TuiEvent, 100)
+	stopped := make(chan struct{})
+	go func() {
+		// events stays open: goroutines of the worker may still log.
+		defer close(stopped)
+		start(ctx, events)
+	}()
+
+	p := newProgram(events)
+	go func() {
+		select {
+		case <-ctx.Done():
+			p.Quit()
+		case <-stopped:
+			// Queued behind the last log lines, which say why it stopped.
+			events <- worker.TuiEvent{Type: worker.EventStopped}
+		}
+	}()
+	_, err := p.Run()
+
+	stop()
+	fmt.Fprintln(out, "Stopping the worker and its containers...")
+	limit := time.After(workerStopLimit)
+	for {
+		select {
+		case <-events: // nobody shows them any more, but a full channel blocks the worker
+			continue
+		case <-stopped:
+		case <-limit:
+			fmt.Fprintln(out, "The worker did not stop in time; containers may be left running.")
+		}
+		break
+	}
+	if err != nil {
 		return fmt.Errorf("TUI error: %v", err)
 	}
-
-	os.Stdout = realStdout
-	os.Stderr = realStderr
 	return nil
 }
 
@@ -92,15 +128,14 @@ func AppHeadless() error {
 		return fmt.Errorf("missing required parameter --api-key (or env WORKER_API_KEY)")
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // started with nohup
+		signals = append(signals, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	defer stop()
-
-	// ponytail: graceful shutdown — signal.NotifyContext cancels ctx on SIGINT/SIGTERM;
-	// transport.Close() + runtime.CleanupAll() wired in Phase 3 (execution/manager).
-	go func() {
-		<-ctx.Done()
-		// ponytail: transport.Close() + runtime.CleanupAll() wired in Phase 3
-	}()
+	// The first signal stops the worker, a second one kills it.
+	context.AfterFunc(ctx, stop)
 
 	// Headless mode: no TUI. Pass nil events channel.
 	// TuiLogger falls back to writing formatted logs to stderr.
@@ -166,7 +201,7 @@ The worker runs in one of two modes, reported to core-api when it joins:
 	rootCmd.Flags().String("api-key", "", "API key for authentication")
 	viper.BindPFlag("api_key", rootCmd.Flags().Lookup("api-key"))
 
-	rootCmd.Flags().Int("max-concurrency", 0, "Maximum number of concurrent jobs; 0 (default) auto-sizes from the CPU/RAM available to the worker")
+	rootCmd.Flags().Int("max-concurrency", 0, "Ceiling on concurrent jobs; 0 (default) = none, the worker follows its free CPU/RAM")
 	viper.BindPFlag("max_concurrency", rootCmd.Flags().Lookup("max-concurrency"))
 
 	rootCmd.Flags().String("grpc-host", "localhost", "gRPC server host")

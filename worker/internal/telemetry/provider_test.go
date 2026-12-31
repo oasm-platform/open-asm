@@ -72,6 +72,7 @@ func TestSnapshotMapsNodeAndManagedContainerState(t *testing.T) {
 		manager,
 		fakeConnector{connected: map[string]bool{"active": true}},
 		func() int { return 1 },
+		func() int { return 7 },
 		10,
 		"node",
 		"1.2.3",
@@ -106,7 +107,7 @@ func TestSnapshotMarksInspectFailureUnknown(t *testing.T) {
 	manager := &fakeManager{
 		descriptors: []execution.ContainerDescriptor{{Handle: runtime.Handle{ID: "missing"}}},
 	}
-	provider, err := NewProvider(manager, nil, nil, 0, "cli", "")
+	provider, err := NewProvider(manager, nil, nil, nil, 0, "cli", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestSnapshotBoundsContainerItemsAndReportsTotal(t *testing.T) {
 		descriptors[index] = execution.ContainerDescriptor{Handle: runtime.Handle{ID: id}}
 		inspects[id] = runtime.InspectResult{Running: true, Status: "running"}
 	}
-	provider, err := NewProvider(&fakeManager{descriptors: descriptors, inspects: inspects}, nil, nil, 1, "node", "dev")
+	provider, err := NewProvider(&fakeManager{descriptors: descriptors, inspects: inspects}, nil, nil, nil, 1, "node", "dev")
 	if err != nil {
 		t.Fatal(err)
 	}

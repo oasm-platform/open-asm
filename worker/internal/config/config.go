@@ -7,19 +7,19 @@ import (
 	"github.com/spf13/viper"
 )
 
+// TLSConfig is the TLS connection to core-api (WORKER_TLS_*).
 type TLSConfig struct {
 	Enabled    bool   `mapstructure:"tls_enabled"`
-	CAFile     string `mapstructure:"tls_ca_file"`
-	CertFile   string `mapstructure:"tls_cert_file"`
-	KeyFile    string `mapstructure:"tls_key_file"`
-	ServerName string `mapstructure:"tls_server_name"`
+	CAFile     string `mapstructure:"tls_ca_file"`     // PEM CAs that verify core-api; empty = the system's
+	CertFile   string `mapstructure:"tls_cert_file"`   // PEM client certificate; needs KeyFile
+	KeyFile    string `mapstructure:"tls_key_file"`    // PEM key of CertFile
+	ServerName string `mapstructure:"tls_server_name"` // name to verify; empty = the dialed host
 }
 
 type Config struct {
 	ApiKey string `mapstructure:"api_key"`
-	// MaxConcurrency is the max number of concurrent jobs. 0 (default) = auto:
-	// ResolveMaxConcurrency sizes it from the CPU/RAM available to the worker.
-	// A positive value is an explicit operator override.
+	// MaxConcurrency is an optional ceiling on concurrent jobs. 0 (default) =
+	// none: the worker takes jobs while its free CPU/RAM has room for them.
 	MaxConcurrency int    `mapstructure:"max_concurrency"`
 	GrpcHost       string `mapstructure:"grpc_host"`
 	GrpcPort       int    `mapstructure:"grpc_port"`
@@ -121,10 +121,16 @@ func LoadConfig() (*Config, error) {
 	viper.SetDefault("api_key", "")
 	viper.SetDefault("network", "")
 	viper.SetDefault("name", "")
-	viper.SetDefault("max_concurrency", 0) // 0 = auto-size from available CPU/RAM
+	viper.SetDefault("max_concurrency", 0) // 0 = follow the free CPU/RAM
 	viper.SetDefault("grpc_host", "localhost")
 	viper.SetDefault("grpc_port", 16276)
 	viper.SetDefault("tls_enabled", false) // WORKER_TLS_ENABLED / --grpc-tls: TLS to core-api (required through Cloudflare on :443)
+	// Files and name for that connection, each optional. Without a default viper
+	// does not read them from the environment.
+	viper.SetDefault("tls_ca_file", "")
+	viper.SetDefault("tls_cert_file", "")
+	viper.SetDefault("tls_key_file", "")
+	viper.SetDefault("tls_server_name", "")
 	viper.SetDefault("tool_path", DataPath("oasm-tools"))
 	viper.SetDefault("workspace_root", DataPath("agent-sessions"))
 	viper.SetDefault("connector_port", 26276)
@@ -151,12 +157,6 @@ func LoadConfig() (*Config, error) {
 	if err := viper.Unmarshal(&cfg); err != nil {
 		return nil, err
 	}
-
-	// 0/unset means auto: resolve to a positive count here because the job
-	// semaphore is sized directly from MaxConcurrency — a non-positive value
-	// would build an unbuffered channel and stall every job. An explicit
-	// positive value is the operator's override and passes through untouched.
-	cfg.MaxConcurrency = ResolveMaxConcurrency(cfg.MaxConcurrency)
 
 	return &cfg, nil
 }

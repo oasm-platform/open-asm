@@ -1819,11 +1819,15 @@ func (x *WorkerNodeTelemetry) GetMemoryTotalBytes() uint64 {
 }
 
 type WorkerJobTelemetry struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Active         uint32                 `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
-	MaxConcurrency uint32                 `protobuf:"varint,2,opt,name=max_concurrency,json=maxConcurrency,proto3" json:"max_concurrency,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Active uint32                 `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
+	// Ceiling set by the operator; 0 = none.
+	MaxConcurrency uint32 `protobuf:"varint,2,opt,name=max_concurrency,json=maxConcurrency,proto3" json:"max_concurrency,omitempty"`
+	// Jobs the worker could take on top of the active ones. Absent on workers
+	// that predate it.
+	Available     *uint32 `protobuf:"varint,3,opt,name=available,proto3,oneof" json:"available,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkerJobTelemetry) Reset() {
@@ -1866,6 +1870,13 @@ func (x *WorkerJobTelemetry) GetActive() uint32 {
 func (x *WorkerJobTelemetry) GetMaxConcurrency() uint32 {
 	if x != nil {
 		return x.MaxConcurrency
+	}
+	return 0
+}
+
+func (x *WorkerJobTelemetry) GetAvailable() uint32 {
+	if x != nil && x.Available != nil {
+		return *x.Available
 	}
 	return 0
 }
@@ -3444,10 +3455,13 @@ const file_workers_proto_rawDesc = "" +
 	"\x11memory_used_bytes\x18\a \x01(\x04R\x0fmemoryUsedBytes\x12,\n" +
 	"\x12memory_total_bytes\x18\b \x01(\x04R\x10memoryTotalBytesJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\v\"U\n" +
+	"\x10\v\"\x86\x01\n" +
 	"\x12WorkerJobTelemetry\x12\x16\n" +
 	"\x06active\x18\x01 \x01(\rR\x06active\x12'\n" +
-	"\x0fmax_concurrency\x18\x02 \x01(\rR\x0emaxConcurrency\"\xa5\t\n" +
+	"\x0fmax_concurrency\x18\x02 \x01(\rR\x0emaxConcurrency\x12!\n" +
+	"\tavailable\x18\x03 \x01(\rH\x00R\tavailable\x88\x01\x01B\f\n" +
+	"\n" +
+	"_available\"\xa5\t\n" +
 	"\x19ManagedContainerTelemetry\x12!\n" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12%\n" +
 	"\x0econtainer_name\x18\x02 \x01(\tR\rcontainerName\x12\x14\n" +
@@ -3793,6 +3807,7 @@ func file_workers_proto_init() {
 	file_workers_proto_msgTypes[1].OneofWrappers = []any{}
 	file_workers_proto_msgTypes[15].OneofWrappers = []any{}
 	file_workers_proto_msgTypes[16].OneofWrappers = []any{}
+	file_workers_proto_msgTypes[20].OneofWrappers = []any{}
 	file_workers_proto_msgTypes[21].OneofWrappers = []any{}
 	file_workers_proto_msgTypes[25].OneofWrappers = []any{
 		(*WorkerToCore_Register)(nil),

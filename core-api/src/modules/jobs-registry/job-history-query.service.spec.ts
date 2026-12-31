@@ -79,6 +79,25 @@ describe('JobHistoryQueryService', () => {
     );
   });
 
+  // A completed job's log says why its result is partial, not why a run failed.
+  it('ignores the logs of completed jobs in the failure reason', async () => {
+    const qb = {
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({ message: 'boom' }),
+    };
+    mockJobErrorLogRepository.createQueryBuilder.mockReturnValueOnce(qb);
+
+    await expect(service['findRunFailureReason']('run-1')).resolves.toBe('boom');
+    expect(qb.andWhere).toHaveBeenCalledWith('job.status != :completed', {
+      completed: JobStatus.COMPLETED,
+    });
+  });
+
   describe('getJobHistoryDetail', () => {
     const mockWorkspaceId = 'workspace-uuid';
     const mockHistoryId = 'history-uuid';

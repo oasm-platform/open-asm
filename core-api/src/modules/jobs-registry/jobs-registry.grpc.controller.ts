@@ -160,13 +160,14 @@ export class JobsRegistryGrpcController {
   @UseGuards(GrpcWorkerTokenGuard)
   @GrpcMethod('JobsRegistryService', 'NextBatch')
   async nextBatch(
-    request: { id: string; limit: number },
+    request: { id: string; limit: number; skipTools?: string[] },
     metadata: Metadata,
   ): Promise<{ values: Record<string, unknown>[] }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
     const jobs = await this.jobDispatch.getNextJobs(
       authenticatedWorkerId(this.logger, worker, request.id),
       Number(request.limit) || 1,
+      { skipTools: request.skipTools },
     );
 
     // Jobs of one step share their config: resolve (and decrypt) each
@@ -509,6 +510,7 @@ export class JobsRegistryGrpcController {
     error,
     raw,
     runGeneration,
+    partialReason,
     assets,
   }: {
     workerId: string;
@@ -516,6 +518,7 @@ export class JobsRegistryGrpcController {
     error: boolean;
     raw?: string;
     runGeneration?: number;
+    partialReason?: string;
     assets?: { values: Asset[] };
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -524,6 +527,7 @@ export class JobsRegistryGrpcController {
       error,
       raw,
       runGeneration,
+      partialReason,
       payload: assets?.values,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
@@ -542,6 +546,7 @@ export class JobsRegistryGrpcController {
     error,
     raw,
     runGeneration,
+    partialReason,
     httpResponse,
   }: {
     workerId: string;
@@ -549,6 +554,7 @@ export class JobsRegistryGrpcController {
     error: boolean;
     raw?: string;
     runGeneration?: number;
+    partialReason?: string;
     httpResponse?: HttpResponse;
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -557,6 +563,7 @@ export class JobsRegistryGrpcController {
       error,
       raw,
       runGeneration,
+      partialReason,
       payload: httpResponse,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
@@ -575,6 +582,7 @@ export class JobsRegistryGrpcController {
     error,
     raw,
     runGeneration,
+    partialReason,
     numbers,
   }: {
     workerId: string;
@@ -582,6 +590,7 @@ export class JobsRegistryGrpcController {
     error: boolean;
     raw?: string;
     runGeneration?: number;
+    partialReason?: string;
     numbers?: { values: number[] };
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -590,6 +599,7 @@ export class JobsRegistryGrpcController {
       error,
       raw,
       runGeneration,
+      partialReason,
       payload: numbers?.values,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
@@ -608,6 +618,7 @@ export class JobsRegistryGrpcController {
     error,
     raw,
     runGeneration,
+    partialReason,
     vulnerabilities,
   }: {
     workerId: string;
@@ -615,6 +626,7 @@ export class JobsRegistryGrpcController {
     error: boolean;
     raw?: string;
     runGeneration?: number;
+    partialReason?: string;
     vulnerabilities?: { values: Vulnerability[] };
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -623,6 +635,7 @@ export class JobsRegistryGrpcController {
       error,
       raw,
       runGeneration,
+      partialReason,
       payload: vulnerabilities?.values?.map((vuln) => ({
         ...vuln,
         severity: normalizeSeverity(vuln.severity),
@@ -644,12 +657,14 @@ export class JobsRegistryGrpcController {
     error,
     raw,
     runGeneration,
+    partialReason,
   }: {
     workerId: string;
     jobId: string;
     error: boolean;
     raw?: string;
     runGeneration?: number;
+    partialReason?: string;
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
     const dto = plainToInstance(ScreenshotResultDto, {
@@ -657,6 +672,7 @@ export class JobsRegistryGrpcController {
       error,
       raw,
       runGeneration,
+      partialReason,
     });
     const result = await this.jobsRegistryService.updateResultByCategory(
       authenticatedWorkerId(this.logger, worker, workerId),
@@ -674,6 +690,7 @@ export class JobsRegistryGrpcController {
     error,
     raw,
     runGeneration,
+    partialReason,
     urls,
   }: {
     workerId: string;
@@ -681,6 +698,7 @@ export class JobsRegistryGrpcController {
     error: boolean;
     raw?: string;
     runGeneration?: number;
+    partialReason?: string;
     urls?: DiscoveredUrl[];
   }, metadata: Metadata): Promise<{ success: boolean }> {
     const worker = this.grpcWorkerContext.requireWorker(metadata);
@@ -689,6 +707,7 @@ export class JobsRegistryGrpcController {
       error,
       raw,
       runGeneration,
+      partialReason,
       payload: urls ?? [],
     });
     const result = await this.jobsRegistryService.updateResultByCategory(

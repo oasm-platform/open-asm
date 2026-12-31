@@ -1,6 +1,15 @@
 package worker
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+// Retry delays of a failed setup; variables so tests can shorten them.
+var (
+	setupRetryBase = time.Second
+	setupRetryMax  = 30 * time.Second
+)
 
 // readyDeps are the side effects runReadyConsumer drives. They are injected so
 // the connection→poller lifecycle is unit-testable without a live gRPC server.
@@ -8,8 +17,8 @@ type readyDeps struct {
 	// setup creates the session for a new connection and runs its one-time
 	// wiring (network join, tool download, remote-execute handler). It returns
 	// the session context and its cancel func, or (nil, nil) on failure — the
-	// consumer then stays disconnected and retries on the next connected
-	// notification.
+	// consumer then stays disconnected and tries again, with backoff, for as
+	// long as the connection holds.
 	setup func(ctx context.Context) (context.Context, context.CancelFunc)
 	// startPoller starts the job poll loop for sessionCtx and returns its
 	// cancel func. Called exactly once per real connected transition.
@@ -45,14 +54,16 @@ const (
 //   - every real connected transition (re)starts exactly one poller;
 //   - a disconnect stops the poller but leaves the session alive so in-flight
 //     jobs can still report their results;
-//   - a failed setup leaves the consumer disconnected so the next `true`
-//     retries.
+//   - a failed setup leaves the consumer disconnected and is retried: a
+//     connection that holds sends no further `true`.
 func runReadyConsumer(ctx context.Context, ready <-chan bool, deps readyDeps) {
 	var (
 		state         = stateUnknown
 		sessionCtx    context.Context
 		sessionCancel context.CancelFunc
 		pollerCancel  context.CancelFunc
+		retry         <-chan time.Time // nil unless a setup failed
+		retryDelay    = setupRetryBase
 	)
 	stopPoller := func() {
 		if pollerCancel != nil {
@@ -69,61 +80,67 @@ func runReadyConsumer(ctx context.Context, ready <-chan bool, deps readyDeps) {
 	}
 
 	for {
+		isConnected := true
 		select {
 		case <-ctx.Done():
 			stopPoller()
 			closeSession()
 			return
-		case isConnected, ok := <-ready:
+		case <-retry:
+		case connected, ok := <-ready:
 			if !ok {
 				stopPoller()
 				closeSession()
 				return
 			}
+			isConnected = connected
+		}
+		retry = nil
 
-			want := stateDisconnected
-			if isConnected {
-				want = stateConnected
-			}
-			if want == state {
-				// Redundant notification: a duplicate `true` must not tear down a
-				// live session/poller, and a duplicate `false` must not stop an
-				// already-stopped poller.
-				continue
-			}
-			state = want
+		want := stateDisconnected
+		if isConnected {
+			want = stateConnected
+		}
+		if want == state {
+			// Redundant notification: a duplicate `true` must not tear down a
+			// live session/poller, and a duplicate `false` must not stop an
+			// already-stopped poller.
+			continue
+		}
+		state = want
 
-			if !isConnected {
-				stopPoller()
-				if deps.onDisconnected != nil {
-					deps.onDisconnected()
-				}
-				continue
-			}
-
-			// Connecting: build the session once and reuse it across reconnects
-			// so in-flight jobs keep a live context to submit results with.
-			if sessionCtx == nil {
-				if deps.setup == nil {
-					continue
-				}
-				sctx, cancel := deps.setup(ctx)
-				if sctx == nil {
-					// Setup failed — stay disconnected so a later notification
-					// retries instead of being treated as a duplicate.
-					state = stateDisconnected
-					continue
-				}
-				sessionCtx, sessionCancel = sctx, cancel
-			}
-
+		if !isConnected {
 			stopPoller()
-			if deps.startPoller != nil {
-				pollerCancel = deps.startPoller(sessionCtx)
+			if deps.onDisconnected != nil {
+				deps.onDisconnected()
 			}
-			if deps.onConnected != nil {
-				deps.onConnected()
+			continue
+		}
+
+		// Connecting: build the session once and reuse it across reconnects
+		// so in-flight jobs keep a live context to submit results with.
+		if sessionCtx == nil {
+			if deps.setup == nil {
+				continue
 			}
+			sctx, cancel := deps.setup(ctx)
+			if sctx == nil {
+				// Stay disconnected, so a repeated notification counts too.
+				state = stateDisconnected
+				retry = time.After(retryDelay)
+				retryDelay = min(retryDelay*2, setupRetryMax)
+				continue
+			}
+			retryDelay = setupRetryBase
+			sessionCtx, sessionCancel = sctx, cancel
+		}
+
+		stopPoller()
+		if deps.startPoller != nil {
+			pollerCancel = deps.startPoller(sessionCtx)
+		}
+		if deps.onConnected != nil {
+			deps.onConnected()
 		}
 	}
 }

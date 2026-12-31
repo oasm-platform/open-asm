@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
 	workers "oasm-worker/internal/gen/workers"
@@ -41,7 +42,9 @@ func (c *Client) RemoteExecuteSubscribe(ctx context.Context) (*RemoteExecuteHand
 	if c.agentSandbox.Load() {
 		ctx = metadata.AppendToOutgoingContext(ctx, AgentSandboxHeader, "1")
 	}
-	stream, err := c.workers.RemoteExecuteSubscribe(ctx, &workers.RemoteExecuteSubscribeRequest{})
+	// WaitForReady: while core is down the subscribe waits for the connection
+	// instead of failing, so the stream is back as soon as core is.
+	stream, err := c.workers.RemoteExecuteSubscribe(ctx, &workers.RemoteExecuteSubscribeRequest{}, grpc.WaitForReady(true))
 	if err != nil {
 		return nil, fmt.Errorf("failed to subscribe to remote execute: %w", err)
 	}

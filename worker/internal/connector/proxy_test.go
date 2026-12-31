@@ -578,3 +578,34 @@ func TestProxyConcurrentFlushAndSendDoesNotRace(t *testing.T) {
 		}
 	}
 }
+
+// Ending an execution while its connector is sending neither panics nor leaves
+// the sender blocked on a drain that is gone.
+func TestProxyEndsWhileAResultIsSent(t *testing.T) {
+	for name, end := range map[string]func(*Proxy){
+		"connector down":    func(p *Proxy) { p.OnConnectorDown("e") },
+		"container removed": func(p *Proxy) { p.RemoveContainer("c") },
+		"drain stopped":     func(p *Proxy) { p.Unregister("e") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := NewProxy()
+			p.BindExec("e", "c")
+			p.Register("e", make(chan ResultMsg, 1))
+			sent := make(chan struct{})
+			go func() {
+				defer close(sent)
+				for range 10 {
+					p.ForwardResult("e", []byte("x"), nil)
+				}
+			}()
+			time.Sleep(10 * time.Millisecond) // the buffer is full: it blocks
+			end(p)
+			select {
+			case <-sent:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the sender is still blocked")
+			}
+			end(p) // idempotent
+		})
+	}
+}

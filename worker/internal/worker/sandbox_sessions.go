@@ -5,28 +5,26 @@ import (
 	"time"
 )
 
-const (
-	// sandboxIdleTTL is how long a session's sandbox container outlives its
-	// last command. Core opens a new session for every agent command and
-	// never closes it, so without this each command would leave a running
-	// container behind until the worker restarts.
-	sandboxIdleTTL = 30 * time.Second
-	// maxLiveSandboxes caps session containers alive at once (running plus
-	// idle) on a worker shared by many workspaces; over it a command fails
-	// instead of exhausting the host.
-	maxLiveSandboxes = 32
-	// sandboxCommandTimeout bounds one sandboxed command. Core stops waiting
-	// for a command after 60s, so a longer run only burns a shared host.
-	sandboxCommandTimeout = 90 * time.Second
-)
+// sandboxIdleTTL is how long a session's sandbox container (or, on the host,
+// its directory) outlives its last command. Core opens a new session for every
+// agent command and never closes it, so without this each command would leave
+// one behind until the worker restarts. A var (not const) so tests can shrink it.
+var sandboxIdleTTL = 30 * time.Second
 
-// sandboxSessions tracks the sandbox containers of agent sessions across
-// remote execute stream reconnects (a reconnect must not kill a running
-// command) and removes each one once it has been idle for idleTTL.
+// maxLiveSandboxes caps session containers alive at once (running plus idle)
+// on a worker shared by many workspaces; over it a command fails instead of
+// exhausting the host.
+const maxLiveSandboxes = 32
+
+// sandboxSessions tracks the sandbox containers, or host directories, of agent
+// sessions across remote execute stream reconnects (a reconnect must not kill
+// a running command) and removes each one once it has been idle for idleTTL.
 type sandboxSessions struct {
 	idleTTL time.Duration
 	max     int
-	// release removes a session's container; called outside mu.
+	// release removes a session's container or directory; called outside mu, so
+	// an id must not come back right after its session expired (core never
+	// reuses one).
 	release func(sessionID string)
 
 	mu   sync.Mutex

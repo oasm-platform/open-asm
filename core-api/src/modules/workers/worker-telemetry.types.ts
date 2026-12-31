@@ -50,6 +50,7 @@ export interface WorkerHostTelemetryRequest {
 export interface WorkerJobTelemetryRequest {
   active?: number;
   maxConcurrency?: number;
+  available?: number | null;
 }
 
 export interface ManagedContainerTelemetryRequest {
@@ -154,7 +155,8 @@ export interface WorkerTelemetrySnapshot {
   };
   jobs: {
     active: number;
-    maxConcurrency: number;
+    maxConcurrency?: number;
+    available?: number;
   };
   containers: {
     supported: boolean;
@@ -494,6 +496,16 @@ export function normalizeWorkerTelemetry(
         'jobs.maxConcurrency',
         1_000_000,
       ),
+      // Workers that predate the field do not send it.
+      ...(jobs.available === undefined || jobs.available === null
+        ? {}
+        : {
+            available: boundedInteger(
+              jobs.available,
+              'jobs.available',
+              1_000_000,
+            ),
+          }),
     },
     containers: {
       supported: containersRequest.supported === true,

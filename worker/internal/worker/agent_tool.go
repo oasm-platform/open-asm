@@ -21,23 +21,28 @@ type toolResultSender func(eventType pb.RemoteExecuteResultEventType, data []byt
 // connector cannot hold a container forever.
 const agentToolMaxRun = 15 * time.Minute
 
-// errToolCancelled is the cancel cause when core stops waiting on a run.
+// errToolCancelled is the cancel cause when core stops waiting on a run or a
+// shell command.
 var errToolCancelled = errors.New("cancelled by core")
 
-// agentToolRuns tracks in-flight agent tool runs so core can cancel one by
-// session id, and so shutdown can wait for them without racing a late
-// RUN_TOOL: once stopping is set no run starts, and Add only happens under mu.
+// agentToolRuns tracks in-flight agent tool runs, or shell commands, so core
+// can cancel them by session id, and so shutdown can wait for them without
+// racing a late one: once stopping is set no run starts, and Add only happens
+// under mu.
 type agentToolRuns struct {
 	mu       sync.Mutex
 	wg       sync.WaitGroup
 	stopping bool
-	cancels  map[string]*agentToolRun
+	runs     map[*agentToolRun]struct{}
 }
 
-type agentToolRun struct{ cancel context.CancelCauseFunc }
+type agentToolRun struct {
+	sessionID string
+	cancel    context.CancelCauseFunc
+}
 
 func newAgentToolRuns() *agentToolRuns {
-	return &agentToolRuns{cancels: map[string]*agentToolRun{}}
+	return &agentToolRuns{runs: map[*agentToolRun]struct{}{}}
 }
 
 // start registers a run under sessionID and returns its context and the done
@@ -49,30 +54,30 @@ func (r *agentToolRuns) start(parent context.Context, sessionID string) (ctx con
 		return nil, nil, false
 	}
 	ctx, cancel := context.WithCancelCause(parent)
-	run := &agentToolRun{cancel: cancel}
-	r.cancels[sessionID] = run
+	run := &agentToolRun{sessionID: sessionID, cancel: cancel}
+	r.runs[run] = struct{}{}
 	r.wg.Add(1)
 	return ctx, func() {
 		r.mu.Lock()
-		if r.cancels[sessionID] == run {
-			delete(r.cancels, sessionID)
-		}
+		delete(r.runs, run)
 		r.mu.Unlock()
 		cancel(nil)
 		r.wg.Done()
 	}, true
 }
 
-// cancel stops the run of sessionID, if one is in flight.
+// cancel stops what is in flight for sessionID and reports whether anything was.
 func (r *agentToolRuns) cancel(sessionID string) bool {
 	r.mu.Lock()
-	run := r.cancels[sessionID]
-	r.mu.Unlock()
-	if run == nil {
-		return false
+	defer r.mu.Unlock()
+	found := false
+	for run := range r.runs {
+		if run.sessionID == sessionID {
+			run.cancel(errToolCancelled)
+			found = true
+		}
 	}
-	run.cancel(errToolCancelled)
-	return true
+	return found
 }
 
 // stopAndWait refuses new runs, then waits for the in-flight ones.

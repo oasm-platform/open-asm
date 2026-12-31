@@ -106,6 +106,20 @@ func (m *Manager) InspectContainer(ctx context.Context, handle runtime.Handle) (
 	return m.rt.Inspect(ctx, handle)
 }
 
+// EngineDown asks the container engine and reports whether it does not answer.
+// It is false once ctx is done, and for a runtime that has no engine to ask.
+func (m *Manager) EngineDown(ctx context.Context) bool {
+	engine, ok := m.rt.(interface{ Ping(context.Context) error })
+	if !ok {
+		return false
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, enginePingTimeout)
+	defer cancel()
+	return engine.Ping(pingCtx) != nil && ctx.Err() == nil
+}
+
+const enginePingTimeout = 5 * time.Second
+
 func (m *Manager) MaxConcurrency() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -851,7 +851,7 @@ func TestHandleConnectorResultDropsMalformedDataItem(t *testing.T) {
 // valid when masked one by one are still delivered, the broken one is dropped.
 func TestDataItemsRawFallsBackToPerItemMasking(t *testing.T) {
 	mask := security.NewSecretMasker(map[string]any{"apiKey": `secret-value"}`}, nil)
-	items := []json.RawMessage{json.RawMessage(`{"k":"secret-value"}`), json.RawMessage(`{"k":"other"}`)}
+	items := []string{`{"k":"secret-value"}`, `{"k":"other"}`}
 	raw, dropped := dataItemsRaw(items, mask)
 	if raw != `[{"k":"other"}]` || dropped != 1 {
 		t.Fatalf("raw=%s dropped=%d, want [{\"k\":\"other\"}] 1", raw, dropped)

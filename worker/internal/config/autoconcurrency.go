@@ -13,7 +13,8 @@ const (
 	AutoConcurrencyMax = 16
 )
 
-// ResolveMaxConcurrency returns the effective job concurrency. A positive
+// ResolveMaxConcurrency returns the job ceiling of a worker without a container
+// pool, which has no resource budget to follow at runtime. A positive
 // configured value is an explicit operator override and is honoured verbatim;
 // 0 or negative asks the worker to size it from the resources available to it
 // (cgroup-aware when containerised).

@@ -954,7 +954,7 @@ export class RemoteExecuteSubscribeService
     return payload;
   }
 
-  /** Tells the worker to kill the tool run of this session. */
+  /** Tells the worker to kill the tool run or shell command of this session. */
   pushCancelToolRun(workerId: string, sessionId: string): void {
     const subject = this.workers.get(workerId);
     if (!subject || subject.closed) return;

@@ -65,7 +65,7 @@
   "telemetry.memory": "内存",
   "telemetry.ofTotal": "共 {total}",
   "telemetry.jobs": "任务",
-  "telemetry.jobsDetail": "运行中 / 配置的并发数",
+  "telemetry.jobsDetail": "运行中",
   "telemetry.uptime": "运行时间",
   "telemetry.uptimeDetail": "当前 Worker 进程的运行时长",
   "telemetry.containers": "容器",

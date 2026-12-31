@@ -247,8 +247,8 @@ func TestManagerCancelLogsRuntimeCancelFailure(t *testing.T) {
 		t.Fatal("expected an error log for failed runtime Cancel, got none")
 	}
 	joined := rec.joined()
-	if !strings.Contains(joined, "container cancel failed") || !strings.Contains(joined, "engine cancel refused") {
-		t.Fatalf("expected log mentioning 'container cancel failed' and the error, got %q", joined)
+	if !strings.Contains(joined, "graceful stop failed") || !strings.Contains(joined, "engine cancel refused") {
+		t.Fatalf("expected log mentioning 'graceful stop failed' and the error, got %q", joined)
 	}
 }
 
@@ -269,8 +269,8 @@ func TestManagerCancelLogsRuntimeCleanupFailure(t *testing.T) {
 		t.Fatal("expected an error log for failed runtime Cleanup, got none")
 	}
 	joined := rec.joined()
-	if !strings.Contains(joined, "container cleanup failed") || !strings.Contains(joined, "engine cleanup refused") {
-		t.Fatalf("expected log mentioning 'container cleanup failed' and the error, got %q", joined)
+	if !strings.Contains(joined, "could not be removed") || !strings.Contains(joined, "engine cleanup refused") {
+		t.Fatalf("expected log mentioning 'could not be removed' and the error, got %q", joined)
 	}
 }
 
@@ -291,8 +291,8 @@ func TestManagerOnConnectorDownLogsCleanupFailure(t *testing.T) {
 		t.Fatal("expected an error log for failed runtime Cleanup on connector down, got none")
 	}
 	joined := rec.joined()
-	if !strings.Contains(joined, "container cleanup failed") || !strings.Contains(joined, "engine cleanup refused") {
-		t.Fatalf("expected log mentioning 'container cleanup failed' and the error, got %q", joined)
+	if !strings.Contains(joined, "could not be removed") || !strings.Contains(joined, "engine cleanup refused") {
+		t.Fatalf("expected log mentioning 'could not be removed' and the error, got %q", joined)
 	}
 }
 
@@ -308,26 +308,45 @@ func TestManagerNilLoggerIsSafe(t *testing.T) {
 	}
 }
 
-func TestManagerTimeoutCancelLogsMissingExecution(t *testing.T) {
+// The time limit ends with the execution.
+func TestManagerTimeoutStopsWithItsExecution(t *testing.T) {
 	m := NewManager(runtime.NewFakeRuntime(), 2)
 	rec := &recorderLogger{}
 	m.SetLogger(rec)
+	fired := make(chan string, 2)
+	m.SetTimeoutHandler(func(execID string, _ time.Duration) { fired <- execID })
 
-	id, err := m.SubmitWithTimeout(context.Background(), JobSpec{Tool: "nuclei", Image: "ghcr.io/open-asm/nuclei:1.0.0"}, 300*time.Millisecond)
-	if err != nil {
-		t.Fatalf("SubmitWithTimeout failed: %v", err)
+	submit := func() string {
+		id, err := m.SubmitWithTimeout(context.Background(), JobSpec{Tool: "nuclei", Image: "ghcr.io/open-asm/nuclei:1.0.0"}, 100*time.Millisecond)
+		if err != nil {
+			t.Fatalf("SubmitWithTimeout failed: %v", err)
+		}
+		return id
 	}
-	// Remove the execution before the timer fires so the auto-cancel hits "not found".
-	if err := m.Cancel(context.Background(), id); err != nil {
+	cancelled, released, kept := submit(), "", ""
+	if err := m.Cancel(context.Background(), cancelled); err != nil {
 		t.Fatalf("Cancel failed: %v", err)
 	}
-	time.Sleep(500 * time.Millisecond)
-	if rec.count() == 0 {
-		t.Fatal("expected the auto-timeout cancel failure to be logged, got none")
+	released = submit()
+	if err := m.Release(context.Background(), released); err != nil {
+		t.Fatalf("Release failed: %v", err)
 	}
-	joined := rec.joined()
-	if !strings.Contains(joined, "timeout cancel failed") || !strings.Contains(joined, "not found") {
-		t.Fatalf("expected log mentioning 'timeout cancel failed' and 'not found', got %q", joined)
+	kept = submit()
+
+	select {
+	case id := <-fired:
+		if id != kept {
+			t.Fatalf("time limit fired for %s, which had ended", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the running execution was never stopped")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if len(fired) != 0 || m.ActiveCount() != 0 {
+		t.Fatalf("%d more limits fired, %d executions left", len(fired), m.ActiveCount())
+	}
+	if strings.Contains(rec.joined(), "failed") {
+		t.Fatalf("unexpected error log: %s", rec.joined())
 	}
 }
 

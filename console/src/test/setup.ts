@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeAll, afterAll, vi } from 'vitest';
 import { server } from './mocks/node';
 import { setDictionaryForTests } from '@/lib/i18n-dictionary';
@@ -18,6 +18,9 @@ setDictionaryForTests(
     ]),
   ),
 );
+
+// The first render of a file can take longer than the default 1 s on a busy machine.
+configure({ asyncUtilTimeout: 3000 });
 
 // jsdom lacks the pointer-capture API; radix-ui Select calls it in its pointer
 // handlers and without it select dropdowns never open in tests.

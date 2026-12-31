@@ -51,8 +51,7 @@ type errorMsg struct {
 }
 
 type metricsMsg struct {
-	activeJobs     int
-	maxConcurrency int
+	activeJobs int
 }
 
 // imagePullMsg carries one image pull progress tick.
