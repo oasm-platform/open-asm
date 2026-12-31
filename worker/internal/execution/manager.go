@@ -356,17 +356,9 @@ func (m *Manager) Submit(ctx context.Context, spec JobSpec) (string, error) {
 	// (one event per line, never overwriting each other); logged after
 	// mu.Unlock (logInfo takes mu itself — calling it here would deadlock).
 	var poolLogs []string
-	// Declared resources for admission: the manifest limits core-api attached to
-	// the job, as numbers. Fall back to conservative defaults if a job carries
-	// none (should not happen for connector jobs).
 	cpuStr, memStr := limitsCPUandMemory(spec.Limits)
-	cpuRequestMillis, memRequestBytes := defaultCPURequestMillis, defaultMemRequestBytes
-	if v, err := resource.ParseCPU(cpuStr); err == nil && v > 0 {
-		cpuRequestMillis = v
-	}
-	if v, err := resource.ParseMemoryToBytes(memStr); err == nil && v > 0 {
-		memRequestBytes = v
-	}
+	request := poolRequest(spec)
+	cpuRequestMillis, memRequestBytes := request.cpuMillis, request.memBytes
 
 	var h runtime.Handle
 	reserved := false
@@ -723,6 +715,37 @@ func (m *Manager) StallJob(tool string, n int) {
 	if m.pool != nil {
 		m.pool.StallJob(tool, n)
 	}
+}
+
+// poolRequest is what spec needs from the pool: its key and, as numbers, the
+// manifest limits core-api attached to the job. A job without any (should not
+// happen for connector jobs) counts with conservative defaults.
+func poolRequest(spec JobSpec) replicaRequest {
+	r := replicaRequest{poolKey: poolKeyFor(spec), cpuMillis: defaultCPURequestMillis, memBytes: defaultMemRequestBytes}
+	cpu, mem := limitsCPUandMemory(spec.Limits)
+	if v, err := resource.ParseCPU(cpu); err == nil && v > 0 {
+		r.cpuMillis = v
+	}
+	if v, err := resource.ParseMemoryToBytes(mem); err == nil && v > 0 {
+		r.memBytes = v
+	}
+	return r
+}
+
+// HoldClaims see PoolManager.HoldClaims.
+func (m *Manager) HoldClaims(n int) {
+	if m.pool != nil {
+		m.pool.HoldClaims(n)
+	}
+}
+
+// Overtaken reports whether spec would have room on the node if it were not for
+// the containers that got theirs after since.
+func (m *Manager) Overtaken(spec JobSpec, since time.Time) bool {
+	if m.pool == nil {
+		return false
+	}
+	return m.pool.overtaken(poolRequest(spec), since)
 }
 
 // StalledTools see PoolManager.StalledTools.

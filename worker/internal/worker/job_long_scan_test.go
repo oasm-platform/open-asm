@@ -118,3 +118,39 @@ func TestLongScanLeavesRoomForOthers(t *testing.T) {
 		})
 	}
 }
+
+// Small jobs that keep coming must not keep a large one from ever starting.
+func TestLargeJobStartsUnderSteadyLoad(t *testing.T) {
+	defer func(d time.Duration) { poolWaitBudget = d }(poolWaitBudget)
+	poolWaitBudget = time.Second
+	job := func(id, tool, mem string) *pb.Job {
+		cpu, secs := "500m", int32(1800)
+		return &pb.Job{Id: id, Tool: tool, Image: "ghcr.io/open-asm/" + tool + ":1", Category: "vulnerabilities", Cpu: &cpu, Memory: &mem, TimeoutSeconds: &secs}
+	}
+	// Of different lengths, so that they do not all end at the same time.
+	small := map[string]time.Duration{"httpx": 1500 * time.Millisecond, "naabu": 1900 * time.Millisecond, "nikto": 2300 * time.Millisecond}
+	core := &startCore{queue: []*pb.Job{job("s0", "httpx", "512Mi"), job("s1", "naabu", "512Mi")}}
+	engine := &startEngine{connector: fakeConnector(func(s connectorpb.ConnectorService_ConnectClient, job *connectorpb.ExecuteJob) {
+		time.Sleep(small[job.Tool])
+		instantScan(s, job)
+	})}
+	startWorker(t, core, engine, func(c *config.Config) {
+		c.MaxConcurrency = 0
+		detectResources = func() (int, uint64) { return 2, 4 << 30 }
+	})
+	waitFor(t, 20*time.Second, func() bool { return len(engine.list()) == 2 })
+	core.mu.Lock()
+	core.queue = append(core.queue, job("large", "nuclei", "4096Mi"))
+	for i := range 600 {
+		core.queue = append(core.queue, job(fmt.Sprintf("j%d", i), []string{"httpx", "naabu", "nikto"}[i%3], "512Mi"))
+	}
+	core.mu.Unlock()
+	waitFor(t, 40*time.Second, func() bool {
+		for _, r := range core.getResults() {
+			if r.jobID == "large" {
+				return !r.isError
+			}
+		}
+		return false
+	})
+}

@@ -247,6 +247,26 @@ func (d *DockerRuntime) consumePull(ctx context.Context, r io.Reader, spec JobSp
 	return firstErr
 }
 
+// pullStallTimeout is how long an image pull may go without a sign of progress.
+// Extracting one large layer can take minutes. A var so tests can shrink it.
+var pullStallTimeout = 10 * time.Minute
+
+var errPullStalled = errors.New("the pull made no progress for too long")
+
+// stallReader restarts the timer with every read that returns data.
+type stallReader struct {
+	io.Reader
+	timer *time.Timer
+}
+
+func (r stallReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.timer.Reset(pullStallTimeout)
+	}
+	return n, err
+}
+
 // ensureImage pulls spec.Image unless the engine already holds it, and
 // returns the image's inspect result. pulled reports whether a pull ran.
 func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect image.InspectResponse, pulled bool, err error) {
@@ -254,8 +274,17 @@ func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect 
 	if imageIsCached(inspectErr) {
 		return inspect, false, nil
 	}
-	pullReader, err := d.cli.ImagePull(ctx, spec.Image, image.PullOptions{})
+	// Jobs of the image queue for as long as it is being pulled, so a pull that
+	// hangs must end.
+	pullCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(pullStallTimeout, func() { cancel(errPullStalled) })
+	defer stall.Stop()
+	pullReader, err := d.cli.ImagePull(pullCtx, spec.Image, image.PullOptions{})
 	if err != nil {
+		if context.Cause(pullCtx) == errPullStalled {
+			err = errPullStalled
+		}
 		return inspect, false, fmt.Errorf("image pull %s: %w", spec.Image, err)
 	}
 	// Stream the pull instead of discarding it: the JSON progress frames
@@ -263,8 +292,11 @@ func (d *DockerRuntime) ensureImage(ctx context.Context, spec JobSpec) (inspect 
 	// download from a stalled one. Consuming the stream is also required —
 	// the pull completes only while the reader is drained.
 	d.logInfo("docker: pulling image: %s", spec.Image)
-	pullErr := d.consumePull(ctx, pullReader, spec)
+	pullErr := d.consumePull(ctx, stallReader{pullReader, stall}, spec)
 	pullReader.Close()
+	if context.Cause(pullCtx) == errPullStalled {
+		pullErr = errPullStalled
+	}
 	inspect, inspectErr = d.cli.ImageInspect(ctx, spec.Image)
 	// A frame error can come from one layer of a pull that still landed,
 	// so it is fatal only when the image is really missing afterwards.

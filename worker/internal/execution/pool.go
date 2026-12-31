@@ -124,6 +124,8 @@ type PoolManager struct {
 	// stalled counts, per tool, the imageWaits that saw no slot free up for long
 	// (StallJob).
 	stalled map[string]int
+	// claimHolds counts the jobs that need the node to run empty (HoldClaims).
+	claimHolds int
 	// slotFreed is closed, and replaced, whenever capacity frees up.
 	slotFreed chan struct{}
 	// now is injectable for deterministic Sweep tests; defaults to time.Now.
@@ -604,6 +606,31 @@ func (p *PoolManager) StallJob(tool string, n int) {
 	}
 }
 
+// HoldClaims adds n to the number of jobs that found no room for long because
+// later ones took it. While there is one, the worker claims nothing more, so the
+// room it needs comes free.
+func (p *PoolManager) HoldClaims(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.claimHolds += n
+}
+
+// overtaken reports whether a request would fit beside the containers that were
+// busy at since and still are. One that has to wait for those anyway gains
+// nothing from an idle rest.
+func (p *PoolManager) overtaken(r replicaRequest, since time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cpu, mem := 0, 0
+	for _, e := range p.byID {
+		if e.State == PoolStateBusy && !e.StateChangedAt.After(since) {
+			cpu += e.CPURequestMillis
+			mem += e.MemRequestBytes
+		}
+	}
+	return p.fitsLocked(cpu, mem, r.cpuMillis, r.memBytes)
+}
+
 // StalledTools returns the tools with stalled jobs.
 func (p *PoolManager) StalledTools() []string {
 	p.mu.Lock()
@@ -644,6 +671,9 @@ func roomFor(free, estimate int) int {
 func (p *PoolManager) Available(claimed int) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.claimHolds > 0 {
+		return 0
+	}
 	waiting := claimed
 	for _, e := range p.byID {
 		if e.State == PoolStateBusy && !isAgentPoolKey(e.PoolKey) {
@@ -708,16 +738,20 @@ func (p *PoolManager) admitLocked(key string, cpuMillis, memBytes int) error {
 	}
 	busyCPU, busyMem := p.busyResourcesLocked()
 	pendCPU, pendMem := p.pendingResourcesLocked()
-	if busyCPU+pendCPU+busyMem+pendMem == 0 {
-		return nil // nothing to wait for: a job over the budget would never start
-	}
-	if p.cpuBudgetMillis > 0 && busyCPU+pendCPU+cpuMillis > p.cpuBudgetMillis {
-		return ErrNodeBudgetExhausted
-	}
-	if p.memBudgetBytes > 0 && busyMem+pendMem+memBytes > p.memBudgetBytes {
+	if !p.fitsLocked(busyCPU+pendCPU, busyMem+pendMem, cpuMillis, memBytes) {
 		return ErrNodeBudgetExhausted
 	}
 	return nil
+}
+
+// fitsLocked reports whether a request fits the node budget beside what is used
+// (must hold mu).
+func (p *PoolManager) fitsLocked(usedCPU, usedMem, cpuMillis, memBytes int) bool {
+	if usedCPU+usedMem == 0 {
+		return true // nothing to wait for: a job over the budget would never start
+	}
+	return (p.cpuBudgetMillis <= 0 || usedCPU+cpuMillis <= p.cpuBudgetMillis) &&
+		(p.memBudgetBytes <= 0 || usedMem+memBytes <= p.memBudgetBytes)
 }
 
 // ReleaseReplica releases the reservation held by token — whether the creation

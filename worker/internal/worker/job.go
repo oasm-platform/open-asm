@@ -131,6 +131,10 @@ var healthPollInterval = 5 * time.Second
 // does not run while the slots are in use for good reason (Manager.SlotsInUse).
 var poolWaitBudget = 10 * time.Minute
 
+// overtakenWaits is after how many pool wait budgets a job that only waits
+// because later ones keep taking its room stops the worker from claiming more.
+const overtakenWaits = 3
+
 // poolWaitDeadline bounds a job's wait for a container slot by pool progress,
 // not total time: a fixed total budget equal to a connector's own timeout
 // (nuclei: 600s) failed every job queued behind one full-length scan (#717).
@@ -631,6 +635,19 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		}
 	}
 	defer setStalled(false)
+	// Tells it that jobs claimed later keep taking the room this one needs.
+	overtaken := false
+	setOvertaken := func(now bool) {
+		if now != overtaken {
+			overtaken = now
+			n := -1
+			if now {
+				n = 1
+			}
+			mgr.HoldClaims(n)
+		}
+	}
+	defer setOvertaken(false)
 	waitUntil := time.Now().Add(imageBackoffWaitBudget)
 	for {
 		ok, retryIn := imageBackoff.Allow(spec.Image)
@@ -678,6 +695,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 	// pool frees a slot (see poolWaitDeadline).
 	poolWait := newPoolWaitDeadline(time.Now(), poolWaitBudget)
 	slotWait := newPoolWaitDeadline(time.Now(), poolWaitBudget)
+	queuedAt := time.Now()
 	requestCut := false
 
 	// The ExecuteJob payload is identical across retries, so build it once.
@@ -723,6 +741,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 			setStalled(slotWait.expired(time.Now(), imageFreed, false))
 			// Other jobs may fit where a large one has not for long.
 			setImageWait(!nodeFull || stalled)
+			setOvertaken(nodeFull && time.Since(queuedAt) > overtakenWaits*poolWaitBudget && mgr.Overtaken(spec, queuedAt))
 			if poolWait.expired(time.Now(), freed, mgr.SlotsInUse(spec, nodeFull)) {
 				// Local scheduling gave up on this job: report it so Core can
 				// requeue it, and leave the image alone (a full pool is not an
@@ -776,6 +795,7 @@ func processConnectorJob(ctx context.Context, job *pb.Job, grpcClient *grpcclien
 		}
 		setStalled(false)
 		setImageWait(false)
+		setOvertaken(false)
 		if err != nil {
 			// The cancel aborted the create: no container, and nothing
 			// wrong with the image.
@@ -1172,9 +1192,11 @@ drain:
 				reason = "container is gone"
 			case res.Health == "unhealthy":
 				reason = fmt.Sprintf("container unhealthy (health=%s)", res.Health)
+			case !res.Running && proxy.HasDone(execID):
+				continue // the job was over, whatever the process ended with
 			case !res.Running && res.ExitCode != 0:
 				reason = fmt.Sprintf("container exited early with code %d", res.ExitCode)
-			case !res.Running && res.ExitCode == 0 && !proxy.HasDone(execID):
+			case !res.Running:
 				reason = "container exited before connector completed"
 			default:
 				continue

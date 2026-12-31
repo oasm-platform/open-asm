@@ -172,3 +172,41 @@ func TestPoolAvailableOffersTheRestToASmallJob(t *testing.T) {
 		}
 	}
 }
+
+// A job that needs a lot of the node waits for the containers that were there
+// first, but not for ever for those that came after it.
+func TestPoolHoldsClaimsForAnOvertakenJob(t *testing.T) {
+	const gib = 1 << 30
+	clock := time.Unix(1000, 0)
+	p := NewPoolManager(time.Minute, 1, 1)
+	p.now = func() time.Time { return clock }
+	p.SetResourceBudget(4000, 8*gib)
+	busy := func(id string, mem int) {
+		p.Add(poolEntry{ID: id, PoolKey: id, ExecID: id, State: PoolStateBusy, CPURequestMillis: 500, MemRequestBytes: mem})
+	}
+	big := replicaRequest{poolKey: "nuclei", cpuMillis: 500, memBytes: 6 * gib}
+
+	busy("old", 3*gib)
+	queued := clock
+	clock = clock.Add(time.Minute)
+	busy("new", 2*gib)
+	if p.overtaken(big, queued) {
+		t.Error("the container that was there first is in the way: no room to keep free")
+	}
+	p.ReleaseToIdle("old")
+	if !p.overtaken(big, queued) {
+		t.Error("only a later container is in the way")
+	}
+
+	if p.Available(2) == 0 {
+		t.Fatal("the node has room")
+	}
+	p.HoldClaims(1)
+	if got := p.Available(2); got != 0 {
+		t.Errorf("Available = %d while an overtaken job waits, want 0", got)
+	}
+	p.HoldClaims(-1)
+	if p.Available(2) == 0 {
+		t.Error("claims go on once the job has its room")
+	}
+}
