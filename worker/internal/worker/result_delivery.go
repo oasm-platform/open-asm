@@ -14,9 +14,12 @@ import (
 var (
 	resultRetryBase = time.Second
 	resultRetryMax  = 15 * time.Second
-	// resultAttemptTimeout covers a result of the maximum size (64 MiB) on a
-	// slow link.
+	// resultAttemptTimeout bounds the first attempt. It doubles, up to
+	// resultAttemptMax, each time an attempt runs out of it: a result can have
+	// 64 MiB, which a slow link may not upload in the time that is enough for
+	// others, and every attempt starts from the first byte.
 	resultAttemptTimeout = 2 * time.Minute
+	resultAttemptMax     = 30 * time.Minute
 	// resultRetryBudget bounds the retries while core answers with an error,
 	// counted from the last attempt that found it unreachable.
 	// An unreachable core is not bounded: the worker can claim nothing else
@@ -36,9 +39,9 @@ func deliverResult(ctx context.Context, log *TuiLogger, jobID string, send func(
 	grace := resultShutdownGrace
 	defer context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })()
 
-	start, delay := time.Now(), resultRetryBase
+	start, delay, timeout := time.Now(), resultRetryBase, resultAttemptTimeout
 	for attempt := 1; ; attempt++ {
-		attemptCtx, done := context.WithTimeout(dctx, resultAttemptTimeout)
+		attemptCtx, done := context.WithTimeout(dctx, timeout)
 		err := send(attemptCtx)
 		done()
 		if err == nil {
@@ -50,6 +53,9 @@ func deliverResult(ctx context.Context, log *TuiLogger, jobID string, send func(
 		unreachable, retryable := classifySubmitError(err)
 		if unreachable {
 			start = time.Now()
+		}
+		if status.Code(err) == codes.DeadlineExceeded {
+			timeout = min(timeout*2, resultAttemptMax)
 		}
 		if !retryable || dctx.Err() != nil || time.Since(start) > resultRetryBudget {
 			return err
@@ -79,11 +85,13 @@ func classifySubmitError(err error) (unreachable, retryable bool) {
 	case codes.Unavailable, codes.DeadlineExceeded: // the network may swallow the packets
 		return true, true
 	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.PermissionDenied,
-		codes.FailedPrecondition, codes.OutOfRange, codes.Unimplemented,
+		codes.FailedPrecondition, codes.OutOfRange,
 		codes.ResourceExhausted: // the message is over the size limit
 		return false, false
 	default:
-		// Unauthenticated too: the token changes when the worker rejoins.
+		// Unauthenticated too: the token changes when the worker rejoins. And
+		// Unimplemented, which is how gRPC reads the 404 of a reverse proxy that
+		// has no core to forward to during a deploy.
 		return false, true
 	}
 }

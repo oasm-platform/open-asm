@@ -9,6 +9,7 @@ import (
 
 	"oasm-worker/internal/connector"
 	"oasm-worker/internal/execution"
+	connectorpb "oasm-worker/internal/gen/connector"
 	pb "oasm-worker/internal/gen/jobs_registry"
 	"oasm-worker/internal/runtime"
 )
@@ -491,5 +492,47 @@ func TestTailBufferCapTests(t *testing.T) {
 
 	if tb.String() == "" {
 		t.Fatal("expected non-empty tail after appends")
+	}
+}
+
+// A connector may exit with an error after it reported Done (the SDK does so
+// after it gave up on an adapter). The result it sent before is complete.
+func TestExitAfterDoneDoesNotCutTheResult(t *testing.T) {
+	resetWorkerGlobals()
+	oldInterval := healthPollInterval
+	healthPollInterval = 5 * time.Millisecond
+	defer func() { healthPollInterval = oldInterval }()
+
+	client, jobsSrv, fakeRT := newWorkerTestSetup(t)
+	fakeRT.SetInspectFn(func() runtime.InspectResult { return runtime.InspectResult{ExitCode: 1} })
+	mgr := execution.NewManager(fakeRT, 0)
+	proxy := connector.NewProxy()
+	execID, err := mgr.Submit(context.Background(), execution.JobSpec{Tool: "nuclei", Image: "ghcr.io/open-asm/nuclei:1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridgeMu.Lock()
+	bridge[execID] = &bridgeEntry{jobID: "job-exit", category: "vulnerabilities", release: func() {}}
+	bridgeMu.Unlock()
+	resultCh := make(chan connector.ResultMsg, 4)
+	proxy.Register(execID, resultCh)
+	proxy.ForwardResult(execID, nil, []*connectorpb.Finding{{Name: "CVE-2024-0001"}})
+	proxy.MarkDone(execID)
+
+	done := make(chan struct{})
+	go func() {
+		handleConnectorResult(context.Background(), execID, client, make(chan TuiEvent, 256), proxy, resultCh, time.Now(), time.Minute, mgr, nil)
+		close(done)
+	}()
+	time.Sleep(20 * healthPollInterval) // several polls see the exit
+	proxy.OnConnectorDown(execID)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the job never finished")
+	}
+	r := jobsSrv.getResults()
+	if len(r) != 1 || r[0].isError || r[0].partialReason != "" || len(r[0].vulns) != 1 {
+		t.Fatalf("core got %+v, want the complete result", r)
 	}
 }

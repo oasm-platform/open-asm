@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,5 +189,42 @@ func TestResultOutlivesAnOutageAndAnErrorAfterIt(t *testing.T) {
 				t.Errorf("the finished scan is lost: %s", e.ErrorMsg)
 			}
 		})
+	}
+}
+
+// A large result on a slow link needs longer than the first attempt allows:
+// cutting every attempt at the same time would never get it to core.
+func TestResultAttemptsGetLongerOnASlowLink(t *testing.T) {
+	var allowed []time.Duration
+	err := deliverResult(context.Background(), NewTuiLogger(make(chan TuiEvent, 16), "test"), "job", func(ctx context.Context) error {
+		deadline, _ := ctx.Deadline()
+		allowed = append(allowed, time.Until(deadline).Round(time.Minute))
+		switch len(allowed) {
+		case 1, 2, 4, 5, 6, 7:
+			return status.Error(codes.DeadlineExceeded, "")
+		case 3:
+			return status.Error(codes.Unavailable, "")
+		}
+		return nil
+	})
+	want := []time.Duration{2, 4, 8, 8, 16, 30, 30, 30}
+	for i := range want {
+		want[i] *= time.Minute
+	}
+	if err != nil || !slices.Equal(allowed, want) {
+		t.Fatalf("err = %v, attempts were allowed %v, want %v", err, allowed, want)
+	}
+}
+
+// gRPC reads the 404 of a reverse proxy without a core behind it as Unimplemented.
+func TestResultOutlivesAProxyWithoutACore(t *testing.T) {
+	srv, completed, _ := finishedJob(t, context.Background(), func(n int) error {
+		if n < 3 {
+			return status.Error(codes.Unimplemented, "unexpected HTTP status code received from server: 404 (Not Found)")
+		}
+		return nil
+	})
+	if e := waitCompleted(t, completed); !e.Success || len(srv.getResults()) != 1 {
+		t.Fatalf("event %+v, results %+v", e, srv.getResults())
 	}
 }

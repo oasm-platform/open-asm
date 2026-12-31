@@ -296,6 +296,8 @@ const CROSS_MODULE_IMPORTS = [
   'modules/data-adapter -> modules/ip-geolocation',
   'modules/data-adapter -> modules/jobs-registry',
   'modules/data-adapter -> modules/storage',
+  // resolve-only dispatch reads the declared category inputs, not a tool slug
+  'modules/data-adapter -> modules/tools',
   'modules/data-adapter -> modules/vulnerabilities',
   'modules/data-adapter -> modules/workspaces',
   'modules/event-bridge -> modules/audit',

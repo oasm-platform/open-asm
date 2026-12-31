@@ -271,6 +271,8 @@
   "targetNotFound": "未找到目标“{missing}”",
   "targetNotFound2": "未找到目标",
   "targetNotFoundWorkspace": "工作区中未找到目标",
+  "knownImportDomainOnly": "已知主机名只能导入到 DOMAIN 类型的目标",
+  "invalidDomainTarget": "目标不是有效的 DOMAIN 目标",
   "taskEmpty": "任务为空",
   "taskLongerThanCharacters": "任务超过 {maxChars} 个字符",
   "telegramChatAlreadyConnectedIntegration": "该 Telegram 聊天已连接到此集成",

@@ -1,5 +1,5 @@
 import { ToolCategory, type DataKind } from '@/common/enums/enum';
-import { INPUT_KINDS } from '../tools/tool-io';
+import { INPUT_KINDS, defaultInputs, isResolveOnlyInputs } from '../tools/tool-io';
 
 const KNOWN_TOOL_CATEGORIES = new Set<string>(Object.values(ToolCategory));
 
@@ -521,10 +521,13 @@ export function withResolvedCategories(
 }
 
 /**
- * Drops every step that runs the SUBDOMAINS category when the workspace has
- * assets discovery disabled, and removes the edges pointing at them so their
- * dependents become roots instead of waiting forever. Expects a graph from
- * withResolvedCategories.
+ * Drops passive SUBDOMAINS discovery steps when the workspace has assets
+ * discovery disabled, and removes the edges pointing at them so their
+ * dependents become roots instead of waiting forever. A resolve-only step
+ * (effective inputs take `host` but not `target`, e.g. dnsx) stays runnable,
+ * whatever its connector slug. When a step omits `input`, the caller supplies
+ * the tool category's effective inputs via `inputResolver`; without it the
+ * category default applies. Expects a graph from withResolvedCategories.
  *
  * A step with an unknown category is kept — better to run it than to silently
  * drop a job.
@@ -532,12 +535,20 @@ export function withResolvedCategories(
 export function filterGraphByAssetsDiscovery(
   graph: WorkflowGraph,
   isAssetsDiscovery: boolean,
+  inputResolver?: (step: WorkflowStep) => DataKind[] | undefined,
 ): WorkflowGraph {
   if (isAssetsDiscovery) return graph;
 
   const dropped = new Set(
     graph.steps
-      .filter((step) => step.category === ToolCategory.SUBDOMAINS)
+      .filter((step) => {
+        if (step.category !== ToolCategory.SUBDOMAINS) return false;
+        const effectiveInputs =
+          step.input ??
+          inputResolver?.(step) ??
+          defaultInputs(ToolCategory.SUBDOMAINS, []);
+        return !isResolveOnlyInputs(effectiveInputs);
+      })
       .map((step) => step.id),
   );
   if (dropped.size === 0) return graph;
