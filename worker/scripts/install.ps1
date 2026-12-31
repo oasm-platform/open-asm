@@ -241,8 +241,6 @@ function Start-Worker {
         [hashtable]$Config
     )
 
-    # Not as an argument: other processes can read those.
-    $env:WORKER_API_KEY = $Config.ApiKey
     $args = @(
         "--grpc-host", $Config.GrpcHost
         "--grpc-port", $Config.GrpcPort.ToString()
@@ -271,7 +269,15 @@ function Start-Worker {
     }
     Write-Host ""
 
-    & $BinaryPath @args
+    # Not as an argument: other processes can read those. The variable belongs to
+    # the caller's session, so it gets its old value back.
+    $previousApiKey = $env:WORKER_API_KEY
+    try {
+        $env:WORKER_API_KEY = $Config.ApiKey
+        & $BinaryPath @args
+    } finally {
+        $env:WORKER_API_KEY = $previousApiKey
+    }
 }
 
 # ============================================================

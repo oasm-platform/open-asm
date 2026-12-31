@@ -8,11 +8,12 @@ A node-mode worker that reaches a Docker engine now runs agent shell commands in
 
 **What changes on a worker that had no `WORKER_AGENT_SANDBOX`**
 
-- Commands no longer see the host's files, programs and `localhost`. They have the tools of the sandbox image (`WORKER_AGENT_SANDBOX_IMAGE`, default the worker's own image, or `oasm/oasm-worker:latest` for a host binary), 1 CPU, 1 GiB of memory and a network of their own.
+- Commands no longer see the host's files, programs and `localhost`. They have the tools of the sandbox image (`WORKER_AGENT_SANDBOX_IMAGE`, default the worker's own image, or `oasm/oasm-worker:latest` for a host binary), 1 CPU and 1 GiB of memory.
+- They run on the engine's default `bridge` network, not on the worker's: names of other containers and of a compose network do not resolve there, and `localhost` is the sandbox itself.
 - Their HTTP requests are not in the agent's HTTP request log, and the "Decrypt HTTPS from agent commands" setting has no effect: both cover host commands only.
 - A global worker starts to serve the agents of every workspace, which core allows only for sandboxed workers.
 - A host binary pulls the sandbox image at its first start. Until it is there, commands answer `the agent sandbox image is downloading, retry in a minute`.
-- If the engine's socket is there but does not work (the engine is stopped, or the worker's user may not use it), commands fail; they never move to the host on their own. No socket, or on Windows no reachable engine, counts as no Docker: some engines remove the socket when they stop. Only `WORKER_AGENT_SANDBOX=true` guarantees the sandbox.
+- If the engine's socket is there but does not work (the engine is stopped, or the worker's user may not use it), commands fail; they never move to the host on their own. A missing socket, or on Windows a missing named pipe, counts as no Docker: some engines, Docker Desktop among them, remove it when they stop. The worker looks for the engine only at its start, so restart it after you install or start Docker. Only `WORKER_AGENT_SANDBOX=true` guarantees the sandbox.
 
 **Choose yourself**
 

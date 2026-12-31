@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	goruntime "runtime"
 	"strings"
@@ -50,6 +51,10 @@ var ErrSandboxSessionClosed = errors.New("agent sandbox session closed")
 // errSandboxImagePulling is a command's answer while its image downloads.
 var errSandboxImagePulling = errors.New("the agent sandbox image is downloading, retry in a minute")
 
+// errEngineAbsent marks a NewSandboxEngine error for which IsEngineAbsent holds.
+// Not fs.ErrNotExist itself: a missing TLS certificate is one of those too.
+var errEngineAbsent = errors.New("no container engine")
+
 // sandboxPullWait is how long a command waits for a pull, well under what core
 // waits for the command. A var (not const) so tests can shrink it.
 var sandboxPullWait = 30 * time.Second
@@ -64,7 +69,7 @@ func NewSandboxEngine(ctx context.Context, log Logger) (*DockerRuntime, error) {
 	host := resolveHost("", os.Getenv("DOCKER_HOST"), os.Getenv("WORKER_DOCKER_HOST"), goruntime.GOOS)
 	if path, ok := strings.CutPrefix(host, "unix://"); ok {
 		if _, err := os.Stat(path); err != nil {
-			return nil, fmt.Errorf("docker engine: %w", err)
+			return nil, engineError(err, err)
 		}
 	}
 	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithHost(host), client.WithAPIVersionNegotiation())
@@ -74,20 +79,35 @@ func NewSandboxEngine(ctx context.Context, log Logger) (*DockerRuntime, error) {
 	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if _, err := cli.Ping(pctx); err != nil {
-		_ = cli.Close()
-		if strings.HasPrefix(host, "npipe://") && client.IsErrConnectionFailed(err) {
-			err = fmt.Errorf("%w: %w", fs.ErrNotExist, err)
+		var dialErr error
+		if strings.HasPrefix(host, "npipe://") {
+			// The client's own error does not keep the cause.
+			var conn net.Conn
+			if conn, dialErr = cli.Dialer()(pctx); dialErr == nil {
+				_ = conn.Close()
+			}
 		}
-		return nil, fmt.Errorf("docker engine: %w", err)
+		_ = cli.Close()
+		return nil, engineError(err, dialErr)
 	}
 	d := &DockerRuntime{cli: cli, host: host, logger: log}
 	d.ProbeCPUQuota(ctx)
 	return d, nil
 }
 
-// IsEngineAbsent reports whether NewSandboxEngine found no engine installed. One
-// that is stopped, refuses this user, or does not answer is there.
-func IsEngineAbsent(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+// engineError wraps err, and marks it when dialErr says that the engine's socket
+// or pipe does not exist.
+func engineError(err, dialErr error) error {
+	if errors.Is(dialErr, fs.ErrNotExist) {
+		return fmt.Errorf("docker engine: %w: %w", errEngineAbsent, err)
+	}
+	return fmt.Errorf("docker engine: %w", err)
+}
+
+// IsEngineAbsent reports whether NewSandboxEngine found no socket or pipe of an
+// engine. One that refuses this user, does not answer, or cannot be used with
+// the configured certificates is there.
+func IsEngineAbsent(err error) bool { return errors.Is(err, errEngineAbsent) }
 
 // AgentSandboxOptions configures NewAgentSandbox.
 type AgentSandboxOptions struct {

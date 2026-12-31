@@ -1,6 +1,11 @@
 package security
 
-import "testing"
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestSecretMaskerHidesTheJobSecrets(t *testing.T) {
 	m := NewSecretMasker(
@@ -54,5 +59,31 @@ func TestMaskerExtraSecrets(t *testing.T) {
 	}
 	if NewSecretMasker(nil, nil, "", "ab") != nil {
 		t.Fatal("a masker with nothing to hide must stay nil")
+	}
+}
+
+// Findings and most tool output are JSON, where a secret with a quote, a
+// backslash or an HTML character does not look like the configured one.
+func TestSecretMaskerHidesSecretsInsideJSON(t *testing.T) {
+	const secret = `pa"ss\w<o>rd&1`
+	m := NewSecretMasker(map[string]any{"password": secret}, nil)
+
+	html, err := json.Marshal(map[string]string{"cmd": "login " + secret + " ok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plain bytes.Buffer
+	enc := json.NewEncoder(&plain)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(map[string]string{"cmd": "login " + secret + " ok"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{string(html), strings.TrimSpace(plain.String())} {
+		if got, want := m.Mask(text), `{"cmd":"login *** ok"}`; got != want {
+			t.Errorf("Mask(%s) = %s, want %s", text, got, want)
+		}
+	}
+	if got := m.Mask("login " + secret); got != "login ***" {
+		t.Errorf("Mask() = %q, want the plain form hidden too", got)
 	}
 }
