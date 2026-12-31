@@ -12,7 +12,7 @@ Audit rows stay in Postgres for two years (was 90 days) and are no longer archiv
 
 Known hostnames can be imported into an existing DOMAIN target and resolved
 with the new preinstalled `dnsx` connector (image
-`ghcr.io/oasm-platform/connector-dnsx`, manifest version `1.2.3-1`). This is a
+`ghcr.io/oasm-platform/connector-dnsx`, manifest version `1.2.3-2`). This is a
 preinstalled connector like subfinder/httpx/naabu/screenshot; no database
 migration is needed.
 
