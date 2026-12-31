@@ -1,0 +1,13 @@
+name: known_host_resolution
+
+# Started by TargetsService.importKnownAssets after an import accepts at least
+# one host. It is not attached to target creation/re-scan: only the import
+# action starts this resolve-only pass.
+on:
+  target: [domain.known-assets-import]
+
+jobs:
+  resolve_hosts:
+    name: Resolve Known Hosts
+    run: dnsx
+    input: host

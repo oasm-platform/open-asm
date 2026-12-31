@@ -57,6 +57,17 @@ export function defaultInputs(
   }
 }
 
+/**
+ * Resolve-only DNS: takes `host` and does not take `target` (e.g. dnsx under
+ * the subdomains category). Shared by the graph filter, result dispatch and
+ * the pending-resolve check so they never depend on a connector slug.
+ */
+export function isResolveOnlyInputs(
+  inputs: readonly DataKind[] | undefined,
+): boolean {
+  return !!inputs?.includes(DataKind.HOST) && !inputs.includes(DataKind.TARGET);
+}
+
 /** What a category's results add, for a capability that declares nothing. */
 export function defaultProduces(category: ToolCategory): DataKind[] {
   switch (category) {

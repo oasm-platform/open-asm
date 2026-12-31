@@ -5,7 +5,7 @@ import * as crypto from 'crypto';
 import type { InsertResult } from 'typeorm';
 import { DataSource } from 'typeorm';
 import { Severity, ToolCategory } from '../../common/enums/enum';
-import type { Asset } from '../assets/entities/assets.entity';
+import { Asset } from '../assets/entities/assets.entity';
 import { AssetService } from '../assets/entities/asset-services.entity';
 import { DnsRecord } from '../assets/entities/dns-record.entity';
 import { HttpResponseTechnology } from '../assets/entities/http-response-technology.entity';
@@ -71,6 +71,8 @@ describe('DataAdapterService', () => {
         getRepository: jest.fn().mockReturnValue({
           save: jest.fn().mockResolvedValue({ id: 'hr-1' }),
         }),
+        findOne: jest.fn(),
+        setLock: jest.fn().mockReturnThis(),
       },
       commitTransaction: jest.fn(),
       rollbackTransaction: jest.fn(),
@@ -501,6 +503,217 @@ describe('DataAdapterService', () => {
     });
   });
 
+  describe('resolveKnownHosts (dnsx connector)', () => {
+    it('updates the job asset and its DNS facets without creating assets', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockQueryRunner.manager.findOne.mockResolvedValueOnce({
+          id: 'asset-1',
+          value: 'app.example.com',
+          workspaceId: 'workspace-1',
+      });
+      const job = {
+        id: 'job-1',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: {
+          id: 'asset-1',
+          value: 'app.example.com',
+          workspaceId: 'workspace-1',
+        },
+        jobHistory: { id: 'history-1' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [
+          {
+            value: 'APP.EXAMPLE.COM.',
+            dnsRecords: { A: ['8.8.8.8'] },
+          },
+        ] as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Asset,
+        { id: 'asset-1' },
+        expect.objectContaining({ dnsRecords: { A: ['8.8.8.8'] } }),
+      );
+      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+      expect(mockQueryRunner.rollbackTransaction).not.toHaveBeenCalled();
+      // Existing asset only: no Asset insert query is issued.
+      expect(mockQueryRunner.manager.into).not.toHaveBeenCalledWith(Asset);
+    });
+
+    it('merges DNS records for a primary asset instead of replacing them', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockQueryRunner.manager.findOne.mockResolvedValueOnce({
+          id: 'primary-1',
+          value: 'example.com',
+          isPrimary: true,
+          dnsRecords: { CAA: ['0 issue "ca.example"'], A: ['8.8.4.4'] },
+          workspaceId: 'workspace-1',
+      });
+      const job = {
+        id: 'job-primary',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: { id: 'primary-1', value: 'example.com', isPrimary: true },
+        jobHistory: { id: 'history-primary' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [
+          {
+            value: 'example.com',
+            dnsRecords: { A: ['1.1.1.1'], TXT: ['v=spf1 -all'] },
+          },
+        ] as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.manager.findOne).toHaveBeenCalledWith(
+        Asset,
+        expect.objectContaining({
+          where: { id: 'primary-1' },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Asset,
+        { id: 'primary-1' },
+        expect.objectContaining({
+          dnsRecords: {
+            CAA: ['0 issue "ca.example"'],
+            A: ['8.8.4.4', '1.1.1.1'],
+            TXT: ['v=spf1 -all'],
+          },
+        }),
+      );
+    });
+
+    it('ignores results for a different host and leaves the asset untouched', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      const job = {
+        id: 'job-2',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: { id: 'asset-1', value: 'app.example.com' },
+        jobHistory: { id: 'history-2' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [{ value: 'other.example.com', dnsRecords: { A: ['8.8.8.8'] } }] as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.startTransaction).not.toHaveBeenCalled();
+      expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+    });
+
+    it('clears stale DNS records and facets for an explicit NXDOMAIN negative', async () => {
+      mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
+      mockQueryRunner.manager.findOne.mockResolvedValueOnce({
+          id: 'asset-neg',
+          value: 'app.example.com',
+          dnsRecords: { A: ['93.184.216.34'] },
+          workspaceId: 'workspace-1',
+      });
+      const job = {
+        id: 'job-neg',
+        category: ToolCategory.SUBDOMAINS,
+        tool: { name: 'dnsx' },
+        asset: { id: 'asset-neg', value: 'app.example.com' },
+        jobHistory: { id: 'history-neg' },
+      } as unknown as Job;
+
+      await service.resolveKnownHosts({
+        data: [
+          { value: 'app.example.com', dnsRecords: {}, negative: true },
+        ] as unknown as Asset[],
+        job,
+      });
+
+      expect(mockQueryRunner.manager.update).toHaveBeenCalledWith(
+        Asset,
+        { id: 'asset-neg' },
+        expect.objectContaining({ dnsRecords: null }),
+      );
+      // The DNS facet cleanup actually ran: delete dns_records and the
+      // DNS-sourced observations for this asset, and do not insert replacements.
+      const builder = mockQueryRunner.manager;
+      expect(builder.delete).toHaveBeenCalledTimes(2);
+      expect(builder.from.mock.calls).toEqual([
+        [DnsRecord],
+        [IpObservation],
+      ]);
+      const filter = [
+        '"assetId" IN (:...assetIds)',
+        { assetIds: ['asset-neg'] },
+      ];
+      expect(builder.where.mock.calls).toEqual([filter, filter]);
+      expect(builder.andWhere).toHaveBeenCalledTimes(1);
+      expect(builder.andWhere).toHaveBeenCalledWith(
+        "source IN ('dns_a', 'dns_aaaa')",
+      );
+      // Two deletes only: no DnsRecord / IpObservation insert (no values call).
+      expect(builder.execute).toHaveBeenCalledTimes(2);
+      expect(builder.values).not.toHaveBeenCalled();
+      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
+    });
+
+    it('routes host-input subdomains jobs through syncData to resolveKnownHosts, not subdomains', async () => {
+      const resolve = jest
+        .spyOn(service, 'resolveKnownHosts')
+        .mockResolvedValue(undefined);
+      const subdomains = jest
+        .spyOn(service, 'subdomains')
+        .mockResolvedValue(undefined);
+      const resolverJob = {
+        id: 'job-resolver',
+        category: ToolCategory.SUBDOMAINS,
+        tool: {
+          name: 'renamed-resolver',
+          categories: [
+            {
+              name: ToolCategory.SUBDOMAINS,
+              targetTypes: ['domain'],
+              inputs: ['host'],
+              produces: ['host'],
+            },
+          ],
+        },
+        asset: { id: 'asset-1', value: 'app.example.com' },
+        jobHistory: { id: 'history-1' },
+      } as unknown as Job;
+
+      await service.syncData({ job: resolverJob, data: [] as never });
+      expect(resolve).toHaveBeenCalledWith(
+        expect.objectContaining({ job: resolverJob }),
+      );
+      expect(subdomains).not.toHaveBeenCalled();
+
+      const discoveryJob = {
+        ...resolverJob,
+        id: 'job-discovery',
+        tool: {
+          name: 'renamed-resolver',
+          categories: [
+            {
+              name: ToolCategory.SUBDOMAINS,
+              targetTypes: ['domain'],
+              inputs: ['target'],
+              produces: ['host'],
+            },
+          ],
+        },
+      } as unknown as Job;
+      await service.syncData({ job: discoveryJob, data: [] as never });
+      expect(subdomains).toHaveBeenCalledWith(
+        expect.objectContaining({ job: discoveryJob }),
+      );
+    });
+  });
+
   describe('upsertAssetsByTargetId', () => {
     const targetId = 'target-id';
 
@@ -606,6 +819,9 @@ describe('DataAdapterService', () => {
       const setCall = mockQueryRunner.manager
         .createQueryBuilder()
         .set.mock.calls[0][0] as Record<string, unknown>;
+      expect(mockQueryRunner.manager.setLock).toHaveBeenCalledWith(
+        'pessimistic_write',
+      );
       expect(setCall).toEqual({
         isPrimary: true,
         dnsRecords: {

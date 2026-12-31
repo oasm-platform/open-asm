@@ -611,6 +611,86 @@ export type GetManyTargetChangeDtoDto = {
   pageCount: number;
 };
 
+export type ImportKnownAssetTargetRefDto = {
+  id: string;
+  value: string;
+};
+
+export type ImportKnownAssetResultDtoStatus =
+  (typeof ImportKnownAssetResultDtoStatus)[keyof typeof ImportKnownAssetResultDtoStatus];
+
+export const ImportKnownAssetResultDtoStatus = {
+  created: 'created',
+  existing: 'existing',
+  covered_by_target: 'covered_by_target',
+  rejected: 'rejected',
+} as const;
+
+/**
+ * Machine-readable reason for rejected rows
+ */
+export type ImportKnownAssetResultDtoReason =
+  (typeof ImportKnownAssetResultDtoReason)[keyof typeof ImportKnownAssetResultDtoReason];
+
+export const ImportKnownAssetResultDtoReason = {
+  invalid_host: 'invalid_host',
+  ip_not_allowed: 'ip_not_allowed',
+  wildcard_not_allowed: 'wildcard_not_allowed',
+  outside_target_domain: 'outside_target_domain',
+  invalid_ip: 'invalid_ip',
+} as const;
+
+export type ImportKnownAssetResultDto = {
+  /** Zero-based index of the input item */
+  index: number;
+  /** Original input text */
+  value: string;
+  /** Normalized hostname, when valid */
+  host?: string;
+  /** Canonical known IP, when supplied */
+  ip?: string;
+  status: ImportKnownAssetResultDtoStatus;
+  assetId?: string;
+  /** Existing target that already covers the hostname */
+  target?: ImportKnownAssetTargetRefDto;
+  /** Machine-readable reason for rejected rows */
+  reason?: ImportKnownAssetResultDtoReason;
+};
+
+export type ImportKnownAssetsSummaryDto = {
+  created: number;
+  existing: number;
+  coveredByTarget: number;
+  rejected: number;
+};
+
+export type ImportKnownAssetsResponseDto = {
+  targetId: string;
+  results: ImportKnownAssetResultDto[];
+  summary: ImportKnownAssetsSummaryDto;
+};
+
+export type ImportKnownAssetItemDto = {
+  /**
+   * Hostname or http(s) URL to add to the target; only names at or below the DOMAIN target are accepted.
+   * @maxLength 2048
+   */
+  host: string;
+  /**
+   * Optional known IP for this host. Stored as a known_ip observation and kept when DNS changes or fails.
+   * @maxLength 64
+   */
+  ip?: string;
+};
+
+export type ImportKnownAssetsDto = {
+  /**
+   * @minItems 1
+   * @maxItems 1000
+   */
+  items: ImportKnownAssetItemDto[];
+};
+
 export type UpdateTargetDtoScanSchedule =
   (typeof UpdateTargetDtoScanSchedule)[keyof typeof UpdateTargetDtoScanSchedule];
 
@@ -16883,6 +16963,102 @@ export const useTargetsControllerReScanTarget = <
 > => {
   return useMutation(
     getTargetsControllerReScanTargetMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Adds known hostnames (with optional known IPs) to an existing DOMAIN target. Hosts outside the target domain are rejected per row; a hostname that is already its own target in the workspace is skipped with covered_by_target. Import never creates a target and starts resolve-only DNS.
+ * @summary Import known hostnames into a DOMAIN target
+ */
+export const targetsControllerImportKnownAssets = (
+  id: string,
+  importKnownAssetsDto: ImportKnownAssetsDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<ImportKnownAssetsResponseDto>(
+    {
+      url: `/api/targets/${id}/assets/import`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: importKnownAssetsDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getTargetsControllerImportKnownAssetsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof targetsControllerImportKnownAssets>>,
+    TError,
+    { id: string; data: ImportKnownAssetsDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof targetsControllerImportKnownAssets>>,
+  TError,
+  { id: string; data: ImportKnownAssetsDto },
+  TContext
+> => {
+  const mutationKey = ['targetsControllerImportKnownAssets'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof targetsControllerImportKnownAssets>>,
+    { id: string; data: ImportKnownAssetsDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return targetsControllerImportKnownAssets(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TargetsControllerImportKnownAssetsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof targetsControllerImportKnownAssets>>
+>;
+export type TargetsControllerImportKnownAssetsMutationBody =
+  ImportKnownAssetsDto;
+export type TargetsControllerImportKnownAssetsMutationError = unknown;
+
+/**
+ * @summary Import known hostnames into a DOMAIN target
+ */
+export const useTargetsControllerImportKnownAssets = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof targetsControllerImportKnownAssets>>,
+      TError,
+      { id: string; data: ImportKnownAssetsDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof targetsControllerImportKnownAssets>>,
+  TError,
+  { id: string; data: ImportKnownAssetsDto },
+  TContext
+> => {
+  return useMutation(
+    getTargetsControllerImportKnownAssetsMutationOptions(options),
     queryClient,
   );
 };

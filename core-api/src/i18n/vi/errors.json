@@ -271,6 +271,8 @@
   "targetNotFound": "Không tìm thấy mục tiêu \"{missing}\"",
   "targetNotFound2": "Không tìm thấy mục tiêu",
   "targetNotFoundWorkspace": "Không tìm thấy mục tiêu trong workspace",
+  "knownImportDomainOnly": "Chỉ có thể nhập tên máy chủ đã biết vào target DOMAIN",
+  "invalidDomainTarget": "Target không phải là target DOMAIN hợp lệ",
   "taskEmpty": "Nhiệm vụ đang trống",
   "taskLongerThanCharacters": "Nhiệm vụ dài hơn {maxChars} ký tự",
   "telegramChatAlreadyConnectedIntegration": "Cuộc trò chuyện Telegram đã được kết nối với tích hợp này",

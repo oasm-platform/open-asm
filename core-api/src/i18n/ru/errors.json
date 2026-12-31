@@ -271,6 +271,8 @@
   "targetNotFound": "Цель \"{missing}\" не найдена",
   "targetNotFound2": "Цель не найдена",
   "targetNotFoundWorkspace": "Цель не найдена в рабочем пространстве",
+  "knownImportDomainOnly": "Известные имена хостов можно импортировать только в цель DOMAIN",
+  "invalidDomainTarget": "Цель не является допустимой целью DOMAIN",
   "taskEmpty": "Задача пуста",
   "taskLongerThanCharacters": "Задача длиннее {maxChars} символов",
   "telegramChatAlreadyConnectedIntegration": "Чат Telegram уже подключён к этой интеграции",

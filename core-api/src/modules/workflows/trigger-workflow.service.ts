@@ -17,6 +17,8 @@ export interface TriggerWorkflowResult {
 /** Optional third argument of a target event (e.g. `target.domain.re-scan`). */
 export interface TriggerOptions {
   jobRunType?: JobRunType;
+  /** Narrow the run to these assets (used by known-host import resolution). */
+  assetIds?: string[];
 }
 
 @Injectable()
@@ -42,7 +44,12 @@ export class TriggerWorkflowService implements OnModuleInit {
           options?.jobRunType === JobRunType.SCHEDULED
             ? JobRunType.SCHEDULED
             : JobRunType.MANUAL;
-        void this.trigger(name, payload, jobRunType).catch((error) => {
+        const assetIds = Array.isArray(options?.assetIds)
+          ? options.assetIds.filter(
+              (id): id is string => typeof id === 'string' && id.length > 0,
+            )
+          : undefined;
+        void this.trigger(name, payload, jobRunType, assetIds).catch((error) => {
           Logger.error('Error in onModuleInit:', error);
         });
       },
@@ -64,6 +71,7 @@ export class TriggerWorkflowService implements OnModuleInit {
     event: string,
     payload: Target,
     jobRunType: JobRunType = JobRunType.MANUAL,
+    assetIds?: string[],
   ): Promise<TriggerWorkflowResult> {
     const workflow = await this.getWorkflowByEvent(event, payload);
     if (!workflow) {
@@ -113,6 +121,7 @@ export class TriggerWorkflowService implements OnModuleInit {
         jobName: `${workflow.name} - ${payload.value}`,
         jobRunType,
         targetIds: [payload.id],
+        ...(assetIds && assetIds.length > 0 ? { assetIds } : {}),
       });
 
       if (!jobHistory) {

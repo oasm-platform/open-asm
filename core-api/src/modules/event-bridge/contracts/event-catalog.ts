@@ -127,6 +127,10 @@ export const EVENT_CATALOG = {
     created: { name: 'target.created', summary: 'Scan target created' },
     updated: { name: 'target.updated', summary: 'Scan target updated' },
     deleted: { name: 'target.deleted', summary: 'Scan target deleted' },
+    assets_imported: {
+      name: 'target.assets_imported',
+      summary: 'Known hostnames imported into a target',
+    },
     // From the scheduled re-scan path, not the audit trail.
     scan: {
       completed: {

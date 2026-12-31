@@ -271,6 +271,8 @@
   "targetNotFound": "대상 \"{missing}\"을(를) 찾을 수 없습니다",
   "targetNotFound2": "대상을 찾을 수 없습니다",
   "targetNotFoundWorkspace": "워크스페이스에서 대상을 찾을 수 없습니다",
+  "knownImportDomainOnly": "알려진 호스트 이름은 DOMAIN 대상에만 가져올 수 있습니다",
+  "invalidDomainTarget": "대상이 유효한 DOMAIN 대상이 아닙니다",
   "taskEmpty": "작업 내용이 비어 있습니다",
   "taskLongerThanCharacters": "작업 내용이 {maxChars}자를 초과합니다",
   "telegramChatAlreadyConnectedIntegration": "Telegram 채팅이 이미 이 통합에 연결되어 있습니다",

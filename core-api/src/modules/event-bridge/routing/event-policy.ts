@@ -49,6 +49,7 @@ export const EVENT_POLICY: Record<EventName, EventPolicy> = {
   'target.created': { persist: true, severity: 'normal' },
   'target.updated': { persist: true, severity: 'normal' },
   'target.deleted': { persist: true, severity: 'important' },
+  'target.assets_imported': { persist: true, severity: 'normal' },
   'asset.deleted': { persist: true, severity: 'normal' },
   'project.created': { persist: true, severity: 'normal' },
   'project.updated': { persist: true, severity: 'normal' },

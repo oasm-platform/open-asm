@@ -1,4 +1,9 @@
-import { EventTriggerType, JobRunType, JobStatus } from '@/common/enums/enum';
+import {
+  type DataKind,
+  EventTriggerType,
+  JobRunType,
+  JobStatus,
+} from '@/common/enums/enum';
 import {
   Injectable,
   Logger,
@@ -518,11 +523,14 @@ export class WorkflowRunnerService {
     for (const tool of tools) {
       if (tool.name) toolsByRun.set(tool.name, tool);
     }
+    const effectiveInputs = new Map<string, DataKind[]>();
     const fullGraph = withResolvedCategories(parsedGraph, (step) => {
       const tool = toolsByRun.get(step.run);
       if (!tool) return undefined;
       try {
-        return resolveToolCategory(tool, step.category).name;
+        const spec = resolveToolCategory(tool, step.category);
+        effectiveInputs.set(step.id, spec.inputs);
+        return spec.name;
       } catch {
         return undefined; // invalid category: dispatch fails the step with the reason
       }
@@ -538,7 +546,11 @@ export class WorkflowRunnerService {
       return { graph: fullGraph, toolsByRun, droppedSteps: [] };
     }
 
-    const graph = filterGraphByAssetsDiscovery(fullGraph, false);
+    const graph = filterGraphByAssetsDiscovery(
+      fullGraph,
+      false,
+      (step) => effectiveInputs.get(step.id),
+    );
     const kept = new Set(graph.steps.map((step) => step.id));
     return {
       graph,

@@ -134,16 +134,22 @@ capabilities:
 ```
 
 No tool is built in (`core-api/src/modules/tools/tools-provider/built-in-tools.ts`
-is empty). `subfinder`, `httpx`, `naabu` and `screenshot` are connectors with
+is empty). `subfinder`, `dnsx`, `httpx`, `naabu` and `screenshot` are connectors with
 `preinstalled: true` in their manifest, so every workspace has them. They
 declare these inputs and outputs:
 
 | Tool | Takes | Finds |
 | --- | --- | --- |
 | subfinder | `target` | `host` |
+| dnsx | `host` | `host` (resolve-only DNS records; no enumeration) |
 | naabu | `host` | `service` |
 | httpx | `service` | `web` |
 | screenshot | `web` | — |
+
+`dnsx` shares the `subdomains` category with `subfinder` but declares the `host`
+input: when assets discovery is disabled, passive `target`-input steps are
+dropped while a resolve-only `host`-input step (the default
+`known_host_resolution` workflow used by known-host import) still runs.
 
 A manifest written before `inputs` and `produces` existed still works: each
 category falls back to what it was always given.
