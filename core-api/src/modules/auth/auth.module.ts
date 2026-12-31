@@ -154,7 +154,11 @@ export class AuthModule implements NestModule, OnModuleInit {
       const originalHook = this.auth.options.hooks[hookType];
       this.auth.options.hooks[hookType] = createAuthMiddleware(async (ctx) => {
         if (originalHook) {
-          await originalHook(ctx);
+          // The hook runs with returnHeaders true from the dispatcher; ask it
+          // for the bare response so a short-circuit is not double-wrapped or
+          // dropped before provider hooks run.
+          const result = await originalHook({ ...ctx, returnHeaders: false });
+          if (result) return result;
         }
 
         if (hookPath === ctx.path) {
