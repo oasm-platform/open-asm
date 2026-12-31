@@ -42,10 +42,15 @@ export default function ForgotPassword() {
 
   async function submit({ email }: Values) {
     setLoading(true);
-    const result = await authClient.requestPasswordReset({ email, redirectTo });
+    const result = await authClient
+      .requestPasswordReset({ email, redirectTo })
+      .catch(() => null);
     setLoading(false);
-    if (result.error) {
-      toast.error(result.error.message || t('auth.forgot.error'));
+    if (!result || result.error) {
+      toast.error(
+        result?.error?.message || t('auth.forgot.error'),
+        { richColors: true },
+      );
       return;
     }
     setSent(true);

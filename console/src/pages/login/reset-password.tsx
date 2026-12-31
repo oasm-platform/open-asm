@@ -48,13 +48,15 @@ export default function ResetPassword() {
       return;
     }
     setLoading(true);
-    const result = await authClient.resetPassword({
-      newPassword: password,
-      token,
-    });
+    const result = await authClient
+      .resetPassword({ newPassword: password, token })
+      .catch(() => null);
     setLoading(false);
-    if (result.error) {
-      toast.error(result.error.message || t('auth.reset.error'));
+    if (!result || result.error) {
+      toast.error(
+        result?.error?.message || t('auth.reset.error'),
+        { richColors: true },
+      );
       return;
     }
     toast.success(t('auth.reset.success'));
