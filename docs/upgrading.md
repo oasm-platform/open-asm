@@ -2,6 +2,12 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## New nuclei, naabu, subfinder and dnsx images
+
+These connectors have new image tags. On an air-gapped install, mirror them before you start the new core, or their jobs fail when a worker pulls the image: `connector-nuclei:3.11.1-1`, `connector-naabu:2.8.0-1`, `connector-subfinder:2.17.0-2` and `connector-dnsx:1.2.3-2`. nuclei is not preinstalled, so a worker pulls it with its first job, not after joining.
+
+A nuclei scan may now take an hour (was 10 minutes). Upgrade the workers together with core: an older worker fails a nuclei job that waits more than 10 minutes behind another one.
+
 ## Audit log is kept in the database for two years
 
 Audit rows stay in Postgres for two years (was 90 days) and are no longer archived to files. `AUDIT_ARCHIVE_DIR` is not read any more. There is no migration.
