@@ -32,4 +32,5 @@ Shared transactional React Email layer for authentication messages.
 ## Testing
 
 - `transactional-mail.service.spec.ts` covers localization/fallback, render and send.
+- `templates/render.spec.ts` renders one template with the real `react-email` renderer (not mocked); Jest needs `.cjs` transformed and `react-email`/`@react-email` in `transformIgnorePatterns` for this.
 - `auth-mailer.spec.ts` covers verification/reset eligibility, non-blocking reset delivery and swallowed failures.
