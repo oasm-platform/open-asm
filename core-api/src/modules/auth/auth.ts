@@ -202,8 +202,24 @@ export const auth: unknown = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== '/request-password-reset') return;
 
-      const email = (ctx.body as { email?: unknown } | null | undefined)?.email;
+      const body = ctx.body as
+        | { email?: unknown; redirectTo?: unknown }
+        | null
+        | undefined;
+      const email = body?.email;
       if (typeof email !== 'string' || !email) return;
+      const redirectTo = body?.redirectTo;
+      if (redirectTo !== undefined) {
+        // Let the endpoint answer invalid or untrusted redirectTo values for
+        // every account, so a short-circuit cannot be used to enumerate users.
+        if (typeof redirectTo !== 'string') return;
+        if (
+          redirectTo &&
+          !ctx.context.isTrustedOrigin(redirectTo, { allowRelativePaths: true })
+        ) {
+          return;
+        }
+      }
       const found = await ctx.context.internalAdapter.findUserByEmail(email, {
         includeAccounts: true,
       });

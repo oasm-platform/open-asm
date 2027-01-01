@@ -3312,6 +3312,24 @@ export type I18nTranslations = {
         "run.shown.few": string;
         "run.shown.many": string;
     };
+    "mail": {
+        "verification.subject": string;
+        "verification.heading": string;
+        "verification.greeting": string;
+        "verification.message": string;
+        "verification.action": string;
+        "verification.fallback": string;
+        "verification.note": string;
+        "verification.footer": string;
+        "password_reset.subject": string;
+        "password_reset.heading": string;
+        "password_reset.greeting": string;
+        "password_reset.message": string;
+        "password_reset.action": string;
+        "password_reset.fallback": string;
+        "password_reset.note": string;
+        "password_reset.footer": string;
+    };
     "notification": {
         "VULNERABILITY_ANALYSIS_COMPLETED": string;
         "ASSET_NEW_DETECT": string;

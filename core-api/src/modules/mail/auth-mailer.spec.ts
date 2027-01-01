@@ -130,6 +130,53 @@ describe('AuthMailer', () => {
     });
   });
 
+  describe('missing BASE_URL', () => {
+    const nodeEnv = process.env.NODE_ENV;
+    const baseUrl = process.env.BASE_URL;
+
+    afterEach(() => {
+      process.env.NODE_ENV = nodeEnv;
+      if (baseUrl === undefined) delete process.env.BASE_URL;
+      else process.env.BASE_URL = baseUrl;
+    });
+
+    it('refuses verification and reset mail outside local env', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.BASE_URL = '';
+
+      await emailVerification.sendVerificationEmail?.(
+        { user, url: 'http://evil.example/verify?token=t' },
+        new Request('http://evil.example/api/auth/sign-up/email'),
+      );
+      const reset = emailAndPassword.sendResetPassword?.(
+        { user, url: 'http://evil.example/reset?token=t' },
+        new Request('http://evil.example/api/auth/request-password-reset'),
+      );
+      await reset;
+      await flush();
+
+      expect(transactional.send).not.toHaveBeenCalled();
+    });
+
+    it('sends outside local env when BASE_URL is set', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.BASE_URL = 'https://app.example.com';
+
+      await emailVerification.sendVerificationEmail?.(
+        { user, url: 'https://app.example.com/verify?token=t' },
+        new Request('https://app.example.com/api/auth/sign-up/email'),
+      );
+      const reset = emailAndPassword.sendResetPassword?.(
+        { user, url: 'https://app.example.com/reset?token=t' },
+        new Request('https://app.example.com/api/auth/request-password-reset'),
+      );
+      await reset;
+      await flush();
+
+      expect(transactional.send).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('password reset email', () => {
     const sender = () => emailAndPassword.sendResetPassword as ResetPasswordSender;
 

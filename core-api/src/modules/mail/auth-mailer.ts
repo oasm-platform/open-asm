@@ -1,3 +1,4 @@
+import { isLocalEnv } from '@/common/config/runtime-env';
 import { AUTH_INSTANCE_KEY } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -79,6 +80,12 @@ export class AuthMailer implements OnModuleInit {
     url: string,
     kind: string,
   ): Promise<void> {
+    if (!isLocalEnv() && !process.env.BASE_URL?.trim()) {
+      this.logger.error(
+        `Refusing to send the ${kind} email for user ${user.id}: BASE_URL is not set, so auth links would use the request Host. Set BASE_URL to the public console URL.`,
+      );
+      return;
+    }
     try {
       const brandName =
         (await this.systemConfigs.getConfig()).name?.trim() || 'OASM';
