@@ -7,8 +7,7 @@ jobs:
   historical_urls:
     name: Historical URLs
     run: gau
-    # Inline config: a connector with a configSchema needs either a default
-    # profile in the workspace or a config here.
+    # Defaults: the workspace's default profile for the tool wins over them.
     config:
       providers: [wayback, commoncrawl, otx, urlscan]
       # Every subdomain is its own asset and gets its own job; --subs on the

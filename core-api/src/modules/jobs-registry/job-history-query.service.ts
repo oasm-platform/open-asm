@@ -63,6 +63,7 @@ const orderJob = (job: WorkflowStepDefinition): WorkflowJob => ({
     ? { allowFailure: job.allowFailure }
     : {}),
   ...(job.config ? { config: job.config } : {}),
+  ...(job.defaults ? { defaults: job.defaults } : {}),
   ...(job.configProfileId ? { configProfileId: job.configProfileId } : {}),
 });
 

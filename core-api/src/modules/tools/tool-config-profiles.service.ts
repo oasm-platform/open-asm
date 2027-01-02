@@ -444,19 +444,26 @@ export class ToolConfigProfilesService {
   /**
    * Resolves merged config for a workflow job.
    * Loads base profile (by configProfileId or default), then deep-merges
-   * with decrypted inline config if present.
+   * with decrypted inline config if present. `defaults` (the config a shipped
+   * workflow template carries, never encrypted) sits under the profile, so
+   * what the user configured wins over it.
    */
   async resolveConfigForJob(
     workspaceId: string,
     toolId: string,
-    ref: { config?: Record<string, unknown>; configProfileId?: string },
+    ref: {
+      config?: Record<string, unknown>;
+      configProfileId?: string;
+      defaults?: Record<string, unknown>;
+    },
   ): Promise<Record<string, unknown> | undefined> {
-    const base =
+    const profile =
       (await this.resolveConfigForDispatch(
         workspaceId,
         toolId,
         ref.configProfileId,
       )) ?? {};
+    const base = ref.defaults ? deepMerge(ref.defaults, profile) : profile;
 
     if (!ref.config || Object.keys(ref.config).length === 0) {
       return Object.keys(base).length > 0 ? base : undefined;

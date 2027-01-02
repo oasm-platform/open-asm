@@ -10,6 +10,9 @@ jobs:
   port_scan:
     name: Port Scan
     run: naabu
+    # Used unless the workspace default naabu profile sets its own ports.
+    config:
+      topPorts: "1000"
 
   http_probe:
     name: HTTP Probe

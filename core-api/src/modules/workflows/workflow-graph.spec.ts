@@ -318,6 +318,7 @@ describe('normalizeWorkflowContent', () => {
           run: 'httpx',
           needs: 'a',
           config: { retries: 2 },
+          defaults: { threads: 10 },
           configProfileId: 'profile-1',
         },
       },
@@ -327,6 +328,7 @@ describe('normalizeWorkflowContent', () => {
       run: 'httpx',
       needs: ['a'],
       config: { retries: 2 },
+      defaults: { threads: 10 },
       configProfileId: 'profile-1',
     });
   });

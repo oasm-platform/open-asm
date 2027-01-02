@@ -181,6 +181,7 @@ type JobLike = {
   category?: ToolCategory;
   input?: DataKind[];
   config?: Record<string, unknown>;
+  defaults?: Record<string, unknown>;
   configProfileId?: string;
 };
 
@@ -246,6 +247,7 @@ export function entriesFromContent(
         ...(job.category ? { category: job.category } : {}),
         ...(job.input?.length ? { input: job.input } : {}),
         ...(job.config ? { config: job.config } : {}),
+        ...(job.defaults ? { defaults: job.defaults } : {}),
         ...(job.configProfileId ? { configProfileId: job.configProfileId } : {}),
         stage: stages.get(id) ?? 1,
       },

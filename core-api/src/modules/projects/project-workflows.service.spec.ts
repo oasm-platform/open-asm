@@ -213,6 +213,58 @@ describe('ProjectWorkflowsService', () => {
     });
   });
 
+  describe('buildToolJobs — defaults of a template', () => {
+    const nmap = {
+      id: 't-1',
+      name: 'nmap',
+      type: WorkerType.CONNECTOR,
+      categories: [ToolCategory.PORTS_SCANNER, ToolCategory.VULNERABILITIES].map(
+        (category) =>
+          categorySpec(category, [TargetType.DOMAIN], {
+            inputs: [DataKind.HOST],
+            produces: [DataKind.SERVICE],
+          }),
+      ),
+    };
+    const previous = {
+      port_scan: { run: 'nmap', defaults: { topPorts: '1000' } },
+    };
+    const build = (input: object) => {
+      const ctx = setup({
+        getConnector: jest.fn(),
+        requiresConfig: jest.fn().mockReturnValue(false),
+      });
+      ctx.manager.find.mockResolvedValue([nmap]);
+      return ctx.service.buildToolJobs(
+        WORKSPACE_ID,
+        [{ toolId: 't-1', ...input }],
+        ctx.manager as never,
+        previous,
+      );
+    };
+
+    it('keeps them when the pipeline is saved again', async () => {
+      await expect(
+        build({ category: ToolCategory.PORTS_SCANNER }),
+      ).resolves.toMatchObject({ nmap: { defaults: { topPorts: '1000' } } });
+    });
+
+    it('keeps them next to the config the user sets', async () => {
+      await expect(build({ config: { topPorts: '100' } })).resolves.toEqual({
+        nmap: {
+          run: 'nmap',
+          config: { topPorts: '100' },
+          defaults: { topPorts: '1000' },
+        },
+      });
+    });
+
+    it('drops them when the tool now runs in another category', async () => {
+      const jobs = await build({ category: ToolCategory.VULNERABILITIES });
+      expect(jobs.nmap.defaults).toBeUndefined();
+    });
+  });
+
   describe('findUnfinishedRun', () => {
     it('looks up the unfinished run of the binding started by the trigger', async () => {
       const ctx = setup();
@@ -248,7 +300,11 @@ describe('ProjectWorkflowsService', () => {
           on: { target: ['domain.create'] },
           jobs: {
             scan_subdomain: { run: 'subfinder' },
-            port_scan: { run: 'naabu', needs: ['scan_subdomain'] },
+            port_scan: {
+              run: 'naabu',
+              needs: ['scan_subdomain'],
+              config: { topPorts: '1000' },
+            },
           },
         },
       });
@@ -269,11 +325,96 @@ describe('ProjectWorkflowsService', () => {
         'scan_subdomain',
         'port_scan',
       ]);
+      // Nobody in the workspace chose it: it stays under the tool's profile.
+      expect(saved.content.jobs.port_scan).toEqual({
+        run: 'naabu',
+        needs: ['scan_subdomain'],
+        defaults: { topPorts: '1000' },
+      });
       expect(created.projectId).toBe(PROJECT_ID);
+    });
+
+    it('copies a project workflow with its config and defaults as they are', async () => {
+      const ctx = setup();
+      const jobs = {
+        port_scan: { run: 'naabu', defaults: { topPorts: '1000' } },
+        vulns: { run: 'nuclei', config: { rateLimit: 50 } },
+      };
+      ctx.bindingRepo.findOne.mockResolvedValue({
+        workflow: { name: 'Recon', content: { name: 'Recon', jobs } },
+      });
+
+      await ctx.service.create(PROJECT_ID, WORKSPACE_ID, {
+        copyFromProjectWorkflowId: 'b-2',
+      });
+
+      const saved = ctx.workflowRepo.create.mock.calls[0][0] as {
+        content: { jobs: Record<string, unknown> };
+      };
+      expect(saved.content.jobs).toEqual(jobs);
     });
   });
 
   describe('update', () => {
+    it('keeps the template defaults of each category when the tools are saved again', async () => {
+      const ctx = setup({
+        getConnector: jest.fn(),
+        requiresConfig: jest.fn().mockReturnValue(false),
+      });
+      ctx.manager.find.mockResolvedValue([
+        {
+          id: 't-1',
+          name: 'nmap',
+          type: WorkerType.CONNECTOR,
+          categories: [
+            categorySpec(ToolCategory.PORTS_SCANNER, [TargetType.DOMAIN], {
+              inputs: [DataKind.HOST],
+              produces: [DataKind.SERVICE],
+            }),
+            categorySpec(ToolCategory.VULNERABILITIES, [TargetType.DOMAIN], {
+              inputs: [DataKind.HOST],
+              produces: [],
+            }),
+          ],
+        },
+      ]);
+      ctx.bindingRepo.findOne.mockResolvedValue({
+        ...binding,
+        workflow: {
+          ...binding.workflow,
+          content: {
+            name: 'Vuln scan',
+            jobs: {
+              ports: { run: 'nmap', defaults: { topPorts: '1000' } },
+              vulns: {
+                run: 'nmap',
+                category: ToolCategory.VULNERABILITIES,
+                defaults: { scripts: 'vuln' },
+              },
+            },
+          },
+        },
+      });
+
+      await ctx.service.update(PROJECT_ID, WORKSPACE_ID, 'b-1', {
+        tools: [
+          { toolId: 't-1', category: ToolCategory.VULNERABILITIES },
+          { toolId: 't-1', category: ToolCategory.PORTS_SCANNER },
+        ],
+      });
+
+      const [, saved] = ctx.workflowsService.updateWorkflow.mock.calls[0] as [
+        string,
+        { content: { jobs: Record<string, { category: string; defaults: object }> } },
+      ];
+      expect(
+        Object.values(saved.content.jobs).map((job) => [job.category, job.defaults]),
+      ).toEqual([
+        [ToolCategory.VULNERABILITIES, { scripts: 'vuln' }],
+        [ToolCategory.PORTS_SCANNER, { topPorts: '1000' }],
+      ]);
+    });
+
     it('refuses a workflow the project does not own', async () => {
       const ctx = setup();
       ctx.bindingRepo.findOne.mockResolvedValue({

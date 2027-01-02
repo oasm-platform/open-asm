@@ -105,6 +105,7 @@ describe('Workflow DAG run (e2e)', () => {
       port_scan: {
         name: 'Port Scan',
         run: 'naabu',
+        config: { topPorts: '1000' },
         needs: ['scan_subdomain'],
       },
       http_probe: {

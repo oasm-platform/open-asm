@@ -425,6 +425,7 @@ export class WorkflowRunnerService {
               {
                 tool,
                 config: step.config,
+                defaults: step.defaults,
                 configProfileId: step.configProfileId,
                 category: step.category,
                 input: step.input,

@@ -44,6 +44,7 @@ import { findProjectOrFail } from './project-access';
 import {
   buildPipelineJobs,
   isProjectOwnedWorkflow,
+  jobsFromTemplate,
   type PipelineStep,
 } from './pipeline';
 import { RUN_STATUS_SQL } from './provenance';
@@ -194,7 +195,7 @@ export class ProjectWorkflowsService {
       if (!template) {
         throw new NotFoundError(`Template "${dto.template}" not found`);
       }
-      jobs = template.content.jobs;
+      jobs = jobsFromTemplate(template.content.jobs);
       defaultName = template.name;
     } else {
       const source = await manager.getRepository(ProjectWorkflow).findOne({
@@ -410,6 +411,8 @@ export class ProjectWorkflowsService {
    * connectors have a profile or inline config and categories are declared,
    * then encrypts the sensitive inline fields. A secret the client sent back
    * unchanged (the stored ciphertext, or its mask) keeps the stored value.
+   * `defaults` of a template are never sent back, so they are taken from the
+   * job that ran the tool in the same category before.
    */
   async buildToolJobs(
     workspaceId: string,
@@ -453,9 +456,16 @@ export class ProjectWorkflowsService {
           );
         }
       }
+      let defaults: WorkflowJob['defaults'];
       try {
         const capability = resolveToolCategory(tool, input.category);
         resolveStepInputs(tool.name, capability, input.input);
+        const defaultCategory = resolveToolCategory(tool).name;
+        defaults = Object.values(previous).find(
+          (job) =>
+            job.run === tool.name &&
+            (job.category ?? defaultCategory) === capability.name,
+        )?.defaults;
       } catch (error) {
         throw new InvalidInputError((error as Error).message);
       }
@@ -485,6 +495,7 @@ export class ProjectWorkflowsService {
         ...(input.category ? { category: input.category } : {}),
         ...(input.input?.length ? { input: input.input } : {}),
         ...(config ? { config } : {}),
+        ...(defaults ? { defaults } : {}),
         ...(input.configProfileId
           ? { configProfileId: input.configProfileId }
           : {}),

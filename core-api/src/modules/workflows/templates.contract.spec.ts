@@ -102,6 +102,23 @@ describe('default workflow templates', () => {
     },
   );
 
+  // A string, as naabu's configSchema declares it: a YAML number would fail
+  // to decode in the connector.
+  it.each(['domain_discovery.yaml', 'ip_address_discovery.yaml'])(
+    '%s scans the top 1000 ports',
+    (file) => {
+      const content = normalizeWorkflowContent(
+        yaml.load(
+          fs.readFileSync(path.join(templatesDir, file), 'utf8'),
+        ) as never,
+      ) as { jobs: Record<string, { run: string; config?: unknown }> };
+      expect(content.jobs.port_scan).toMatchObject({
+        run: 'naabu',
+        config: { topPorts: '1000' },
+      });
+    },
+  );
+
   it('scans repositories only after they were synced', () => {
     const content = yaml.load(
       fs.readFileSync(path.join(templatesDir, 'repository_scan.yaml'), 'utf8'),

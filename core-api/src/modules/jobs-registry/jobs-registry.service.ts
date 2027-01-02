@@ -5,7 +5,7 @@ import {
   JOB_MAX_RETRIES,
   isRetriedFailedJob,
 } from '@/common/constants/app.constants';
-import { BullMQName, EventTriggerType, JobPriority, JobStatus, ToolCategory, WorkerType } from '@/common/enums/enum';
+import { BullMQName, DefaultWorkflow, EventTriggerType, JobPriority, JobStatus, ToolCategory } from '@/common/enums/enum';
 import bindingCommand from '@/common/utils/binding-command.util';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -96,6 +96,17 @@ function withoutTemplateKeys(
   const rest = { ...config };
   for (const key of TEMPLATE_CONFIG_KEYS) delete rest[key];
   return rest;
+}
+
+/**
+ * Whether the workflow is one of the shipped templates. Their step config comes
+ * from the YAML (the boot sync restores it), not from the user, so it only
+ * fills in what the profile leaves out.
+ */
+function isDefaultWorkflow(workflow: CreateJobs['workflow']): boolean {
+  return Object.values(DefaultWorkflow).includes(
+    workflow?.filePath as DefaultWorkflow,
+  );
 }
 
 @Injectable()
@@ -275,6 +286,7 @@ export class JobsRegistryService {
     jobRunType,
     configProfileId,
     config: inlineConfig,
+    defaults: stepDefaults,
     category,
     customTemplateIds,
     input,
@@ -327,7 +339,13 @@ export class JobsRegistryService {
         mergedConfig = await this.toolConfigProfilesService.resolveConfigForJob(
           workspaceId,
           tool.id!,
-          { config, configProfileId },
+          isDefaultWorkflow(workflow)
+            ? { defaults: config, configProfileId }
+            : {
+                config,
+                defaults: withoutTemplateKeys(stepDefaults),
+                configProfileId,
+              },
         );
 
         // Nothing resolved: only a connector with required config fields fails.

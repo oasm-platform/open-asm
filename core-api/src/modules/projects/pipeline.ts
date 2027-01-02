@@ -8,6 +8,8 @@ export interface PipelineStep {
   /** Input kinds, best first; omitted → the tool's own. */
   input?: DataKind[];
   config?: Record<string, unknown>;
+  /** Config copied from a template; the tool's profile wins over it. */
+  defaults?: Record<string, unknown>;
   configProfileId?: string;
   /**
    * Position in the pipeline, from 1. Tools of one stage run in parallel; a
@@ -55,12 +57,28 @@ export function buildPipelineJobs(
         ...(step.input?.length ? { input: step.input } : {}),
         ...(needs.length > 0 ? { needs } : {}),
         ...(step.config ? { config: step.config } : {}),
+        ...(step.defaults ? { defaults: step.defaults } : {}),
         ...(step.configProfileId
           ? { configProfileId: step.configProfileId }
           : {}),
       };
       return [idOf(step), job];
     }),
+  );
+}
+
+/**
+ * The jobs of a template as a project workflow starts with them: their config
+ * is the template's, not a choice of the workspace, so it becomes `defaults`.
+ */
+export function jobsFromTemplate(
+  jobs: Record<string, WorkflowJob>,
+): Record<string, WorkflowJob> {
+  return Object.fromEntries(
+    Object.entries(jobs).map(([id, { config, ...job }]) => [
+      id,
+      config ? { ...job, defaults: config } : job,
+    ]),
   );
 }
 
