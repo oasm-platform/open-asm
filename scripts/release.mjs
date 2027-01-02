@@ -222,17 +222,18 @@ function planPackages(version) {
 
 // --- release notes ----------------------------------------------------------
 
-// Section order, titles and grouping follow gin-gonic/gin's release notes, which
-// is the clearest conventional-commits rendering in the wild: a fixed set of
-// headings, the commit subject left exactly as written, and anything
-// unrecognised collected under "Others".
+// Layout follows NestJS's compact release notes
+// (github.com/nestjs/nest/releases/tag/v6.3.0): one short line per change,
+// `- **scope**: description #PR`, ordered by scope under a few fixed headings.
+// Anything unrecognised is collected under "Others".
 const CATEGORIES = [
   { types: ['feat'], title: 'Features' },
-  { types: ['fix', 'hot-fix'], title: 'Bug fixes' },
+  { types: ['fix', 'hot-fix'], title: 'Bug Fixes' },
   { types: ['chore'], title: 'Enhancements' },
   { types: ['refactor'], title: 'Refactor' },
   { types: ['ci'], title: 'Build process updates' },
   { types: ['docs'], title: 'Documentation updates' },
+  { types: [], title: 'Deps' }, // chosen by scope, whatever the type
   { types: ['perf', 'test'], title: 'Others' },
 ]
 
@@ -244,11 +245,9 @@ const BOT_AUTHOR = /^(dependabot|github-actions|renovate)(\[bot\])?$/
 const HIDDEN_TYPES = new Set(['ci', 'style', 'release'])
 
 const SUBJECT = /^([a-zA-Z][a-zA-Z-]*)?(\([^)]*\))?(!)?:\s*([\s\S]+)$/
+// GitHub's squash merge appends "(#1234)" to the subject.
+const PR_SUFFIX = /\s*\(#(\d+)\)$/
 
-// GitHub autolinks a bare 40-char sha to /commit/<sha> (displaying 7 chars) and
-// a bare @login to the profile, which is why gin's stored body needs no explicit
-// links. That only works for the login, not the display name, so the login is
-// recovered from the noreply address when there is one.
 function authorLogin(name, email) {
   const noreply = /^[0-9]+\+([A-Za-z0-9._-]+)@users\.noreply\.github\.com$/.exec(email || '')
   if (noreply) return noreply[1]
@@ -256,16 +255,23 @@ function authorLogin(name, email) {
   return null
 }
 
-function commitType(subject) {
+function parseSubject(subject) {
   const m = SUBJECT.exec(subject)
-  return m && m[1] ? m[1].toLowerCase() : null
+  const type = m && m[1] ? m[1].toLowerCase() : null
+  const text = type ? m[4] : subject
+  const pr = PR_SUFFIX.exec(text)
+  return {
+    type,
+    scope: type && m[2] ? m[2].slice(1, -1) : '',
+    breaking: Boolean(type && m[3]),
+    description: text.replace(PR_SUFFIX, ''),
+    pr: pr ? pr[1] : null,
+  }
 }
 
-function formatLine({ sha, name, email, subject }) {
-  const login = authorLogin(name, email)
-  // The PR reference is already in the subject: GitHub's squash merge appends
-  // "(#1234)", so it only needs to survive into the body to become a link.
-  return `* ${sha}: ${subject}${login ? ` (@${login})` : ''}`
+// GitHub autolinks a bare "#1234" to the pull request.
+function formatLine({ scope, breaking, description, pr }) {
+  return `- ${scope ? `**${scope}**: ` : ''}${breaking ? '**BREAKING** ' : ''}${description}${pr ? ` #${pr}` : ''}`
 }
 
 function renderNotes(from, to, { includeBots = false } = {}) {
@@ -283,33 +289,36 @@ function renderNotes(from, to, { includeBots = false } = {}) {
 
   const buckets = CATEGORIES.map((c) => ({ title: c.title, types: c.types, items: [] }))
   const others = buckets[buckets.length - 1] // "Others" is the catch-all
+  const deps = buckets.find((b) => b.title === 'Deps')
   const hidden = { bots: 0, types: 0 }
 
   for (const commit of commits) {
-    const type = commitType(commit.subject)
+    const change = parseSubject(commit.subject)
     const login = authorLogin(commit.name, commit.email)
     if (!includeBots && (BOT_AUTHOR.test(commit.name) || BOT_AUTHOR.test(login || ''))) {
       hidden.bots++
       continue
     }
-    if (!includeBots && type && HIDDEN_TYPES.has(type)) {
+    if (!includeBots && change.type && HIDDEN_TYPES.has(change.type)) {
       hidden.types++
       continue
     }
-    const bucket = (type && buckets.find((b) => b.types.includes(type))) || others
-    bucket.items.push(formatLine(commit))
+    const bucket = change.scope === 'deps' ? deps : buckets.find((b) => b.types.includes(change.type)) || others
+    bucket.items.push(change)
   }
 
   const sections = buckets.filter((b) => b.items.length > 0)
   if (sections.length === 0) {
-    return { text: '## Changelog\n\n_No user-facing changes in this release._\n', shown: 0, hidden }
+    return { text: '_No user-facing changes in this release._\n', shown: 0, hidden }
   }
 
-  const lines = ['## Changelog']
+  const lines = []
   for (const section of sections) {
-    lines.push('', `### ${section.title}`, '', ...section.items)
+    // Stable sort: changes of one scope stay oldest first.
+    const items = section.items.sort((a, b) => a.scope.localeCompare(b.scope))
+    lines.push(`### ${section.title}`, '', ...items.map(formatLine), '')
   }
-  return { text: lines.join('\n') + '\n', shown: commits.length - hidden.bots - hidden.types, hidden }
+  return { text: lines.join('\n'), shown: commits.length - hidden.bots - hidden.types, hidden }
 }
 
 // The highest semver tag strictly older than `to`. In CI the tag that triggered
@@ -646,7 +655,7 @@ if (changedPackages.length === 0) {
 
 // `--cleanup=whitespace` is load-bearing. `git tag -m/-F` defaults to
 // `--cleanup=strip`, which deletes every line starting with `#` — that silently
-// eats the `## Changelog` and `### Features` headings and leaves a tag message
+// eats the `### Features` headings and leaves a tag message
 // of bare bullets. The message also goes through a file rather than `-m`: a
 // long release would otherwise run into the OS argument-length limit, and
 // execFileSync has no shell to expand or quote through.
