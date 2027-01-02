@@ -33,6 +33,7 @@ jobs:
 | `input` | no | The kinds of data the job takes, best first. Defaults to the tool's own `inputs`. |
 | `allowFailure` | no | `false` fails the job when any of its fan-out jobs fails. By default a job is done when it produced results. |
 | `config`, `configProfileId` | no | Tool configuration, inline or from a saved profile. Inline values win over the profile, except in the default workflows, where the workspace's profile wins. |
+| `defaults` | no | Set when a project workflow is created from a default one: the configuration it came with. The profile wins over it, and `config` wins over both. |
 
 The `jobs` map key is the job's id; `needs` refers to it. A job finding nothing to
 scan is skipped and does not block the jobs after it.

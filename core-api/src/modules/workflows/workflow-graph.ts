@@ -41,6 +41,8 @@ export interface WorkflowStepDefinition {
    */
   allowFailure?: boolean;
   config?: Record<string, unknown>;
+  /** Config copied from a template; the tool's profile wins over it. */
+  defaults?: Record<string, unknown>;
   configProfileId?: string;
 }
 
@@ -70,6 +72,7 @@ export interface WorkflowStep {
   /** False makes any failed job fail the whole step (default: tolerate). */
   allowFailure: boolean;
   config?: Record<string, unknown>;
+  defaults?: Record<string, unknown>;
   configProfileId?: string;
 }
 
@@ -382,6 +385,7 @@ export function buildWorkflowGraph(content: {
       // Tolerate partial failure unless the author asked for strict.
       allowFailure: job.allowFailure !== false,
       config: job.config,
+      defaults: job.defaults,
       configProfileId: job.configProfileId,
     };
     steps.push(step);
@@ -494,6 +498,7 @@ export function normalizeWorkflowContent<T extends { jobs?: WorkflowJobsInput }>
       ...(step.needs.length > 0 ? { needs: step.needs } : {}),
       ...(step.allowFailure === false ? { allowFailure: false } : {}),
       ...(step.config !== undefined ? { config: step.config } : {}),
+      ...(step.defaults !== undefined ? { defaults: step.defaults } : {}),
       ...(step.configProfileId
         ? { configProfileId: step.configProfileId }
         : {}),

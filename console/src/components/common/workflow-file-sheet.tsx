@@ -23,6 +23,7 @@ const JOB_KEYS = [
   'allowFailure',
   'configProfileId',
   'config',
+  'defaults',
 ];
 
 type Entries = Record<string, unknown>;

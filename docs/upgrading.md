@@ -4,7 +4,7 @@ Notes for operators moving an existing install to a new release. Read the sectio
 
 ## Discovery scans the top 1000 ports
 
-Domain, IP and CIDR discovery now scans naabu's 1000 most common ports (was 100), so a port scan takes longer. The stored default workflows are updated when the new core starts. Project workflows created from them earlier are not: edit their naabu step to change its ports.
+Domain, IP and CIDR discovery now scans naabu's 1000 most common ports (was 100), so a port scan takes longer. The stored default workflows are updated when the new core starts. Project workflows created from them earlier are not: edit their naabu step to change its ports. Project workflows created from now on start with the new defaults, and the workspace's profile wins over those too.
 
 In the default workflows, a workspace's default tool profile now wins over the workflow's own config. Before, the workflow won. This also applies to gau, gitleaks, trivy and nuclei, so check the default profiles of these tools. A default naabu profile with `topPorts: "100"` keeps discovery at 100 ports, and one with `ports` scans only those. To scan the top 1000, set `topPorts` to `"1000"` and clear `ports` in it. If you delete the profile instead, the oldest remaining naabu profile becomes the default, so check that one too.
 

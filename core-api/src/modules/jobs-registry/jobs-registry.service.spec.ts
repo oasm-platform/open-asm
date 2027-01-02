@@ -1782,6 +1782,24 @@ describe('JobsRegistryService', () => {
       expect(ref[key === 'config' ? 'defaults' : 'config']).toBeUndefined();
     });
 
+    it('passes the template defaults of a project step under the profile, without template keys', async () => {
+      mockConnectorRegistryService.getConnector.mockReturnValue({ image: 'ghcr.io/nikto' });
+      mockToolConfigProfilesService.resolveConfigForJob.mockClear();
+      mockToolConfigProfilesService.resolveConfigForJob.mockResolvedValue({ level: 1 });
+
+      await run({
+        tool: nikto,
+        defaults: { level: 2, customTemplateIds: ['t-1'] },
+        config: { depth: 3 },
+        workflow: { id: 'wf-1', filePath: 'project-1.yaml' },
+      });
+
+      const [, , ref] =
+        mockToolConfigProfilesService.resolveConfigForJob.mock.calls[0];
+      expect(ref).toMatchObject({ defaults: { level: 2 }, config: { depth: 3 } });
+      expect(ref.defaults).not.toHaveProperty('customTemplateIds');
+    });
+
     describe('connector without a resolved config', () => {
       const naabu = tool('naabu', [{ name: ToolCategory.PORTS_SCANNER, targetTypes: HOST }]);
       const optionalOnly = {

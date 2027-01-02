@@ -1808,6 +1808,8 @@ export const DataKind = {
 
 export type WorkflowJobConfig = { [key: string]: unknown };
 
+export type WorkflowJobDefaults = { [key: string]: unknown };
+
 export type WorkflowJob = {
   name?: string;
   run: string;
@@ -1816,6 +1818,7 @@ export type WorkflowJob = {
   needs?: string[];
   allowFailure?: boolean;
   config?: WorkflowJobConfig;
+  defaults?: WorkflowJobDefaults;
   configProfileId?: string;
 };
 

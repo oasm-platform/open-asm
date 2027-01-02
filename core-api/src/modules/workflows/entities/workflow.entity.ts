@@ -151,6 +151,15 @@ export class WorkflowJob {
   @IsObject()
   config?: Record<string, unknown>;
 
+  /**
+   * Config a project workflow copied from its template. The tool's profile
+   * wins over it, and `config` wins over both.
+   */
+  @ApiProperty({ required: false, type: Object })
+  @IsOptional()
+  @IsObject()
+  defaults?: Record<string, unknown>;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsUUID()

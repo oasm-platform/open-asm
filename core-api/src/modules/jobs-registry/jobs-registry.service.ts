@@ -286,6 +286,7 @@ export class JobsRegistryService {
     jobRunType,
     configProfileId,
     config: inlineConfig,
+    defaults: stepDefaults,
     category,
     customTemplateIds,
     input,
@@ -340,7 +341,11 @@ export class JobsRegistryService {
           tool.id!,
           isDefaultWorkflow(workflow)
             ? { defaults: config, configProfileId }
-            : { config, configProfileId },
+            : {
+                config,
+                defaults: withoutTemplateKeys(stepDefaults),
+                configProfileId,
+              },
         );
 
         // Nothing resolved: only a connector with required config fields fails.

@@ -79,6 +79,7 @@ interface FakeDb {
 interface CreateNewJobArgs {
   tool: Tool;
   config?: Record<string, unknown>;
+  defaults?: Record<string, unknown>;
   configProfileId?: string;
   targetIds?: string[];
   assetIds?: string[];
@@ -371,7 +372,12 @@ describe('WorkflowRunnerService', () => {
       await setup(createFakeDb());
       getToolByNames.mockResolvedValue([tool('naabu', ToolCategory.PORTS_SCANNER)]);
       const started = workflow([
-        { name: 'Port Scan', run: 'naabu', config: { topPorts: '1000' } },
+        {
+          name: 'Port Scan',
+          run: 'naabu',
+          config: { topPorts: '1000' },
+          defaults: { ports: '22' },
+        },
       ]);
       started.filePath = 'ip_address_discovery.yaml';
 
@@ -385,6 +391,7 @@ describe('WorkflowRunnerService', () => {
       const [args] = createNewJob.mock.calls[0];
       expect(args.workflow.filePath).toBe('ip_address_discovery.yaml');
       expect(args.config).toEqual({ topPorts: '1000' });
+      expect(args.defaults).toEqual({ ports: '22' });
     });
 
     it('passes the step category to createNewJob', async () => {
