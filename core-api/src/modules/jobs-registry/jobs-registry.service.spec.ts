@@ -1762,6 +1762,26 @@ describe('JobsRegistryService', () => {
       ]);
     });
 
+    it.each([
+      ['a default workflow passes it as defaults, under the profile', 'domain_discovery.yaml', 'defaults'],
+      ['a workflow of the user passes it as config, over the profile', 'project-1.yaml', 'config'],
+    ])('step config: %s', async (_name, filePath, key) => {
+      mockConnectorRegistryService.getConnector.mockReturnValue({ image: 'ghcr.io/nikto' });
+      mockToolConfigProfilesService.resolveConfigForJob.mockClear();
+      mockToolConfigProfilesService.resolveConfigForJob.mockResolvedValue({ level: 1 });
+
+      await run({
+        tool: nikto,
+        config: { level: 2 },
+        workflow: { id: 'wf-1', filePath },
+      });
+
+      const [, , ref] =
+        mockToolConfigProfilesService.resolveConfigForJob.mock.calls[0];
+      expect(ref[key]).toEqual({ level: 2 });
+      expect(ref[key === 'config' ? 'defaults' : 'config']).toBeUndefined();
+    });
+
     describe('connector without a resolved config', () => {
       const naabu = tool('naabu', [{ name: ToolCategory.PORTS_SCANNER, targetTypes: HOST }]);
       const optionalOnly = {

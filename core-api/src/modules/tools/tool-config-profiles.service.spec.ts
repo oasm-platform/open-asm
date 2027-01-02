@@ -794,6 +794,52 @@ describe('ToolConfigProfilesService', () => {
     expect(cfg.apiKey).toBe('****3456');
   });
 
+  // ── resolveConfigForJob: defaults < profile < inline config ──
+
+  describe('resolveConfigForJob precedence', () => {
+    const withDefaultProfile = (config: Record<string, unknown> | null) => {
+      profilesRepo.findOne.mockResolvedValue(
+        config ? mockProfile({ id: 'prof-001', config, isDefault: true }) : null,
+      );
+      toolsRepo.findOne.mockResolvedValue(mockTool);
+      (connectorRegistry.getConnector as jest.Mock).mockReturnValue({
+        name: 'nuclei', slug: 'nuclei',
+        configSchema: { type: 'object', properties: { topPorts: { type: 'string' } } },
+      });
+    };
+
+    it('lets the profile override the defaults and keeps the defaults it does not set', async () => {
+      withDefaultProfile({ topPorts: 'full' });
+
+      expect(
+        await service.resolveConfigForJob(wsId, toolId, {
+          defaults: { topPorts: '1000', rate: 150 },
+        }),
+      ).toEqual({ topPorts: 'full', rate: 150 });
+    });
+
+    it('uses the defaults when the workspace has no profile', async () => {
+      withDefaultProfile(null);
+
+      expect(
+        await service.resolveConfigForJob(wsId, toolId, {
+          defaults: { topPorts: '1000' },
+        }),
+      ).toEqual({ topPorts: '1000' });
+    });
+
+    it('lets the inline config override the profile', async () => {
+      withDefaultProfile({ topPorts: 'full' });
+
+      expect(
+        await service.resolveConfigForJob(wsId, toolId, {
+          defaults: { topPorts: '1000' },
+          config: { topPorts: '100' },
+        }),
+      ).toEqual({ topPorts: '100' });
+    });
+  });
+
   // ── sealJobConfig: job.config is stored with its secrets encrypted ──
 
   describe('sealJobConfig', () => {
