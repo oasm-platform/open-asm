@@ -8465,6 +8465,17 @@
     ],
     "website": "https://www.digitalia.be/software/slimbox2"
   },
+  "SLiMS": {
+    "cats": [
+      50
+    ],
+    "description": "SLiMS (Senayan Library Management System) is an open-source library management system for cataloguing, circulation and online public access catalogues (OPAC).",
+    "icon": "SLiMS.png",
+    "meta": {
+      "generator": "^SLiMS\\s([\\d.]+).*\\;version:\\1"
+    },
+    "website": "https://slims.web.id"
+  },
   "Slingshot": {
     "cats": [
       10
@@ -9067,6 +9078,25 @@
     ],
     "saas": true,
     "website": "https://smilii.net"
+  },
+  "Smith & Victory": {
+    "cats": [
+      51
+    ],
+    "description": "Smith & Victory is a German marketing agency that builds and manages websites for its clients.",
+    "headers": {
+      "X-Powered-By": "^Smith & Victory$"
+    },
+    "meta": {
+      "generator": "^Smith & Victory$"
+    },
+    "icon": "Smith & Victory.svg",
+    "saas": true,
+    "pricing": [
+      "recurring",
+      "mid"
+    ],
+    "website": "https://www.smithvictory.de"
   },
   "Smootify": {
     "cats": [

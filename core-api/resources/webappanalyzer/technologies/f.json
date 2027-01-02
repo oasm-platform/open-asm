@@ -4699,6 +4699,25 @@
     ],
     "website": "https://freedomkit.ai"
   },
+  "freeehouse": {
+    "cats": [
+      51
+    ],
+    "description": "freeehouse is a German website builder and managed website service for small businesses.",
+    "headers": {
+      "X-Powered-By": "^freeehouse$"
+    },
+    "meta": {
+      "generator": "^freeehouse$"
+    },
+    "icon": "freeehouse.svg",
+    "saas": true,
+    "pricing": [
+      "recurring",
+      "low"
+    ],
+    "website": "https://www.freeehouse.de"
+  },
   "Freemius": {
     "cats": [
       6
@@ -5677,6 +5696,19 @@
     ],
     "saas": true,
     "website": "https://fundrazr.com"
+  },
+  "Funkwhale": {
+    "cats": [
+      38
+    ],
+    "description": "Funkwhale is a free, open-source platform for hosting, sharing and listening to music and podcasts that federates over ActivityPub.",
+    "icon": "Funkwhale.svg",
+    "meta": {
+      "application-name": "^Funkwhale$",
+      "generator": "^Funkwhale$"
+    },
+    "oss": true,
+    "website": "https://funkwhale.audio"
   },
   "Funnel Science": {
     "cats": [
