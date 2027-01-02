@@ -381,5 +381,20 @@
   "cveSourceUnreachable": "CVE 소스에 연결할 수 없거나 주소가 공개 주소가 아닙니다",
   "cveSourceTokenRejected": "CVE 소스가 토큰을 거부했습니다",
   "cveSourceError": "CVE 소스가 오류를 반환했습니다",
-  "cveSourceNoRecord": "CVE 소스가 이 형식으로 테스트 CVE의 레코드를 반환하지 않았습니다"
+  "cveSourceNoRecord": "CVE 소스가 이 형식으로 테스트 CVE의 레코드를 반환하지 않았습니다",
+  "insufficientCredits": "크레딧이 부족합니다: {required} 필요, {available} 사용 가능",
+  "creditAmountOutOfRange": "amount는 1에서 {MAX_CREDIT_AMOUNT} 사이의 정수여야 합니다",
+  "creditStartsAtInvalid": "startsAt는 유효한 날짜여야 합니다",
+  "creditExpiresAtInvalid": "expiresAt는 유효한 날짜여야 합니다",
+  "creditExpiresInDaysInvalid": "expiresInDays는 양의 정수여야 합니다",
+  "creditExpiryExactlyOne": "expiresAt 또는 expiresInDays 중 하나만 지정하세요",
+  "creditExpiryTooFar": "expiresAt는 startsAt로부터 {MAX_GRANT_LIFETIME_YEARS}년 이내여야 합니다",
+  "creditExpiryNotAfterStart": "expiresAt는 startsAt 이후여야 합니다",
+  "creditIdempotencyKeyLength": "idempotencyKey는 1~{MAX_IDEMPOTENCY_KEY_LENGTH}자여야 합니다",
+  "creditIdempotencyKeyReused": "idempotencyKey가 이미 다른 거래에 사용되었습니다",
+  "creditPeriodAnchorInvalid": "periodAnchor는 유효한 날짜여야 합니다",
+  "creditPeriodAnchorEarlier": "periodAnchor는 저장된 값보다 이를 수 없습니다",
+  "creditPeriodAnchorFuture": "periodAnchor는 현재보다 5분 넘게 미래일 수 없습니다",
+  "creditGrantRejected": "크레딧 지급이 거부되었습니다: {rejectReason}",
+  "creditGrantNotPosted": "크레딧 지급이 아직 반영되지 않았습니다. 같은 idempotencyKey로 요청을 다시 보내세요"
 }

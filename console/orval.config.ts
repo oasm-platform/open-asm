@@ -46,6 +46,8 @@ const applyAuditExportResponsePatch = (doc: any) => {
 const CURSOR_PAGINATED_OPERATIONS = new Set([
   'AssetsController_getAssetHistory',
   'NotificationsController_getNotifications',
+  'WorkspaceCreditsController_listTransactions',
+  'AdminWorkspacesController_getCreditTransactions',
 ]);
 
 const getInfiniteOverrides = () => {

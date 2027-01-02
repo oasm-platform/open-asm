@@ -381,5 +381,20 @@
   "cveSourceUnreachable": "Не удалось подключиться к источнику CVE, или его адрес не публичный",
   "cveSourceTokenRejected": "Источник CVE отклонил токен",
   "cveSourceError": "Источник CVE вернул ошибку",
-  "cveSourceNoRecord": "Источник CVE не вернул запись о тестовом CVE в этом формате"
+  "cveSourceNoRecord": "Источник CVE не вернул запись о тестовом CVE в этом формате",
+  "insufficientCredits": "Недостаточно кредитов: требуется {required}, доступно {available}",
+  "creditAmountOutOfRange": "amount должно быть целым числом от 1 до {MAX_CREDIT_AMOUNT}",
+  "creditStartsAtInvalid": "startsAt должно быть корректной датой",
+  "creditExpiresAtInvalid": "expiresAt должно быть корректной датой",
+  "creditExpiresInDaysInvalid": "expiresInDays должно быть положительным целым числом",
+  "creditExpiryExactlyOne": "Укажите только одно из полей: expiresAt или expiresInDays",
+  "creditExpiryTooFar": "expiresAt должно быть не позднее чем через {MAX_GRANT_LIFETIME_YEARS} лет после startsAt",
+  "creditExpiryNotAfterStart": "expiresAt должно быть позже startsAt",
+  "creditIdempotencyKeyLength": "idempotencyKey должен содержать от 1 до {MAX_IDEMPOTENCY_KEY_LENGTH} символов",
+  "creditIdempotencyKeyReused": "idempotencyKey уже использован для другой транзакции",
+  "creditPeriodAnchorInvalid": "periodAnchor должно быть корректной датой",
+  "creditPeriodAnchorEarlier": "periodAnchor не может быть раньше сохранённого значения",
+  "creditPeriodAnchorFuture": "periodAnchor не может опережать текущее время более чем на 5 минут",
+  "creditGrantRejected": "Начисление кредитов отклонено: {rejectReason}",
+  "creditGrantNotPosted": "Начисление кредитов ещё не проведено; отправьте запрос повторно с тем же idempotencyKey"
 }

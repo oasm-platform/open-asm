@@ -8,11 +8,37 @@ import {
 } from '@/modules/artifacts/dto/artifacts.dto';
 import { EVENT_CATALOG } from '@/modules/event-bridge/contracts/event-catalog';
 import { PublishEvent } from '@/modules/event-bridge/publishing/publish-event.decorator';
+import {
+  ListCreditGrantsQueryDto,
+  ListCreditTransactionsQueryDto,
+} from '@/modules/workspace-credits/dto/workspace-credits.dto';
+import { WorkspaceCreditsEnabledGuard } from '@/modules/workspace-credits/workspace-credits-enabled.guard';
 import { ArchiveWorkspaceDto } from '@/modules/workspaces/dto/workspaces.dto';
 import { GetManyResponseDto } from '@/common/utils/get-many-response.util';
-import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { AdminWorkspaceCreditsService } from './admin-workspace-credits.service';
 import { AdminWorkspacesService } from './admin-workspaces.service';
+import {
+  AdminCreditGrantResultDto,
+  AdminCreditRevokeResultDto,
+  AdminCreditTransactionPageDto,
+  AdminWorkspaceCreditsDto,
+  CreateCreditGrantDto,
+  CreditGrantParamsDto,
+  RevokeCreditGrantDto,
+} from './dto/admin-workspace-credits.dto';
 import {
   AdminWorkspaceDto,
   BanWorkspaceDto,
@@ -20,6 +46,7 @@ import {
   UpdateAdminWorkspaceDto,
 } from './dto/admin-workspaces.dto';
 import { RequirePasswordConfirmation } from '@/common/decorators/require-password-confirmation.decorator';
+import { UserId } from '@/common/decorators/app.decorator';
 
 /**
  * Admin routes carry no workspace guard, so the request has no workspaceId.
@@ -30,6 +57,35 @@ const auditTarget = {
   workspaceId: (result: unknown) => (result as AdminWorkspaceDto | undefined)?.id,
   resourceId: (result: unknown) => (result as AdminWorkspaceDto | undefined)?.id,
   metadata: () => ({ platformAdmin: true }),
+};
+
+/** A credit write, attributed to the changed workspace like `auditTarget`. */
+const creditAuditTarget = {
+  workspaceId: (result: unknown) =>
+    (result as AdminCreditGrantResultDto | undefined)?.workspaceId,
+  resourceId: (result: unknown) =>
+    (result as AdminCreditGrantResultDto | undefined)?.workspaceId,
+  metadata: (_body: unknown, result: unknown) => {
+    const grantId = (result as AdminCreditGrantResultDto | undefined)?.grant.id;
+    return {
+      platformAdmin: true,
+      ...(grantId ? { creditGrantId: grantId } : {}),
+    };
+  },
+};
+
+/** The reason as sent and the balance it led to, for the audit detail. */
+const creditAuditContext = (body: unknown, result: unknown) => {
+  const reason = (body as { reason?: unknown } | undefined)?.reason;
+  const balance = (result as AdminCreditGrantResultDto | undefined)?.balance;
+  return {
+    ...(typeof reason === 'string' && reason.trim()
+      ? { creditsReason: { after: reason.trim() } }
+      : {}),
+    ...(balance?.available !== undefined
+      ? { creditsAvailable: { after: balance.available } }
+      : {}),
+  };
 };
 
 /**
@@ -43,6 +99,7 @@ export class AdminWorkspacesController {
   constructor(
     private readonly adminWorkspacesService: AdminWorkspacesService,
     private readonly artifactQuotaService: ArtifactQuotaService,
+    private readonly creditsService: AdminWorkspaceCreditsService,
   ) {}
 
   @Doc({
@@ -189,5 +246,107 @@ export class AdminWorkspacesController {
     @Body() { quotaBytes }: UpdateStorageQuotaDto,
   ): Promise<WorkspaceStorageQuotaDto> {
     return this.artifactQuotaService.setQuota(id, quotaBytes);
+  }
+
+  @Doc({
+    summary: 'Get workspace credits',
+    description:
+      'The credit balance of one workspace and its grants; spent, expired and revoked ones only with `includeClosed`. 404 on an instance that does not meter credits.',
+    response: {
+      serialization: AdminWorkspaceCreditsDto,
+    },
+  })
+  @UseGuards(WorkspaceCreditsEnabledGuard)
+  @Get(':id/credits')
+  getCredits(
+    @Param() { id }: IdQueryParamDto,
+    @Query() query: ListCreditGrantsQueryDto,
+  ): Promise<AdminWorkspaceCreditsDto> {
+    return this.creditsService.getCredits(id, query);
+  }
+
+  @Doc({
+    summary: 'List workspace credit transactions',
+    description:
+      'The credit history of one workspace, newest first, with who made each transaction. 404 on an instance that does not meter credits.',
+    response: {
+      serialization: AdminCreditTransactionPageDto,
+    },
+  })
+  @UseGuards(WorkspaceCreditsEnabledGuard)
+  @Get(':id/credits/transactions')
+  getCreditTransactions(
+    @Param() { id }: IdQueryParamDto,
+    @Query() query: ListCreditTransactionsQueryDto,
+  ): Promise<AdminCreditTransactionPageDto> {
+    return this.creditsService.listTransactions(id, query);
+  }
+
+  @Doc({
+    summary: 'Grant bonus credits to a workspace',
+    description:
+      'Gives a workspace bonus credits that expire. Needs exactly one of `expiresAt` and `expiresInDays`. Sending the same `idempotencyKey` again grants nothing more. 409 when the grant is rejected, 404 on an instance that does not meter credits.',
+    response: {
+      serialization: AdminCreditGrantResultDto,
+      httpStatus: HttpStatus.CREATED,
+    },
+  })
+  @PublishEvent(EVENT_CATALOG.workspace.updated, {
+    ...creditAuditTarget,
+    changes: (body, result) => {
+      const grant = (result as AdminCreditGrantResultDto | undefined)?.grant;
+      return {
+        ...(grant
+          ? {
+              creditsGranted: { after: grant.amount },
+              creditsExpireAt: { after: grant.expiresAt.toISOString() },
+            }
+          : {}),
+        ...creditAuditContext(body, result),
+      };
+    },
+  })
+  @RequirePasswordConfirmation()
+  @UseGuards(WorkspaceCreditsEnabledGuard)
+  @Post(':id/credits/grants')
+  grantCredits(
+    @Param() { id }: IdQueryParamDto,
+    @Body() dto: CreateCreditGrantDto,
+    @UserId() actorId: string,
+  ): Promise<AdminCreditGrantResultDto> {
+    return this.creditsService.grant(id, dto, actorId);
+  }
+
+  @Doc({
+    summary: 'Revoke a credit grant',
+    description:
+      'Takes back the unspent credits of one grant. 404 on an instance that does not meter credits.',
+    response: {
+      serialization: AdminCreditRevokeResultDto,
+    },
+  })
+  @PublishEvent(EVENT_CATALOG.workspace.updated, {
+    ...creditAuditTarget,
+    changes: (body, result) => {
+      const revoked = (result as AdminCreditRevokeResultDto | undefined)
+        ?.creditsRevoked;
+      return {
+        ...(revoked !== undefined
+          ? { creditsRevoked: { after: revoked } }
+          : {}),
+        ...creditAuditContext(body, result),
+      };
+    },
+  })
+  @RequirePasswordConfirmation()
+  @UseGuards(WorkspaceCreditsEnabledGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post(':id/credits/grants/:grantId/revoke')
+  revokeCreditGrant(
+    @Param() { id, grantId }: CreditGrantParamsDto,
+    @Body() dto: RevokeCreditGrantDto,
+    @UserId() actorId: string,
+  ): Promise<AdminCreditRevokeResultDto> {
+    return this.creditsService.revoke(id, grantId, dto?.reason, actorId);
   }
 }

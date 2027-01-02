@@ -1,11 +1,12 @@
 import { decrypt } from '@/common/utils/encryption.util';
 
+import { ValidationPipe } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { StorageService } from '@/modules/storage/storage.service';
-import type { SystemSettingsDto } from './dto/system-configs.dto';
+import { SystemSettingsDto } from './dto/system-configs.dto';
 import type { SystemSettings } from './entities/system-config.entity';
 import { SystemConfig } from './entities/system-config.entity';
 import { SystemConfigsService } from './system-configs.service';
@@ -21,6 +22,7 @@ describe('SystemConfigsService', () => {
       findOne: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
+      update: jest.fn(),
     };
 
     mockStorageService = {
@@ -124,16 +126,10 @@ describe('SystemConfigsService', () => {
       (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue(
         mockConfig,
       );
-      (mockSystemConfigRepository.save as jest.Mock).mockResolvedValue({
-        ...mockConfig,
-        logoPath: null,
-      });
-
       const result = await service.removeLogo();
 
       expect(mockSystemConfigRepository.findOne).toHaveBeenCalled();
-      expect(mockSystemConfigRepository.save).toHaveBeenCalledWith({
-        ...mockConfig,
+      expect(mockSystemConfigRepository.update).toHaveBeenCalledWith(1, {
         logoPath: null,
       });
       expect(result).toEqual({
@@ -165,6 +161,71 @@ describe('SystemConfigsService', () => {
       });
       expect(result).toEqual({
         message: 'No system logo to remove',
+      });
+    });
+  });
+
+  describe('writes only the columns it changes', () => {
+    let row: SystemConfig;
+
+    /** What another instance does with `mergeSettingsSection`. */
+    const mergeElsewhere = () => {
+      row.settings = { ...row.settings, controlPlane: { cursor: '7' } };
+    };
+
+    beforeEach(() => {
+      row = {
+        id: 'config',
+        name: 'OASM',
+        logoPath: 'system/logo.png',
+        settings: {},
+      } as unknown as SystemConfig;
+      (mockSystemConfigRepository.findOne as jest.Mock).mockImplementation(() =>
+        Promise.resolve(structuredClone(row)),
+      );
+      // `save` writes every column that differs from the stored row
+      (mockSystemConfigRepository.save as jest.Mock).mockImplementation(
+        (entity: SystemConfig) => Promise.resolve((row = { ...row, ...entity })),
+      );
+      (mockSystemConfigRepository.update as jest.Mock).mockImplementation(
+        (_id: string, patch: Partial<SystemConfig>) =>
+          Promise.resolve((row = { ...row, ...patch })),
+      );
+    });
+
+    it('keeps settings merged while the name and logo were being saved', async () => {
+      (mockSystemConfigRepository.findOne as jest.Mock).mockImplementationOnce(() => {
+        const read = structuredClone(row);
+        mergeElsewhere();
+        return Promise.resolve(read);
+      });
+
+      await service.updateConfig({ name: 'Renamed', logoPath: 'system/new.png' });
+
+      expect(row).toMatchObject({
+        name: 'Renamed',
+        logoPath: 'system/new.png',
+        settings: { controlPlane: { cursor: '7' } },
+      });
+    });
+
+    it('keeps the logo when none is sent', async () => {
+      await service.updateConfig({ name: '' });
+
+      expect(row).toMatchObject({ name: 'OASM', logoPath: 'system/logo.png' });
+    });
+
+    it('keeps settings merged while the logo file was being deleted', async () => {
+      (mockStorageService.deleteFile as jest.Mock).mockImplementation(() => {
+        mergeElsewhere();
+        return Promise.resolve();
+      });
+
+      await service.removeLogo();
+
+      expect(row).toMatchObject({
+        logoPath: null,
+        settings: { controlPlane: { cursor: '7' } },
       });
     });
   });
@@ -211,6 +272,27 @@ describe('SystemConfigsService', () => {
           fromName: '',
         },
       });
+    });
+  });
+
+  describe('readStoredSettings', () => {
+    it('gives what is stored, from the oldest row', async () => {
+      const settings = { controlPlane: { enabled: true } };
+      (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue({ id: 1, settings });
+
+      await expect(service.readStoredSettings()).resolves.toEqual(settings);
+      expect(mockSystemConfigRepository.findOne).toHaveBeenCalledWith({
+        where: {},
+        order: { createdAt: 'ASC', id: 'ASC' },
+      });
+    });
+
+    it('creates no row when there is none', async () => {
+      (mockSystemConfigRepository.findOne as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.readStoredSettings()).resolves.toEqual({});
+      expect(mockSystemConfigRepository.create).not.toHaveBeenCalled();
+      expect(mockSystemConfigRepository.save).not.toHaveBeenCalled();
     });
   });
 
@@ -346,6 +428,34 @@ describe('SystemConfigsService', () => {
       expect(result).toEqual({
         message: 'System settings updated successfully',
       });
+    });
+
+    it('writes one internal section with the same merge', async () => {
+      await service.mergeSettingsSection('controlPlane', { enabled: true });
+
+      expect(queryBuilder.setParameter).toHaveBeenCalledWith(
+        'sections',
+        JSON.stringify({ controlPlane: { enabled: true } }),
+      );
+      expect(queryBuilder.where).toHaveBeenCalledWith('id = :id', {
+        id: 'config-id',
+      });
+      expect(queryBuilder.execute).toHaveBeenCalledTimes(1);
+      expect(mockSystemConfigRepository.save).not.toHaveBeenCalled();
+    });
+
+    // The admin API's pipe is what keeps internal sections out of reach
+    it('drops an internal section from an admin request', async () => {
+      const pipe = new ValidationPipe({ whitelist: true, transform: true });
+
+      const dto = (await pipe.transform(
+        { controlPlane: { enabled: false } },
+        { type: 'body', metatype: SystemSettingsDto },
+      )) as SystemSettingsDto;
+      await service.updateSettings(dto);
+
+      expect(dto).not.toHaveProperty('controlPlane');
+      expect(queryBuilder.execute).not.toHaveBeenCalled();
     });
 
     it('skips the update when no section is given', async () => {

@@ -95,14 +95,14 @@ export class SystemConfigsService {
     dto: UpdateSystemConfigDto,
   ): Promise<DefaultMessageResponseDto> {
     const config = await this.findOrCreateConfig();
-    config.name = dto.name || SystemConfigsService.DEFAULT_SYSTEM_NAME;
 
-    // Handle logoPath update: allow null to clear the logo, and string values to update it
-    if (dto.logoPath !== undefined) {
-      config.logoPath = dto.logoPath; // Can be string or null
-    }
-
-    await this.systemConfigRepository.save(config);
+    // Only these columns: saving the entity read above would write back
+    // `settings` that may have been merged since
+    await this.systemConfigRepository.update(config.id, {
+      name: dto.name || SystemConfigsService.DEFAULT_SYSTEM_NAME,
+      // null clears the logo, undefined leaves it
+      ...(dto.logoPath !== undefined && { logoPath: dto.logoPath }),
+    });
 
     return { message: 'System configuration updated successfully' };
   }
@@ -117,11 +117,19 @@ export class SystemConfigsService {
     if (config.logoPath) {
       const [bucket, fileName] = config.logoPath.split('/');
       await this.storageService.deleteFile(fileName, bucket);
-      config.logoPath = null;
-      await this.systemConfigRepository.save(config);
+      await this.systemConfigRepository.update(config.id, { logoPath: null });
       return { message: 'System logo removed successfully' };
     }
     return { message: 'No system logo to remove' };
+  }
+
+  /**
+   * The stored sections as they are, without defaults and without creating the
+   * config row: reading must leave a fresh install untouched.
+   */
+  async readStoredSettings(): Promise<SystemSettings> {
+    const config = await this.findConfig();
+    return config?.settings ?? {};
   }
 
   /**
@@ -215,20 +223,37 @@ export class SystemConfigsService {
     );
 
     if (sections.length > 0) {
-      const config = await this.findOrCreateConfig();
-      await this.systemConfigRepository
-        .createQueryBuilder()
-        .update()
-        .set({
-          settings: () =>
-            `settings || (SELECT jsonb_object_agg(s.key, COALESCE(settings -> s.key, '{}'::jsonb) || s.value) FROM jsonb_each(CAST(:sections AS jsonb)) s)`,
-        })
-        .setParameter('sections', JSON.stringify(Object.fromEntries(sections)))
-        .where('id = :id', { id: config.id })
-        .execute();
+      await this.mergeSections(Object.fromEntries(sections));
     }
 
     return { message: 'System settings updated successfully' };
+  }
+
+  /**
+   * Merge one section that the admin API does not own (it is in no DTO). Not
+   * for request input: nothing is validated.
+   * @param section Key in `settings`
+   * @param value Fields to set; the others keep their stored value
+   */
+  async mergeSettingsSection(
+    section: string,
+    value: Record<string, unknown>,
+  ): Promise<void> {
+    await this.mergeSections({ [section]: value });
+  }
+
+  private async mergeSections(sections: Record<string, unknown>): Promise<void> {
+    const config = await this.findOrCreateConfig();
+    await this.systemConfigRepository
+      .createQueryBuilder()
+      .update()
+      .set({
+        settings: () =>
+          `settings || (SELECT jsonb_object_agg(s.key, COALESCE(settings -> s.key, '{}'::jsonb) || s.value) FROM jsonb_each(CAST(:sections AS jsonb)) s)`,
+      })
+      .setParameter('sections', JSON.stringify(sections))
+      .where('id = :id', { id: config.id })
+      .execute();
   }
 
   /**
@@ -270,14 +295,20 @@ export class SystemConfigsService {
     return { allowedIps };
   }
 
+  /** The oldest row, so that every read and write agrees on one. */
+  private findConfig(): Promise<SystemConfig | null> {
+    return this.systemConfigRepository.findOne({
+      where: {},
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
+  }
+
   /**
    * Find existing config or create default if not exists
    * @returns System config entity
    */
   private async findOrCreateConfig(): Promise<SystemConfig> {
-    let config = await this.systemConfigRepository.findOne({
-      where: {},
-    });
+    let config = await this.findConfig();
 
     if (!config) {
       config = this.systemConfigRepository.create({

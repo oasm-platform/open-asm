@@ -52,6 +52,13 @@ export function pinTestEnv(): string {
    */
   process.env.AUTH_RATE_LIMIT_DISABLED = 'true';
 
+  /**
+   * Control plane mode is turned on by the specs that need it, against their own
+   * fake. A developer's `.env` must neither turn it on nor point e2e at a real one.
+   */
+  process.env.CONTROL_PLANE_API_URL = '';
+  process.env.CONTROL_PLANE_SECRET = '';
+
   /** Specs store probes of weeks ago; a retention from the developer's `.env` would hide them. */
   process.env.HTTP_RESPONSE_RETENTION_DAYS = '';
 

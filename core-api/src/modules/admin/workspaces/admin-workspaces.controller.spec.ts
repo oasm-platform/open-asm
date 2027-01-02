@@ -111,6 +111,7 @@ describe('AdminWorkspacesController', () => {
     const controller = new AdminWorkspacesController(
       {} as never,
       { setQuota } as never,
+      {} as never,
     );
 
     await expect(

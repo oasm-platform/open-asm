@@ -6780,6 +6780,197 @@ export type UpdateStorageQuotaDto = {
   quotaBytes: number | null;
 };
 
+export type CreditBalanceDto = {
+  /** Whether credits of the workspace are metered */
+  metered: boolean;
+  /** Credits the workspace can spend now */
+  available?: number;
+  /** Monthly credits the next period starts with; a scheduled plan change shows here from the period before it takes effect */
+  monthlyAllowance?: number;
+  /** Start of the plan's monthly periods */
+  periodAnchor?: string;
+  periodStart?: string;
+  /** When the next monthly grant is due */
+  periodEnd?: string;
+};
+
+export type CreditGrantDtoCategory =
+  (typeof CreditGrantDtoCategory)[keyof typeof CreditGrantDtoCategory];
+
+export const CreditGrantDtoCategory = {
+  plan: 'plan',
+  bonus: 'bonus',
+} as const;
+
+export type CreditGrantDto = {
+  id: string;
+  category: CreditGrantDtoCategory;
+  /** Credits granted */
+  amount: number;
+  /** Credits not spent yet */
+  remaining: number;
+  startsAt: string;
+  /** Not usable from this moment on */
+  expiresAt: string;
+  /** @nullable */
+  revokedAt: string | null;
+  /** The transaction that created the grant */
+  transactionId: string;
+  createdAt: string;
+};
+
+export type AdminWorkspaceCreditsDto = {
+  balance: CreditBalanceDto;
+  grants: CreditGrantDto[];
+};
+
+export type AdminCreditTransactionDtoType =
+  (typeof AdminCreditTransactionDtoType)[keyof typeof AdminCreditTransactionDtoType];
+
+export const AdminCreditTransactionDtoType = {
+  grant: 'grant',
+  debit: 'debit',
+  refund: 'refund',
+  expire: 'expire',
+  revoke: 'revoke',
+} as const;
+
+export type AdminCreditTransactionDtoStatus =
+  (typeof AdminCreditTransactionDtoStatus)[keyof typeof AdminCreditTransactionDtoStatus];
+
+export const AdminCreditTransactionDtoStatus = {
+  pending: 'pending',
+  posted: 'posted',
+  rejected: 'rejected',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AdminCreditTransactionDtoGrantCategory =
+  | (typeof AdminCreditTransactionDtoGrantCategory)[keyof typeof AdminCreditTransactionDtoGrantCategory]
+  | null;
+
+export const AdminCreditTransactionDtoGrantCategory = {
+  plan: 'plan',
+  bonus: 'bonus',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AdminCreditTransactionDtoRejectReason =
+  | (typeof AdminCreditTransactionDtoRejectReason)[keyof typeof AdminCreditTransactionDtoRejectReason]
+  | null;
+
+export const AdminCreditTransactionDtoRejectReason = {
+  'not-metered': 'not-metered',
+  'expired-before-posting': 'expired-before-posting',
+  'balance-limit': 'balance-limit',
+  'invalid-source': 'invalid-source',
+  'exceeds-debit': 'exceeds-debit',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AdminCreditTransactionDtoMetadata = {
+  [key: string]: unknown;
+} | null;
+
+export type AdminCreditTransactionDto = {
+  id: string;
+  type: AdminCreditTransactionDtoType;
+  status: AdminCreditTransactionDtoStatus;
+  /** Positive when credits are added, negative when taken */
+  amount: number;
+  /**
+   * Null until posted
+   * @nullable
+   */
+  balanceAfter: number | null;
+  /**
+   * The debit a refund gives back
+   * @nullable
+   */
+  sourceTransactionId: string | null;
+  /** @nullable */
+  grantCategory: AdminCreditTransactionDtoGrantCategory;
+  /** @nullable */
+  grantStartsAt: string | null;
+  /** @nullable */
+  grantExpiresAt: string | null;
+  /** @nullable */
+  reason: string | null;
+  /** @nullable */
+  rejectReason: AdminCreditTransactionDtoRejectReason;
+  createdAt: string;
+  /** @nullable */
+  postedAt: string | null;
+  /**
+   * Null for the system
+   * @nullable
+   */
+  createdBy: string | null;
+  /** @nullable */
+  metadata: AdminCreditTransactionDtoMetadata;
+};
+
+export type AdminCreditTransactionPageDto = {
+  data: AdminCreditTransactionDto[];
+  /** @nullable */
+  nextCursor: string | null;
+};
+
+export type AdminCreditGrantResultDto = {
+  workspaceId: string;
+  balance: CreditBalanceDto;
+  grant: CreditGrantDto;
+};
+
+export type CreateCreditGrantDto = {
+  /**
+   * @minimum 1
+   * @maximum 1000000000
+   */
+  amount: number;
+  /**
+   * Why the credits are given; members of the workspace see it
+   * @maxLength 500
+   */
+  reason: string;
+  /**
+   * Sending the same key again grants nothing more
+   * @maxLength 194
+   */
+  idempotencyKey: string;
+  /** Defaults to now */
+  startsAt?: string;
+  /** Provide exactly one of expiresAt or expiresInDays */
+  expiresAt?: string;
+  /**
+   * Provide exactly one of expiresAt or expiresInDays
+   * @minimum 1
+   */
+  expiresInDays?: number;
+};
+
+export type AdminCreditRevokeResultDto = {
+  workspaceId: string;
+  balance: CreditBalanceDto;
+  grant: CreditGrantDto;
+  /** Unspent credits the revoke took away */
+  creditsRevoked: number;
+};
+
+export type RevokeCreditGrantDto = {
+  /**
+   * Why the credits are taken back; members of the workspace see it
+   * @maxLength 500
+   */
+  reason?: string;
+};
+
 export type CveCustomSourceDtoFormat =
   (typeof CveCustomSourceDtoFormat)[keyof typeof CveCustomSourceDtoFormat];
 
@@ -9844,6 +10035,229 @@ export type UpdateNotificationSettingDto = {
   integrationId?: string;
 };
 
+export type CreditTransactionDtoType =
+  (typeof CreditTransactionDtoType)[keyof typeof CreditTransactionDtoType];
+
+export const CreditTransactionDtoType = {
+  grant: 'grant',
+  debit: 'debit',
+  refund: 'refund',
+  expire: 'expire',
+  revoke: 'revoke',
+} as const;
+
+export type CreditTransactionDtoStatus =
+  (typeof CreditTransactionDtoStatus)[keyof typeof CreditTransactionDtoStatus];
+
+export const CreditTransactionDtoStatus = {
+  pending: 'pending',
+  posted: 'posted',
+  rejected: 'rejected',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CreditTransactionDtoGrantCategory =
+  | (typeof CreditTransactionDtoGrantCategory)[keyof typeof CreditTransactionDtoGrantCategory]
+  | null;
+
+export const CreditTransactionDtoGrantCategory = {
+  plan: 'plan',
+  bonus: 'bonus',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CreditTransactionDtoRejectReason =
+  | (typeof CreditTransactionDtoRejectReason)[keyof typeof CreditTransactionDtoRejectReason]
+  | null;
+
+export const CreditTransactionDtoRejectReason = {
+  'not-metered': 'not-metered',
+  'expired-before-posting': 'expired-before-posting',
+  'balance-limit': 'balance-limit',
+  'invalid-source': 'invalid-source',
+  'exceeds-debit': 'exceeds-debit',
+} as const;
+
+export type CreditTransactionDto = {
+  id: string;
+  type: CreditTransactionDtoType;
+  status: CreditTransactionDtoStatus;
+  /** Positive when credits are added, negative when taken */
+  amount: number;
+  /**
+   * Null until posted
+   * @nullable
+   */
+  balanceAfter: number | null;
+  /**
+   * The debit a refund gives back
+   * @nullable
+   */
+  sourceTransactionId: string | null;
+  /** @nullable */
+  grantCategory: CreditTransactionDtoGrantCategory;
+  /** @nullable */
+  grantStartsAt: string | null;
+  /** @nullable */
+  grantExpiresAt: string | null;
+  /** @nullable */
+  reason: string | null;
+  /** @nullable */
+  rejectReason: CreditTransactionDtoRejectReason;
+  createdAt: string;
+  /** @nullable */
+  postedAt: string | null;
+};
+
+export type CreditTransactionPageDto = {
+  data: CreditTransactionDto[];
+  /**
+   * Pass as `cursor` for the next page; null on the last one
+   * @nullable
+   */
+  nextCursor: string | null;
+};
+
+export type CreditAllocationDto = {
+  grantId: string;
+  /** Positive when added to the grant, negative when taken */
+  amount: number;
+};
+
+export type CreditTransactionDetailDtoType =
+  (typeof CreditTransactionDetailDtoType)[keyof typeof CreditTransactionDetailDtoType];
+
+export const CreditTransactionDetailDtoType = {
+  grant: 'grant',
+  debit: 'debit',
+  refund: 'refund',
+  expire: 'expire',
+  revoke: 'revoke',
+} as const;
+
+export type CreditTransactionDetailDtoStatus =
+  (typeof CreditTransactionDetailDtoStatus)[keyof typeof CreditTransactionDetailDtoStatus];
+
+export const CreditTransactionDetailDtoStatus = {
+  pending: 'pending',
+  posted: 'posted',
+  rejected: 'rejected',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CreditTransactionDetailDtoGrantCategory =
+  | (typeof CreditTransactionDetailDtoGrantCategory)[keyof typeof CreditTransactionDetailDtoGrantCategory]
+  | null;
+
+export const CreditTransactionDetailDtoGrantCategory = {
+  plan: 'plan',
+  bonus: 'bonus',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CreditTransactionDetailDtoRejectReason =
+  | (typeof CreditTransactionDetailDtoRejectReason)[keyof typeof CreditTransactionDetailDtoRejectReason]
+  | null;
+
+export const CreditTransactionDetailDtoRejectReason = {
+  'not-metered': 'not-metered',
+  'expired-before-posting': 'expired-before-posting',
+  'balance-limit': 'balance-limit',
+  'invalid-source': 'invalid-source',
+  'exceeds-debit': 'exceeds-debit',
+} as const;
+
+export type CreditTransactionDetailDto = {
+  id: string;
+  type: CreditTransactionDetailDtoType;
+  status: CreditTransactionDetailDtoStatus;
+  /** Positive when credits are added, negative when taken */
+  amount: number;
+  /**
+   * Null until posted
+   * @nullable
+   */
+  balanceAfter: number | null;
+  /**
+   * The debit a refund gives back
+   * @nullable
+   */
+  sourceTransactionId: string | null;
+  /** @nullable */
+  grantCategory: CreditTransactionDetailDtoGrantCategory;
+  /** @nullable */
+  grantStartsAt: string | null;
+  /** @nullable */
+  grantExpiresAt: string | null;
+  /** @nullable */
+  reason: string | null;
+  /** @nullable */
+  rejectReason: CreditTransactionDetailDtoRejectReason;
+  createdAt: string;
+  /** @nullable */
+  postedAt: string | null;
+  allocations: CreditAllocationDto[];
+};
+
+export type WorkspacePlanSubscriptionDto = {
+  /** Where the subscription comes from */
+  source: string;
+  /** State of the subscription */
+  status: string;
+  /** Whether it ends with the current period */
+  cancelAtPeriodEnd: boolean;
+  /** @nullable */
+  currentPeriodEnd: string | null;
+};
+
+/**
+ * `pending` until the plan is confirmed
+ */
+export type WorkspacePlanDtoStatus =
+  (typeof WorkspacePlanDtoStatus)[keyof typeof WorkspacePlanDtoStatus];
+
+export const WorkspacePlanDtoStatus = {
+  pending: 'pending',
+  confirmed: 'confirmed',
+} as const;
+
+export type WorkspacePlanDtoFeatures = { [key: string]: boolean };
+
+export type WorkspacePlanDtoLimits = { [key: string]: number };
+
+export type WorkspacePlanDto = {
+  /** @nullable */
+  planCode: string | null;
+  /** `pending` until the plan is confirmed */
+  status: WorkspacePlanDtoStatus;
+  features: WorkspacePlanDtoFeatures;
+  limits: WorkspacePlanDtoLimits;
+  /** Start of the plan's monthly periods */
+  periodAnchor: string;
+  /** @nullable */
+  nextPlanCode: string | null;
+  /**
+   * When the scheduled change applies
+   * @nullable
+   */
+  nextEffectiveAt: string | null;
+  /** @nullable */
+  subscription: WorkspacePlanSubscriptionDto | null;
+  /**
+   * Last time the plan was fetched
+   * @nullable
+   */
+  syncedAt: string | null;
+};
+
 export type Session = {
   readonly id: string;
   expiresAt: string;
@@ -10978,6 +11392,58 @@ export type AdminWorkspacesControllerGetWorkspacesParams = {
   isBanned?: boolean;
 };
 
+export type AdminWorkspacesControllerGetCreditsParams = {
+  category?: AdminWorkspacesControllerGetCreditsCategory;
+  /**
+   * Also spent, expired and revoked grants
+   */
+  includeClosed?: boolean;
+};
+
+export type AdminWorkspacesControllerGetCreditsCategory =
+  (typeof AdminWorkspacesControllerGetCreditsCategory)[keyof typeof AdminWorkspacesControllerGetCreditsCategory];
+
+export const AdminWorkspacesControllerGetCreditsCategory = {
+  plan: 'plan',
+  bonus: 'bonus',
+} as const;
+
+export type AdminWorkspacesControllerGetCreditTransactionsParams = {
+  type?: AdminWorkspacesControllerGetCreditTransactionsType;
+  status?: AdminWorkspacesControllerGetCreditTransactionsStatus;
+  from?: string;
+  to?: string;
+  /**
+   * `nextCursor` of the previous page
+   */
+  cursor?: string;
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+};
+
+export type AdminWorkspacesControllerGetCreditTransactionsType =
+  (typeof AdminWorkspacesControllerGetCreditTransactionsType)[keyof typeof AdminWorkspacesControllerGetCreditTransactionsType];
+
+export const AdminWorkspacesControllerGetCreditTransactionsType = {
+  grant: 'grant',
+  debit: 'debit',
+  refund: 'refund',
+  expire: 'expire',
+  revoke: 'revoke',
+} as const;
+
+export type AdminWorkspacesControllerGetCreditTransactionsStatus =
+  (typeof AdminWorkspacesControllerGetCreditTransactionsStatus)[keyof typeof AdminWorkspacesControllerGetCreditTransactionsStatus];
+
+export const AdminWorkspacesControllerGetCreditTransactionsStatus = {
+  pending: 'pending',
+  posted: 'posted',
+  rejected: 'rejected',
+} as const;
+
 export type AdminTechnologyMappingsControllerListParams = {
   search?: string;
   page?: number;
@@ -11293,6 +11759,58 @@ export type IntegrationsControllerListRepositoriesParams = {
 export type IntegrationsControllerCreateTelegramPairingParams = {
   force: string;
 };
+
+export type WorkspaceCreditsControllerListGrantsParams = {
+  category?: WorkspaceCreditsControllerListGrantsCategory;
+  /**
+   * Also spent, expired and revoked grants
+   */
+  includeClosed?: boolean;
+};
+
+export type WorkspaceCreditsControllerListGrantsCategory =
+  (typeof WorkspaceCreditsControllerListGrantsCategory)[keyof typeof WorkspaceCreditsControllerListGrantsCategory];
+
+export const WorkspaceCreditsControllerListGrantsCategory = {
+  plan: 'plan',
+  bonus: 'bonus',
+} as const;
+
+export type WorkspaceCreditsControllerListTransactionsParams = {
+  type?: WorkspaceCreditsControllerListTransactionsType;
+  status?: WorkspaceCreditsControllerListTransactionsStatus;
+  from?: string;
+  to?: string;
+  /**
+   * `nextCursor` of the previous page
+   */
+  cursor?: string;
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  limit?: number;
+};
+
+export type WorkspaceCreditsControllerListTransactionsType =
+  (typeof WorkspaceCreditsControllerListTransactionsType)[keyof typeof WorkspaceCreditsControllerListTransactionsType];
+
+export const WorkspaceCreditsControllerListTransactionsType = {
+  grant: 'grant',
+  debit: 'debit',
+  refund: 'refund',
+  expire: 'expire',
+  revoke: 'revoke',
+} as const;
+
+export type WorkspaceCreditsControllerListTransactionsStatus =
+  (typeof WorkspaceCreditsControllerListTransactionsStatus)[keyof typeof WorkspaceCreditsControllerListTransactionsStatus];
+
+export const WorkspaceCreditsControllerListTransactionsStatus = {
+  pending: 'pending',
+  posted: 'posted',
+  rejected: 'rejected',
+} as const;
 
 export type SocialSignInBodyIdTokenUserName = {
   firstName?: string;
@@ -57309,6 +57827,860 @@ export const useAdminWorkspacesControllerUpdateStorageQuota = <
 };
 
 /**
+ * The credit balance of one workspace and its grants; spent, expired and revoked ones only with `includeClosed`. 404 on an instance that does not meter credits.
+ * @summary Get workspace credits
+ */
+export const adminWorkspacesControllerGetCredits = (
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditsParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<AdminWorkspaceCreditsDto>(
+    {
+      url: `/api/admin/workspaces/${id}/credits`,
+      method: 'GET',
+      params,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminWorkspacesControllerGetCreditsQueryKey = (
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditsParams,
+) => {
+  return [
+    `/api/admin/workspaces/${id}/credits`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminWorkspacesControllerGetCreditsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminWorkspacesControllerGetCreditsQueryKey(id, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>
+  > = ({ signal }) =>
+    adminWorkspacesControllerGetCredits(id, params, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkspacesControllerGetCreditsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>
+>;
+export type AdminWorkspacesControllerGetCreditsQueryError = unknown;
+
+export function useAdminWorkspacesControllerGetCredits<
+  TData = Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+  TError = unknown,
+>(
+  id: string,
+  params: undefined | AdminWorkspacesControllerGetCreditsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkspacesControllerGetCredits<
+  TData = Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkspacesControllerGetCredits<
+  TData = Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get workspace credits
+ */
+
+export function useAdminWorkspacesControllerGetCredits<
+  TData = Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminWorkspacesControllerGetCredits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getAdminWorkspacesControllerGetCreditsQueryOptions(
+    id,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * The credit history of one workspace, newest first, with who made each transaction. 404 on an instance that does not meter credits.
+ * @summary List workspace credit transactions
+ */
+export const adminWorkspacesControllerGetCreditTransactions = (
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<AdminCreditTransactionPageDto>(
+    {
+      url: `/api/admin/workspaces/${id}/credits/transactions`,
+      method: 'GET',
+      params,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminWorkspacesControllerGetCreditTransactionsInfiniteQueryKey =
+  (
+    id: string,
+    params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  ) => {
+    return [
+      'infinite',
+      `/api/admin/workspaces/${id}/credits/transactions`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getAdminWorkspacesControllerGetCreditTransactionsQueryKey = (
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+) => {
+  return [
+    `/api/admin/workspaces/${id}/credits/transactions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getAdminWorkspacesControllerGetCreditTransactionsInfiniteQueryOptions =
+  <
+    TData = InfiniteData<
+      Awaited<
+        ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+      >,
+      AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+    >,
+    TError = unknown,
+  >(
+    id: string,
+    params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+    options?: {
+      query?: Partial<
+        UseInfiniteQueryOptions<
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          TError,
+          TData,
+          QueryKey,
+          AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+        >
+      >;
+      request?: SecondParameter<typeof orvalClient>;
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getAdminWorkspacesControllerGetCreditTransactionsInfiniteQueryKey(
+        id,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+      >,
+      QueryKey,
+      AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+    > = ({ signal, pageParam }) =>
+      adminWorkspacesControllerGetCreditTransactions(
+        id,
+        { ...params, cursor: pageParam ?? params?.['cursor'] },
+        requestOptions,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: id !== null && id !== undefined,
+      ...queryOptions,
+    } as UseInfiniteQueryOptions<
+      Awaited<
+        ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+      >,
+      TError,
+      TData,
+      QueryKey,
+      AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type AdminWorkspacesControllerGetCreditTransactionsInfiniteQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>
+  >;
+export type AdminWorkspacesControllerGetCreditTransactionsInfiniteQueryError =
+  unknown;
+
+export function useAdminWorkspacesControllerGetCreditTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>,
+    AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params: undefined | AdminWorkspacesControllerGetCreditTransactionsParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkspacesControllerGetCreditTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>,
+    AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkspacesControllerGetCreditTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>,
+    AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List workspace credit transactions
+ */
+
+export function useAdminWorkspacesControllerGetCreditTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>,
+    AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData,
+        QueryKey,
+        AdminWorkspacesControllerGetCreditTransactionsParams['cursor']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAdminWorkspacesControllerGetCreditTransactionsInfiniteQueryOptions(
+      id,
+      params,
+      options,
+    );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminWorkspacesControllerGetCreditTransactionsQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminWorkspacesControllerGetCreditTransactionsQueryKey(id, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>
+  > = ({ signal }) =>
+    adminWorkspacesControllerGetCreditTransactions(
+      id,
+      params,
+      requestOptions,
+      signal,
+    );
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkspacesControllerGetCreditTransactionsQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>>
+  >;
+export type AdminWorkspacesControllerGetCreditTransactionsQueryError = unknown;
+
+export function useAdminWorkspacesControllerGetCreditTransactions<
+  TData = Awaited<
+    ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params: undefined | AdminWorkspacesControllerGetCreditTransactionsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkspacesControllerGetCreditTransactions<
+  TData = Awaited<
+    ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+          >
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useAdminWorkspacesControllerGetCreditTransactions<
+  TData = Awaited<
+    ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List workspace credit transactions
+ */
+
+export function useAdminWorkspacesControllerGetCreditTransactions<
+  TData = Awaited<
+    ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+  >,
+  TError = unknown,
+>(
+  id: string,
+  params?: AdminWorkspacesControllerGetCreditTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof adminWorkspacesControllerGetCreditTransactions>
+        >,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getAdminWorkspacesControllerGetCreditTransactionsQueryOptions(
+      id,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Gives a workspace bonus credits that expire. Needs exactly one of `expiresAt` and `expiresInDays`. Sending the same `idempotencyKey` again grants nothing more. 409 when the grant is rejected, 404 on an instance that does not meter credits.
+ * @summary Grant bonus credits to a workspace
+ */
+export const adminWorkspacesControllerGrantCredits = (
+  id: string,
+  createCreditGrantDto: CreateCreditGrantDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<AdminCreditGrantResultDto>(
+    {
+      url: `/api/admin/workspaces/${id}/credits/grants`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: createCreditGrantDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminWorkspacesControllerGrantCreditsMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGrantCredits>>,
+    TError,
+    { id: string; data: CreateCreditGrantDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkspacesControllerGrantCredits>>,
+  TError,
+  { id: string; data: CreateCreditGrantDto },
+  TContext
+> => {
+  const mutationKey = ['adminWorkspacesControllerGrantCredits'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkspacesControllerGrantCredits>>,
+    { id: string; data: CreateCreditGrantDto }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return adminWorkspacesControllerGrantCredits(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkspacesControllerGrantCreditsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminWorkspacesControllerGrantCredits>>
+>;
+export type AdminWorkspacesControllerGrantCreditsMutationBody =
+  CreateCreditGrantDto;
+export type AdminWorkspacesControllerGrantCreditsMutationError = unknown;
+
+/**
+ * @summary Grant bonus credits to a workspace
+ */
+export const useAdminWorkspacesControllerGrantCredits = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkspacesControllerGrantCredits>>,
+      TError,
+      { id: string; data: CreateCreditGrantDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkspacesControllerGrantCredits>>,
+  TError,
+  { id: string; data: CreateCreditGrantDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkspacesControllerGrantCreditsMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
+ * Takes back the unspent credits of one grant. 404 on an instance that does not meter credits.
+ * @summary Revoke a credit grant
+ */
+export const adminWorkspacesControllerRevokeCreditGrant = (
+  id: string,
+  grantId: string,
+  revokeCreditGrantDto: RevokeCreditGrantDto,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<AdminCreditRevokeResultDto>(
+    {
+      url: `/api/admin/workspaces/${id}/credits/grants/${grantId}/revoke`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      data: revokeCreditGrantDto,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getAdminWorkspacesControllerRevokeCreditGrantMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminWorkspacesControllerRevokeCreditGrant>>,
+    TError,
+    { id: string; grantId: string; data: RevokeCreditGrantDto },
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminWorkspacesControllerRevokeCreditGrant>>,
+  TError,
+  { id: string; grantId: string; data: RevokeCreditGrantDto },
+  TContext
+> => {
+  const mutationKey = ['adminWorkspacesControllerRevokeCreditGrant'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminWorkspacesControllerRevokeCreditGrant>>,
+    { id: string; grantId: string; data: RevokeCreditGrantDto }
+  > = (props) => {
+    const { id, grantId, data } = props ?? {};
+
+    return adminWorkspacesControllerRevokeCreditGrant(
+      id,
+      grantId,
+      data,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdminWorkspacesControllerRevokeCreditGrantMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof adminWorkspacesControllerRevokeCreditGrant>>
+  >;
+export type AdminWorkspacesControllerRevokeCreditGrantMutationBody =
+  RevokeCreditGrantDto;
+export type AdminWorkspacesControllerRevokeCreditGrantMutationError = unknown;
+
+/**
+ * @summary Revoke a credit grant
+ */
+export const useAdminWorkspacesControllerRevokeCreditGrant = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminWorkspacesControllerRevokeCreditGrant>>,
+      TError,
+      { id: string; grantId: string; data: RevokeCreditGrantDto },
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminWorkspacesControllerRevokeCreditGrant>>,
+  TError,
+  { id: string; grantId: string; data: RevokeCreditGrantDto },
+  TContext
+> => {
+  return useMutation(
+    getAdminWorkspacesControllerRevokeCreditGrantMutationOptions(options),
+    queryClient,
+  );
+};
+
+/**
  * Whether it is on, every source with its settings and how current its data is, and totals. Credentials are never returned; `hasCredential` tells whether one is stored
  * @summary Get the state of the CVE database
  */
@@ -74890,6 +76262,991 @@ export function useEventsControllerStream<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * What the workspace can spend now. `{ "metered": false }` on an instance that does not meter credits.
+ * @summary Get the credit balance
+ */
+export const workspaceCreditsControllerGetBalance = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CreditBalanceDto>(
+    { url: `/api/workspace-credits`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getWorkspaceCreditsControllerGetBalanceQueryKey = () => {
+  return [`/api/workspace-credits`] as const;
+};
+
+export const getWorkspaceCreditsControllerGetBalanceQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+  TError = unknown,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getWorkspaceCreditsControllerGetBalanceQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>
+  > = ({ signal }) =>
+    workspaceCreditsControllerGetBalance(requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceCreditsControllerGetBalanceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>
+>;
+export type WorkspaceCreditsControllerGetBalanceQueryError = unknown;
+
+export function useWorkspaceCreditsControllerGetBalance<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+  TError = unknown,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerGetBalance<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerGetBalance<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get the credit balance
+ */
+
+export function useWorkspaceCreditsControllerGetBalance<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+  TError = unknown,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetBalance>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getWorkspaceCreditsControllerGetBalanceQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * The grants of the workspace; spent, expired and revoked ones only with `includeClosed`. 404 on an instance that does not meter credits.
+ * @summary List credit grants
+ */
+export const workspaceCreditsControllerListGrants = (
+  params?: WorkspaceCreditsControllerListGrantsParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CreditGrantDto[]>(
+    { url: `/api/workspace-credits/grants`, method: 'GET', params, signal },
+    options,
+  );
+};
+
+export const getWorkspaceCreditsControllerListGrantsQueryKey = (
+  params?: WorkspaceCreditsControllerListGrantsParams,
+) => {
+  return [
+    `/api/workspace-credits/grants`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getWorkspaceCreditsControllerListGrantsQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListGrantsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getWorkspaceCreditsControllerListGrantsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>
+  > = ({ signal }) =>
+    workspaceCreditsControllerListGrants(params, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceCreditsControllerListGrantsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>
+>;
+export type WorkspaceCreditsControllerListGrantsQueryError = unknown;
+
+export function useWorkspaceCreditsControllerListGrants<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+  TError = unknown,
+>(
+  params: undefined | WorkspaceCreditsControllerListGrantsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerListGrants<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListGrantsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerListGrants<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListGrantsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List credit grants
+ */
+
+export function useWorkspaceCreditsControllerListGrants<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListGrantsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListGrants>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getWorkspaceCreditsControllerListGrantsQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * The credit history of the workspace, newest first. 404 on an instance that does not meter credits.
+ * @summary List credit transactions
+ */
+export const workspaceCreditsControllerListTransactions = (
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CreditTransactionPageDto>(
+    {
+      url: `/api/workspace-credits/transactions`,
+      method: 'GET',
+      params,
+      signal,
+    },
+    options,
+  );
+};
+
+export const getWorkspaceCreditsControllerListTransactionsInfiniteQueryKey = (
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+) => {
+  return [
+    'infinite',
+    `/api/workspace-credits/transactions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getWorkspaceCreditsControllerListTransactionsQueryKey = (
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+) => {
+  return [
+    `/api/workspace-credits/transactions`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getWorkspaceCreditsControllerListTransactionsInfiniteQueryOptions =
+  <
+    TData = InfiniteData<
+      Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+      WorkspaceCreditsControllerListTransactionsParams['cursor']
+    >,
+    TError = unknown,
+  >(
+    params?: WorkspaceCreditsControllerListTransactionsParams,
+    options?: {
+      query?: Partial<
+        UseInfiniteQueryOptions<
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          TError,
+          TData,
+          QueryKey,
+          WorkspaceCreditsControllerListTransactionsParams['cursor']
+        >
+      >;
+      request?: SecondParameter<typeof orvalClient>;
+    },
+  ) => {
+    const { query: queryOptions, request: requestOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getWorkspaceCreditsControllerListTransactionsInfiniteQueryKey(params);
+
+    const queryFn: QueryFunction<
+      Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+      QueryKey,
+      WorkspaceCreditsControllerListTransactionsParams['cursor']
+    > = ({ signal, pageParam }) =>
+      workspaceCreditsControllerListTransactions(
+        { ...params, cursor: pageParam ?? params?.['cursor'] },
+        requestOptions,
+        signal,
+      );
+
+    return { queryKey, queryFn, ...queryOptions } as UseInfiniteQueryOptions<
+      Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+      TError,
+      TData,
+      QueryKey,
+      WorkspaceCreditsControllerListTransactionsParams['cursor']
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type WorkspaceCreditsControllerListTransactionsInfiniteQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>
+  >;
+export type WorkspaceCreditsControllerListTransactionsInfiniteQueryError =
+  unknown;
+
+export function useWorkspaceCreditsControllerListTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+    WorkspaceCreditsControllerListTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  params: undefined | WorkspaceCreditsControllerListTransactionsParams,
+  options: {
+    query: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceCreditsControllerListTransactionsParams['cursor']
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerListTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+    WorkspaceCreditsControllerListTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceCreditsControllerListTransactionsParams['cursor']
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          QueryKey
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerListTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+    WorkspaceCreditsControllerListTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceCreditsControllerListTransactionsParams['cursor']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List credit transactions
+ */
+
+export function useWorkspaceCreditsControllerListTransactionsInfinite<
+  TData = InfiniteData<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+    WorkspaceCreditsControllerListTransactionsParams['cursor']
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseInfiniteQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData,
+        QueryKey,
+        WorkspaceCreditsControllerListTransactionsParams['cursor']
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseInfiniteQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getWorkspaceCreditsControllerListTransactionsInfiniteQueryOptions(
+      params,
+      options,
+    );
+
+  const query = useInfiniteQuery(
+    queryOptions,
+    queryClient,
+  ) as UseInfiniteQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getWorkspaceCreditsControllerListTransactionsQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof workspaceCreditsControllerListTransactions>
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getWorkspaceCreditsControllerListTransactionsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>
+  > = ({ signal }) =>
+    workspaceCreditsControllerListTransactions(params, requestOptions, signal);
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceCreditsControllerListTransactionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>
+>;
+export type WorkspaceCreditsControllerListTransactionsQueryError = unknown;
+
+export function useWorkspaceCreditsControllerListTransactions<
+  TData = Awaited<
+    ReturnType<typeof workspaceCreditsControllerListTransactions>
+  >,
+  TError = unknown,
+>(
+  params: undefined | WorkspaceCreditsControllerListTransactionsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerListTransactions<
+  TData = Awaited<
+    ReturnType<typeof workspaceCreditsControllerListTransactions>
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof workspaceCreditsControllerListTransactions>
+          >,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerListTransactions<
+  TData = Awaited<
+    ReturnType<typeof workspaceCreditsControllerListTransactions>
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List credit transactions
+ */
+
+export function useWorkspaceCreditsControllerListTransactions<
+  TData = Awaited<
+    ReturnType<typeof workspaceCreditsControllerListTransactions>
+  >,
+  TError = unknown,
+>(
+  params?: WorkspaceCreditsControllerListTransactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerListTransactions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getWorkspaceCreditsControllerListTransactionsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * One transaction with the grants it moved credits from or to. 404 on an instance that does not meter credits.
+ * @summary Get a credit transaction
+ */
+export const workspaceCreditsControllerGetTransaction = (
+  id: string,
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<CreditTransactionDetailDto>(
+    { url: `/api/workspace-credits/transactions/${id}`, method: 'GET', signal },
+    options,
+  );
+};
+
+export const getWorkspaceCreditsControllerGetTransactionQueryKey = (
+  id: string,
+) => {
+  return [`/api/workspace-credits/transactions/${id}`] as const;
+};
+
+export const getWorkspaceCreditsControllerGetTransactionQueryOptions = <
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getWorkspaceCreditsControllerGetTransactionQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>
+  > = ({ signal }) =>
+    workspaceCreditsControllerGetTransaction(id, requestOptions, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: id !== null && id !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type WorkspaceCreditsControllerGetTransactionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>
+>;
+export type WorkspaceCreditsControllerGetTransactionQueryError = unknown;
+
+export function useWorkspaceCreditsControllerGetTransaction<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+  TError = unknown,
+>(
+  id: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerGetTransaction<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+          TError,
+          Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWorkspaceCreditsControllerGetTransaction<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get a credit transaction
+ */
+
+export function useWorkspaceCreditsControllerGetTransaction<
+  TData = Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+  TError = unknown,
+>(
+  id: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof workspaceCreditsControllerGetTransaction>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getWorkspaceCreditsControllerGetTransactionQueryOptions(
+    id,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Fetches the plan of the workspace again, for example right after a payment. 404 on an instance without plans.
+ * @summary Refresh the workspace plan
+ */
+export const workspacePlanControllerRefresh = (
+  options?: SecondParameter<typeof orvalClient>,
+  signal?: AbortSignal,
+) => {
+  return orvalClient<WorkspacePlanDto>(
+    { url: `/api/workspace-plan/refresh`, method: 'POST', signal },
+    options,
+  );
+};
+
+export const getWorkspacePlanControllerRefreshMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspacePlanControllerRefresh>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof orvalClient>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspacePlanControllerRefresh>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['workspacePlanControllerRefresh'];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      'mutationKey' in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspacePlanControllerRefresh>>,
+    void
+  > = () => {
+    return workspacePlanControllerRefresh(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspacePlanControllerRefreshMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspacePlanControllerRefresh>>
+>;
+
+export type WorkspacePlanControllerRefreshMutationError = unknown;
+
+/**
+ * @summary Refresh the workspace plan
+ */
+export const useWorkspacePlanControllerRefresh = <
+  TError = unknown,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspacePlanControllerRefresh>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof orvalClient>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspacePlanControllerRefresh>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getWorkspacePlanControllerRefreshMutationOptions(options),
+    queryClient,
+  );
+};
 
 /**
  * Language codes the backend has translations for. The console uses this to offer a language switcher.

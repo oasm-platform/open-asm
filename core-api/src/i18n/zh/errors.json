@@ -381,5 +381,20 @@
   "cveSourceUnreachable": "无法连接到 CVE 来源，或其地址不是公开地址",
   "cveSourceTokenRejected": "CVE 来源拒绝了令牌",
   "cveSourceError": "CVE 来源返回了错误",
-  "cveSourceNoRecord": "CVE 来源未以此格式返回测试 CVE 的记录"
+  "cveSourceNoRecord": "CVE 来源未以此格式返回测试 CVE 的记录",
+  "insufficientCredits": "积分不足：需要 {required}，可用 {available}",
+  "creditAmountOutOfRange": "amount 必须是 1 到 {MAX_CREDIT_AMOUNT} 之间的整数",
+  "creditStartsAtInvalid": "startsAt 必须是有效日期",
+  "creditExpiresAtInvalid": "expiresAt 必须是有效日期",
+  "creditExpiresInDaysInvalid": "expiresInDays 必须是正整数",
+  "creditExpiryExactlyOne": "请在 expiresAt 和 expiresInDays 中只提供一个",
+  "creditExpiryTooFar": "expiresAt 必须在 startsAt 之后 {MAX_GRANT_LIFETIME_YEARS} 年以内",
+  "creditExpiryNotAfterStart": "expiresAt 必须晚于 startsAt",
+  "creditIdempotencyKeyLength": "idempotencyKey 的长度必须为 1 到 {MAX_IDEMPOTENCY_KEY_LENGTH} 个字符",
+  "creditIdempotencyKeyReused": "该 idempotencyKey 已用于另一笔交易",
+  "creditPeriodAnchorInvalid": "periodAnchor 必须是有效日期",
+  "creditPeriodAnchorEarlier": "periodAnchor 不能早于已保存的值",
+  "creditPeriodAnchorFuture": "periodAnchor 不能晚于当前时间 5 分钟以上",
+  "creditGrantRejected": "积分发放被拒绝：{rejectReason}",
+  "creditGrantNotPosted": "积分发放尚未入账，请使用相同的 idempotencyKey 重新发送请求"
 }
