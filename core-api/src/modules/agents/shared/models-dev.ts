@@ -69,6 +69,8 @@ export const PROVIDER_MAP: Record<LLMProvider, string[]> = {
   [LLMProvider.OPENCODE_GO]: ['opencode-go', 'opencode'],
   // Not on models.dev; vendor ids (`openai/…`) resolve by id
   [LLMProvider.ORCAROUTER]: [],
+  // Not on models.dev; plain ids (`glm-5.3-flash`) are estimated by bare id
+  [LLMProvider.AIAPI_NETWORK]: [],
   [LLMProvider.CUSTOM]: [],
 };
 

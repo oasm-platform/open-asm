@@ -16,6 +16,7 @@ export enum LLMProvider {
   GEMINI = 'gemini',
   OPENROUTER = 'openrouter',
   ORCAROUTER = 'orcarouter',
+  AIAPI_NETWORK = 'aiapi_network',
   VERCEL = 'vercel',
   DEEPSEEK = 'deepseek',
   KILO_CODE = 'kilo_code',

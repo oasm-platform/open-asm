@@ -122,6 +122,27 @@ const fetchOrcaRouterModels: LLMModelsFetcher = async (apiKey) => {
     : [];
 };
 
+const fetchAiApiNetworkModels: LLMModelsFetcher = async (apiKey) => {
+  const json = await fetchJson<{
+    data: Array<{
+      id: string;
+      name?: string;
+      type?: string;
+      features?: string[];
+    }>;
+  }>('https://api.aiapi.network/v1/models', {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  // The list also holds image, audio, video and embedding models
+  return json
+    ? sorted(
+        json.data
+          .filter((m) => m.type === 'text' && m.features?.includes('tools'))
+          .map((m) => ({ id: m.id, name: m.name ?? m.id })),
+      )
+    : [];
+};
+
 const fetchGeminiModels: LLMModelsFetcher = async (apiKey) => {
   const json = await fetchJson<{
     models: Array<{ name: string; displayName?: string }>;
@@ -279,6 +300,16 @@ export const llmProviderSupported: LLMProviderSupported[] = [
         model,
       ),
     fetchModels: fetchOrcaRouterModels,
+  },
+  {
+    id: LLMProvider.AIAPI_NETWORK,
+    name: 'AI API (aiapi.network)',
+    logo: '/static/images/aiapi-network.svg',
+    handler: (apiKey, model) =>
+      createOpenAI({ apiKey, baseURL: 'https://api.aiapi.network/v1' }).chat(
+        model,
+      ),
+    fetchModels: fetchAiApiNetworkModels,
   },
   {
     id: LLMProvider.OPENAI,
