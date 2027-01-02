@@ -101,6 +101,7 @@
   "filter.statusCodeInvalid": "ステータスコードは 3 桁で指定してください",
   "filter.tag": "タグ",
   "filter.technology": "テクノロジー",
+  "filter.title": "タイトル",
   "filter.tlsHost": "TLS ホスト",
   "filter.url": "URL",
   "graph.canvasAria": "アセットグラフのキャンバス",

@@ -101,6 +101,7 @@
   "filter.statusCodeInvalid": "状态码必须为 3 位数字",
   "filter.tag": "标签",
   "filter.technology": "技术",
+  "filter.title": "标题",
   "filter.tlsHost": "TLS 主机",
   "filter.url": "URL",
   "graph.canvasAria": "资产图画布",

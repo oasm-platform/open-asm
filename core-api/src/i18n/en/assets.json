@@ -105,6 +105,7 @@
   "filter.statusCodeInvalid": "Status code must be 3 digits",
   "filter.tag": "Tag",
   "filter.technology": "Technology",
+  "filter.title": "Title",
   "filter.tlsHost": "TLS host",
   "filter.url": "URL",
   "graph.canvasAria": "Asset graph canvas",

@@ -101,6 +101,16 @@ const COMMON_FIELDS: FieldConfig[] = [
     labelKey: key('url'),
   },
   {
+    // The page title of the latest HTTP response. No value suggestions: the API has no title list.
+    key: 'title',
+    qualifier: 'title',
+    type: 'text',
+    operators: ['eq', 'neq', 'contains', 'notContains', 'in', 'notIn', ...PRESENCE],
+    nullable: true,
+    heavy: LIKE_OPS,
+    labelKey: key('title'),
+  },
+  {
     // The API has no ranges for status codes: 5xx is not expressible.
     key: 'statusCode',
     qualifier: 'status-code',

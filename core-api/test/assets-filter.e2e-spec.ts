@@ -43,6 +43,7 @@ describe('Asset filter tree (e2e)', () => {
       status: number;
       tls: string;
       tag: string;
+      title?: string;
     },
   ) => {
     const assetId = await insertOne(
@@ -54,8 +55,8 @@ describe('Asset filter tree (e2e)', () => {
       [s.host, s.port, assetId],
     );
     const respId = await insertOne(
-      `INSERT INTO http_responses ("assetServiceId", failed, status_code) VALUES ($1, false, $2) RETURNING id`,
-      [serviceId, s.status],
+      `INSERT INTO http_responses ("assetServiceId", failed, status_code, title) VALUES ($1, false, $2, $3) RETURNING id`,
+      [serviceId, s.status, s.title ?? null],
     );
     await dataSource.query(
       `INSERT INTO ip_observations ("assetId", ip, source) VALUES ($1, $2, 'dns_a')`,
@@ -129,6 +130,7 @@ describe('Asset filter tree (e2e)', () => {
       status: 200,
       tls: `tls-a.${domain}`,
       tag: 'env%prod',
+      title: 'Admin Login',
     });
     const b = await seedService(targetId, {
       host: hostB,
@@ -188,6 +190,14 @@ describe('Asset filter tree (e2e)', () => {
     ['url', 'notIn', [`https://${hostA}/login`], 'B'],
     ['url', 'contains', 'login', 'A'],
     ['url', 'notContains', 'login', 'B'],
+    ['title', 'eq', 'Admin Login', 'A'],
+    ['title', 'neq', 'Admin Login', 'B'],
+    ['title', 'contains', 'login', 'A'],
+    ['title', 'notContains', 'login', 'B'],
+    ['title', 'in', ['Admin Login'], 'A'],
+    ['title', 'notIn', ['Admin Login'], 'B'],
+    ['title', 'exists', '', 'A'],
+    ['title', 'missing', '', 'B'],
     ['statusCode', 'eq', '200', 'A'],
     ['statusCode', 'neq', '200', 'B'],
     ['statusCode', 'in', ['200', '301'], 'A'],

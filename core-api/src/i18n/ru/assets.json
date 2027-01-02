@@ -113,6 +113,7 @@
   "filter.statusCodeInvalid": "Код состояния должен состоять из 3 цифр",
   "filter.tag": "Тег",
   "filter.technology": "Технология",
+  "filter.title": "Заголовок",
   "filter.tlsHost": "TLS-хост",
   "filter.url": "URL",
   "graph.canvasAria": "Холст графа активов",

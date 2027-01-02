@@ -105,6 +105,7 @@
   "filter.statusCodeInvalid": "Il codice di stato deve avere 3 cifre",
   "filter.tag": "Tag",
   "filter.technology": "Tecnologia",
+  "filter.title": "Titolo",
   "filter.tlsHost": "Host TLS",
   "filter.url": "URL",
   "graph.canvasAria": "Area del grafo degli asset",

@@ -12,7 +12,7 @@ describe('ASSET_FILTER_FIELDS', () => {
   it('is a valid registry with the API fields', () => {
     expect(validateRegistry(ASSET_FILTER_FIELDS)).toEqual([]);
     expect(ASSET_FILTER_FIELDS.map((f) => f.key)).toEqual(
-      ['host', 'port', 'ip', 'country', 'tech', 'url', 'statusCode', 'tlsHost', 'tag', 'project', 'created', 'isNew', 'hasServices'],
+      ['host', 'port', 'ip', 'country', 'tech', 'url', 'title', 'statusCode', 'tlsHost', 'tag', 'project', 'created', 'isNew', 'hasServices'],
     );
   });
 
@@ -24,6 +24,9 @@ describe('ASSET_FILTER_FIELDS', () => {
     expect(conditions('tech:nginx')).toEqual([{ field: 'tech', op: 'eq', value: 'nginx' }]);
     expect(conditions('technology:~ngi')).toEqual([{ field: 'tech', op: 'contains', value: 'ngi' }]);
     expect(conditions('url:~/admin')).toEqual([{ field: 'url', op: 'contains', value: '/admin' }]);
+    expect(conditions('title:~login')).toEqual([{ field: 'title', op: 'contains', value: 'login' }]);
+    expect(conditions('-title:~login')).toEqual([{ field: 'title', op: 'notContains', value: 'login' }]);
+    expect(conditions('title:"Welcome to nginx!"')).toEqual([{ field: 'title', op: 'eq', value: 'Welcome to nginx!' }]);
     expect(conditions('status-code:200,404')).toEqual([{ field: 'statusCode', op: 'in', value: ['200', '404'] }]);
     expect(conditions('status:500')).toEqual([{ field: 'statusCode', op: 'eq', value: '500' }]);
     expect(conditions('tls-host:~example')).toEqual([{ field: 'tlsHost', op: 'contains', value: 'example' }]);
@@ -66,7 +69,7 @@ describe('ASSET_FILTER_FIELDS', () => {
   });
 
   it('supports has: / no: on the nullable fields only', () => {
-    for (const name of ['tag', 'tech', 'url', 'tls-host', 'ip', 'project', 'country']) {
+    for (const name of ['tag', 'tech', 'url', 'title', 'tls-host', 'ip', 'project', 'country']) {
       const field = ASSET_FILTER_FIELDS.find((f) => f.qualifier === name)!;
       expect(conditions(`has:${name}`)).toEqual([{ field: field.key, op: 'exists', value: '' }]);
       expect(conditions(`no:${name}`)).toEqual([{ field: field.key, op: 'missing', value: '' }]);
@@ -139,6 +142,7 @@ describe('ASSET_FILTER_FIELDS: expensive conditions', () => {
     country: true,
     tech: true,
     url: true,
+    title: ['contains', 'notContains'],
     statusCode: true,
     tlsHost: true,
     tag: true,
