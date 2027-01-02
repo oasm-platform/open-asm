@@ -29,7 +29,7 @@ export const endOfDayBound = (endDate: string): string =>
   /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? `${endDate} 23:59:59.999` : endDate;
 
 export type AssetFilterField =
-  | 'host' | 'port' | 'ip' | 'country' | 'tech' | 'url' | 'statusCode' | 'tlsHost' | 'tag' | 'project' | 'isNew' | 'hasServices' | 'created';
+  | 'host' | 'port' | 'ip' | 'country' | 'tech' | 'url' | 'title' | 'statusCode' | 'tlsHost' | 'tag' | 'project' | 'isNew' | 'hasServices' | 'created';
 export type AssetFilterOp = TreeOp;
 export type AssetFilterLogic = FilterLogic;
 export type AssetFilterCondition = FilterCondition<AssetFilterField>;
@@ -46,13 +46,15 @@ function isCidr(v: string): boolean {
 // exists / missing: "has" / "has no" a value (GitHub `has:` / `no:`), only where the absence is a meaningful state.
 const PRESENCE = ['exists', 'missing'] as const;
 // Costs more than an indexed lookup (see FilterFieldSpec.heavy): every field whose SQL is a correlated EXISTS or the
-// `isNew` fresh-run computation, plus the leading-wildcard ILIKE of `host`. port and created are plain comparisons.
+// `isNew` fresh-run computation, plus the leading-wildcard ILIKE of `host` and `title`. port and created are plain
+// comparisons.
 const HEAVY: Partial<Record<AssetFilterField, FilterFieldSpec['heavy']>> = {
   host: ['contains', 'notContains'],
   ip: true,
   country: true,
   tech: true,
   url: true,
+  title: ['contains', 'notContains'],
   statusCode: true,
   tlsHost: true,
   tag: true,
@@ -67,6 +69,7 @@ const OPS: Record<AssetFilterField, readonly TreeOp[]> = {
   country: ['eq', 'neq', 'in', 'notIn', ...PRESENCE],
   tech: ['eq', 'neq', 'contains', 'in', 'notIn', ...PRESENCE],
   url: ['eq', 'contains', 'notContains', 'in', 'notIn', ...PRESENCE],
+  title: ['eq', 'neq', 'contains', 'notContains', 'in', 'notIn', ...PRESENCE],
   statusCode: ['eq', 'neq', 'in', 'notIn'],
   tlsHost: ['eq', 'neq', 'contains', 'in', ...PRESENCE],
   tag: ['eq', 'neq', 'contains', 'in', 'notIn', ...PRESENCE],
@@ -143,6 +146,12 @@ const FIELD_SQL: Record<Exclude<AssetFilterField, 'isNew' | 'created'>, Pick<Fil
     any: (p) => `EXISTS (SELECT 1 FROM discovered_urls du WHERE du."assetServiceId" = asset_service.id AND du.url = ANY(${p}))`,
     like: (p) => `EXISTS (SELECT 1 FROM discovered_urls du WHERE du."assetServiceId" = asset_service.id AND du.url ILIKE ${p})`,
     present: () => `EXISTS (SELECT 1 FROM discovered_urls du WHERE du."assetServiceId" = asset_service.id)`,
+  },
+  // The page title of the latest HTTP response; an empty title counts as none.
+  title: {
+    any: (p) => `latest_http_response.title = ANY(${p})`,
+    like: (p) => `latest_http_response.title ILIKE ${p}`,
+    present: () => `latest_http_response.title <> ''`,
   },
   statusCode: {
     any: (p) => `EXISTS (SELECT 1 FROM http_status_codes hsc WHERE hsc."httpResponseId" = latest_http_response.id AND hsc."statusCode" = ANY(${p}))`,

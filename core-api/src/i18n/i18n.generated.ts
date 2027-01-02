@@ -1512,6 +1512,7 @@ export type I18nTranslations = {
         "filter.statusCodeInvalid": string;
         "filter.tag": string;
         "filter.technology": string;
+        "filter.title": string;
         "filter.tlsHost": string;
         "filter.url": string;
         "graph.canvasAria": string;

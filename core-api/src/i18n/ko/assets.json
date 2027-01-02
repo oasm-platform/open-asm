@@ -101,6 +101,7 @@
   "filter.statusCodeInvalid": "상태 코드는 3자리여야 합니다",
   "filter.tag": "태그",
   "filter.technology": "기술",
+  "filter.title": "제목",
   "filter.tlsHost": "TLS 호스트",
   "filter.url": "URL",
   "graph.canvasAria": "자산 그래프 캔버스",

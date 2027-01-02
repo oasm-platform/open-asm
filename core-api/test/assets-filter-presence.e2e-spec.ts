@@ -218,6 +218,8 @@ describe('Asset filter tree: presence, created and NULL-safe negation (e2e)', ()
       ['tech', 'missing', undefined, 'BC'],
       ['url', 'exists', undefined, 'A'],
       ['url', 'missing', undefined, 'BC'],
+      ['title', 'exists', undefined, ''],
+      ['title', 'missing', undefined, 'ABC'],
       ['tlsHost', 'exists', undefined, 'A'],
       ['tlsHost', 'missing', undefined, 'BC'],
       ['ip', 'exists', undefined, 'AC'],

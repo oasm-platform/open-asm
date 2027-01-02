@@ -460,3 +460,28 @@ describe('endOfDayBound', () => {
     },
   );
 });
+
+describe('title filter', () => {
+  const compile = (op: AssetFilterOp, value?: string | string[]) =>
+    compileAssetFilter({ logic: 'and', items: [{ field: 'title', op, value }] }, 'af')!;
+
+  it('matches the title of the latest http response exactly', () => {
+    const { sql, params } = compile('eq', 'Login');
+    expect(sql).toContain('latest_http_response.title = ANY(:af0)');
+    expect(params).toEqual({ af0: ['Login'] });
+  });
+
+  it('matches a substring with LIKE metacharacters escaped', () => {
+    const { sql, params } = compile('contains', '100%');
+    expect(sql).toContain('latest_http_response.title ILIKE :af0');
+    expect(params).toEqual({ af0: '%100\\%%' });
+  });
+
+  it('keeps services without a title when negated', () => {
+    expect(compile('notContains', 'x').sql).toContain('NOT COALESCE((latest_http_response.title ILIKE :af0), false)');
+  });
+
+  it('treats an empty title as missing', () => {
+    expect(compile('missing').sql).toContain("NOT COALESCE((latest_http_response.title <> ''), false)");
+  });
+});

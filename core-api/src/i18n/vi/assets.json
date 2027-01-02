@@ -101,6 +101,7 @@
   "filter.statusCodeInvalid": "Mã trạng thái phải gồm 3 chữ số",
   "filter.tag": "Thẻ",
   "filter.technology": "Công nghệ",
+  "filter.title": "Tiêu đề",
   "filter.tlsHost": "Host TLS",
   "filter.url": "URL",
   "graph.canvasAria": "Vùng vẽ đồ thị tài sản",
