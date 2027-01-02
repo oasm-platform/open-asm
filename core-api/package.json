@@ -75,7 +75,7 @@
     "dotenv": "^16.6.1",
     "intl-messageformat": "^11.2.7",
     "ioredis": "^5.8.2",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "mustache": "^4.2.0",
     "nanoid": "^3.3.18",
     "nestjs-i18n": "^10.8.5",
