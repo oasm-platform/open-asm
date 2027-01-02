@@ -356,6 +356,65 @@ describe('ProjectWorkflowsService', () => {
   });
 
   describe('update', () => {
+    it('keeps the template defaults of each category when the tools are saved again', async () => {
+      const ctx = setup({
+        getConnector: jest.fn(),
+        requiresConfig: jest.fn().mockReturnValue(false),
+      });
+      ctx.manager.find.mockResolvedValue([
+        {
+          id: 't-1',
+          name: 'nmap',
+          type: WorkerType.CONNECTOR,
+          categories: [
+            categorySpec(ToolCategory.PORTS_SCANNER, [TargetType.DOMAIN], {
+              inputs: [DataKind.HOST],
+              produces: [DataKind.SERVICE],
+            }),
+            categorySpec(ToolCategory.VULNERABILITIES, [TargetType.DOMAIN], {
+              inputs: [DataKind.HOST],
+              produces: [],
+            }),
+          ],
+        },
+      ]);
+      ctx.bindingRepo.findOne.mockResolvedValue({
+        ...binding,
+        workflow: {
+          ...binding.workflow,
+          content: {
+            name: 'Vuln scan',
+            jobs: {
+              ports: { run: 'nmap', defaults: { topPorts: '1000' } },
+              vulns: {
+                run: 'nmap',
+                category: ToolCategory.VULNERABILITIES,
+                defaults: { scripts: 'vuln' },
+              },
+            },
+          },
+        },
+      });
+
+      await ctx.service.update(PROJECT_ID, WORKSPACE_ID, 'b-1', {
+        tools: [
+          { toolId: 't-1', category: ToolCategory.VULNERABILITIES },
+          { toolId: 't-1', category: ToolCategory.PORTS_SCANNER },
+        ],
+      });
+
+      const [, saved] = ctx.workflowsService.updateWorkflow.mock.calls[0] as [
+        string,
+        { content: { jobs: Record<string, { category: string; defaults: object }> } },
+      ];
+      expect(
+        Object.values(saved.content.jobs).map((job) => [job.category, job.defaults]),
+      ).toEqual([
+        [ToolCategory.VULNERABILITIES, { scripts: 'vuln' }],
+        [ToolCategory.PORTS_SCANNER, { topPorts: '1000' }],
+      ]);
+    });
+
     it('refuses a workflow the project does not own', async () => {
       const ctx = setup();
       ctx.bindingRepo.findOne.mockResolvedValue({

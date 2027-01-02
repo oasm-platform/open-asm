@@ -67,6 +67,11 @@ import {
 export interface PipelineToolEntry {
   toolId: string;
   config?: Record<string, unknown>;
+  /**
+   * Config the stored job took from its template, for its category only.
+   * Read-only here: the API keeps it, so it is never sent.
+   */
+  defaults?: Record<string, unknown>;
   configProfileId?: string;
   /** Category to run the tool in; omitted → the tool's first. */
   category?: ToolCategory;
@@ -112,10 +117,13 @@ function getBackendHasProfile(tool: Tool): boolean {
   return false;
 }
 
+const isFilled = (config?: Record<string, unknown>): boolean =>
+  !!config && Object.keys(config).length > 0;
+
 function hasInlineConfig(
   entry?: Pick<PipelineToolEntry, 'config'>,
 ): boolean {
-  return !!entry?.config && Object.keys(entry.config).length > 0;
+  return isFilled(entry?.config);
 }
 
 /** True when the entry points at a profile id absent from the fetched list. */
@@ -128,7 +136,7 @@ function isProfileOrphan(
   return !profileIds.includes(entry.configProfileId);
 }
 
-/** A connector is ready when it has a backend profile, an inline config, or a linked profile id. */
+/** A connector is ready when it has a backend profile, an inline or template config, or a linked profile id. */
 export function isPipelineToolReady(
   tool: Tool,
   entry?: PipelineToolEntry,
@@ -137,7 +145,7 @@ export function isPipelineToolReady(
   if (tool.type !== ToolType.connector) return true;
   if (tool.isReady === true) return true;
   if (getBackendHasProfile(tool)) return true;
-  if (hasInlineConfig(entry)) return true;
+  if (hasInlineConfig(entry) || isFilled(entry?.defaults)) return true;
   if (!entry?.configProfileId) return false;
   // Orphan guard: a linked id that is absent from the fetched list is NOT
   // ready (unless inline config above already resolved it). Unknown list
@@ -588,7 +596,10 @@ const SelectedToolPanel = memo(function SelectedToolPanel({
         <Select
           value={entry.category ?? tool.categories[0].name}
           onValueChange={(value) =>
-            onPatchEntry(tool.id, { category: value as ToolCategory })
+            onPatchEntry(tool.id, {
+              category: value as ToolCategory,
+              defaults: undefined,
+            })
           }
           disabled={disabled}
         >
@@ -963,6 +974,11 @@ function ToolPipelineBuilderComponent({
 
   const sheetTool = sheetToolId ? byId.get(sheetToolId) : undefined;
   const sheetEntry = sheetToolId ? entryById.get(sheetToolId) : undefined;
+  // Memoized: the form resets what was typed when it gets a new object.
+  const sheetConfig = useMemo(
+    () => sheetEntry && { ...sheetEntry.defaults, ...sheetEntry.config },
+    [sheetEntry],
+  );
 
   const patchEntry = useCallback(
     (id: string, patch: Partial<PipelineToolEntry>) => {
@@ -1244,7 +1260,7 @@ function ToolPipelineBuilderComponent({
           }}
           tool={sheetTool}
           mode="inline"
-          defaultConfig={sheetEntry?.config}
+          defaultConfig={sheetConfig}
           onInlineSubmit={(config) => {
             if (sheetTool) handleSheetSubmit(sheetTool, config);
           }}

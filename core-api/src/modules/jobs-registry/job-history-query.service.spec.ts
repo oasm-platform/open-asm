@@ -552,6 +552,21 @@ describe('JobHistoryQueryService', () => {
       expect(Object.keys(result.content!)).toEqual(['name', 'jobs']);
     });
 
+    it('should keep the template defaults of a job', async () => {
+      const jobs = { ports: { run: 'naabu', defaults: { topPorts: '1000' } } };
+      mockJobHistoryRepository.findOne.mockResolvedValueOnce({
+        ...mockJobHistory,
+        workflow: {
+          ...mockJobHistory.workflow,
+          content: { name: 'test-workflow', jobs },
+        },
+      });
+
+      const result = await service.getJobHistoryWorkflow(mockWorkspaceId, mockHistoryId);
+
+      expect(result.content!.jobs).toEqual(jobs);
+    });
+
     it('should keep each job category in the stored definition', async () => {
       mockJobHistoryRepository.findOne.mockResolvedValueOnce({
         ...mockJobHistory,
