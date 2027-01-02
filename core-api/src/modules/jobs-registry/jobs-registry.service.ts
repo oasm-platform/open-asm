@@ -5,7 +5,7 @@ import {
   JOB_MAX_RETRIES,
   isRetriedFailedJob,
 } from '@/common/constants/app.constants';
-import { BullMQName, DefaultWorkflow, EventTriggerType, JobPriority, JobStatus, ToolCategory, WorkerType } from '@/common/enums/enum';
+import { BullMQName, DefaultWorkflow, EventTriggerType, JobPriority, JobStatus, ToolCategory } from '@/common/enums/enum';
 import bindingCommand from '@/common/utils/binding-command.util';
 import { getManyResponse } from '@/common/utils/get-many-response.util';
 import { InjectQueue } from '@nestjs/bullmq';
