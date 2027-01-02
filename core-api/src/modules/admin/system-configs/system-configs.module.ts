@@ -14,6 +14,6 @@ import { StorageModule } from '../../storage/storage.module';
   imports: [TypeOrmModule.forFeature([SystemConfig]), StorageModule],
   controllers: [SystemConfigsController],
   providers: [SystemConfigsService, SignUpHook, MailService],
-  exports: [SystemConfigsService],
+  exports: [SystemConfigsService, MailService],
 })
 export class SystemConfigsModule {}

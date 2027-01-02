@@ -1,0 +1,18 @@
+{
+  "verification.subject": "Xác minh email của bạn cho {brandName}",
+  "verification.heading": "Xác minh email của bạn",
+  "verification.greeting": "Xin chào {userName},",
+  "verification.message": "Hãy xác minh địa chỉ email để hoàn tất đăng ký {brandName}.",
+  "verification.action": "Xác minh email",
+  "verification.fallback": "Hoặc sao chép và dán liên kết này vào trình duyệt:",
+  "verification.note": "Liên kết hết hạn sau 24 giờ. Sau khi xác nhận, quản trị viên sẽ phê duyệt tài khoản của bạn trước khi bạn có thể đăng nhập. Nếu bạn không đăng ký, hãy bỏ qua email này.",
+  "verification.footer": "Được gửi bởi {brandName}. Đây là email tự động, vui lòng không trả lời.",
+  "password_reset.subject": "Đặt lại mật khẩu {brandName}",
+  "password_reset.heading": "Đặt lại mật khẩu",
+  "password_reset.greeting": "Xin chào {userName},",
+  "password_reset.message": "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản {brandName} của bạn.",
+  "password_reset.action": "Đặt lại mật khẩu",
+  "password_reset.fallback": "Hoặc sao chép và dán liên kết này vào trình duyệt:",
+  "password_reset.note": "Liên kết hết hạn sau 1 giờ và tất cả phiên đăng nhập sẽ bị đăng xuất khi đặt lại. Nếu bạn không yêu cầu, hãy bỏ qua email này.",
+  "password_reset.footer": "Được gửi bởi {brandName}. Đây là email tự động, vui lòng không trả lời."
+}

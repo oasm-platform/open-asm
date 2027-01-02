@@ -1,0 +1,18 @@
+{
+  "verification.subject": "验证你的 {brandName} 邮箱",
+  "verification.heading": "验证你的邮箱",
+  "verification.greeting": "你好，{userName}：",
+  "verification.message": "请确认邮箱地址以完成 {brandName} 注册。",
+  "verification.action": "验证邮箱",
+  "verification.fallback": "或者将此链接复制并粘贴到浏览器：",
+  "verification.note": "链接将在 24 小时后失效。确认后，管理员会先批准你的账户，然后你才能登录。如果你没有注册，请忽略此邮件。",
+  "verification.footer": "由 {brandName} 发送。这是自动邮件，请勿回复。",
+  "password_reset.subject": "重置你的 {brandName} 密码",
+  "password_reset.heading": "重置密码",
+  "password_reset.greeting": "你好，{userName}：",
+  "password_reset.message": "我们收到了重置 {brandName} 账户密码的请求。",
+  "password_reset.action": "重置密码",
+  "password_reset.fallback": "或者将此链接复制并粘贴到浏览器：",
+  "password_reset.note": "链接将在 1 小时后失效，重置后所有会话都会退出。如果不是你发起的请求，请忽略此邮件。",
+  "password_reset.footer": "由 {brandName} 发送。这是自动邮件，请勿回复。"
+}

@@ -1,13 +1,6 @@
-import { AUTH_INSTANCE_KEY } from '@/common/constants/app.constants';
 import { DefaultMessageResponseDto } from '@/common/dtos/default-message-response.dto';
 import { decrypt } from '@/common/utils/encryption.util';
-import {
-  Inject,
-  Injectable,
-  Logger,
-  OnModuleInit,
-} from '@nestjs/common';
-import type { Auth } from 'better-auth';
+import { Injectable } from '@nestjs/common';
 import { createTransport } from 'nodemailer';
 import { SystemConfigsService } from './system-configs.service';
 import { InvalidInputError } from '@/common/errors/domain.errors';
@@ -19,43 +12,14 @@ export interface MailMessage {
   html?: string;
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
-        char
-      ] ?? char,
-  );
-
 /**
  * Sends mail through the server an admin set up in system settings
  * (`settings.mailServer`). The settings are read on every send, so a change
- * applies at once. Also gives better-auth its verification-email sender.
+ * applies at once.
  */
 @Injectable()
-export class MailService implements OnModuleInit {
-  private readonly logger = new Logger(MailService.name);
-
-  constructor(
-    private readonly systemConfigsService: SystemConfigsService,
-    @Inject(AUTH_INSTANCE_KEY)
-    private readonly auth: Auth,
-  ) {}
-
-  onModuleInit() {
-    // Set on the object auth.ts declares: better-auth shares it and reads the
-    // sender on every call. Only HTTP calls carry a request, so server-side
-    // sign-ups (the first-admin bootstrap) get no email.
-    const { emailVerification } = this.auth.options;
-    if (!emailVerification) return;
-    // A single sign-on user signs in through the provider, never with this
-    // address, so a new SSO account gets no link either.
-    emailVerification.sendVerificationEmail = ({ user, url }, request) =>
-      request && !new URL(request.url).pathname.includes('/oauth2/callback/')
-        ? this.sendVerificationEmail(user, url)
-        : Promise.resolve();
-  }
+export class MailService {
+  constructor(private readonly systemConfigsService: SystemConfigsService) {}
 
   /** Sends one message; throws when the mail server is off or refuses it */
   async send(message: MailMessage): Promise<void> {
@@ -101,44 +65,5 @@ export class MailService implements OnModuleInit {
       );
     }
     return { message: 'Test email sent' };
-  }
-
-  /**
-   * Logged, not thrown: the account exists either way, and the sign-in page
-   * offers to send the link again.
-   */
-  private async sendVerificationEmail(
-    user: { id: string; name: string; email: string },
-    url: string,
-  ): Promise<void> {
-    try {
-      const { name } = await this.systemConfigsService.getConfig();
-      await this.send({
-        to: user.email,
-        subject: `Verify your email for ${name}`,
-        text: [
-          `Hi ${user.name},`,
-          '',
-          `Confirm your email address to finish signing up for ${name}:`,
-          url,
-          '',
-          'The link expires in 24 hours. Once you confirm, an administrator approves your account before you can sign in.',
-          '',
-          "If you didn't sign up, you can ignore this email.",
-        ].join('\n'),
-        html: [
-          `<p>Hi ${escapeHtml(user.name)},</p>`,
-          `<p>Confirm your email address to finish signing up for ${escapeHtml(name)}:</p>`,
-          `<p><a href="${escapeHtml(url)}">Verify email</a></p>`,
-          '<p>The link expires in 24 hours. Once you confirm, an administrator approves your account before you can sign in.</p>',
-          "<p>If you didn't sign up, you can ignore this email.</p>",
-        ].join('\n'),
-      });
-    } catch (error) {
-      this.logger.error(
-        `Failed to send the verification email for user ${user.id}`,
-        error instanceof Error ? error.stack : error,
-      );
-    }
   }
 }

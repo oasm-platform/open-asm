@@ -1,0 +1,18 @@
+{
+  "verification.subject": "Verify your email for {brandName}",
+  "verification.heading": "Verify your email",
+  "verification.greeting": "Hi {userName},",
+  "verification.message": "Confirm your email address to finish signing up for {brandName}.",
+  "verification.action": "Verify email",
+  "verification.fallback": "Or copy and paste this link into your browser:",
+  "verification.note": "The link expires in 24 hours. Once you confirm, an administrator approves your account before you can sign in. If you did not sign up, you can ignore this email.",
+  "verification.footer": "Sent by {brandName}. This is an automated message, please do not reply.",
+  "password_reset.subject": "Reset your password for {brandName}",
+  "password_reset.heading": "Reset your password",
+  "password_reset.greeting": "Hi {userName},",
+  "password_reset.message": "We received a request to reset the password for your {brandName} account.",
+  "password_reset.action": "Reset password",
+  "password_reset.fallback": "Or copy and paste this link into your browser:",
+  "password_reset.note": "The link expires in 1 hour. Resetting your password signs out all sessions. If you did not request this, you can ignore this email.",
+  "password_reset.footer": "Sent by {brandName}. This is an automated message, please do not reply."
+}

@@ -8,6 +8,7 @@ import { PENDING_APPROVAL_REASON } from '@/common/constants/app.constants';
 import { Role } from '@/common/enums/enum';
 import { databaseConnectionConfig } from '@/database/database-config';
 import { betterAuth, type Auth } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
 import { admin, genericOAuth, openAPI } from 'better-auth/plugins';
 import { randomUUID } from 'crypto';
 import 'dotenv/config';
@@ -33,6 +34,8 @@ import { ssoOAuthConfigs } from './sso/sso-registry';
 const authRedis = createSessionRedis(process.env.REDIS_URL);
 const trustedOrigins = resolveTrustedOrigins();
 const RATE_LIMIT_WINDOW_SECONDS = 60;
+const PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
+const PASSWORD_RESET_RATE_LIMIT_MAX = 5;
 
 // Same folders nestjs-i18n loads (app.module.ts), read here because this
 // instance is built before Nest boots.
@@ -124,16 +127,27 @@ export const auth: unknown = betterAuth({
     // Counted in Redis, so every API replica shares one budget per client
     customStorage: createRateLimitStorage(authRedis, RATE_LIMIT_WINDOW_SECONDS),
     modelName: 'auth-rate-limit',
+    customRules: {
+      '/request-password-reset': {
+        window: PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS,
+        max: PASSWORD_RESET_RATE_LIMIT_MAX,
+      },
+    },
   },
   emailAndPassword: {
     enabled: true,
     // A public sign-up starts pending approval, so it gets no session. With
     // this off better-auth also answers a taken email like a new one.
     autoSignIn: false,
+    // AuthMailer wires the reset sender at boot; keep this in step with the
+    // "The link expires in 1 hour" wording of the reset email template.
+    resetPasswordTokenExpiresIn: 60 * 60,
+    revokeSessionsOnPasswordReset: true,
   },
   // A public sign-up gets a link to confirm its email; an admin can approve
-  // the account once it is confirmed (PendingApprovalHook). The sender is set
-  // at boot by MailService, which uses the mail server from system settings.
+  // the account once it is confirmed (PendingApprovalHook). AuthMailer wires
+  // the verification and password-reset senders at boot, using the mail server
+  // from system settings.
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: false,
@@ -184,7 +198,52 @@ export const auth: unknown = betterAuth({
   },
   // Filled at boot by AuthModule from @Hook() providers (e.g. SignUpHook);
   // without this object AuthModule skips hook setup.
-  hooks: {},
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== '/request-password-reset') return;
+
+      const body = ctx.body as
+        | { email?: unknown; redirectTo?: unknown }
+        | null
+        | undefined;
+      const email = body?.email;
+      if (typeof email !== 'string' || !email) return;
+      const redirectTo = body?.redirectTo;
+      if (redirectTo !== undefined) {
+        // Let the endpoint answer invalid or untrusted redirectTo values for
+        // every account, so a short-circuit cannot be used to enumerate users.
+        if (typeof redirectTo !== 'string') return;
+        if (
+          redirectTo &&
+          !ctx.context.isTrustedOrigin(redirectTo, { allowRelativePaths: true })
+        ) {
+          return;
+        }
+      }
+      const found = await ctx.context.internalAdapter.findUserByEmail(email, {
+        includeAccounts: true,
+      });
+      const hasCredential = found?.accounts.some(
+        (account) => account.providerId === 'credential' && !!account.password,
+      );
+      if (
+        !found ||
+        !hasCredential ||
+        (found.user as { role?: Role }).role === Role.BOT
+      ) {
+        // Mirror better-auth's own missing-user branch so ineligible requests
+        // do not answer faster than ones that create a token.
+        await ctx.context.internalAdapter.findVerificationValue(
+          'dummy-verification-token',
+        );
+        return ctx.json({
+          status: true,
+          message:
+            'If this email exists in our system, check your email for the reset link',
+        });
+      }
+    }),
+  },
   session: {
     freshAge: 10,
     modelName: 'sessions',

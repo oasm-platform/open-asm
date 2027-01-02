@@ -1,0 +1,18 @@
+{
+  "verification.subject": "Verifica tu correo para {brandName}",
+  "verification.heading": "Verifica tu correo",
+  "verification.greeting": "Hola {userName},",
+  "verification.message": "Confirma tu correo para terminar de registrarte en {brandName}.",
+  "verification.action": "Verificar correo",
+  "verification.fallback": "O copia y pega este enlace en tu navegador:",
+  "verification.note": "El enlace caduca en 24 horas. Una vez que confirmes, un administrador aprueba tu cuenta antes de que puedas iniciar sesión. Si no te registraste, puedes ignorar este correo.",
+  "verification.footer": "Enviado por {brandName}. Este es un mensaje automático, no respondas.",
+  "password_reset.subject": "Restablece tu contraseña de {brandName}",
+  "password_reset.heading": "Restablece tu contraseña",
+  "password_reset.greeting": "Hola {userName},",
+  "password_reset.message": "Recibimos una solicitud para restablecer la contraseña de tu cuenta de {brandName}.",
+  "password_reset.action": "Restablecer contraseña",
+  "password_reset.fallback": "O copia y pega este enlace en tu navegador:",
+  "password_reset.note": "El enlace caduca en 1 hora y cerrará todas las sesiones. Si no lo solicitaste, ignora este correo.",
+  "password_reset.footer": "Enviado por {brandName}. Este es un mensaje automático, no respondas."
+}

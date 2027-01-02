@@ -13,7 +13,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "lint": "eslint \"{src,apps,libs,test}/**/*.{ts,tsx}\" --fix",
     "test": "jest --maxWorkers=50% --workerIdleMemoryLimit=512MB --silent",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -84,6 +84,8 @@
     "pg": "^8.16.0",
     "qs": "^6.15.3",
     "react": "^19.2.7",
+    "react-dom": "^19.2.8",
+    "react-email": "6.11.23",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "typeorm": "^0.3.28",
@@ -106,6 +108,7 @@
     "@types/node": "^22.19.2",
     "@types/qs": "^6.15.1",
     "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
     "@types/supertest": "^6.0.3",
     "eslint": "^9.39.1",
     "eslint-config-prettier": "^10.1.8",
@@ -130,7 +133,7 @@
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)sx?$": [
+      "^.+\\.(c|m)?(t|j)sx?$": [
         "<rootDir>/../test/swc-jest-transform.cjs",
         {}
       ]
@@ -153,7 +156,7 @@
       "^@/(.*)$": "<rootDir>/$1"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!(?:\\.pnpm/[^/]+/node_modules/)?(better-auth|@react-pdf|react|react-dom|@nestjs|@standard-schema|file-type|load-esm|uid|ai|@ai-sdk|@workflow|eventsource-parser|intl-messageformat|@formatjs)/)"
+      "node_modules/(?!(?:\\.pnpm/[^/]+/node_modules/)?(better-auth|@react-email|react-email|@react-pdf|react|react-dom|@nestjs|@standard-schema|file-type|load-esm|uid|ai|@ai-sdk|@workflow|eventsource-parser|intl-messageformat|@formatjs)/)"
     ]
   }
 }

@@ -39,6 +39,10 @@ tasks:
   proto:
     cmds:
       - task: :proto
+  # Regenerate src/i18n/i18n.generated.ts from the translation JSON folders.
+  i18n:types:
+    cmds:
+      - pnpm exec nestjs-i18n -p src/i18n -o src/i18n/i18n.generated.ts
   # Run tests
   # Executes unit and integration tests for the core-api application
   test:

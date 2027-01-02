@@ -337,6 +337,7 @@ const CROSS_MODULE_IMPORTS = [
   'modules/jobs-registry -> modules/workflows',
   'modules/jobs-registry -> modules/workspace-proxies',
   'modules/jobs-registry -> modules/workspaces',
+  'modules/mail -> modules/admin',
   'modules/notification-settings -> modules/event-bridge',
   'modules/notification-settings -> modules/integrations',
   'modules/notification-settings -> modules/notifications',

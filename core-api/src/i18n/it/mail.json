@@ -1,0 +1,18 @@
+{
+  "verification.subject": "Verifica la tua email per {brandName}",
+  "verification.heading": "Verifica la tua email",
+  "verification.greeting": "Ciao {userName},",
+  "verification.message": "Conferma il tuo indirizzo email per completare la registrazione a {brandName}.",
+  "verification.action": "Verifica email",
+  "verification.fallback": "Oppure copia e incolla questo link nel browser:",
+  "verification.note": "Il link scade tra 24 ore. Dopo la conferma, un amministratore approva il tuo account prima che tu possa accedere. Se non ti sei registrato, puoi ignorare questa email.",
+  "verification.footer": "Inviato da {brandName}. Questo è un messaggio automatico, non rispondere.",
+  "password_reset.subject": "Reimposta la password di {brandName}",
+  "password_reset.heading": "Reimposta la password",
+  "password_reset.greeting": "Ciao {userName},",
+  "password_reset.message": "Abbiamo ricevuto una richiesta per reimpostare la password del tuo account {brandName}.",
+  "password_reset.action": "Reimposta password",
+  "password_reset.fallback": "Oppure copia e incolla questo link nel browser:",
+  "password_reset.note": "Il link scade tra 1 ora e chiude tutte le sessioni. Se non hai fatto questa richiesta, ignora l'email.",
+  "password_reset.footer": "Inviato da {brandName}. Questo è un messaggio automatico, non rispondere."
+}
