@@ -99,8 +99,9 @@ function withoutTemplateKeys(
 }
 
 /**
- * Whether the workflow is one of the shipped templates. Their step config is
- * ours, not the user's, so it only fills in what the profile leaves out.
+ * Whether the workflow is one of the shipped templates. Their step config comes
+ * from the YAML (the boot sync restores it), not from the user, so it only
+ * fills in what the profile leaves out.
  */
 function isDefaultWorkflow(workflow: CreateJobs['workflow']): boolean {
   return Object.values(DefaultWorkflow).includes(

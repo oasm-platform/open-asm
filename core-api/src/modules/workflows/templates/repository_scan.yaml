@@ -13,8 +13,7 @@ jobs:
   secret_scan:
     name: Secret Scan
     run: gitleaks
-    # Inline config: a connector with a configSchema needs either a default
-    # profile in the workspace or a config here.
+    # Defaults: the workspace's default profile for the tool wins over them.
     config:
       scanHistory: false
 

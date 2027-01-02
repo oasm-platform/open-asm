@@ -2,6 +2,12 @@
 
 Notes for operators moving an existing install to a new release. Read the section for every release you skip over.
 
+## Discovery scans the top 1000 ports
+
+Domain, IP and CIDR discovery now scans naabu's 1000 most common ports (was 100), so a port scan takes longer. The stored default workflows are updated when the new core starts.
+
+In the default workflows, a workspace's default tool profile now wins over the workflow's own config. Before, the workflow won. This also applies to gau, gitleaks, trivy and nuclei, so check the default profiles of these tools. A naabu profile with `topPorts: 100` keeps discovery at 100 ports; to scan 1000, change it or delete the profile.
+
 ## Agent shell commands run in a sandbox by default
 
 A node-mode worker that reaches a Docker engine now runs agent shell commands in a container per session, as `WORKER_AGENT_SANDBOX=true` did. Before, a worker without that setting ran them on its host, as the worker's own user. The shipped `docker-compose.yml` already set it, so nothing changes there. CLI-mode workers and workers without Docker keep running commands on the host and log a warning at start.

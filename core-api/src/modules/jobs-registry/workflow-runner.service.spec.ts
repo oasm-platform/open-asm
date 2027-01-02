@@ -365,6 +365,28 @@ describe('WorkflowRunnerService', () => {
       expect(db.history.steps['Port Scan'].status).toBe('pending');
     });
 
+    // createNewJob tells a default workflow by its filePath, and then lets the
+    // workspace's profile win over the step config.
+    it('passes the workflow with its filePath, and the step config, to createNewJob', async () => {
+      await setup(createFakeDb());
+      getToolByNames.mockResolvedValue([tool('naabu', ToolCategory.PORTS_SCANNER)]);
+      const started = workflow([
+        { name: 'Port Scan', run: 'naabu', config: { topPorts: '1000' } },
+      ]);
+      started.filePath = 'ip_address_discovery.yaml';
+
+      await service.startRun({
+        workflow: started,
+        workspaceId: 'workspace-1',
+        jobName: 'ip_address_discovery - 192.0.2.1',
+        targetIds: ['target-1'],
+      });
+
+      const [args] = createNewJob.mock.calls[0];
+      expect(args.workflow.filePath).toBe('ip_address_discovery.yaml');
+      expect(args.config).toEqual({ topPorts: '1000' });
+    });
+
     it('passes the step category to createNewJob', async () => {
       await setup(createFakeDb());
       getToolByNames.mockResolvedValue([
